@@ -3,14 +3,16 @@
 use std.option.{Some, None}
 use sys.ffi.{dlSym}
 use objc.{
-    objcClass, objcSel, objcBlock0, objcBlock1Bool, objcBlock2Ptr,
-    msgSend0, msgSend1Ptr, msgSend2Ptr, msgSend1Float,
+    objcClass, objcSel, objcReleaseRaw, objcBlock0, objcBlock1Bool, objcBlock2Ptr,
+    msgSend0, msgSend1Ptr, msgSend2Ptr, msgSend1I64, msgSend1Float,
     msgSendI64_0, msgSendFloat0, msgSendBool0,
     msgSendVoid0, msgSendVoid1Ptr, msgSendVoid2Ptr, msgSendVoid1Bool, msgSendVoid1I64, msgSendVoid1Float,
 }
 use juxu_shared.{
     CGPoint, CGSize, CGRect, CGAffineTransform,
+    cgPoint, cgRect, minFloat, ptrToI64, objcAllocInit,
     msgSend2Float, msgSend4Float, msgSend1Float1I64, msgSend1Ptr1Float, msgSendBool1Ptr,
+    msgSendSize0, msgSendSize1Ptr,
     msgSendVoid1F32, msgSendVoid1Rect, msgSendVoid1Point,
     msgSendVoid1Size, msgSendVoid1Transform,
     msgSendRect0, msgSendPoint1Ptr, msgSendPoint1Point1Ptr, msgSendRect1Rect1Ptr,
@@ -18,37 +20,8 @@ use juxu_shared.{
 }
 
 // ============================================================================
-// C ABI Imports (Complex CGRect/CGContext/Block/CoreHaptics retained in `ios_ui_abi.c`)
+// C ABI Imports (Touch sorting, `objc_msgSendSuper` & CoreHaptics in `ios_ui_abi.c`)
 // ============================================================================
-
-pub extern "juxu_ios_init_edge_fade_layer" def initEdgeFadeLayer(gradLayer: Ptr): Void
-pub extern "juxu_ios_apply_edge_fade_mask" def applyEdgeFadeMask(
-    gradLayer: Ptr,
-    clipView: Ptr,
-    hasLeft: Bool,
-    hasRight: Bool,
-    availW: Float,
-    availH: Float
-): Void
-
-pub extern "juxu_ios_measure_text_width" def uiMeasureTextWidth(text: String, uiFont: Ptr): Float
-pub extern "juxu_ios_set_dual_attributed_label" def uiSetDualAttributedLabel(
-    uiLabel: Ptr,
-    primary: String,
-    primaryFont: Ptr,
-    primaryColor: Ptr,
-    secondary: String,
-    secondaryFont: Ptr,
-    secondaryColor: Ptr
-): Float
-pub extern "juxu_ios_set_radical_attributed_label" def uiSetRadicalAttributedLabel(
-    uiLabel: Ptr,
-    radicals: String,
-    fontSize: Float,
-    textColor: Ptr,
-    lineHeightMultiple: Float,
-    lineSpacing: Float
-): Void
 
 pub extern "juxu_ios_extract_sorted_touches" def extractSortedTouches(uiSet: Ptr): Ptr
 pub extern "juxu_ios_msgSendSuper_hitTest" def objcSendSuperHitTest(
@@ -150,6 +123,221 @@ pub def caTransactionCommit(): Void = {
     let cls = objcClass("CATransaction");
     if (!ptrIsNull(cls)) msgSendVoid0(cls, objcSel("commit")) else ()
 }
+
+def ceilWidth(x: Float): Float =
+    if (x <= 0.0) 0.0
+    else {
+        let i = floatToInt(x);
+        let fi = intToFloat(i);
+        if (x > fi) intToFloat(i + 1) else fi
+    }
+
+def nsNumFloat(v: Float): Ptr = {
+    let cls = objcClass("NSNumber");
+    if (ptrIsNull(cls)) ptrNull() else msgSend1Float(cls, objcSel("numberWithDouble:"), v)
+}
+
+def nsArrPush(arr: Ptr, items: List Ptr): Void =
+    match items {
+        Nil -> (),
+        Cons(x, rest) -> {
+            if (!ptrIsNull(x)) msgSendVoid1Ptr(arr, objcSel("addObject:"), x) else ();
+            nsArrPush(arr, rest)
+        },
+    }
+
+def nsArrayFromList(items: List Ptr): Ptr = {
+    let cls = objcClass("NSMutableArray");
+    if (ptrIsNull(cls)) ptrNull()
+    else {
+        let arr = msgSend1I64(cls, objcSel("arrayWithCapacity:"), intToI64(4));
+        nsArrPush(arr, items);
+        arr
+    }
+}
+
+def nsDictSetPairs(dict: Ptr, pairs: List (Ptr, Ptr)): Void =
+    match pairs {
+        Nil -> (),
+        Cons((key, val), rest) -> {
+            if (!ptrIsNull(key) && !ptrIsNull(val)) {
+                msgSendVoid2Ptr(dict, objcSel("setObject:forKey:"), val, key)
+            } else ();
+            nsDictSetPairs(dict, rest)
+        },
+    }
+
+def nsDictFromPairs(pairs: List (Ptr, Ptr)): Ptr = {
+    let cls = objcClass("NSMutableDictionary");
+    if (ptrIsNull(cls)) ptrNull()
+    else {
+        let dict = msgSend1I64(cls, objcSel("dictionaryWithCapacity:"), intToI64(4));
+        nsDictSetPairs(dict, pairs);
+        dict
+    }
+}
+
+pub def initEdgeFadeLayer(gradLayer: Ptr): Void =
+    if (!ptrIsNull(gradLayer)) {
+        let colCls = objcClass("UIColor");
+        if (!ptrIsNull(colCls) && !ptrIsNull(objcClass("NSNumber"))) {
+            let solidCg = msgSend0(msgSend0(colCls, objcSel("blackColor")), objcSel("CGColor"));
+            let clearCg = msgSend0(msgSend0(colCls, objcSel("clearColor")), objcSel("CGColor"));
+            msgSendVoid1Ptr(gradLayer, objcSel("setColors:"), nsArrayFromList([solidCg, solidCg, clearCg]));
+            msgSendVoid1Ptr(
+                gradLayer,
+                objcSel("setLocations:"),
+                nsArrayFromList([nsNumFloat(0.0), nsNumFloat(0.91), nsNumFloat(1.0)])
+            );
+            msgSendVoid1Point(gradLayer, objcSel("setStartPoint:"), cgPoint(0.0, 0.5));
+            msgSendVoid1Point(gradLayer, objcSel("setEndPoint:"), cgPoint(1.0, 0.5))
+        } else ()
+    } else ()
+
+pub def applyEdgeFadeMask(
+    gradLayer: Ptr,
+    clipView: Ptr,
+    hasLeft: Bool,
+    hasRight: Bool,
+    availW: Float,
+    availH: Float
+): Void =
+    if (!ptrIsNull(gradLayer) && !ptrIsNull(clipView)) {
+        let clipLayer = msgSend0(clipView, objcSel("layer"));
+        if (!ptrIsNull(clipLayer)) {
+            caTransactionBeginNoActions();
+            if ((hasLeft || hasRight) && availW > 0.0) {
+                let colCls = objcClass("UIColor");
+                if (!ptrIsNull(colCls) && !ptrIsNull(objcClass("NSNumber"))) {
+                    let fade = minFloat(0.25, 18.0 / availW);
+                    let solidCg = msgSend0(msgSend0(colCls, objcSel("blackColor")), objcSel("CGColor"));
+                    let clearCg = msgSend0(msgSend0(colCls, objcSel("clearColor")), objcSel("CGColor"));
+                    msgSendVoid1Rect(gradLayer, objcSel("setFrame:"), cgRect(0.0, 0.0, availW, availH));
+                    msgSendVoid1Ptr(
+                        gradLayer,
+                        objcSel("setColors:"),
+                        nsArrayFromList([
+                            if (hasLeft) clearCg else solidCg,
+                            solidCg,
+                            solidCg,
+                            if (hasRight) clearCg else solidCg,
+                        ])
+                    );
+                    msgSendVoid1Ptr(
+                        gradLayer,
+                        objcSel("setLocations:"),
+                        nsArrayFromList([
+                            nsNumFloat(0.0),
+                            nsNumFloat(if (hasLeft) fade else 0.0),
+                            nsNumFloat(if (hasRight) (1.0 - fade) else 1.0),
+                            nsNumFloat(1.0),
+                        ])
+                    );
+                    let curMask = msgSend0(clipLayer, objcSel("mask"));
+                    if (ptrToI64(curMask) != ptrToI64(gradLayer)) {
+                        msgSendVoid1Ptr(clipLayer, objcSel("setMask:"), gradLayer)
+                    } else ()
+                } else ()
+            } else {
+                let curMask = msgSend0(clipLayer, objcSel("mask"));
+                if (!ptrIsNull(curMask)) {
+                    msgSendVoid1Ptr(clipLayer, objcSel("setMask:"), ptrNull())
+                } else ()
+            };
+            caTransactionCommit()
+        } else ()
+    } else ()
+
+pub def uiMeasureTextWidth(text: String, uiFont: Ptr): Float =
+    if (strLen(text) == 0 || ptrIsNull(uiFont)) 0.0
+    else {
+        let fontKey = dlSymObjVal("NSFontAttributeName");
+        if (ptrIsNull(fontKey)) 0.0
+        else {
+            let attrs = nsDictFromPairs([(fontKey, uiFont)]);
+            let sz = msgSendSize1Ptr(nsStr(text), objcSel("sizeWithAttributes:"), attrs);
+            sz.width
+        }
+    }
+
+pub def uiSetDualAttributedLabel(
+    uiLabel: Ptr,
+    primary: String,
+    primaryFont: Ptr,
+    primaryColor: Ptr,
+    secondary: String,
+    secondaryFont: Ptr,
+    secondaryColor: Ptr
+): Float =
+    if (ptrIsNull(uiLabel) || ptrIsNull(primaryFont) || ptrIsNull(primaryColor)) 0.0
+    else {
+        let mutAttrCls = objcClass("NSMutableAttributedString");
+        let attrCls = objcClass("NSAttributedString");
+        let fontKey = dlSymObjVal("NSFontAttributeName");
+        let fgKey = dlSymObjVal("NSForegroundColorAttributeName");
+        if (ptrIsNull(mutAttrCls) || ptrIsNull(attrCls) || ptrIsNull(fontKey) || ptrIsNull(fgKey)) 0.0
+        else {
+            let pDict = nsDictFromPairs([(fontKey, primaryFont), (fgKey, primaryColor)]);
+            let mut = msgSend2Ptr(
+                msgSend0(mutAttrCls, objcSel("alloc")),
+                objcSel("initWithString:attributes:"),
+                nsStr(primary),
+                pDict
+            );
+            if (strLen(secondary) > 0 && !ptrIsNull(secondaryFont) && !ptrIsNull(secondaryColor)) {
+                let sDict = nsDictFromPairs([(fontKey, secondaryFont), (fgKey, secondaryColor)]);
+                let sub = msgSend2Ptr(
+                    msgSend0(attrCls, objcSel("alloc")),
+                    objcSel("initWithString:attributes:"),
+                    nsStr(secondary),
+                    sDict
+                );
+                msgSendVoid1Ptr(mut, objcSel("appendAttributedString:"), sub);
+                objcReleaseRaw(sub)
+            } else ();
+            msgSendVoid1Ptr(uiLabel, objcSel("setAttributedText:"), mut);
+            let sz = msgSendSize0(mut, objcSel("size"));
+            objcReleaseRaw(mut);
+            ceilWidth(sz.width)
+        }
+    }
+
+pub def uiSetRadicalAttributedLabel(
+    uiLabel: Ptr,
+    radicals: String,
+    fontSize: Float,
+    textColor: Ptr,
+    lineHeightMultiple: Float,
+    lineSpacing: Float
+): Void =
+    if (!ptrIsNull(uiLabel) && !ptrIsNull(textColor)) {
+        let paraCls = objcClass("NSMutableParagraphStyle");
+        let attrCls = objcClass("NSAttributedString");
+        let fontKey = dlSymObjVal("NSFontAttributeName");
+        let fgKey = dlSymObjVal("NSForegroundColorAttributeName");
+        let paraKey = dlSymObjVal("NSParagraphStyleAttributeName");
+        if (!ptrIsNull(paraCls) && !ptrIsNull(attrCls)
+            && !ptrIsNull(fontKey) && !ptrIsNull(fgKey) && !ptrIsNull(paraKey)) {
+            let para = objcAllocInit("NSMutableParagraphStyle");
+            if (!ptrIsNull(para)) {
+                // NSTextAlignmentCenter == 1
+                msgSendVoid1I64(para, objcSel("setAlignment:"), intToI64(1));
+                msgSendVoid1Float(para, objcSel("setLineHeightMultiple:"), lineHeightMultiple);
+                msgSendVoid1Float(para, objcSel("setLineSpacing:"), lineSpacing);
+                let font = uiSystemFont(fontSize, 0);
+                let dict = nsDictFromPairs([(fontKey, font), (fgKey, textColor), (paraKey, para)]);
+                let attr = msgSend2Ptr(
+                    msgSend0(attrCls, objcSel("alloc")),
+                    objcSel("initWithString:attributes:"),
+                    nsStr(radicals),
+                    dict
+                );
+                msgSendVoid1Ptr(uiLabel, objcSel("setAttributedText:"), attr);
+                objcReleaseRaw(attr);
+                objcReleaseRaw(para)
+            } else ()
+        } else ()
+    } else ()
 
 pub def uiColorRgba(r: Float, g: Float, b: Float, a: Float): Ptr = {
     let cls = objcClass("UIColor");

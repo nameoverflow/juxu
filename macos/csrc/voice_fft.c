@@ -499,13 +499,6 @@ void *juxu_voice_ui_start_display_link(void *view_ptr, void *step_fn_ptr)
     return (void *)handle;
 }
 
-void juxu_voice_ui_stop_display_link(void *handle_ptr)
-{
-    if (handle_ptr != NULL) {
-        ((void (*)(id, SEL))objc_msgSend)((id)handle_ptr, sel_registerName("invalidate"));
-    }
-}
-
 void *juxu_voice_ui_weak_box_new(void *obj_ptr)
 {
     id *slot = (id *)calloc(1, sizeof(id));
@@ -542,7 +535,6 @@ void juxu_voice_ui_clip_save_rounded(double x, double y, double w, double h, dou
 void juxu_voice_ui_clip_restore(void) {}
 void juxu_voice_ui_draw_spoke(double cx, double cy, double ang, double r, double g, double b, double a) { (void)cx; (void)cy; (void)ang; (void)r; (void)g; (void)b; (void)a; }
 void *juxu_voice_ui_start_display_link(void *v, void *f) { (void)v; (void)f; return NULL; }
-void juxu_voice_ui_stop_display_link(void *h) { (void)h; }
 void *juxu_voice_ui_weak_box_new(void *o) { (void)o; return NULL; }
 bool juxu_voice_ui_weak_box_is_alive(void *s) { (void)s; return false; }
 void juxu_voice_ui_weak_box_free(void *s) { (void)s; }

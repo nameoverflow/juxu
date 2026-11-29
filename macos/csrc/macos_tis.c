@@ -82,15 +82,6 @@ bool juxu_has_intervening_hid_input(double down_timestamp, double now_uptime)
     return false;
 }
 
-void juxu_ns_beep(void)
-{
-    Class soundCls = objc_getClass("NSSound");
-    if (soundCls != Nil) {
-        typedef void (*beep_fn)(id, SEL);
-        ((beep_fn)objc_msgSend)((id)soundCls, sel_registerName("beep"));
-    }
-}
-
 void *juxu_msgSendSuper_init3ptr(
     void *receiver,
     const char *super_cls_name,
@@ -123,45 +114,6 @@ void juxu_msgSendSuper_void1size(
     CGSize sz = { w, h };
     typedef void (*fn_t)(struct objc_super *, SEL, CGSize);
     ((fn_t)objc_msgSendSuper)(&sup, (SEL)sel, sz);
-}
-
-void juxu_layer_set_continuous_corner(void *layer_ptr, double radius, bool masks_to_bounds)
-{
-    if (layer_ptr == NULL) return;
-    id layer = (id)layer_ptr;
-    typedef void (*set_f_fn)(id, SEL, double);
-    typedef void (*set_b_fn)(id, SEL, bool);
-    typedef void (*set_id_fn)(id, SEL, id);
-    typedef id (*str_fn)(id, SEL, const char *);
-
-    ((set_f_fn)objc_msgSend)(layer, sel_registerName("setCornerRadius:"), radius);
-    Class nsStrCls = objc_getClass("NSString");
-    if (nsStrCls != Nil) {
-        id cont = ((str_fn)objc_msgSend)((id)nsStrCls, sel_registerName("stringWithUTF8String:"), "continuous");
-        if (cont != nil && ((bool (*)(id, SEL, SEL))objc_msgSend)(layer, sel_registerName("respondsToSelector:"), sel_registerName("setCornerCurve:"))) {
-            ((set_id_fn)objc_msgSend)(layer, sel_registerName("setCornerCurve:"), cont);
-        }
-    }
-    ((set_b_fn)objc_msgSend)(layer, sel_registerName("setMasksToBounds:"), masks_to_bounds);
-}
-
-void juxu_layer_set_border_rgba(void *layer_ptr, double width, double r, double g, double b, double a)
-{
-    if (layer_ptr == NULL) return;
-    id layer = (id)layer_ptr;
-    typedef void (*set_f_fn)(id, SEL, double);
-    typedef void (*set_cg_fn)(id, SEL, CGColorRef);
-
-    ((set_f_fn)objc_msgSend)(layer, sel_registerName("setBorderWidth:"), width);
-    if (width > 0.0) {
-        CGColorRef col = CGColorCreateSRGB(r, g, b, a);
-        if (col != NULL) {
-            ((set_cg_fn)objc_msgSend)(layer, sel_registerName("setBorderColor:"), col);
-            CGColorRelease(col);
-        }
-    } else {
-        ((set_cg_fn)objc_msgSend)(layer, sel_registerName("setBorderColor:"), NULL);
-    }
 }
 
 /* ---- Carbon TIS Registration & Enablement (`main.swift` 1:1) ---- */

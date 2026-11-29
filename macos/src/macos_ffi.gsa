@@ -27,7 +27,6 @@ pub extern noalloc "juxu_is_secure_event_input_enabled" def isSecureEventInputEn
 pub extern noalloc "juxu_cg_preflight_post_event_access" def cgPreflightPostEventAccess(): Bool
 pub extern "juxu_post_virtual_key" def postVirtualKey(keyCode: Int): Void
 pub extern noalloc "juxu_has_intervening_hid_input" def hasInterveningHidInput(downTs: Float, nowUptime: Float): Bool
-pub extern "juxu_ns_beep" def nsBeep(): Void
 
 pub extern "juxu_msgSendSuper_init3ptr" def objcSendSuperInit3Ptr(
     receiver: Ptr, superClassName: String, sel: Ptr, a0: Ptr, a1: Ptr, a2: Ptr
@@ -40,13 +39,31 @@ extern "juxu_msgSendSuper_void1size" def c_msgSendSuper_void1size(
 pub def objcSendSuperVoid1Size(receiver: Ptr, superClassName: String, sel: Ptr, sz: CGSize): Void =
     c_msgSendSuper_void1size(receiver, superClassName, sel, sz.width, sz.height)
 
-pub extern "juxu_layer_set_continuous_corner" def layerSetContinuousCorner(
-    layer: Ptr, radius: Float, masksToBounds: Bool
-): Void
+pub def nsBeep(): Void = {
+    let soundCls = objcClass("NSSound");
+    if (!ptrIsNull(soundCls)) msgSendVoid0(soundCls, objcSel("beep")) else ()
+}
 
-pub extern "juxu_layer_set_border_rgba" def layerSetBorderRgba(
+pub def layerSetContinuousCorner(layer: Ptr, radius: Float, masksToBounds: Bool): Void =
+    if (!ptrIsNull(layer)) {
+        msgSendVoid1Float(layer, objcSel("setCornerRadius:"), radius);
+        if (msgSendBool1Ptr(layer, objcSel("respondsToSelector:"), objcSel("setCornerCurve:"))) {
+            msgSendVoid1Ptr(layer, objcSel("setCornerCurve:"), nsStr("continuous"))
+        } else ();
+        msgSendVoid1Bool(layer, objcSel("setMasksToBounds:"), masksToBounds)
+    } else ()
+
+pub def layerSetBorderRgba(
     layer: Ptr, width: Float, r: Float, g: Float, b: Float, a: Float
-): Void
+): Void =
+    if (!ptrIsNull(layer)) {
+        msgSendVoid1Float(layer, objcSel("setBorderWidth:"), width);
+        let cgCol = if (width > 0.0) {
+            let nsCol = msgSend4Float(objcClass("NSColor"), objcSel("colorWithSRGBRed:green:blue:alpha:"), r, g, b, a);
+            if (ptrIsNull(nsCol)) ptrNull() else msgSend0(nsCol, objcSel("CGColor"))
+        } else ptrNull();
+        msgSendVoid1Ptr(layer, objcSel("setBorderColor:"), cgCol)
+    } else ()
 
 pub extern "juxu_tis_register_system_cache" def tisRegisterSystemCache(bundleUrl: Ptr): Void
 pub extern "juxu_tis_register_and_enable" def tisRegisterAndEnable(

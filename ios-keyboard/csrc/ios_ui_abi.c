@@ -4,12 +4,9 @@
  * and compiles to safe no-op stubs on `macos` (`geisha test`).
  */
 
-#include <math.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-#include <stdlib.h>
-#include <string.h>
 
 #if defined(__APPLE__)
 #include <TargetConditionals.h>
@@ -23,13 +20,8 @@
 #include <objc/objc.h>
 #include <objc/runtime.h>
 
-/* ---- Apple SDK Extern Constants (UIKit / Foundation / CoreHaptics) ---- */
+/* ---- Apple SDK Extern Constants (Foundation / CoreHaptics) ---- */
 
-extern double const UIFontWeightRegular;
-
-extern id const NSFontAttributeName;
-extern id const NSForegroundColorAttributeName;
-extern id const NSParagraphStyleAttributeName;
 extern id const NSRunLoopCommonModes;
 
 extern id const CHHapticEventTypeHapticTransient;
@@ -43,217 +35,11 @@ typedef struct juxu_ios_simple_desc {
     unsigned long size;
 } juxu_ios_simple_desc_t;
 
-/* ---- Edge Fade Mask Helpers ---- */
-
-static void catransaction_begin_no_actions(void)
-{
-    Class cls = objc_getClass("CATransaction");
-    if (cls == Nil) return;
-    ((void (*)(id, SEL))objc_msgSend)((id)cls, sel_registerName("begin"));
-    ((void (*)(id, SEL, bool))objc_msgSend)((id)cls, sel_registerName("setDisableActions:"), true);
-}
-
-static void catransaction_commit(void)
-{
-    Class cls = objc_getClass("CATransaction");
-    if (cls == Nil) return;
-    ((void (*)(id, SEL))objc_msgSend)((id)cls, sel_registerName("commit"));
-}
-
-static id make_nsstring_utf8(const char *s)
-{
-    Class cls = objc_getClass("NSString");
-    if (cls == Nil) return nil;
-    return ((id (*)(id, SEL, const char *))objc_msgSend)((id)cls, sel_registerName("stringWithUTF8String:"), s ? s : "");
-}
-
 static id make_array_objects(const id *objs, uint64_t count)
 {
     Class cls = objc_getClass("NSArray");
     if (cls == Nil) return nil;
     return ((id (*)(id, SEL, const id *, uint64_t))objc_msgSend)((id)cls, sel_registerName("arrayWithObjects:count:"), objs, count);
-}
-
-static id make_dict_objects_keys(const id *objs, const id *keys, uint64_t count)
-{
-    Class cls = objc_getClass("NSDictionary");
-    if (cls == Nil) return nil;
-    return ((id (*)(id, SEL, const id *, const id *, uint64_t))objc_msgSend)(
-        (id)cls, sel_registerName("dictionaryWithObjects:forKeys:count:"), objs, keys, count
-    );
-}
-
-void juxu_ios_init_edge_fade_layer(void *grad_layer_ptr)
-{
-    id grad = (id)grad_layer_ptr;
-    if (grad == nil) return;
-    Class colCls = objc_getClass("UIColor");
-    Class numCls = objc_getClass("NSNumber");
-    id blackCol = ((id (*)(id, SEL))objc_msgSend)((id)colCls, sel_registerName("blackColor"));
-    id clearCol = ((id (*)(id, SEL))objc_msgSend)((id)colCls, sel_registerName("clearColor"));
-    id solidCg = ((id (*)(id, SEL))objc_msgSend)(blackCol, sel_registerName("CGColor"));
-    id clearCg = ((id (*)(id, SEL))objc_msgSend)(clearCol, sel_registerName("CGColor"));
-    id cols[3] = { solidCg, solidCg, clearCg };
-    id locs[3] = {
-        ((id (*)(id, SEL, double))objc_msgSend)((id)numCls, sel_registerName("numberWithDouble:"), 0.0),
-        ((id (*)(id, SEL, double))objc_msgSend)((id)numCls, sel_registerName("numberWithDouble:"), 0.91),
-        ((id (*)(id, SEL, double))objc_msgSend)((id)numCls, sel_registerName("numberWithDouble:"), 1.0)
-    };
-    ((void (*)(id, SEL, id))objc_msgSend)(grad, sel_registerName("setColors:"), make_array_objects(cols, 3));
-    ((void (*)(id, SEL, id))objc_msgSend)(grad, sel_registerName("setLocations:"), make_array_objects(locs, 3));
-    ((void (*)(id, SEL, CGPoint))objc_msgSend)(grad, sel_registerName("setStartPoint:"), CGPointMake(0.0, 0.5));
-    ((void (*)(id, SEL, CGPoint))objc_msgSend)(grad, sel_registerName("setEndPoint:"), CGPointMake(1.0, 0.5));
-}
-
-void juxu_ios_apply_edge_fade_mask(
-    void *grad_layer_ptr,
-    void *clip_view_ptr,
-    bool has_left,
-    bool has_right,
-    double avail_w,
-    double avail_h
-)
-{
-    id grad = (id)grad_layer_ptr;
-    id clipView = (id)clip_view_ptr;
-    if (grad == nil || clipView == nil) return;
-    id clipLayer = ((id (*)(id, SEL))objc_msgSend)(clipView, sel_registerName("layer"));
-    if (clipLayer == nil) return;
-
-    catransaction_begin_no_actions();
-    if ((has_left || has_right) && avail_w > 0.0) {
-        double fade = 18.0 / avail_w;
-        if (fade > 0.25) fade = 0.25;
-        Class colCls = objc_getClass("UIColor");
-        Class numCls = objc_getClass("NSNumber");
-        id blackCol = ((id (*)(id, SEL))objc_msgSend)((id)colCls, sel_registerName("blackColor"));
-        id clearCol = ((id (*)(id, SEL))objc_msgSend)((id)colCls, sel_registerName("clearColor"));
-        id solidCg = ((id (*)(id, SEL))objc_msgSend)(blackCol, sel_registerName("CGColor"));
-        id clearCg = ((id (*)(id, SEL))objc_msgSend)(clearCol, sel_registerName("CGColor"));
-
-        ((void (*)(id, SEL, CGRect))objc_msgSend)(grad, sel_registerName("setFrame:"), CGRectMake(0.0, 0.0, avail_w, avail_h));
-        id cols[4] = {
-            has_left ? clearCg : solidCg,
-            solidCg,
-            solidCg,
-            has_right ? clearCg : solidCg
-        };
-        id locs[4] = {
-            ((id (*)(id, SEL, double))objc_msgSend)((id)numCls, sel_registerName("numberWithDouble:"), 0.0),
-            ((id (*)(id, SEL, double))objc_msgSend)((id)numCls, sel_registerName("numberWithDouble:"), has_left ? fade : 0.0),
-            ((id (*)(id, SEL, double))objc_msgSend)((id)numCls, sel_registerName("numberWithDouble:"), has_right ? (1.0 - fade) : 1.0),
-            ((id (*)(id, SEL, double))objc_msgSend)((id)numCls, sel_registerName("numberWithDouble:"), 1.0)
-        };
-        ((void (*)(id, SEL, id))objc_msgSend)(grad, sel_registerName("setColors:"), make_array_objects(cols, 4));
-        ((void (*)(id, SEL, id))objc_msgSend)(grad, sel_registerName("setLocations:"), make_array_objects(locs, 4));
-        id curMask = ((id (*)(id, SEL))objc_msgSend)(clipLayer, sel_registerName("mask"));
-        if (curMask != grad) {
-            ((void (*)(id, SEL, id))objc_msgSend)(clipLayer, sel_registerName("setMask:"), grad);
-        }
-    } else {
-        id curMask = ((id (*)(id, SEL))objc_msgSend)(clipLayer, sel_registerName("mask"));
-        if (curMask != nil) {
-            ((void (*)(id, SEL, id))objc_msgSend)(clipLayer, sel_registerName("setMask:"), nil);
-        }
-    }
-    catransaction_commit();
-}
-
-/* ---- Attributed Strings & Text Measurement ---- */
-
-double juxu_ios_measure_text_width(const char *text, void *ui_font)
-{
-    if (text == NULL || text[0] == '\0' || ui_font == NULL) return 0.0;
-    id ns = make_nsstring_utf8(text);
-    id objs[1] = { (id)ui_font };
-    id keys[1] = { NSFontAttributeName };
-    id attrs = make_dict_objects_keys(objs, keys, 1);
-    CGSize sz = ((CGSize (*)(id, SEL, id))objc_msgSend)(ns, sel_registerName("sizeWithAttributes:"), attrs);
-    return sz.width;
-}
-
-double juxu_ios_set_dual_attributed_label(
-    void *ui_label,
-    const char *primary,
-    void *primary_font,
-    void *primary_color,
-    const char *secondary,
-    void *secondary_font,
-    void *secondary_color
-)
-{
-    if (ui_label == NULL || primary_font == NULL || primary_color == NULL) return 0.0;
-    Class mutAttrCls = objc_getClass("NSMutableAttributedString");
-    Class attrCls = objc_getClass("NSAttributedString");
-    if (mutAttrCls == Nil || attrCls == Nil) return 0.0;
-
-    id pObjs[2] = { (id)primary_font, (id)primary_color };
-    id pKeys[2] = { NSFontAttributeName, NSForegroundColorAttributeName };
-    id pDict = make_dict_objects_keys(pObjs, pKeys, 2);
-
-    id allocMut = ((id (*)(id, SEL))objc_msgSend)((id)mutAttrCls, sel_registerName("alloc"));
-    id mut = ((id (*)(id, SEL, id, id))objc_msgSend)(
-        allocMut, sel_registerName("initWithString:attributes:"), make_nsstring_utf8(primary), pDict
-    );
-
-    if (secondary != NULL && secondary[0] != '\0' && secondary_font != NULL && secondary_color != NULL) {
-        id sObjs[2] = { (id)secondary_font, (id)secondary_color };
-        id sKeys[2] = { NSFontAttributeName, NSForegroundColorAttributeName };
-        id sDict = make_dict_objects_keys(sObjs, sKeys, 2);
-        id allocSub = ((id (*)(id, SEL))objc_msgSend)((id)attrCls, sel_registerName("alloc"));
-        id sub = ((id (*)(id, SEL, id, id))objc_msgSend)(
-            allocSub, sel_registerName("initWithString:attributes:"), make_nsstring_utf8(secondary), sDict
-        );
-        ((void (*)(id, SEL, id))objc_msgSend)(mut, sel_registerName("appendAttributedString:"), sub);
-        ((void (*)(id, SEL))objc_msgSend)(sub, sel_registerName("release"));
-    }
-
-    ((void (*)(id, SEL, id))objc_msgSend)((id)ui_label, sel_registerName("setAttributedText:"), mut);
-    CGSize sz = ((CGSize (*)(id, SEL))objc_msgSend)(mut, sel_registerName("size"));
-    ((void (*)(id, SEL))objc_msgSend)(mut, sel_registerName("release"));
-    return ceil(sz.width);
-}
-
-void juxu_ios_set_radical_attributed_label(
-    void *ui_label,
-    const char *radicals,
-    double font_size,
-    void *text_color,
-    double line_height_multiple,
-    double line_spacing
-)
-{
-    if (ui_label == NULL || text_color == NULL) return;
-    Class fontCls = objc_getClass("UIFont");
-    Class paraCls = objc_getClass("NSMutableParagraphStyle");
-    Class attrCls = objc_getClass("NSAttributedString");
-    if (fontCls == Nil || paraCls == Nil || attrCls == Nil) return;
-
-    id para = ((id (*)(id, SEL))objc_msgSend)(
-        ((id (*)(id, SEL))objc_msgSend)((id)paraCls, sel_registerName("alloc")),
-        sel_registerName("init")
-    );
-    /* NSTextAlignmentCenter == 1 */
-    ((void (*)(id, SEL, int64_t))objc_msgSend)(para, sel_registerName("setAlignment:"), 1LL);
-    ((void (*)(id, SEL, double))objc_msgSend)(para, sel_registerName("setLineHeightMultiple:"), line_height_multiple);
-    ((void (*)(id, SEL, double))objc_msgSend)(para, sel_registerName("setLineSpacing:"), line_spacing);
-
-    id font = ((id (*)(id, SEL, double, double))objc_msgSend)(
-        (id)fontCls, sel_registerName("systemFontOfSize:weight:"), font_size, UIFontWeightRegular
-    );
-    id objs[3] = { font, (id)text_color, para };
-    id keys[3] = { NSFontAttributeName, NSForegroundColorAttributeName, NSParagraphStyleAttributeName };
-    id dict = make_dict_objects_keys(objs, keys, 3);
-
-    id attr = ((id (*)(id, SEL, id, id))objc_msgSend)(
-        ((id (*)(id, SEL))objc_msgSend)((id)attrCls, sel_registerName("alloc")),
-        sel_registerName("initWithString:attributes:"),
-        make_nsstring_utf8(radicals),
-        dict
-    );
-    ((void (*)(id, SEL, id))objc_msgSend)((id)ui_label, sel_registerName("setAttributedText:"), attr);
-    ((void (*)(id, SEL))objc_msgSend)(attr, sel_registerName("release"));
-    ((void (*)(id, SEL))objc_msgSend)(para, sel_registerName("release"));
 }
 
 /* ---- Touch Sorting & `objc_msgSendSuper` ---- */
@@ -544,21 +330,6 @@ bool juxu_ios_haptics_play_soft_tick(void)
 
 /* ---- Non-iOS (`macos` unit-test host) Safe No-Op Stubs ---- */
 
-void juxu_ios_init_edge_fade_layer(void *g) { (void)g; }
-void juxu_ios_apply_edge_fade_mask(void *g, void *c, bool l, bool r, double w, double h) {
-    (void)g; (void)c; (void)l; (void)r; (void)w; (void)h;
-}
-double juxu_ios_measure_text_width(const char *t, void *f) { (void)t; (void)f; return 0.0; }
-double juxu_ios_set_dual_attributed_label(
-    void *l, const char *p, void *pf, void *pc, const char *s, void *sf, void *sc
-) {
-    (void)l; (void)p; (void)pf; (void)pc; (void)s; (void)sf; (void)sc; return 0.0;
-}
-void juxu_ios_set_radical_attributed_label(
-    void *l, const char *r, double f, void *c, double m, double sp
-) {
-    (void)l; (void)r; (void)f; (void)c; (void)m; (void)sp;
-}
 void *juxu_ios_extract_sorted_touches(void *s) { (void)s; return NULL; }
 void *juxu_ios_msgSendSuper_hitTest(void *r, const char *c, void *s, double x, double y, void *e) {
     (void)r; (void)c; (void)s; (void)x; (void)y; (void)e; return NULL;
