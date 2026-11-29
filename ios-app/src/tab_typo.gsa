@@ -11,10 +11,11 @@ use objc.{
     msgSend0, msgSend1Ptr, msgSend2Ptr, msgSendBool0, msgSendI64_0,
     msgSendVoid1Ptr, msgSendVoid1I64, msgSendVoid1Bool,
 }
-use juxu_core.{JuxuConfig}
-use juxu_core.config.{MkJuxuConfig, MkTypoConfig}
 use juxu_shared.{
-    cgSize, cgRect,
+    cgSize, cgRect, clampFloat,
+    ConfigPatch, PatchTypo, SetEvalLogging,
+    SetTypoEnabled, SetTypoTouchHitboxAdapt, SetTypoPromoteThreshold,
+    SetTypoSuggestThreshold, SetTypoSuppressAutoCommit, SetTypoMissedSpace,
     msgSendRect0,
     msgSendVoid1Rect, msgSendVoid1Size,
     msgSendVoid1F32, msgSendF32_0,
@@ -22,7 +23,7 @@ use juxu_shared.{
     objcSendSuperVoid0, objcSendSuperVoid1Bool,
     nsStr, objcAllocInitFrame,
     EvalLogMetricItem, evalLogMetrics,
-    bridgeShared, bridgeApplyAndSaveConfig,
+    bridgeShared, bridgePatchConfig,
     bridgeReloadTouchCalibration, bridgeResetTouchCalibration,
     bridgeReloadEvalLogSummary, bridgeExportEvalLogFilePath, bridgeClearEvalLog,
 }
@@ -74,113 +75,22 @@ data TypoTabUi {
 
 def gTypoUi: Cell (Option TypoTabUi) = cellNew(None)
 
-def clampFloat(lo: Float, hi: Float, v: Float): Float =
-    if (v < lo) lo else if (v > hi) hi else v
-
 def snapStep(raw: Float, lo: Float, hi: Float, stepSz: Float): Float = {
-    let clamped = clampFloat(lo, hi, raw);
+    let clamped = clampFloat(raw, lo, hi);
     let steps = floatToInt((clamped - lo) / stepSz + 0.5);
-    clampFloat(lo, hi, lo + intToFloat(steps) * stepSz)
+    clampFloat(lo + intToFloat(steps) * stepSz, lo, hi)
 }
 
 def pctLabelText(v: Float): String =
     intToStr(floatToInt(v * 100.0 + 0.5)) + "%"
 
-def updateTypoConfigToggle(c: JuxuConfig, tag: Int, v: Bool): JuxuConfig = {
-    let t = c.typo;
-    let nextTypo = MkTypoConfig {
-        enabled: if (tag == 1) v else t.enabled,
-        touchHitboxAdapt: if (tag == 4) v else t.touchHitboxAdapt,
-        promoteThreshold: t.promoteThreshold,
-        suggestThreshold: t.suggestThreshold,
-        suppressAutoCommitOnCorrection: if (tag == 2) v else t.suppressAutoCommitOnCorrection,
-        missedSpaceCorrection: if (tag == 3) v else t.missedSpaceCorrection,
-    };
-    MkJuxuConfig {
-        schema: c.schema,
-        fourthCodeAutoCommit: c.fourthCodeAutoCommit,
-        fifthCodePushCommit: c.fifthCodePushCommit,
-        fourthEmptyBehavior: c.fourthEmptyBehavior,
-        shortestCodeFirst: c.shortestCodeFirst,
-        strictShortcode: c.strictShortcode,
-        spaceless: c.spaceless,
-        showShortcodeHint: c.showShortcodeHint,
-        dynamicWordFreq: c.dynamicWordFreq,
-        dynamicCharFreq: c.dynamicCharFreq,
-        autoPhrase: c.autoPhrase,
-        autoPhraseThreshold: c.autoPhraseThreshold,
-        zOmnipotent: c.zOmnipotent,
-        semicolonQuoteSelect: c.semicolonQuoteSelect,
-        smartPunctuation: c.smartPunctuation,
-        autoSpaceZhEn: c.autoSpaceZhEn,
-        autoSpaceDigits: c.autoSpaceDigits,
-        clipboardSuggestion: c.clipboardSuggestion,
-        cangjieKeycapRadicals: c.cangjieKeycapRadicals,
-        wubiKeycapRadicals: c.wubiKeycapRadicals,
-        keySwipeUpInput: c.keySwipeUpInput,
-        spaceCommaKey: c.spaceCommaKey,
-        keyLongPressAlternates: c.keyLongPressAlternates,
-        backspaceSwipeClear: c.backspaceSwipeClear,
-        keyboardHoldCursor: c.keyboardHoldCursor,
-        enableRareCharset: c.enableRareCharset,
-        pinyinInitialAbbr: c.pinyinInitialAbbr,
-        pinyinT9Layout: c.pinyinT9Layout,
-        shiftToggleMode: c.shiftToggleMode,
-        pageSize: c.pageSize,
-        orientation: c.orientation,
-        evalLogging: if (tag == 5) v else c.evalLogging,
-        emojiCandidates: c.emojiCandidates,
-        typo: nextTypo,
-    }
-}
-
-def updateTypoThresholds(c: JuxuConfig, prom: Float, sugg: Float): JuxuConfig = {
-    let t = c.typo;
-    let nextTypo = MkTypoConfig {
-        enabled: t.enabled,
-        touchHitboxAdapt: t.touchHitboxAdapt,
-        promoteThreshold: prom,
-        suggestThreshold: sugg,
-        suppressAutoCommitOnCorrection: t.suppressAutoCommitOnCorrection,
-        missedSpaceCorrection: t.missedSpaceCorrection,
-    };
-    MkJuxuConfig {
-        schema: c.schema,
-        fourthCodeAutoCommit: c.fourthCodeAutoCommit,
-        fifthCodePushCommit: c.fifthCodePushCommit,
-        fourthEmptyBehavior: c.fourthEmptyBehavior,
-        shortestCodeFirst: c.shortestCodeFirst,
-        strictShortcode: c.strictShortcode,
-        spaceless: c.spaceless,
-        showShortcodeHint: c.showShortcodeHint,
-        dynamicWordFreq: c.dynamicWordFreq,
-        dynamicCharFreq: c.dynamicCharFreq,
-        autoPhrase: c.autoPhrase,
-        autoPhraseThreshold: c.autoPhraseThreshold,
-        zOmnipotent: c.zOmnipotent,
-        semicolonQuoteSelect: c.semicolonQuoteSelect,
-        smartPunctuation: c.smartPunctuation,
-        autoSpaceZhEn: c.autoSpaceZhEn,
-        autoSpaceDigits: c.autoSpaceDigits,
-        clipboardSuggestion: c.clipboardSuggestion,
-        cangjieKeycapRadicals: c.cangjieKeycapRadicals,
-        wubiKeycapRadicals: c.wubiKeycapRadicals,
-        keySwipeUpInput: c.keySwipeUpInput,
-        spaceCommaKey: c.spaceCommaKey,
-        keyLongPressAlternates: c.keyLongPressAlternates,
-        backspaceSwipeClear: c.backspaceSwipeClear,
-        keyboardHoldCursor: c.keyboardHoldCursor,
-        enableRareCharset: c.enableRareCharset,
-        pinyinInitialAbbr: c.pinyinInitialAbbr,
-        pinyinT9Layout: c.pinyinT9Layout,
-        shiftToggleMode: c.shiftToggleMode,
-        pageSize: c.pageSize,
-        orientation: c.orientation,
-        evalLogging: c.evalLogging,
-        emojiCandidates: c.emojiCandidates,
-        typo: nextTypo,
-    }
-}
+def patchForTypoTag(tag: Int, v: Bool): Option ConfigPatch =
+    if (tag == 1) Some(PatchTypo(SetTypoEnabled(v)))
+    else if (tag == 2) Some(PatchTypo(SetTypoSuppressAutoCommit(v)))
+    else if (tag == 3) Some(PatchTypo(SetTypoMissedSpace(v)))
+    else if (tag == 4) Some(PatchTypo(SetTypoTouchHitboxAdapt(v)))
+    else if (tag == 5) Some(SetEvalLogging(v))
+    else None
 
 def syncTypoControlsFromSession(ui: TypoTabUi): Void = {
     let s = bridgeShared();
@@ -368,9 +278,10 @@ def typoOnResetCalibration(_self: Ptr, _cmd: Ptr, _sender: Ptr): Void =
 def typoOnSwitchChanged(_self: Ptr, _cmd: Ptr, sender: Ptr): Void = {
     let tag = i64ToInt(msgSendI64_0(sender, objcSel("tag")));
     let isOn = msgSendBool0(sender, objcSel("isOn"));
-    let s = bridgeShared();
-    let nextCfg = updateTypoConfigToggle(cellGet(s.jsConfig), tag, isOn);
-    bridgeApplyAndSaveConfig(s, nextCfg, true)
+    match patchForTypoTag(tag, isOn) {
+        Some(patch) -> bridgePatchConfig(bridgeShared(), patch, true),
+        None -> (),
+    }
 }
 
 def typoOnPromoteSliderChanged(_self: Ptr, _cmd: Ptr, sender: Ptr): Void =
@@ -383,8 +294,7 @@ def typoOnPromoteSliderChanged(_self: Ptr, _cmd: Ptr, sender: Ptr): Void =
             let s = bridgeShared();
             let curCfg = cellGet(s.jsConfig);
             if (abs(curCfg.typo.promoteThreshold - snapped) > 0.001) {
-                let nextCfg = updateTypoThresholds(curCfg, snapped, curCfg.typo.suggestThreshold);
-                bridgeApplyAndSaveConfig(s, nextCfg, true)
+                bridgePatchConfig(s, PatchTypo(SetTypoPromoteThreshold(snapped)), true)
             } else ()
         },
         None -> (),
@@ -400,8 +310,7 @@ def typoOnSuggestSliderChanged(_self: Ptr, _cmd: Ptr, sender: Ptr): Void =
             let s = bridgeShared();
             let curCfg = cellGet(s.jsConfig);
             if (abs(curCfg.typo.suggestThreshold - snapped) > 0.001) {
-                let nextCfg = updateTypoThresholds(curCfg, curCfg.typo.promoteThreshold, snapped);
-                bridgeApplyAndSaveConfig(s, nextCfg, true)
+                bridgePatchConfig(s, PatchTypo(SetTypoSuggestThreshold(snapped)), true)
             } else ()
         },
         None -> (),

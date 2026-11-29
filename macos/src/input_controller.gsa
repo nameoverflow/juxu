@@ -25,9 +25,9 @@ use objc.{
 use juxu_core.{schemaId}
 use juxu_shared.{
     CandidateOrientation, Horizontal, Vertical,
-    MkJuxuConfig, MkTypoConfig,
+    SetSpaceless, SetOrientation, SetAutoSpaceZhEn, PatchTypo, SetTypoEnabled,
     JuxuSession, JuxuActionState, macOSPreedit,
-    bridgeShared, bridgeLoadConfigAndUser, bridgeApplyAndSaveConfig, bridgeSwitchSchema,
+    bridgeShared, bridgeLoadConfigAndUser, bridgePatchConfig, bridgeSwitchSchema,
     bridgeFlushPendingPersistence, bridgeFlushUserDataAsync,
     bridgeHandleKey, bridgeSelectCandidate, bridgeTurnPage, bridgeToggleAsciiMode,
     bridgeCommitPending, bridgeResetQuoteState, bridgeNotifyPostCommitBackspace, bridgeSetContext,
@@ -933,7 +933,7 @@ def imkHandleEvent(self: Ptr, _cmd: Ptr, event: Ptr, sender: Ptr): Bool =
                     } else ();
                     true
                 } else false
-            // NSEventTypeKeyDown == 10
+                // NSEventTypeKeyDown == 10
             } else if (evType == intToI64(10)) {
                 shiftTapHandleKeyDown(cs.csShiftTap);
                 let flags = msgSendI64_0(event, objcSel("modifierFlags")) & intToI64(0xFFFF0000);
@@ -944,11 +944,11 @@ def imkHandleEvent(self: Ptr, _cmd: Ptr, event: Ptr, sender: Ptr): Bool =
                 let kc = msgSendInt0(event, objcSel("keyCode"));
                 let isCmdBackspaceWhileComposing =
                     kc == 0x33
-                        && hasCmd
-                        && !hasOption
-                        && !hasCtrl
-                        && !hasShift
-                        && strLen(cellGet(s.jsState).asPreedit) > 0;
+                    && hasCmd
+                    && !hasOption
+                    && !hasCtrl
+                    && !hasShift
+                    && strLen(cellGet(s.jsState).asPreedit) > 0;
                 if ((hasCmd || hasOption) && !isCmdBackspaceWhileComposing) {
                     invalidateContextAndQuoteState(cs, s);
                     false
@@ -1025,179 +1025,26 @@ def imkSelectSchemaFromMenu(_self: Ptr, _cmd: Ptr, sender: Ptr): Void = {
 def imkToggleTypoCorrection(_self: Ptr, _cmd: Ptr, _sender: Ptr): Void = {
     let s = activeSession();
     let cur = cellGet(s.jsConfig);
-    let t = cur.typo;
-    let newTypo = MkTypoConfig {
-        enabled: !t.enabled,
-        touchHitboxAdapt: t.touchHitboxAdapt,
-        promoteThreshold: t.promoteThreshold,
-        suggestThreshold: t.suggestThreshold,
-        suppressAutoCommitOnCorrection: t.suppressAutoCommitOnCorrection,
-        missedSpaceCorrection: t.missedSpaceCorrection,
-    };
-    let updated = MkJuxuConfig {
-        schema: cur.schema,
-        fourthCodeAutoCommit: cur.fourthCodeAutoCommit,
-        fifthCodePushCommit: cur.fifthCodePushCommit,
-        fourthEmptyBehavior: cur.fourthEmptyBehavior,
-        shortestCodeFirst: cur.shortestCodeFirst,
-        strictShortcode: cur.strictShortcode,
-        spaceless: cur.spaceless,
-        showShortcodeHint: cur.showShortcodeHint,
-        dynamicWordFreq: cur.dynamicWordFreq,
-        dynamicCharFreq: cur.dynamicCharFreq,
-        autoPhrase: cur.autoPhrase,
-        autoPhraseThreshold: cur.autoPhraseThreshold,
-        zOmnipotent: cur.zOmnipotent,
-        semicolonQuoteSelect: cur.semicolonQuoteSelect,
-        smartPunctuation: cur.smartPunctuation,
-        autoSpaceZhEn: cur.autoSpaceZhEn,
-        autoSpaceDigits: cur.autoSpaceDigits,
-        clipboardSuggestion: cur.clipboardSuggestion,
-        cangjieKeycapRadicals: cur.cangjieKeycapRadicals,
-        wubiKeycapRadicals: cur.wubiKeycapRadicals,
-        keySwipeUpInput: cur.keySwipeUpInput,
-        spaceCommaKey: cur.spaceCommaKey,
-        keyLongPressAlternates: cur.keyLongPressAlternates,
-        backspaceSwipeClear: cur.backspaceSwipeClear,
-        keyboardHoldCursor: cur.keyboardHoldCursor,
-        enableRareCharset: cur.enableRareCharset,
-        pinyinInitialAbbr: cur.pinyinInitialAbbr,
-        pinyinT9Layout: cur.pinyinT9Layout,
-        shiftToggleMode: cur.shiftToggleMode,
-        pageSize: cur.pageSize,
-        orientation: cur.orientation,
-        evalLogging: cur.evalLogging,
-        emojiCandidates: cur.emojiCandidates,
-        typo: newTypo,
-    };
-    bridgeApplyAndSaveConfig(s, updated, true)
+    bridgePatchConfig(s, PatchTypo(SetTypoEnabled(!cur.typo.enabled)), true)
 }
 
 def imkToggleSpaceless(_self: Ptr, _cmd: Ptr, _sender: Ptr): Void = {
     let s = activeSession();
     let cur = cellGet(s.jsConfig);
-    let updated = MkJuxuConfig {
-        schema: cur.schema,
-        fourthCodeAutoCommit: cur.fourthCodeAutoCommit,
-        fifthCodePushCommit: cur.fifthCodePushCommit,
-        fourthEmptyBehavior: cur.fourthEmptyBehavior,
-        shortestCodeFirst: cur.shortestCodeFirst,
-        strictShortcode: cur.strictShortcode,
-        spaceless: !cur.spaceless,
-        showShortcodeHint: cur.showShortcodeHint,
-        dynamicWordFreq: cur.dynamicWordFreq,
-        dynamicCharFreq: cur.dynamicCharFreq,
-        autoPhrase: cur.autoPhrase,
-        autoPhraseThreshold: cur.autoPhraseThreshold,
-        zOmnipotent: cur.zOmnipotent,
-        semicolonQuoteSelect: cur.semicolonQuoteSelect,
-        smartPunctuation: cur.smartPunctuation,
-        autoSpaceZhEn: cur.autoSpaceZhEn,
-        autoSpaceDigits: cur.autoSpaceDigits,
-        clipboardSuggestion: cur.clipboardSuggestion,
-        cangjieKeycapRadicals: cur.cangjieKeycapRadicals,
-        wubiKeycapRadicals: cur.wubiKeycapRadicals,
-        keySwipeUpInput: cur.keySwipeUpInput,
-        spaceCommaKey: cur.spaceCommaKey,
-        keyLongPressAlternates: cur.keyLongPressAlternates,
-        backspaceSwipeClear: cur.backspaceSwipeClear,
-        keyboardHoldCursor: cur.keyboardHoldCursor,
-        enableRareCharset: cur.enableRareCharset,
-        pinyinInitialAbbr: cur.pinyinInitialAbbr,
-        pinyinT9Layout: cur.pinyinT9Layout,
-        shiftToggleMode: cur.shiftToggleMode,
-        pageSize: cur.pageSize,
-        orientation: cur.orientation,
-        evalLogging: cur.evalLogging,
-        emojiCandidates: cur.emojiCandidates,
-        typo: cur.typo,
-    };
-    bridgeApplyAndSaveConfig(s, updated, true)
+    bridgePatchConfig(s, SetSpaceless(!cur.spaceless), true)
 }
 
 def imkToggleOrientation(_self: Ptr, _cmd: Ptr, _sender: Ptr): Void = {
     let s = activeSession();
     let cur = cellGet(s.jsConfig);
     let nextOrient = if (cur.orientation == Vertical) Horizontal else Vertical;
-    let updated = MkJuxuConfig {
-        schema: cur.schema,
-        fourthCodeAutoCommit: cur.fourthCodeAutoCommit,
-        fifthCodePushCommit: cur.fifthCodePushCommit,
-        fourthEmptyBehavior: cur.fourthEmptyBehavior,
-        shortestCodeFirst: cur.shortestCodeFirst,
-        strictShortcode: cur.strictShortcode,
-        spaceless: cur.spaceless,
-        showShortcodeHint: cur.showShortcodeHint,
-        dynamicWordFreq: cur.dynamicWordFreq,
-        dynamicCharFreq: cur.dynamicCharFreq,
-        autoPhrase: cur.autoPhrase,
-        autoPhraseThreshold: cur.autoPhraseThreshold,
-        zOmnipotent: cur.zOmnipotent,
-        semicolonQuoteSelect: cur.semicolonQuoteSelect,
-        smartPunctuation: cur.smartPunctuation,
-        autoSpaceZhEn: cur.autoSpaceZhEn,
-        autoSpaceDigits: cur.autoSpaceDigits,
-        clipboardSuggestion: cur.clipboardSuggestion,
-        cangjieKeycapRadicals: cur.cangjieKeycapRadicals,
-        wubiKeycapRadicals: cur.wubiKeycapRadicals,
-        keySwipeUpInput: cur.keySwipeUpInput,
-        spaceCommaKey: cur.spaceCommaKey,
-        keyLongPressAlternates: cur.keyLongPressAlternates,
-        backspaceSwipeClear: cur.backspaceSwipeClear,
-        keyboardHoldCursor: cur.keyboardHoldCursor,
-        enableRareCharset: cur.enableRareCharset,
-        pinyinInitialAbbr: cur.pinyinInitialAbbr,
-        pinyinT9Layout: cur.pinyinT9Layout,
-        shiftToggleMode: cur.shiftToggleMode,
-        pageSize: cur.pageSize,
-        orientation: nextOrient,
-        evalLogging: cur.evalLogging,
-        emojiCandidates: cur.emojiCandidates,
-        typo: cur.typo,
-    };
-    bridgeApplyAndSaveConfig(s, updated, true)
+    bridgePatchConfig(s, SetOrientation(nextOrient), true)
 }
 
 def imkToggleAutoSpace(_self: Ptr, _cmd: Ptr, _sender: Ptr): Void = {
     let s = activeSession();
     let cur = cellGet(s.jsConfig);
-    let updated = MkJuxuConfig {
-        schema: cur.schema,
-        fourthCodeAutoCommit: cur.fourthCodeAutoCommit,
-        fifthCodePushCommit: cur.fifthCodePushCommit,
-        fourthEmptyBehavior: cur.fourthEmptyBehavior,
-        shortestCodeFirst: cur.shortestCodeFirst,
-        strictShortcode: cur.strictShortcode,
-        spaceless: cur.spaceless,
-        showShortcodeHint: cur.showShortcodeHint,
-        dynamicWordFreq: cur.dynamicWordFreq,
-        dynamicCharFreq: cur.dynamicCharFreq,
-        autoPhrase: cur.autoPhrase,
-        autoPhraseThreshold: cur.autoPhraseThreshold,
-        zOmnipotent: cur.zOmnipotent,
-        semicolonQuoteSelect: cur.semicolonQuoteSelect,
-        smartPunctuation: cur.smartPunctuation,
-        autoSpaceZhEn: !cur.autoSpaceZhEn,
-        autoSpaceDigits: cur.autoSpaceDigits,
-        clipboardSuggestion: cur.clipboardSuggestion,
-        cangjieKeycapRadicals: cur.cangjieKeycapRadicals,
-        wubiKeycapRadicals: cur.wubiKeycapRadicals,
-        keySwipeUpInput: cur.keySwipeUpInput,
-        spaceCommaKey: cur.spaceCommaKey,
-        keyLongPressAlternates: cur.keyLongPressAlternates,
-        backspaceSwipeClear: cur.backspaceSwipeClear,
-        keyboardHoldCursor: cur.keyboardHoldCursor,
-        enableRareCharset: cur.enableRareCharset,
-        pinyinInitialAbbr: cur.pinyinInitialAbbr,
-        pinyinT9Layout: cur.pinyinT9Layout,
-        shiftToggleMode: cur.shiftToggleMode,
-        pageSize: cur.pageSize,
-        orientation: cur.orientation,
-        evalLogging: cur.evalLogging,
-        emojiCandidates: cur.emojiCandidates,
-        typo: cur.typo,
-    };
-    bridgeApplyAndSaveConfig(s, updated, true)
+    bridgePatchConfig(s, SetAutoSpaceZhEn(!cur.autoSpaceZhEn), true)
 }
 
 def imkToggleVoiceProviderMode(_self: Ptr, _cmd: Ptr, _sender: Ptr): Void =

@@ -10,6 +10,9 @@ use std.option.{Option, Some, None}
 use std.vec.{Vec, vecNew, vecLen, vecPush, vecGetOr, vecSet}
 use std.buf.{StringBuf, bufNew, bufPushByte, bufPushStr, bufToString}
 use std.str.{intToStr, strContains, strStartsWith, strEndsWith, strTrim}
+use juxu_shared.{
+    utf8ToScalars, utf8ScalarCount, scalarsToUtf8, bufPushScalar, asciiLower, replaceSubstrAll,
+}
 use voice_common.{
     VoicePreferences, VoiceProviderMode, VpmCloudBYOK, VpmLocal,
     VoiceLocalASRModelPreset, VlaQwen3ASR, VlaWhisperTurbo, VlaWhisperBase, VlaAppleSpeech, VlaCustomHTTP,
@@ -21,105 +24,8 @@ use voice_common.{
 }
 
 // ---------------------------------------------------------------------------
-// UTF-8 Scalar Helpers
+// String Helpers
 // ---------------------------------------------------------------------------
-
-def vpPushUtf8(b: StringBuf, cp: Int): Void =
-    if (cp < 0x80) {
-        bufPushByte(b, cp)
-    } else if (cp < 0x800) {
-        bufPushByte(b, 0xC0 | (cp >> 6));
-        bufPushByte(b, 0x80 | (cp & 0x3F))
-    } else if (cp < 0x10000) {
-        bufPushByte(b, 0xE0 | (cp >> 12));
-        bufPushByte(b, 0x80 | ((cp >> 6) & 0x3F));
-        bufPushByte(b, 0x80 | (cp & 0x3F))
-    } else {
-        bufPushByte(b, 0xF0 | (cp >> 18));
-        bufPushByte(b, 0x80 | ((cp >> 12) & 0x3F));
-        bufPushByte(b, 0x80 | ((cp >> 6) & 0x3F));
-        bufPushByte(b, 0x80 | (cp & 0x3F))
-    }
-
-pub def vpToScalars(s: String): Vec Int = {
-    let out = vecNew();
-    let n = strLen(s);
-    let i = cellNew(0);
-    while (cellGet(i) < n) {
-        let idx = cellGet(i);
-        let b0 = strByteAt(s, idx) & 0xFF;
-        if (b0 < 0x80) {
-            vecPush(out, b0);
-            cellSet(i, idx + 1)
-        } else if ((b0 & 0xE0) == 0xC0 && idx + 1 < n) {
-            let b1 = strByteAt(s, idx + 1) & 0x3F;
-            vecPush(out, ((b0 & 0x1F) << 6) | b1);
-            cellSet(i, idx + 2)
-        } else if ((b0 & 0xF0) == 0xE0 && idx + 2 < n) {
-            let b1 = strByteAt(s, idx + 1) & 0x3F;
-            let b2 = strByteAt(s, idx + 2) & 0x3F;
-            vecPush(out, ((b0 & 0x0F) << 12) | (b1 << 6) | b2);
-            cellSet(i, idx + 3)
-        } else if ((b0 & 0xF8) == 0xF0 && idx + 3 < n) {
-            let b1 = strByteAt(s, idx + 1) & 0x3F;
-            let b2 = strByteAt(s, idx + 2) & 0x3F;
-            let b3 = strByteAt(s, idx + 3) & 0x3F;
-            vecPush(out, ((b0 & 0x07) << 18) | (b1 << 12) | (b2 << 6) | b3);
-            cellSet(i, idx + 4)
-        } else {
-            cellSet(i, idx + 1)
-        }
-    };
-    out
-}
-
-pub def vpFromScalars(cps: Vec Int, fromIdx: Int, toIdx: Int): String = {
-    let b = bufNew();
-    let i = cellNew(if (fromIdx < 0) 0 else fromIdx);
-    let end = if (toIdx > vecLen(cps)) vecLen(cps) else toIdx;
-    while (cellGet(i) < end) {
-        let idx = cellGet(i);
-        vpPushUtf8(b, vecGetOr(cps, idx, 0));
-        cellSet(i, idx + 1)
-    };
-    bufToString(b)
-}
-
-pub def vpScalarCount(s: String): Int = vecLen(vpToScalars(s))
-
-pub def vpAsciiLower(s: String): String = {
-    let b = bufNew();
-    let n = strLen(s);
-    let i = cellNew(0);
-    while (cellGet(i) < n) {
-        let idx = cellGet(i);
-        let ch = strByteAt(s, idx) & 0xFF;
-        bufPushByte(b, if (ch >= 65 && ch <= 90) ch + 32 else ch);
-        cellSet(i, idx + 1)
-    };
-    bufToString(b)
-}
-
-pub def vpReplaceAll(haystack: String, needle: String, replacement: String): String = {
-    let nLen = strLen(needle);
-    if (nLen == 0 || strLen(haystack) < nLen) haystack
-    else {
-        let b = bufNew();
-        let hLen = strLen(haystack);
-        let i = cellNew(0);
-        while (cellGet(i) < hLen) {
-            let pos = cellGet(i);
-            if (pos + nLen <= hLen && strSlice(haystack, pos, pos + nLen) == needle) {
-                bufPushStr(b, replacement);
-                cellSet(i, pos + nLen)
-            } else {
-                bufPushByte(b, strByteAt(haystack, pos) & 0xFF);
-                cellSet(i, pos + 1)
-            }
-        };
-        bufToString(b)
-    }
-}
 
 pub def vpJoinStrings(items: Vec String, sep: String): String = {
     let b = bufNew();
@@ -194,7 +100,7 @@ pub def vcpIsPrivateBrowsingWindow(bundleId: String, windowTitleOpt: Option Stri
     else match windowTitleOpt {
         None -> false,
         Some(wt) -> {
-            let lower = vpAsciiLower(wt);
+            let lower = asciiLower(wt);
             if (strLen(lower) == 0) false
             else strContains(lower, "private browsing")
                 || strContains(lower, "private window")
@@ -293,24 +199,24 @@ pub def voiceContextWithVocab(vocab: Vec String): VoiceContext = {
 
 def optNonEmpty(o: Option String): Option String = match o {
     Some(s) -> if (strLen(s) > 0) Some(s) else None,
-    None    -> None,
+    None -> None,
 }
 
 pub def vctxMergeSummary(ctx: VoiceContext, sum: VoiceContextSummary): VoiceContext = {
     let resBid = match optNonEmpty(ctx.vctxBundleIdentifier) {
         Some(b) -> Some(b),
-        None    -> if (strLen(sum.vcsAppIdentifier) > 0) Some(sum.vcsAppIdentifier) else None,
+        None -> if (strLen(sum.vcsAppIdentifier) > 0) Some(sum.vcsAppIdentifier) else None,
     };
     let resApp = if (strLen(sum.vcsAppName) > 0) Some(sum.vcsAppName) else ctx.vctxAppName;
     let resTitle = if (strLen(sum.vcsWindowTitle) > 0) Some(sum.vcsWindowTitle) else ctx.vctxWindowTitle;
     let resUrl = match sum.vcsWebURL { Some(u) -> Some(u), None -> ctx.vctxWebURL };
     let resSel = match optNonEmpty(ctx.vctxSelectedText) {
         Some(s) -> Some(s),
-        None    -> if (strLen(sum.vcsSelectedText) > 0) Some(sum.vcsSelectedText) else None,
+        None -> if (strLen(sum.vcsSelectedText) > 0) Some(sum.vcsSelectedText) else None,
     };
     let resBefore = match optNonEmpty(ctx.vctxBeforeContext) {
         Some(b) -> Some(b),
-        None    -> if (strLen(sum.vcsTextBeforeCursor) > 0) Some(sum.vcsTextBeforeCursor) else None,
+        None -> if (strLen(sum.vcsTextBeforeCursor) > 0) Some(sum.vcsTextBeforeCursor) else None,
     };
     let resAfter = if (strLen(sum.vcsTextAfterCursor) > 0) Some(sum.vcsTextAfterCursor) else ctx.vctxAfterContext;
     let resSurBefore = if (strLen(sum.vcsTextBeforeArea) > 0) Some(sum.vcsTextBeforeArea) else ctx.vctxSurroundingBefore;
@@ -348,11 +254,11 @@ pub def vctxIsBlacklisted(c: VoiceContext): Bool =
     else {
         let bidOpt = match c.vctxBundleIdentifier {
             Some(b) -> Some(b),
-            None    -> c.vctxCapturedAppId,
+            None -> c.vctxCapturedAppId,
         };
         match bidOpt {
             Some(b) -> vcpIsTerminal(b),
-            None    -> false,
+            None -> false,
         }
     }
 
@@ -476,9 +382,9 @@ pub def vctWithoutChatMLTokens(text: String): String =
         let stable = cellNew(false);
         while (!cellGet(stable)) {
             let prev = cellGet(out);
-            let s1 = vpReplaceAll(prev, "<|im_start|>", "");
-            let s2 = vpReplaceAll(s1, "<|im_end|>", "");
-            let s3 = vpReplaceAll(s2, "<|endoftext|>", "");
+            let s1 = replaceSubstrAll(prev, "<|im_start|>", "");
+            let s2 = replaceSubstrAll(s1, "<|im_end|>", "");
+            let s3 = replaceSubstrAll(s2, "<|endoftext|>", "");
             if (s3 == prev) cellSet(stable, true) else cellSet(out, s3)
         };
         cellGet(out)
@@ -491,20 +397,20 @@ pub def vctNeutralized(text: String): String =
         let stable = cellNew(false);
         while (!cellGet(stable)) {
             let prev = cellGet(out);
-            let s1 = vpReplaceAll(prev, "【参考上下文结束】", "[参考上下文结束]");
-            let s2 = vpReplaceAll(s1, "【参考上下文】", "[参考上下文]");
-            let s3 = vpReplaceAll(s2, "【选中文本】", "[选中文本]");
-            let s4 = vpReplaceAll(s3, "【语音指令】", "[语音指令]");
-            let s5 = vpReplaceAll(s4, "<|im_start|>", "");
-            let s6 = vpReplaceAll(s5, "<|im_end|>", "");
-            let s7 = vpReplaceAll(s6, "<|endoftext|>", "");
+            let s1 = replaceSubstrAll(prev, "【参考上下文结束】", "[参考上下文结束]");
+            let s2 = replaceSubstrAll(s1, "【参考上下文】", "[参考上下文]");
+            let s3 = replaceSubstrAll(s2, "【选中文本】", "[选中文本]");
+            let s4 = replaceSubstrAll(s3, "【语音指令】", "[语音指令]");
+            let s5 = replaceSubstrAll(s4, "<|im_start|>", "");
+            let s6 = replaceSubstrAll(s5, "<|im_end|>", "");
+            let s7 = replaceSubstrAll(s6, "<|endoftext|>", "");
             if (s7 == prev) cellSet(stable, true) else cellSet(out, s7)
         };
         cellGet(out)
     }
 
 def vctCollapse(raw: String): String = {
-    let cps = vpToScalars(raw);
+    let cps = utf8ToScalars(raw);
     let b = bufNew();
     let hasOut = cellNew(false);
     let pendingSpace = cellNew(false);
@@ -533,7 +439,7 @@ def vctCollapse(raw: String): String = {
             cellSet(newlines, 0);
             cellSet(pendingSpace, false);
             cellSet(hasOut, true);
-            vpPushUtf8(b, cp)
+            bufPushScalar(b, cp)
         };
         cellSet(i, idx + 1)
     };
@@ -547,7 +453,7 @@ pub def vctCleanOpt(rawOpt: Option String): String = match rawOpt {
 
 pub def vctSingleLineOpt(rawOpt: Option String): String = {
     let c = vctCleanOpt(rawOpt);
-    vpReplaceAll(vpReplaceAll(c, "\n\n", " "), "\n", " ")
+    replaceSubstrAll(replaceSubstrAll(c, "\n\n", " "), "\n", " ")
 }
 
 def isBoundaryCp(cp: Int): Bool =
@@ -558,7 +464,7 @@ def isBoundaryCp(cp: Int): Bool =
 pub def vctTail(text: String, limit: Int): String =
     if (limit <= 0) ""
     else {
-        let cps = vpToScalars(text);
+        let cps = utf8ToScalars(text);
         let n = vecLen(cps);
         if (n <= limit) text
         else {
@@ -572,15 +478,15 @@ pub def vctTail(text: String, limit: Int): String =
                 if (isBoundaryCp(vecGetOr(cps, start + off, 0))) cellSet(found, off) else ();
                 cellSet(k, off + 1)
             };
-            if (cellGet(found) >= 0) strTrim(vpFromScalars(cps, start + cellGet(found) + 1, n))
-            else vpFromScalars(cps, start, n)
+            if (cellGet(found) >= 0) strTrim(scalarsToUtf8(cps, start + cellGet(found) + 1, n))
+            else scalarsToUtf8(cps, start, n)
         }
     }
 
 pub def vctHead(text: String, limit: Int): String =
     if (limit <= 0) ""
     else {
-        let cps = vpToScalars(text);
+        let cps = utf8ToScalars(text);
         let n = vecLen(cps);
         if (n <= limit) text
         else {
@@ -594,8 +500,8 @@ pub def vctHead(text: String, limit: Int): String =
                 if (isBoundaryCp(vecGetOr(cps, idx, 0))) cellSet(found, idx) else ();
                 cellSet(k, idx - 1)
             };
-            if (cellGet(found) >= 0) strTrim(vpFromScalars(cps, 0, cellGet(found) + 1))
-            else vpFromScalars(cps, 0, limit)
+            if (cellGet(found) >= 0) strTrim(scalarsToUtf8(cps, 0, cellGet(found) + 1))
+            else scalarsToUtf8(cps, 0, limit)
         }
     }
 
@@ -613,8 +519,8 @@ pub def vctSanitizedURL(rawOpt: Option String, limit: Int): Option String = {
             cellSet(i, idx + 1)
         };
         let stripped = strSlice(trimmed, 0, cellGet(qIdx));
-        let cps = vpToScalars(stripped);
-        let capped = if (vecLen(cps) > limit) vpFromScalars(cps, 0, limit) else stripped;
+        let cps = utf8ToScalars(stripped);
+        let capped = if (vecLen(cps) > limit) scalarsToUtf8(cps, 0, limit) else stripped;
         if (strLen(capped) <= 8) None else Some(capped)
     }
 }
@@ -721,14 +627,14 @@ pub def vctExtractTerms(
         let exclLower = vecNew();
         let ei = cellNew(0);
         while (cellGet(ei) < vecLen(excluding)) {
-            vecPush(exclLower, vpAsciiLower(vecGetOr(excluding, cellGet(ei), "")));
+            vecPush(exclLower, asciiLower(vecGetOr(excluding, cellGet(ei), "")));
             cellSet(ei, cellGet(ei) + 1)
         };
         let cands: Vec TermCand = vecNew();
         let order = cellNew(0);
 
         let addCand = (term, base, weight, lowerPlain) -> {
-            let key = vpAsciiLower(term);
+            let key = asciiLower(term);
             let isExcl = cellNew(false);
             let x = cellNew(0);
             while (!cellGet(isExcl) && cellGet(x) < vecLen(exclLower)) {
@@ -799,7 +705,7 @@ pub def vctExtractTerms(
                         let tok = strSlice(text, start, end);
                         let tLen = strLen(tok);
                         if (tLen >= 2 && tLen <= 32) {
-                            let low = vpAsciiLower(tok);
+                            let low = asciiLower(tok);
                             if (!isStopword(low)) {
                                 let letters = cellNew(0);
                                 let uppers = cellNew(0);
@@ -837,7 +743,7 @@ pub def vctExtractTerms(
                     }
                 };
                 // Quoted CJK `《...》` / `「...」` / `『...』` / `“...”`
-                let cps = vpToScalars(text);
+                let cps = utf8ToScalars(text);
                 let ci = cellNew(0);
                 while (cellGet(ci) < vecLen(cps)) {
                     let idx = cellGet(ci);
@@ -862,7 +768,7 @@ pub def vctExtractTerms(
                                 cellSet(ck, cellGet(ck) + 1)
                             };
                             if (cellGet(hasHan)) {
-                                let inner = strTrim(vpFromScalars(cps, idx + 1, cl));
+                                let inner = strTrim(scalarsToUtf8(cps, idx + 1, cl));
                                 if (strLen(inner) > 0) addCand(inner, 3, weight, false) else ()
                             } else ()
                         } else ()
@@ -953,9 +859,9 @@ pub data VoiceASRContextTarget {
 }
 
 pub def vatCharacterBudget(t: VoiceASRContextTarget): Int = match t {
-    VatQwen         -> 240,
-    VatWhisper      -> 120,
-    VatCloud(model) -> if (strContains(vpAsciiLower(model), "gpt-4o")) 400 else 160,
+    VatQwen -> 240,
+    VatWhisper -> 120,
+    VatCloud(model) -> if (strContains(asciiLower(model), "gpt-4o")) 400 else 160,
 }
 
 def joinedWithinLimit(items: Vec String, sep: String, limit: Int): String = {
@@ -967,7 +873,7 @@ def joinedWithinLimit(items: Vec String, sep: String, limit: Int): String = {
         if (strLen(item) > 0) {
             let cur = cellGet(out);
             let next = if (strLen(cur) == 0) item else cur + sep + item;
-            if (vpScalarCount(next) > limit) cellSet(stop, true)
+            if (utf8ScalarCount(next) > limit) cellSet(stop, true)
             else cellSet(out, next)
         } else ();
         cellSet(i, cellGet(i) + 1)
@@ -987,7 +893,7 @@ pub def vacbRecognitionContext(
     let vi = cellNew(0);
     while (cellGet(vi) < vecLen(rawVocab)) {
         let v = vecGetOr(rawVocab, cellGet(vi), "");
-        if (vpScalarCount(v) <= 40) vecPush(vocab, v) else ();
+        if (utf8ScalarCount(v) <= 40) vecPush(vocab, v) else ();
         cellSet(vi, cellGet(vi) + 1)
     };
     let terms = vctFromContext(ctx, 16, false);
@@ -1007,10 +913,10 @@ pub def vacbRecognitionContext(
     match target {
         VatQwen -> {
             let title = vctWindowTitle(ctx, 50);
-            let tCount = vpScalarCount(title);
+            let tCount = utf8ScalarCount(title);
             let remTerm = if (160 < budget - tCount - 1) 160 else budget - tCount - 1;
             let termLine = joinedWithinLimit(combined, " ", remTerm);
-            let used = tCount + vpScalarCount(termLine) + 2;
+            let used = tCount + utf8ScalarCount(termLine) + 2;
             let remBefore = if (60 < budget - used) 60 else budget - used;
             let beforeLine = vctTail(before, if (remBefore > 0) remBefore else 0);
             let lines = vecNew();
@@ -1021,12 +927,12 @@ pub def vacbRecognitionContext(
             if (strLen(text) == 0) None else Some(vctHead(text, budget))
         },
         _ -> {
-            let english = strStartsWith(vpAsciiLower(language), "en");
+            let english = strStartsWith(asciiLower(language), "en");
             let sep = if (english) ", " else "、";
             let stopStr = if (english) "." else "。";
             let maxBefore = match target { VatWhisper -> 40, _ -> 80 };
             let glossary = joinedWithinLimit(combined, sep, (budget * 3) / 5);
-            let gCount = vpScalarCount(glossary);
+            let gCount = utf8ScalarCount(glossary);
             let rem = budget - gCount - (if (english) 2 else 1);
             let capB = if (maxBefore < rem) maxBefore else rem;
             let tail = vctTail(before, if (capB > 0) capB else 0);
@@ -1045,7 +951,7 @@ pub def vacbContextualStrings(context: VoiceContext, limit: Int): Vec String = {
     let i = cellNew(0);
     while (cellGet(i) < vecLen(rawVocab)) {
         let v = vecGetOr(rawVocab, cellGet(i), "");
-        if (vpScalarCount(v) <= 40) vecPush(vocab, v) else ();
+        if (utf8ScalarCount(v) <= 40) vecPush(vocab, v) else ();
         cellSet(i, cellGet(i) + 1)
     };
     let rem = if (limit - vecLen(vocab) > 0) limit - vecLen(vocab) else 0;
@@ -1069,13 +975,13 @@ def isEchoCoreCp(cp: Int): Bool =
     || (cp >= 0x3040 && cp <= 0x9FFF) || (cp >= 0xAC00 && cp <= 0xD7AF)
 
 def normalizeEcho(s: String): String = {
-    let cps = vpToScalars(s);
+    let cps = utf8ToScalars(s);
     let b = bufNew();
     let i = cellNew(0);
     while (cellGet(i) < vecLen(cps)) {
         let cp = vecGetOr(cps, cellGet(i), 0);
         if (isEchoCoreCp(cp)) {
-            vpPushUtf8(b, if (cp >= 65 && cp <= 90) cp + 32 else cp)
+            bufPushScalar(b, if (cp >= 65 && cp <= 90) cp + 32 else cp)
         } else ();
         cellSet(i, cellGet(i) + 1)
     };
@@ -1092,17 +998,17 @@ pub def vacbIsPromptEcho(transcript: String, promptOpt: Option String): Bool = m
     Some(prompt) -> if (strLen(prompt) == 0) false else {
         let spoken = normalizeEcho(transcript);
         let whole = normalizeEcho(prompt);
-        let spokenCount = vpScalarCount(spoken);
-        let wholeCount = vpScalarCount(whole);
+        let spokenCount = utf8ScalarCount(spoken);
+        let wholeCount = utf8ScalarCount(whole);
         if (spokenCount < 6 || !strContains(whole, spoken)) false
         else {
-            let cps = vpToScalars(prompt);
+            let cps = utf8ToScalars(prompt);
             let items = vecNew();
             let cur = cellNew(bufNew());
             let flush = () -> {
                 let norm = normalizeEcho(bufToString(cellGet(cur)));
                 cellSet(cur, bufNew());
-                if (vpScalarCount(norm) >= 2) {
+                if (utf8ScalarCount(norm) >= 2) {
                     let dup = cellNew(false);
                     let d = cellNew(0);
                     while (!cellGet(dup) && cellGet(d) < vecLen(items)) {
@@ -1115,7 +1021,7 @@ pub def vacbIsPromptEcho(transcript: String, promptOpt: Option String): Bool = m
             let i = cellNew(0);
             while (cellGet(i) < vecLen(cps)) {
                 let cp = vecGetOr(cps, cellGet(i), 0);
-                if (isEchoSepCp(cp)) flush() else vpPushUtf8(cellGet(cur), cp);
+                if (isEchoSepCp(cp)) flush() else bufPushScalar(cellGet(cur), cp);
                 cellSet(i, cellGet(i) + 1)
             };
             flush();
@@ -1171,7 +1077,7 @@ def screenExcerpt(rawOpt: Option String, skipA: String, skipB: String, limit: In
         let i = cellNew(0);
         while (!cellGet(stop) && cellGet(i) < vecLen(lines)) {
             let tr = strTrim(vecGetOr(lines, cellGet(i), ""));
-            let trCount = vpScalarCount(tr);
+            let trCount = utf8ScalarCount(tr);
             if (trCount >= 2) {
                 let dup = cellNew(false);
                 let j = cellNew(0);
@@ -1185,7 +1091,7 @@ def screenExcerpt(rawOpt: Option String, skipA: String, skipB: String, limit: In
                         || (trCount >= 8 && (strContains(skipA, tr) || strContains(skipB, tr)));
                     if (!skip) {
                         let piece = if (trCount > 200) vctHead(tr, 200) else tr;
-                        let pCount = vpScalarCount(piece);
+                        let pCount = utf8ScalarCount(piece);
                         if (cellGet(used) + pCount + 1 > limit) cellSet(stop, true)
                         else {
                             vecPush(out, piece);
@@ -1233,8 +1139,8 @@ pub def vpcbReferenceBlock(context: VoiceContext, budget: VoicePolishContextBudg
                 if (strLen(scr) > 0) vecPush(lines, "屏幕可见内容（节选）：\n" + scr) else ()
             },
             VpcbCompact -> {
-                let bt = vctTail(vpReplaceAll(before, "\n", " "), 80);
-                let at = vctHead(vpReplaceAll(after, "\n", " "), 40);
+                let bt = vctTail(replaceSubstrAll(before, "\n", " "), 80);
+                let at = vctHead(replaceSubstrAll(after, "\n", " "), 40);
                 if (strLen(bt) > 0) vecPush(lines, "光标前文：" + bt) else ();
                 if (strLen(at) > 0) vecPush(lines, "光标后文：" + at) else ();
                 let terms = vctFromContext(ctx, 12, true);
@@ -1254,19 +1160,19 @@ pub def vascStyleInstruction(toneMode: VoiceToneMode, bundleIdOpt: Option String
     VtmAutoByApp -> match bundleIdOpt {
         None -> "语气自然清晰，根据内容长度自动决定单段还是分条。",
         Some(rawBid) -> {
-            let bid = vpAsciiLower(rawBid);
+            let bid = asciiLower(rawBid);
             if (strContains(bid, "wechat") || strContains(bid, "xinwechat") || strContains(bid, "slack")
                 || strContains(bid, "telegram") || strContains(bid, "discord") || strContains(bid, "mobilesms")
                 || strContains(bid, "lark") || strContains(bid, "feishu") || strContains(bid, "dingtalk"))
-                "当前在即时聊天应用中，语气保持自然口语化、简短直接，不要过度书面化。"
+            "当前在即时聊天应用中，语气保持自然口语化、简短直接，不要过度书面化。"
             else if (strContains(bid, "vscode") || strContains(bid, "xcode") || strContains(bid, "jetbrains")
                 || strContains(bid, "cursor") || strContains(bid, "terminal") || strContains(bid, "iterm")
                 || strContains(bid, "ghostty") || strContains(bid, "warp"))
-                "当前在开发工具或终端中，准确保留英文技术术语、标识符、命令和代码格式，不要把英文专有名词强行翻译。"
+            "当前在开发工具或终端中，准确保留英文技术术语、标识符、命令和代码格式，不要把英文专有名词强行翻译。"
             else if (strContains(bid, "mail") || strContains(bid, "outlook") || strContains(bid, "notion")
                 || strContains(bid, "obsidian") || strContains(bid, "pages") || strContains(bid, "word")
                 || strContains(bid, "notes"))
-                "当前在文档或邮件应用中，语气清晰书面，若口述包含多个要点或步骤自动整理成段落或列表。"
+            "当前在文档或邮件应用中，语气清晰书面，若口述包含多个要点或步骤自动整理成段落或列表。"
             else "语气自然清晰，忠实保留原意并做好标点与分段。"
         },
     },
@@ -1369,7 +1275,7 @@ pub def buildContextPromptPreview(fullContext: VoiceContext, prefs: VoicePrefere
     };
     let (polishEnabled, budget) = match prefs.vpProviderMode {
         VpmCloudBYOK -> (prefs.vpOutputMode != VomRawDictation && prefs.vpCloudPolishEnabled, VpcbFull),
-        VpmLocal     -> (prefs.vpOutputMode != VomRawDictation && prefs.vpLocalLLMPreset != VllNone, VpcbCompact),
+        VpmLocal -> (prefs.vpOutputMode != VomRawDictation && prefs.vpLocalLLMPreset != VllNone, VpcbCompact),
     };
     let bName = if (budget == VpcbFull) "full" else "compact";
     let pLabel = if (polishEnabled) "AI 润色（" + bName + "）" else "AI 润色未开启（预览 · " + bName + "）";
@@ -1392,7 +1298,7 @@ def isCreditSpokenIgnoreCp(cp: Int): Bool =
     || cp == 0xFF01 || cp == 33 || cp == 0xFF1F || cp == 63 || cp == 0xFF1A || cp == 58
 
 def vhfSpokenCharCount(line: String): Int = {
-    let cps = vpToScalars(line);
+    let cps = utf8ToScalars(line);
     let cnt = cellNew(0);
     let i = cellNew(0);
     while (cellGet(i) < vecLen(cps)) {
@@ -1408,15 +1314,15 @@ pub def vhfIsCreditLine(rawLine: String): Bool = {
     let text = strTrim(rawLine);
     if (strLen(text) == 0) false
     else if (strStartsWith(text, "字幕组") || strStartsWith(text, "中文字幕组")
-             || strStartsWith(text, "字幕由") || strStartsWith(text, "中文字幕由")
-             || strStartsWith(text, "字幕制作") || strStartsWith(text, "字幕提供")
-             || strStartsWith(text, "字幕校对") || strStartsWith(text, "字幕翻译")
-             || strStartsWith(text, "字幕志愿者") || strStartsWith(text, "字幕:")
-             || strStartsWith(text, "字幕：")) {
-        vpScalarCount(text) <= 30
+        || strStartsWith(text, "字幕由") || strStartsWith(text, "中文字幕由")
+        || strStartsWith(text, "字幕制作") || strStartsWith(text, "字幕提供")
+        || strStartsWith(text, "字幕校对") || strStartsWith(text, "字幕翻译")
+        || strStartsWith(text, "字幕志愿者") || strStartsWith(text, "字幕:")
+        || strStartsWith(text, "字幕：")) {
+        utf8ScalarCount(text) <= 30
     } else if ((strStartsWith(text, "感谢") || strStartsWith(text, "谢谢"))
-               && (strContains(text, "观看") || strContains(text, "收看") || strContains(text, "收听"))
-               && vpScalarCount(text) <= 16) {
+        && (strContains(text, "观看") || strContains(text, "收看") || strContains(text, "收听"))
+        && utf8ScalarCount(text) <= 16) {
         true
     } else {
         let cw = vecNew();
@@ -1449,7 +1355,7 @@ pub def vhfIsCreditLine(rawLine: String): Bool = {
             vecPush(allowed, "请"); vecPush(allowed, "的"); vecPush(allowed, "与"); vecPush(allowed, "和"); vecPush(allowed, "并");
             let k = cellNew(0);
             while (cellGet(k) < vecLen(allowed)) {
-                cellSet(rem, vpReplaceAll(cellGet(rem), vecGetOr(allowed, cellGet(k), ""), ""));
+                cellSet(rem, replaceSubstrAll(cellGet(rem), vecGetOr(allowed, cellGet(k), ""), ""));
                 cellSet(k, cellGet(k) + 1)
             };
             vhfSpokenCharCount(cellGet(rem)) == 0

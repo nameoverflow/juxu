@@ -5,13 +5,17 @@ use std.math.{floor, ceil}
 use std.str.{strContains}
 use objc.{
     objcClass, objcSel, msgSend0, msgSend1Ptr, msgSend1Float, msgSendI64_0, msgSendFloat0,
+    msgSendBool0,
     msgSendVoid0, msgSendVoid1Ptr, msgSendVoid1I64, msgSendVoid1Bool, msgSendVoid1Float,
 }
 use juxu_shared.{
-    CGPoint, CGSize, CGRect, NSRange, cgPoint, cgRect,
+    CGPoint, CGSize, CGRect, NSRange, cgPoint, cgSize, cgRect,
     nsStr, nsStrPtrToString, objcAllocInitFrame,
-    msgSend2Ptr, msgSend4Float, msgSend2Float, msgSend1Ptr1Float, msgSendVoid1Rect,
+    maxFloat, minFloat, clampFloat,
+    msgSendBool1Ptr, msgSend2Ptr, msgSend4Float, msgSend2Float, msgSend1Ptr1Float, msgSendVoid1Rect,
 }
+
+pub use juxu_shared.{maxFloat, minFloat, clampFloat}
 
 // ============================================================================
 // C11 Bridge Imports (`csrc/macos_tis.c`)
@@ -85,6 +89,13 @@ pub extern "objc_msgSend" def msgSendKeyEvent(
 ): Ptr
 pub extern "objc_msgSend" def msgSendGradInit(obj: Ptr, sel: Ptr, startCol: Ptr, endCol: Ptr): Ptr
 pub extern "objc_msgSend" def msgSendGradDrawInRect(grad: Ptr, sel: Ptr, r: CGRect, angle: Float): Void
+pub extern "objc_msgSend" def msgSendDrawAtPointAttrs(nsStrObj: Ptr, sel: Ptr, pt: CGPoint, attrs: Ptr): Void
+pub extern "objc_msgSend" def msgSendDrawInRectAttr(attrStr: Ptr, sel: Ptr, r: CGRect): Void
+pub extern "objc_msgSend" def msgSendAddAttrRange(mutAttr: Ptr, sel: Ptr, name: Ptr, val: Ptr, r: NSRange): Void
+pub extern "objc_msgSend" def msgSendRunAnimGroup(cls: Ptr, sel: Ptr, blk: ScopedPtr): Void
+pub extern "objc_msgSend" def msgSendBoundingRect(
+    nsStrObj: Ptr, sel: Ptr, sz: CGSize, opts: Int64, attrs: Ptr, ctx: Ptr
+): CGRect
 
 // ============================================================================
 // Math & Geometry Utilities
@@ -92,15 +103,6 @@ pub extern "objc_msgSend" def msgSendGradDrawInRect(grad: Ptr, sel: Ptr, r: CGRe
 
 pub def roundFloat(x: Float): Float =
     if (x >= 0.0) floor(x + 0.5) else ceil(x - 0.5)
-
-pub def maxFloat(a: Float, b: Float): Float =
-    if (a >= b) a else b
-
-pub def minFloat(a: Float, b: Float): Float =
-    if (a <= b) a else b
-
-pub def clampFloat(v: Float, lo: Float, hi: Float): Float =
-    if (v < lo) lo else if (v > hi) hi else v
 
 // ============================================================================
 // AppKit Font, Color, Appearance, Bezier & SF Symbol Helpers
@@ -152,7 +154,7 @@ pub def nsColorRgba(r: Float, g: Float, b: Float, a: Float): Ptr =
 
 pub def nsColorAlpha(col: Ptr, a: Float): Ptr =
     if (ptrIsNull(col)) col
-    else msgSend1Float(col, objcSel("colorWithAlphaComponent:"), a)
+    else msgSend1Float(col, objcSel("colorWithAlphaComponent:"), clampFloat(a, 0.0, 1.0))
 
 pub def nsColorClear(): Ptr = msgSend0(objcClass("NSColor"), objcSel("clearColor"))
 pub def nsColorWhite(): Ptr = msgSend0(objcClass("NSColor"), objcSel("whiteColor"))
@@ -167,6 +169,53 @@ pub def nsColorWindowBg(): Ptr = msgSend0(objcClass("NSColor"), objcSel("windowB
 pub def nsColorControlBg(): Ptr = msgSend0(objcClass("NSColor"), objcSel("controlBackgroundColor"))
 pub def nsColorTeal(): Ptr = msgSend0(objcClass("NSColor"), objcSel("systemTealColor"))
 pub def nsColorOrange(): Ptr = msgSend0(objcClass("NSColor"), objcSel("systemOrangeColor"))
+pub def nsColorGreen(): Ptr = msgSend0(objcClass("NSColor"), objcSel("systemGreenColor"))
+pub def nsColorRed(): Ptr = msgSend0(objcClass("NSColor"), objcSel("systemRedColor"))
+
+pub def nsReduceMotion(): Bool = {
+    let wsCls = objcClass("NSWorkspace");
+    if (ptrIsNull(wsCls)) false
+    else {
+        let ws = msgSend0(wsCls, objcSel("sharedWorkspace"));
+        let sel = objcSel("accessibilityDisplayShouldReduceMotion");
+        if (ptrIsNull(ws) || !msgSendBool1Ptr(ws, objcSel("respondsToSelector:"), sel)) false
+        else msgSendBool0(ws, sel)
+    }
+}
+
+pub def nsOpenUrlUtf8(url: String): Bool =
+    if (strLen(url) == 0) false
+    else {
+        let u = msgSend1Ptr(objcClass("NSURL"), objcSel("URLWithString:"), nsStr(url));
+        let ws = msgSend0(objcClass("NSWorkspace"), objcSel("sharedWorkspace"));
+        if (ptrIsNull(u) || ptrIsNull(ws)) false
+        else msgSendBool1Ptr(ws, objcSel("openURL:"), u)
+    }
+
+pub def nsCopyPasteboardUtf8(text: String): Void = {
+    let pbCls = objcClass("NSPasteboard");
+    if (!ptrIsNull(pbCls)) {
+        let pb = msgSend0(pbCls, objcSel("generalPasteboard"));
+        if (!ptrIsNull(pb)) {
+            let _ = msgSendI64_0(pb, objcSel("clearContents"));
+            let _ = msgSendBool1Ptr(pb, objcSel("respondsToSelector:"), objcSel("setString:forType:"));
+            let _ = msgSend2Ptr(pb, objcSel("setString:forType:"), nsStr(text), nsStr("public.utf8-plain-text"));
+            ()
+        } else ()
+    } else ()
+}
+
+pub def nsBoundingRect(text: String, maxWidth: Float, attrs: Ptr): CGRect =
+    if (strLen(text) == 0) cgRect(0.0, 0.0, 0.0, 0.0)
+    else {
+        let s = nsStr(text);
+        let sel = objcSel("boundingRectWithSize:options:attributes:context:");
+        if (ptrIsNull(s) || !msgSendBool1Ptr(s, objcSel("respondsToSelector:"), sel)) cgRect(0.0, 0.0, 0.0, 0.0)
+        else {
+            // NSStringDrawingUsesLineFragmentOrigin == 1
+            msgSendBoundingRect(s, sel, cgSize(maxWidth, 1.0e7), intToI64(1), attrs, ptrNull())
+        }
+    }
 
 pub def viewIsDarkAppearance(view: Ptr): Bool =
     if (ptrIsNull(view)) false
@@ -184,11 +233,13 @@ pub def viewIsDarkAppearance(view: Ptr): Bool =
 
 pub def fillRoundedRect(r: CGRect, radius: Float, color: Ptr): Void =
     if (!ptrIsNull(color) && r.size.width > 0.0 && r.size.height > 0.0) {
+        let maxR = 0.5 * minFloat(r.size.width, r.size.height);
+        let rad = clampFloat(radius, 0.0, maxR);
         msgSendVoid0(color, objcSel("setFill"));
         let p = msgSendBezRoundedRect(
             objcClass("NSBezierPath"),
             objcSel("bezierPathWithRoundedRect:xRadius:yRadius:"),
-            r, radius, radius
+            r, rad, rad
         );
         msgSendVoid0(p, objcSel("fill"))
     } else ()

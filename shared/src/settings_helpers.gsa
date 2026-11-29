@@ -4,14 +4,16 @@
 /// - `SharedSchemaDisplayHelpers`
 
 use std.option.{Option, Some, None}
-use std.vec.{Vec, vecWithCap, vecLen, vecPush, vecGetOr}
-use std.str.{intToStr}
+use std.vec.{Vec, vecWithCap, vecLen, vecPush, vecGet}
+use std.str.{intToStr, strTrim, strIndexOfByte}
 use std.math.{abs}
 use std.generic
 use juxu_core.{
-    KeyTouchSample, touchKeyOffsetZero,
+    KeyTouchSample,
+    Candidate, candidateBadge,
     CandidateBadge, NoBadge, Shortcode, TypoCorrected, Wildcard, PinyinLookup, UserPhraseBadge, EmojiBadge,
 }
+use apple_geom.{replaceSubstrAll}
 use models.{EvalLogSummary, evalLogTop1RatePercent}
 
 // ============================================================================
@@ -45,13 +47,13 @@ pub def formatFixed1(v: Float): String = {
 
 pub def activeCalibratedCount(items: Vec KeyTouchSample): Int = {
     let n = vecLen(items);
-    let dummy = KeyTouchSample { keyLabel: "a", offset: touchKeyOffsetZero() };
     let cnt = cellNew(0);
     let i = cellNew(0);
     while (cellGet(i) < n) {
-        if (vecGetOr(items, cellGet(i), dummy).offset.samples > 0) {
-            cellSet(cnt, cellGet(cnt) + 1)
-        } else ();
+        match vecGet(items, cellGet(i)) {
+            Some(s) if (s.offset.samples > 0) -> cellSet(cnt, cellGet(cnt) + 1),
+            _ -> (),
+        };
         cellSet(i, cellGet(i) + 1)
     };
     cellGet(cnt)
@@ -127,4 +129,37 @@ pub def badgeSymbolForKind(kind: CandidateBadge): Option String =
         UserPhraseBadge -> Some("词"),
         EmojiBadge -> None,
         NoBadge -> None,
+    }
+
+/// Strip badge glyphs (`⚡`, `⌖`, `⟲`, `⇄`, `⎵`) from a candidate comment string.
+pub def stripBadgeMarkers(s: String): String = {
+    let s1 = replaceSubstrAll(s, "⚡", "");
+    let s2 = replaceSubstrAll(s1, "⌖", "");
+    let s3 = replaceSubstrAll(s2, "⟲", "");
+    let s4 = replaceSubstrAll(s3, "⇄", "");
+    let s5 = replaceSubstrAll(s4, "⎵", "");
+    strTrim(s5)
+}
+
+/// Format clean secondary code annotation shared across macOS and iOS candidate bars:
+/// - `Shortcode`: strips `⚡` -> `"k"`
+/// - `TypoCorrected`: keeps rescued code before `' '` and strips markers -> `"trwu"`
+/// - `PinyinLookup` / `Wildcard`: strips markers -> `"fp · fpi (guō)"`
+/// - `UserPhraseBadge` / `EmojiBadge` / `NoBadge`: `""`
+pub def cleanCandidateAnnotation(item: Candidate): String =
+    if (strLen(item.comment) == 0) ""
+    else match candidateBadge(item) {
+        Shortcode -> stripBadgeMarkers(item.comment),
+        TypoCorrected -> {
+            let raw = match strIndexOfByte(item.comment, 32, 0) {
+                Some(spIdx) -> strSlice(item.comment, 0, spIdx),
+                None -> item.comment,
+            };
+            stripBadgeMarkers(raw)
+        },
+        PinyinLookup -> stripBadgeMarkers(item.comment),
+        Wildcard -> stripBadgeMarkers(item.comment),
+        UserPhraseBadge -> "",
+        EmojiBadge -> "",
+        NoBadge -> "",
     }

@@ -11,8 +11,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-extern void gc_handle_free(int64_t handle);
-
 #if defined(__APPLE__)
 #include <TargetConditionals.h>
 #endif
@@ -25,136 +23,29 @@ extern void gc_handle_free(int64_t handle);
 #include <objc/objc.h>
 #include <objc/runtime.h>
 
-/* ---- Apple SDK Extern Constants (QuartzCore / UIKit / Foundation / CoreHaptics) ---- */
-
-extern id const kCACornerCurveContinuous;
-extern uint64_t const UIAccessibilityTraitButton;
+/* ---- Apple SDK Extern Constants (UIKit / Foundation / CoreHaptics) ---- */
 
 extern double const UIFontWeightRegular;
-extern double const UIFontWeightMedium;
-extern double const UIFontWeightSemibold;
-extern double const UIFontWeightBold;
 
 extern id const NSFontAttributeName;
 extern id const NSForegroundColorAttributeName;
 extern id const NSParagraphStyleAttributeName;
 extern id const NSRunLoopCommonModes;
 
-extern id const UITextContentTypeOneTimeCode;
-extern id const UITextContentTypePassword;
-extern id const UITextContentTypeNewPassword;
-extern id const UITextContentTypeCreditCardNumber;
-extern id const UITextContentTypeTelephoneNumber;
-extern id const UITextContentTypeEmailAddress;
-extern id const UITextContentTypeURL;
-extern id const UITextContentTypeUsername;
-
-extern id const UIPasteboardChangedNotification;
-
 extern id const CHHapticEventTypeHapticTransient;
 extern id const CHHapticEventParameterIDHapticIntensity;
 extern id const CHHapticEventParameterIDHapticSharpness;
 
 extern void *_NSConcreteStackBlock[32];
-extern void *_Block_copy(const void *aBlock);
-extern void _Block_release(const void *aBlock);
 
 typedef struct juxu_ios_simple_desc {
     unsigned long reserved;
     unsigned long size;
 } juxu_ios_simple_desc_t;
 
-/* ---- Block Invokers for Geisha Closures ---- */
+/* ---- Edge Fade Mask Helpers ---- */
 
-typedef struct juxu_ios_blk0 {
-    void *isa;
-    int flags;
-    int reserved;
-    void *invoke;
-    void *descriptor;
-    void (*tramp)(int64_t);
-    int64_t handle;
-    bool free_on_call;
-} juxu_ios_blk0_t;
-
-static juxu_ios_simple_desc_t g_blk0_desc = { 0, sizeof(juxu_ios_blk0_t) };
-
-static void juxu_ios_blk0_invoke(juxu_ios_blk0_t *b)
-{
-    if (b->tramp != NULL) {
-        b->tramp(b->handle);
-    }
-    if (b->free_on_call && b->handle != 0) {
-        int64_t h = b->handle;
-        b->handle = 0;
-        gc_handle_free(h);
-    }
-}
-
-typedef struct juxu_ios_blk_bool {
-    void *isa;
-    int flags;
-    int reserved;
-    void *invoke;
-    void *descriptor;
-    void (*tramp)(int64_t, bool);
-    int64_t handle;
-} juxu_ios_blk_bool_t;
-
-static juxu_ios_simple_desc_t g_blk_bool_desc = { 0, sizeof(juxu_ios_blk_bool_t) };
-
-static void juxu_ios_blk_bool_invoke(juxu_ios_blk_bool_t *b, bool finished)
-{
-    if (b->tramp != NULL) {
-        b->tramp(b->handle, finished);
-    }
-    if (b->handle != 0) {
-        int64_t h = b->handle;
-        b->handle = 0;
-        gc_handle_free(h);
-    }
-}
-
-typedef struct juxu_ios_trait_blk {
-    void *isa;
-    int flags;
-    int reserved;
-    void *invoke;
-    void *descriptor;
-    void (*tramp)(int64_t);
-    int64_t handle;
-} juxu_ios_trait_blk_t;
-
-static juxu_ios_simple_desc_t g_trait_blk_desc = { 0, sizeof(juxu_ios_trait_blk_t) };
-
-static void juxu_ios_trait_blk_invoke(juxu_ios_trait_blk_t *b, id traitEnv, id prevTraits)
-{
-    (void)traitEnv;
-    (void)prevTraits;
-    if (b->tramp != NULL) {
-        b->tramp(b->handle);
-    }
-}
-
-/* ---- QuartzCore / CALayer Helpers ---- */
-
-void juxu_ios_set_continuous_corner(void *layer_ptr, double radius)
-{
-    id layer = (id)layer_ptr;
-    if (layer == nil) return;
-    ((void (*)(id, SEL, double))objc_msgSend)(layer, sel_registerName("setCornerRadius:"), radius);
-    ((void (*)(id, SEL, id))objc_msgSend)(layer, sel_registerName("setCornerCurve:"), kCACornerCurveContinuous);
-}
-
-void juxu_ios_set_top_masked_corners(void *layer_ptr)
-{
-    id layer = (id)layer_ptr;
-    if (layer == nil) return;
-    /* kCALayerMinXMinYCorner (1) | kCALayerMaxXMinYCorner (2) == 3 */
-    ((void (*)(id, SEL, uint64_t))objc_msgSend)(layer, sel_registerName("setMaskedCorners:"), 3ULL);
-}
-
-void juxu_ios_catransaction_begin_no_actions(void)
+static void catransaction_begin_no_actions(void)
 {
     Class cls = objc_getClass("CATransaction");
     if (cls == Nil) return;
@@ -162,7 +53,7 @@ void juxu_ios_catransaction_begin_no_actions(void)
     ((void (*)(id, SEL, bool))objc_msgSend)((id)cls, sel_registerName("setDisableActions:"), true);
 }
 
-void juxu_ios_catransaction_commit(void)
+static void catransaction_commit(void)
 {
     Class cls = objc_getClass("CATransaction");
     if (cls == Nil) return;
@@ -229,7 +120,7 @@ void juxu_ios_apply_edge_fade_mask(
     id clipLayer = ((id (*)(id, SEL))objc_msgSend)(clipView, sel_registerName("layer"));
     if (clipLayer == nil) return;
 
-    juxu_ios_catransaction_begin_no_actions();
+    catransaction_begin_no_actions();
     if ((has_left || has_right) && avail_w > 0.0) {
         double fade = 18.0 / avail_w;
         if (fade > 0.25) fade = 0.25;
@@ -265,125 +156,10 @@ void juxu_ios_apply_edge_fade_mask(
             ((void (*)(id, SEL, id))objc_msgSend)(clipLayer, sel_registerName("setMask:"), nil);
         }
     }
-    juxu_ios_catransaction_commit();
+    catransaction_commit();
 }
 
-/* ---- UIKit Colors, Fonts, SF Symbols & Attributed Strings ---- */
-
-void *juxu_ios_color_rgba(double r, double g, double b, double a)
-{
-    Class cls = objc_getClass("UIColor");
-    if (cls == Nil) return NULL;
-    return (void *)((id (*)(id, SEL, double, double, double, double))objc_msgSend)(
-        (id)cls, sel_registerName("colorWithRed:green:blue:alpha:"), r, g, b, a
-    );
-}
-
-void *juxu_ios_color_white(double w, double a)
-{
-    Class cls = objc_getClass("UIColor");
-    if (cls == Nil) return NULL;
-    return (void *)((id (*)(id, SEL, double, double))objc_msgSend)(
-        (id)cls, sel_registerName("colorWithWhite:alpha:"), w, a
-    );
-}
-
-void *juxu_ios_color_system_blue(double alpha)
-{
-    Class cls = objc_getClass("UIColor");
-    if (cls == Nil) return NULL;
-    id blue = ((id (*)(id, SEL))objc_msgSend)((id)cls, sel_registerName("systemBlueColor"));
-    if (alpha >= 0.999) return (void *)blue;
-    return (void *)((id (*)(id, SEL, double))objc_msgSend)(blue, sel_registerName("colorWithAlphaComponent:"), alpha);
-}
-
-void *juxu_ios_color_system_bg_alpha(double alpha)
-{
-    Class cls = objc_getClass("UIColor");
-    if (cls == Nil) return NULL;
-    id bg = ((id (*)(id, SEL))objc_msgSend)((id)cls, sel_registerName("systemBackgroundColor"));
-    return (void *)((id (*)(id, SEL, double))objc_msgSend)(bg, sel_registerName("colorWithAlphaComponent:"), alpha);
-}
-
-void *juxu_ios_color_label_alpha(double alpha)
-{
-    Class cls = objc_getClass("UIColor");
-    if (cls == Nil) return NULL;
-    id lbl = ((id (*)(id, SEL))objc_msgSend)((id)cls, sel_registerName("labelColor"));
-    return (void *)((id (*)(id, SEL, double))objc_msgSend)(lbl, sel_registerName("colorWithAlphaComponent:"), alpha);
-}
-
-void *juxu_ios_cgcolor(void *ui_color)
-{
-    if (ui_color == NULL) return NULL;
-    return (void *)((id (*)(id, SEL))objc_msgSend)((id)ui_color, sel_registerName("CGColor"));
-}
-
-static double decode_font_weight(int weight_code)
-{
-    switch (weight_code) {
-    case 1: return UIFontWeightMedium;
-    case 2: return UIFontWeightSemibold;
-    case 3: return UIFontWeightBold;
-    default: return UIFontWeightRegular;
-    }
-}
-
-void *juxu_ios_system_font(double size, int weight_code)
-{
-    Class cls = objc_getClass("UIFont");
-    if (cls == Nil) return NULL;
-    return (void *)((id (*)(id, SEL, double, double))objc_msgSend)(
-        (id)cls, sel_registerName("systemFontOfSize:weight:"), size, decode_font_weight(weight_code)
-    );
-}
-
-void *juxu_ios_monospaced_font(double size, int weight_code)
-{
-    Class cls = objc_getClass("UIFont");
-    if (cls == Nil) return NULL;
-    return (void *)((id (*)(id, SEL, double, double))objc_msgSend)(
-        (id)cls, sel_registerName("monospacedSystemFontOfSize:weight:"), size, decode_font_weight(weight_code)
-    );
-}
-
-void *juxu_ios_monospaced_digit_font(double size, int weight_code)
-{
-    Class cls = objc_getClass("UIFont");
-    if (cls == Nil) return NULL;
-    return (void *)((id (*)(id, SEL, double, double))objc_msgSend)(
-        (id)cls, sel_registerName("monospacedDigitSystemFontOfSize:weight:"), size, decode_font_weight(weight_code)
-    );
-}
-
-/* weight_code: -1 = unconfigured systemImageNamed:, 0 = Regular(4), 1 = Medium(5), 2 = Semibold(6) */
-void *juxu_ios_symbol_image(const char *name, double point_size, int weight_code, bool always_template)
-{
-    if (name == NULL || name[0] == '\0') return NULL;
-    Class imgCls = objc_getClass("UIImage");
-    if (imgCls == Nil) return NULL;
-    id nsName = make_nsstring_utf8(name);
-    id img = nil;
-    if (weight_code < 0) {
-        img = ((id (*)(id, SEL, id))objc_msgSend)((id)imgCls, sel_registerName("systemImageNamed:"), nsName);
-    } else {
-        int64_t symWeight = 4; /* UIImageSymbolWeightRegular == 4 */
-        if (weight_code == 1) symWeight = 5;      /* Medium */
-        else if (weight_code == 2) symWeight = 6; /* Semibold */
-        Class cfgCls = objc_getClass("UIImageSymbolConfiguration");
-        id cfg = ((id (*)(id, SEL, double, int64_t))objc_msgSend)(
-            (id)cfgCls, sel_registerName("configurationWithPointSize:weight:"), point_size, symWeight
-        );
-        img = ((id (*)(id, SEL, id, id))objc_msgSend)(
-            (id)imgCls, sel_registerName("systemImageNamed:withConfiguration:"), nsName, cfg
-        );
-    }
-    if (img != nil && always_template) {
-        /* UIImageRenderingModeAlwaysTemplate == 2 */
-        img = ((id (*)(id, SEL, int64_t))objc_msgSend)(img, sel_registerName("imageWithRenderingMode:"), 2LL);
-    }
-    return (void *)img;
-}
+/* ---- Attributed Strings & Text Measurement ---- */
 
 double juxu_ios_measure_text_width(const char *text, void *ui_font)
 {
@@ -448,9 +224,10 @@ void juxu_ios_set_radical_attributed_label(
 )
 {
     if (ui_label == NULL || text_color == NULL) return;
+    Class fontCls = objc_getClass("UIFont");
     Class paraCls = objc_getClass("NSMutableParagraphStyle");
     Class attrCls = objc_getClass("NSAttributedString");
-    if (paraCls == Nil || attrCls == Nil) return;
+    if (fontCls == Nil || paraCls == Nil || attrCls == Nil) return;
 
     id para = ((id (*)(id, SEL))objc_msgSend)(
         ((id (*)(id, SEL))objc_msgSend)((id)paraCls, sel_registerName("alloc")),
@@ -461,7 +238,9 @@ void juxu_ios_set_radical_attributed_label(
     ((void (*)(id, SEL, double))objc_msgSend)(para, sel_registerName("setLineHeightMultiple:"), line_height_multiple);
     ((void (*)(id, SEL, double))objc_msgSend)(para, sel_registerName("setLineSpacing:"), line_spacing);
 
-    id font = (id)juxu_ios_system_font(font_size, 0);
+    id font = ((id (*)(id, SEL, double, double))objc_msgSend)(
+        (id)fontCls, sel_registerName("systemFontOfSize:weight:"), font_size, UIFontWeightRegular
+    );
     id objs[3] = { font, (id)text_color, para };
     id keys[3] = { NSFontAttributeName, NSForegroundColorAttributeName, NSParagraphStyleAttributeName };
     id dict = make_dict_objects_keys(objs, keys, 3);
@@ -477,283 +256,7 @@ void juxu_ios_set_radical_attributed_label(
     ((void (*)(id, SEL))objc_msgSend)(para, sel_registerName("release"));
 }
 
-/* ---- UIView Animations ---- */
-
-void juxu_ios_perform_without_animation(void *trampoline, int64_t gc_handle)
-{
-    Class viewCls = objc_getClass("UIView");
-    if (viewCls == Nil) {
-        if (trampoline != NULL) ((void (*)(int64_t))trampoline)(gc_handle);
-        if (gc_handle != 0) gc_handle_free(gc_handle);
-        return;
-    }
-    juxu_ios_blk0_t blk = {
-        _NSConcreteStackBlock, 0, 0,
-        (void *)juxu_ios_blk0_invoke,
-        &g_blk0_desc,
-        (void (*)(int64_t))trampoline,
-        gc_handle,
-        false
-    };
-    ((void (*)(id, SEL, void *))objc_msgSend)((id)viewCls, sel_registerName("performWithoutAnimation:"), &blk);
-    if (gc_handle != 0) {
-        gc_handle_free(gc_handle);
-    }
-}
-
-void juxu_ios_animate(
-    double duration,
-    uint64_t options,
-    void *anim_tramp,
-    int64_t anim_handle,
-    void *comp_tramp,
-    int64_t comp_handle
-)
-{
-    Class viewCls = objc_getClass("UIView");
-    if (viewCls == Nil) {
-        if (anim_tramp != NULL) ((void (*)(int64_t))anim_tramp)(anim_handle);
-        if (anim_handle != 0) gc_handle_free(anim_handle);
-        if (comp_tramp != NULL) ((void (*)(int64_t, bool))comp_tramp)(comp_handle, true);
-        if (comp_handle != 0) gc_handle_free(comp_handle);
-        return;
-    }
-    juxu_ios_blk0_t stack_anim = {
-        _NSConcreteStackBlock, 0, 0,
-        (void *)juxu_ios_blk0_invoke,
-        &g_blk0_desc,
-        (void (*)(int64_t))anim_tramp,
-        anim_handle,
-        true
-    };
-    void *heap_anim = _Block_copy(&stack_anim);
-
-    void *heap_comp = NULL;
-    if (comp_tramp != NULL && comp_handle != 0) {
-        juxu_ios_blk_bool_t stack_comp = {
-            _NSConcreteStackBlock, 0, 0,
-            (void *)juxu_ios_blk_bool_invoke,
-            &g_blk_bool_desc,
-            (void (*)(int64_t, bool))comp_tramp,
-            comp_handle
-        };
-        heap_comp = _Block_copy(&stack_comp);
-    } else if (comp_handle != 0) {
-        gc_handle_free(comp_handle);
-    }
-
-    ((void (*)(id, SEL, double, double, uint64_t, void *, void *))objc_msgSend)(
-        (id)viewCls,
-        sel_registerName("animateWithDuration:delay:options:animations:completion:"),
-        duration,
-        0.0,
-        options,
-        heap_anim,
-        heap_comp
-    );
-    _Block_release(heap_anim);
-    if (heap_comp != NULL) _Block_release(heap_comp);
-}
-
-void juxu_ios_animate_spring(
-    double duration,
-    double damping,
-    double velocity,
-    uint64_t options,
-    void *anim_tramp,
-    int64_t anim_handle
-)
-{
-    Class viewCls = objc_getClass("UIView");
-    if (viewCls == Nil) {
-        if (anim_tramp != NULL) ((void (*)(int64_t))anim_tramp)(anim_handle);
-        if (anim_handle != 0) gc_handle_free(anim_handle);
-        return;
-    }
-    juxu_ios_blk0_t stack_anim = {
-        _NSConcreteStackBlock, 0, 0,
-        (void *)juxu_ios_blk0_invoke,
-        &g_blk0_desc,
-        (void (*)(int64_t))anim_tramp,
-        anim_handle,
-        true
-    };
-    void *heap_anim = _Block_copy(&stack_anim);
-    ((void (*)(id, SEL, double, double, double, double, uint64_t, void *, void *))objc_msgSend)(
-        (id)viewCls,
-        sel_registerName("animateWithDuration:delay:usingSpringWithDamping:initialSpringVelocity:options:animations:completion:"),
-        duration,
-        0.0,
-        damping,
-        velocity,
-        options,
-        heap_anim,
-        NULL
-    );
-    _Block_release(heap_anim);
-}
-
-/* ---- Accessibility, Trait Registration, Proxy Inspection & Touch Sorting ---- */
-
-uint64_t juxu_ios_accessibility_trait_button(void)
-{
-    return UIAccessibilityTraitButton;
-}
-
-void *juxu_ios_pasteboard_changed_notification_name(void)
-{
-    return (void *)UIPasteboardChangedNotification;
-}
-
-void juxu_ios_register_style_trait_observer(void *vc_ptr, void *trampoline, int64_t gc_handle)
-{
-    id vc = (id)vc_ptr;
-    Class traitCls = objc_getClass("UITraitUserInterfaceStyle");
-    SEL regSel = sel_registerName("registerForTraitChanges:withHandler:");
-    if (vc == nil || traitCls == Nil || !((bool (*)(id, SEL, SEL))objc_msgSend)(vc, sel_registerName("respondsToSelector:"), regSel)) {
-        if (gc_handle != 0) gc_handle_free(gc_handle);
-        return;
-    }
-    id traits[1] = { (id)traitCls };
-    id arr = make_array_objects(traits, 1);
-    juxu_ios_trait_blk_t stack_blk = {
-        _NSConcreteStackBlock, 0, 0,
-        (void *)juxu_ios_trait_blk_invoke,
-        &g_trait_blk_desc,
-        (void (*)(int64_t))trampoline,
-        gc_handle
-    };
-    void *heap_blk = _Block_copy(&stack_blk);
-    ((id (*)(id, SEL, id, void *))objc_msgSend)(vc, regSel, arr, heap_blk);
-    _Block_release(heap_blk);
-}
-
-static bool nsstr_eq(id a, id b)
-{
-    if (a == b) return true;
-    if (a == nil || b == nil) return false;
-    return ((bool (*)(id, SEL, id))objc_msgSend)(a, sel_registerName("isEqualToString:"), b);
-}
-
-bool juxu_ios_proxy_is_one_time_code(void *proxy_ptr)
-{
-    id proxy = (id)proxy_ptr;
-    if (proxy == nil) return false;
-    SEL sel = sel_registerName("textContentType");
-    if (!((bool (*)(id, SEL, SEL))objc_msgSend)(proxy, sel_registerName("respondsToSelector:"), sel)) return false;
-    id ct = ((id (*)(id, SEL))objc_msgSend)(proxy, sel);
-    return nsstr_eq(ct, UITextContentTypeOneTimeCode);
-}
-
-bool juxu_ios_proxy_is_sensitive_eval(void *proxy_ptr)
-{
-    id proxy = (id)proxy_ptr;
-    if (proxy == nil) return false;
-    SEL secSel = sel_registerName("isSecureTextEntry");
-    if (((bool (*)(id, SEL, SEL))objc_msgSend)(proxy, sel_registerName("respondsToSelector:"), secSel)) {
-        if (((bool (*)(id, SEL))objc_msgSend)(proxy, secSel)) return true;
-    }
-    SEL ctSel = sel_registerName("textContentType");
-    if (((bool (*)(id, SEL, SEL))objc_msgSend)(proxy, sel_registerName("respondsToSelector:"), ctSel)) {
-        id ct = ((id (*)(id, SEL))objc_msgSend)(proxy, ctSel);
-        if (ct != nil) {
-            if (nsstr_eq(ct, UITextContentTypePassword)
-                || nsstr_eq(ct, UITextContentTypeNewPassword)
-                || nsstr_eq(ct, UITextContentTypeOneTimeCode)
-                || nsstr_eq(ct, UITextContentTypeCreditCardNumber)
-                || nsstr_eq(ct, UITextContentTypeTelephoneNumber)
-                || nsstr_eq(ct, UITextContentTypeEmailAddress)
-                || nsstr_eq(ct, UITextContentTypeURL)
-                || nsstr_eq(ct, UITextContentTypeUsername)) {
-                return true;
-            }
-        }
-    }
-    SEL kbSel = sel_registerName("keyboardType");
-    if (((bool (*)(id, SEL, SEL))objc_msgSend)(proxy, sel_registerName("respondsToSelector:"), kbSel)) {
-        int64_t kt = ((int64_t (*)(id, SEL))objc_msgSend)(proxy, kbSel);
-        /* URL=3, NumberPad=4, PhonePad=5, NamePhonePad=6, EmailAddress=7, DecimalPad=8, ASCIICapableNumberPad=11 */
-        if (kt == 3 || kt == 4 || kt == 5 || kt == 6 || kt == 7 || kt == 8 || kt == 11) {
-            return true;
-        }
-    }
-    return false;
-}
-
-bool juxu_ios_proxy_is_autospace_allowed(void *proxy_ptr)
-{
-    id proxy = (id)proxy_ptr;
-    if (proxy == nil) return true;
-    SEL secSel = sel_registerName("isSecureTextEntry");
-    if (((bool (*)(id, SEL, SEL))objc_msgSend)(proxy, sel_registerName("respondsToSelector:"), secSel)) {
-        if (((bool (*)(id, SEL))objc_msgSend)(proxy, secSel)) return false;
-    }
-    if (juxu_ios_proxy_is_one_time_code(proxy_ptr)) return false;
-    SEL kbSel = sel_registerName("keyboardType");
-    if (((bool (*)(id, SEL, SEL))objc_msgSend)(proxy, sel_registerName("respondsToSelector:"), kbSel)) {
-        int64_t kt = ((int64_t (*)(id, SEL))objc_msgSend)(proxy, kbSel);
-        /* URL=3, NumberPad=4, PhonePad=5, EmailAddress=7, DecimalPad=8, ASCIICapableNumberPad=11 */
-        if (kt == 3 || kt == 4 || kt == 5 || kt == 7 || kt == 8 || kt == 11) {
-            return false;
-        }
-    }
-    return true;
-}
-
-bool juxu_ios_is_dark_appearance(void *vc_ptr, void *proxy_ptr)
-{
-    if (proxy_ptr != NULL) {
-        SEL kaSel = sel_registerName("keyboardAppearance");
-        if (((bool (*)(id, SEL, SEL))objc_msgSend)((id)proxy_ptr, sel_registerName("respondsToSelector:"), kaSel)) {
-            /* UIKeyboardAppearanceDark == 1 */
-            if (((int64_t (*)(id, SEL))objc_msgSend)((id)proxy_ptr, kaSel) == 1LL) {
-                return true;
-            }
-        }
-    }
-    if (vc_ptr != NULL) {
-        id traits = ((id (*)(id, SEL))objc_msgSend)((id)vc_ptr, sel_registerName("traitCollection"));
-        if (traits != nil) {
-            /* UIUserInterfaceStyleDark == 2 */
-            if (((int64_t (*)(id, SEL))objc_msgSend)(traits, sel_registerName("userInterfaceStyle")) == 2LL) {
-                return true;
-            }
-        }
-    }
-    return false;
-}
-
-double juxu_ios_display_scale(void *view_ptr)
-{
-    if (view_ptr == NULL) return 2.0;
-    id traits = ((id (*)(id, SEL))objc_msgSend)((id)view_ptr, sel_registerName("traitCollection"));
-    if (traits == nil) return 2.0;
-    double sc = ((double (*)(id, SEL))objc_msgSend)(traits, sel_registerName("displayScale"));
-    return sc > 1.0 ? sc : 1.0;
-}
-
-double juxu_ios_main_screen_width(void)
-{
-    Class scrCls = objc_getClass("UIScreen");
-    if (scrCls == Nil) return 393.0;
-    id mainScr = ((id (*)(id, SEL))objc_msgSend)((id)scrCls, sel_registerName("mainScreen"));
-    if (mainScr == nil) return 393.0;
-    CGRect b = ((CGRect (*)(id, SEL))objc_msgSend)(mainScr, sel_registerName("bounds"));
-    return b.size.width > 0.0 ? b.size.width : 393.0;
-}
-
-double juxu_ios_now_seconds_1970(void)
-{
-    Class dateCls = objc_getClass("NSDate");
-    if (dateCls == Nil) return 0.0;
-    id now = ((id (*)(id, SEL))objc_msgSend)((id)dateCls, sel_registerName("date"));
-    return ((double (*)(id, SEL))objc_msgSend)(now, sel_registerName("timeIntervalSince1970"));
-}
-
-int64_t juxu_ios_now_ms_1970(void)
-{
-    return (int64_t)(juxu_ios_now_seconds_1970() * 1000.0);
-}
+/* ---- Touch Sorting & `objc_msgSendSuper` ---- */
 
 void *juxu_ios_extract_sorted_touches(void *ui_set_ptr)
 {
@@ -787,80 +290,6 @@ void *juxu_ios_extract_sorted_touches(void *ui_set_ptr)
         ts[j + 1] = keyTs;
     }
     return (void *)make_array_objects(buf, (uint64_t)n);
-}
-
-void juxu_ios_disable_container_touch_delays(void *start_view_ptr)
-{
-    id cur = (id)start_view_ptr;
-    SEL grsSel = sel_registerName("gestureRecognizers");
-    SEL cntSel = sel_registerName("count");
-    SEL objSel = sel_registerName("objectAtIndex:");
-    SEL getDelSel = sel_registerName("delaysTouchesBegan");
-    SEL setDelSel = sel_registerName("setDelaysTouchesBegan:");
-    SEL supSel = sel_registerName("superview");
-
-    while (cur != nil) {
-        id grs = ((id (*)(id, SEL))objc_msgSend)(cur, grsSel);
-        if (grs != nil) {
-            int64_t n = ((int64_t (*)(id, SEL))objc_msgSend)(grs, cntSel);
-            for (int64_t i = 0; i < n; i++) {
-                id gr = ((id (*)(id, SEL, uint64_t))objc_msgSend)(grs, objSel, (uint64_t)i);
-                if (gr != nil && ((bool (*)(id, SEL))objc_msgSend)(gr, getDelSel)) {
-                    ((void (*)(id, SEL, bool))objc_msgSend)(gr, setDelSel, false);
-                }
-            }
-        }
-        cur = ((id (*)(id, SEL))objc_msgSend)(cur, supSel);
-    }
-}
-
-void juxu_ios_suppress_ios26_scroll_edge_effects(void *scroll_view_ptr)
-{
-    id sv = (id)scroll_view_ptr;
-    if (sv == nil) return;
-    const char *names[4] = { "topEdgeEffect", "bottomEdgeEffect", "leftEdgeEffect", "rightEdgeEffect" };
-    SEL respSel = sel_registerName("respondsToSelector:");
-    SEL setHidSel = sel_registerName("setHidden:");
-    for (int i = 0; i < 4; i++) {
-        SEL effSel = sel_registerName(names[i]);
-        if (((bool (*)(id, SEL, SEL))objc_msgSend)(sv, respSel, effSel)) {
-            id eff = ((id (*)(id, SEL))objc_msgSend)(sv, effSel);
-            if (eff != nil && ((bool (*)(id, SEL, SEL))objc_msgSend)(eff, respSel, setHidSel)) {
-                ((void (*)(id, SEL, bool))objc_msgSend)(eff, setHidSel, true);
-            }
-        }
-    }
-}
-
-void juxu_ios_open_settings_url(void *vc_ptr)
-{
-    if (vc_ptr == NULL) return;
-    Class urlCls = objc_getClass("NSURL");
-    if (urlCls == Nil) return;
-    id url = ((id (*)(id, SEL, id))objc_msgSend)(
-        (id)urlCls, sel_registerName("URLWithString:"), make_nsstring_utf8("juxu://settings")
-    );
-    if (url == nil) return;
-
-    Class appCls = objc_getClass("UIApplication");
-    SEL kindSel = sel_registerName("isKindOfClass:");
-    SEL nextSel = sel_registerName("nextResponder");
-    SEL openAppSel = sel_registerName("openURL:options:completionHandler:");
-    id emptyDict = ((id (*)(id, SEL))objc_msgSend)((id)objc_getClass("NSDictionary"), sel_registerName("dictionary"));
-
-    id cur = (id)vc_ptr;
-    while (cur != nil) {
-        if (appCls != Nil && ((bool (*)(id, SEL, Class))objc_msgSend)(cur, kindSel, appCls)) {
-            ((void (*)(id, SEL, id, id, void *))objc_msgSend)(cur, openAppSel, url, emptyDict, NULL);
-            return;
-        }
-        cur = ((id (*)(id, SEL))objc_msgSend)(cur, nextSel);
-    }
-
-    id extCtx = ((id (*)(id, SEL))objc_msgSend)((id)vc_ptr, sel_registerName("extensionContext"));
-    if (extCtx != nil) {
-        ((void (*)(id, SEL, id, void *))objc_msgSend)(extCtx, sel_registerName("openURL:completionHandler:"), url, NULL);
-    }
 }
 
 void *juxu_ios_msgSendSuper_hitTest(void *receiver, const char *super_cls_name, void *sel, double px, double py, void *ev)
@@ -1115,27 +544,9 @@ bool juxu_ios_haptics_play_soft_tick(void)
 
 /* ---- Non-iOS (`macos` unit-test host) Safe No-Op Stubs ---- */
 
-void juxu_ios_set_continuous_corner(void *l, double r) { (void)l; (void)r; }
-void juxu_ios_set_top_masked_corners(void *l) { (void)l; }
-void juxu_ios_catransaction_begin_no_actions(void) {}
-void juxu_ios_catransaction_commit(void) {}
 void juxu_ios_init_edge_fade_layer(void *g) { (void)g; }
 void juxu_ios_apply_edge_fade_mask(void *g, void *c, bool l, bool r, double w, double h) {
     (void)g; (void)c; (void)l; (void)r; (void)w; (void)h;
-}
-void *juxu_ios_color_rgba(double r, double g, double b, double a) {
-    (void)r; (void)g; (void)b; (void)a; return NULL;
-}
-void *juxu_ios_color_white(double w, double a) { (void)w; (void)a; return NULL; }
-void *juxu_ios_color_system_blue(double a) { (void)a; return NULL; }
-void *juxu_ios_color_system_bg_alpha(double a) { (void)a; return NULL; }
-void *juxu_ios_color_label_alpha(double a) { (void)a; return NULL; }
-void *juxu_ios_cgcolor(void *c) { (void)c; return NULL; }
-void *juxu_ios_system_font(double s, int w) { (void)s; (void)w; return NULL; }
-void *juxu_ios_monospaced_font(double s, int w) { (void)s; (void)w; return NULL; }
-void *juxu_ios_monospaced_digit_font(double s, int w) { (void)s; (void)w; return NULL; }
-void *juxu_ios_symbol_image(const char *n, double p, int w, bool t) {
-    (void)n; (void)p; (void)w; (void)t; return NULL;
 }
 double juxu_ios_measure_text_width(const char *t, void *f) { (void)t; (void)f; return 0.0; }
 double juxu_ios_set_dual_attributed_label(
@@ -1148,39 +559,7 @@ void juxu_ios_set_radical_attributed_label(
 ) {
     (void)l; (void)r; (void)f; (void)c; (void)m; (void)sp;
 }
-void juxu_ios_perform_without_animation(void *tramp, int64_t h) {
-    if (tramp != NULL) ((void (*)(int64_t))tramp)(h);
-    if (h != 0) gc_handle_free(h);
-}
-void juxu_ios_animate(double d, uint64_t o, void *at, int64_t ah, void *ct, int64_t ch) {
-    (void)d; (void)o;
-    if (at != NULL) ((void (*)(int64_t))at)(ah);
-    if (ah != 0) gc_handle_free(ah);
-    if (ct != NULL) ((void (*)(int64_t, bool))ct)(ch, true);
-    if (ch != 0) gc_handle_free(ch);
-}
-void juxu_ios_animate_spring(double d, double dp, double v, uint64_t o, void *at, int64_t ah) {
-    (void)d; (void)dp; (void)v; (void)o;
-    if (at != NULL) ((void (*)(int64_t))at)(ah);
-    if (ah != 0) gc_handle_free(ah);
-}
-uint64_t juxu_ios_accessibility_trait_button(void) { return 1ULL; }
-void *juxu_ios_pasteboard_changed_notification_name(void) { return NULL; }
-void juxu_ios_register_style_trait_observer(void *v, void *t, int64_t h) {
-    (void)v; (void)t; if (h != 0) gc_handle_free(h);
-}
-bool juxu_ios_proxy_is_one_time_code(void *p) { (void)p; return false; }
-bool juxu_ios_proxy_is_sensitive_eval(void *p) { (void)p; return false; }
-bool juxu_ios_proxy_is_autospace_allowed(void *p) { (void)p; return true; }
-bool juxu_ios_is_dark_appearance(void *v, void *p) { (void)v; (void)p; return false; }
-double juxu_ios_display_scale(void *v) { (void)v; return 2.0; }
-double juxu_ios_main_screen_width(void) { return 393.0; }
-double juxu_ios_now_seconds_1970(void) { return 0.0; }
-int64_t juxu_ios_now_ms_1970(void) { return 0LL; }
 void *juxu_ios_extract_sorted_touches(void *s) { (void)s; return NULL; }
-void juxu_ios_disable_container_touch_delays(void *v) { (void)v; }
-void juxu_ios_suppress_ios26_scroll_edge_effects(void *s) { (void)s; }
-void juxu_ios_open_settings_url(void *v) { (void)v; }
 void *juxu_ios_msgSendSuper_hitTest(void *r, const char *c, void *s, double x, double y, void *e) {
     (void)r; (void)c; (void)s; (void)x; (void)y; (void)e; return NULL;
 }

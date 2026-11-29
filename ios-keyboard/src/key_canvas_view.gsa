@@ -26,12 +26,13 @@ use juxu_shared.{
     objcSendSuperVoid0, objcSendSuperVoid1Ptr, objcSendSuperVoid1Bool,
     nsStr, objcAllocInitFrame, systemUptimeSeconds, dispatchMainAfterMs,
     utf8FirstScalar, utf8ScalarCount,
+    maxFloat, hypot2, optEq, asciiUpperSingle,
 }
 use layout_engine.{
     IOSKeyPlane, PlaneNumbers, PlaneSymbols,
     IOSKeyKind, KeyLetter, KeyT9, KeyT9Clear, KeySymbol, KeyShift, KeyBackspace,
     KeyPlaneSwitch, KeyGlobe, KeyModeToggle, KeySpace, KeyReturn,
-    IOSKeySpec, keySpecSimple, keySpecEq, rectEq, rectOffset, optStrEq,
+    IOSKeySpec, keySpecSimple, keySpecEq, rectOffset,
     LayoutSnapshot, keyCornerRadius, shouldReturnToLettersAfterSymbol,
     hitTest, hitTestFull,
 }
@@ -55,19 +56,6 @@ use ios_ui_kit.{
     setViewAlpha, setViewTransform, setViewBgColor, setAccessibilityId,
     setLabelText, setLabelTextColor, setLabelFont, setLabelAlignment,
     setScrollContentOffsetZero,
-}
-
-def maxFloat(a: Float, b: Float): Float = if (a > b) a else b
-def hypot2(dx: Float, dy: Float): Float = sqrt(dx * dx + dy * dy)
-
-def asciiUpperStr(s: String): String = {
-    let letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-    let n = strLen(s);
-    if (n == 1) {
-        let b = strByteAt(s, 0);
-        if (b >= 97 && b <= 122) strSlice(letters, b - 97, b - 96)
-        else s
-    } else s
 }
 
 // ============================================================================
@@ -275,7 +263,7 @@ def keycapUpdateContent(node: IOSKeycapNode, spec: IOSKeySpec, dark: Bool): Void
                         msgSendVoid1Ptr(node.knPrimaryLabel, objcSel("setAttributedText:"), ptrNull());
                         setLabelFont(node.knPrimaryLabel, uiSystemFont(12.5, 2)); // semibold
                         setLabelTextColor(node.knPrimaryLabel, fgColor);
-                        setLabelText(node.knPrimaryLabel, asciiUpperStr(spec.ksPrimaryLabel));
+                        setLabelText(node.knPrimaryLabel, asciiUpperSingle(spec.ksPrimaryLabel));
 
                         let radColor = if (dark) uiColorWhite(1.0, 0.74) else uiColorWhite(0.0, 0.64);
                         uiSetRadicalAttributedLabel(node.knRadicalLabel, radTxt, 9.0, radColor, 1.02, 0.5);
@@ -396,7 +384,7 @@ def keycapConfigure(
     glyphCovered: Bool
 ): Void =
     if (!ptrIsNull(node.knView)) {
-        if (!rectEq(viewFrame(node.knView), spec.ksFrame)) {
+        if (viewFrame(node.knView) != spec.ksFrame) {
             uiPerformWithoutAnimation(() -> {
                 setViewFrame(node.knView, spec.ksFrame);
                 keycapLayoutSublayers(node, spec)
@@ -662,7 +650,7 @@ pub def keyCanvasClearCaches(kc: IOSKeyCanvasView): Void = {
 }
 
 pub def keyCanvasSetCoveredCalloutKeyId(kc: IOSKeyCanvasView, keyIdOpt: Option String): Void =
-    if (!optStrEq(cellGet(kc.kcCoveredCalloutKeyId), keyIdOpt)) {
+    if (!optEq(cellGet(kc.kcCoveredCalloutKeyId), keyIdOpt)) {
         cellSet(kc.kcCoveredCalloutKeyId, keyIdOpt);
         syncKeycapPressStates(kc)
     } else ()
@@ -1246,14 +1234,14 @@ def kcTouchesMoved(self: Ptr, _cmd: Ptr, touchesSet: Ptr, event: Ptr): Void =
                                                     } else ();
                                                     let armedDown =
                                                         cellGet(kc.kcCanUndoLineClear)
-                                                            && !armed
-                                                            && swipeUpIsActive(
-                                                                cgPoint(st.ttInitialPoint.x, 0.0 - st.ttInitialPoint.y),
-                                                                cgPoint(pt.x, 0.0 - pt.y),
-                                                                kh,
-                                                                cellGet(st.ttSwipeDownActive),
-                                                                false
-                                                            );
+                                                        && !armed
+                                                        && swipeUpIsActive(
+                                                            cgPoint(st.ttInitialPoint.x, 0.0 - st.ttInitialPoint.y),
+                                                            cgPoint(pt.x, 0.0 - pt.y),
+                                                            kh,
+                                                            cellGet(st.ttSwipeDownActive),
+                                                            false
+                                                        );
                                                     if (armedDown != cellGet(st.ttSwipeDownActive)) {
                                                         cellSet(st.ttSwipeDownActive, armedDown);
                                                         match cellGet(kc.kcOnBackspaceSwipeDownArmed) {
@@ -1323,7 +1311,7 @@ def kcTouchesMoved(self: Ptr, _cmd: Ptr, touchesSet: Ptr, event: Ptr): Void =
                                                         let keepRect = rectInset(curKey.ksFrame, -10.5, -13.5);
                                                         let nearInitial =
                                                             (curKey.ksId == st.ttInitialKey.ksId)
-                                                                && hypot2(pt.x - st.ttInitialPoint.x, pt.y - st.ttInitialPoint.y) <= 13.0;
+                                                            && hypot2(pt.x - st.ttInitialPoint.x, pt.y - st.ttInitialPoint.y) <= 13.0;
                                                         let dt = maxFloat(0.0, ts - st.ttBeganTimestamp);
                                                         if (rectContainsPoint(keepRect, pt) || nearInitial) {
                                                             ()
@@ -1872,8 +1860,8 @@ pub def t9SidebarUpdate(
         let nextItems = if (nextMode) syllables else idleT9Punctuations();
         let needsRebuild =
             (nextMode != cellGet(sb.sbIsSyllableMode))
-                || !vecStrEq(nextItems, sb.sbCurrentItems)
-                || (dark != cellGet(sb.sbIsDark));
+            || !vecStrEq(nextItems, sb.sbCurrentItems)
+            || (dark != cellGet(sb.sbIsDark));
         cellSet(sb.sbIsSyllableMode, nextMode);
         cellSet(sb.sbIsDark, dark);
 

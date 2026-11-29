@@ -30,18 +30,6 @@ static void *jv2_ret(NSString *s) {
     return (void *)CFAutorelease(CFBridgingRetain(cp));
 }
 
-int64_t juxu_voice_read_i64(const void *buf, int64_t off) {
-    int64_t v = 0;
-    memcpy(&v, (const uint8_t *)buf + off, sizeof(int64_t));
-    return v;
-}
-
-double juxu_voice_read_f64(const void *buf, int64_t off) {
-    double v = 0.0;
-    memcpy(&v, (const uint8_t *)buf + off, sizeof(double));
-    return v;
-}
-
 /* ---- 1. Global Permissions (`VoiceGlobalPermissions`) ---- */
 
 bool juxu_voice_perm_input_monitoring(void) {

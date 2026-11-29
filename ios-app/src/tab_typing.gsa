@@ -10,11 +10,16 @@ use objc.{
     msgSendVoid1Ptr, msgSendVoid1I64, msgSendVoid1Bool, msgSendVoid1Float,
 }
 use juxu_core.{
-    JuxuConfig, schemaId,
+    schemaId,
 }
-use juxu_core.config.{MkJuxuConfig}
 use juxu_shared.{
     FourthEmptyBehavior, FourthBlock, FourthClear,
+    ConfigPatch, SetFourthCodeAutoCommit, SetFifthCodePushCommit, SetFourthEmptyBehavior,
+    SetShortestCodeFirst, SetStrictShortcode, SetSpaceless, SetShowShortcodeHint,
+    SetZOmnipotent, SetSmartPunctuation, SetAutoSpaceZhEn, SetAutoSpaceDigits,
+    SetClipboardSuggestion, SetCangjieKeycapRadicals, SetWubiKeycapRadicals,
+    SetKeySwipeUpInput, SetSpaceCommaKey, SetKeyLongPressAlternates, SetBackspaceSwipeClear,
+    SetKeyboardHoldCursor, SetPinyinInitialAbbr, SetPinyinT9Layout, SetEmojiCandidates,
     cgSize, cgRect,
     msgSendRect0,
     msgSendVoid1Rect, msgSendVoid1Size,
@@ -26,7 +31,7 @@ use juxu_shared.{
     InputSchemaOption, schemaOptionsForCategory,
     configIsPinyinFamily, configIsCangjieFamily, configIsWubiFamily, configSchemaCategory,
     maxCodeChineseNumeral, pushCodeChineseNumeral, maxCodeDigits, pushCodeDigits,
-    bridgeShared, bridgeApplyAndSaveConfig, bridgeSwitchSchema,
+    bridgeShared, bridgePatchConfig, bridgeSwitchSchema,
 }
 use uikit_kit.{
     attrFontKey,
@@ -96,84 +101,32 @@ data TypingTabUi {
 def gTypingUi: Cell (Option TypingTabUi) = cellNew(None)
 
 // ============================================================================
-// Pure `JuxuConfig` Toggle Mutation by Tag (`1..21`)
+// Pure `ConfigPatch` Toggle Lookup by Tag (`1..21`)
 // ============================================================================
 
-def updateConfigToggleByTag(c: JuxuConfig, tag: Int, v: Bool): JuxuConfig =
-    MkJuxuConfig {
-        schema: c.schema,
-        fourthCodeAutoCommit: if (tag == 3) v else c.fourthCodeAutoCommit,
-        fifthCodePushCommit: if (tag == 4) v else c.fifthCodePushCommit,
-        fourthEmptyBehavior: c.fourthEmptyBehavior,
-        shortestCodeFirst: if (tag == 8) v else c.shortestCodeFirst,
-        strictShortcode: if (tag == 10) v else c.strictShortcode,
-        spaceless: if (tag == 7) v else c.spaceless,
-        showShortcodeHint: if (tag == 9) v else c.showShortcodeHint,
-        dynamicWordFreq: c.dynamicWordFreq,
-        dynamicCharFreq: c.dynamicCharFreq,
-        autoPhrase: c.autoPhrase,
-        autoPhraseThreshold: c.autoPhraseThreshold,
-        zOmnipotent: if (tag == 11) v else c.zOmnipotent,
-        semicolonQuoteSelect: c.semicolonQuoteSelect,
-        smartPunctuation: if (tag == 12) v else c.smartPunctuation,
-        autoSpaceZhEn: if (tag == 13) v else c.autoSpaceZhEn,
-        autoSpaceDigits: if (tag == 14) v else c.autoSpaceDigits,
-        clipboardSuggestion: if (tag == 15) v else c.clipboardSuggestion,
-        cangjieKeycapRadicals: if (tag == 1) v else c.cangjieKeycapRadicals,
-        wubiKeycapRadicals: if (tag == 2) v else c.wubiKeycapRadicals,
-        keySwipeUpInput: if (tag == 17) v else c.keySwipeUpInput,
-        spaceCommaKey: if (tag == 18) v else c.spaceCommaKey,
-        keyLongPressAlternates: if (tag == 19) v else c.keyLongPressAlternates,
-        backspaceSwipeClear: if (tag == 20) v else c.backspaceSwipeClear,
-        keyboardHoldCursor: if (tag == 21) v else c.keyboardHoldCursor,
-        enableRareCharset: c.enableRareCharset,
-        pinyinInitialAbbr: if (tag == 6) v else c.pinyinInitialAbbr,
-        pinyinT9Layout: if (tag == 5) v else c.pinyinT9Layout,
-        shiftToggleMode: c.shiftToggleMode,
-        pageSize: c.pageSize,
-        orientation: c.orientation,
-        evalLogging: c.evalLogging,
-        emojiCandidates: if (tag == 16) v else c.emojiCandidates,
-        typo: c.typo,
-    }
-
-def updateConfigFourthEmpty(c: JuxuConfig, beh: FourthEmptyBehavior): JuxuConfig =
-    MkJuxuConfig {
-        schema: c.schema,
-        fourthCodeAutoCommit: c.fourthCodeAutoCommit,
-        fifthCodePushCommit: c.fifthCodePushCommit,
-        fourthEmptyBehavior: beh,
-        shortestCodeFirst: c.shortestCodeFirst,
-        strictShortcode: c.strictShortcode,
-        spaceless: c.spaceless,
-        showShortcodeHint: c.showShortcodeHint,
-        dynamicWordFreq: c.dynamicWordFreq,
-        dynamicCharFreq: c.dynamicCharFreq,
-        autoPhrase: c.autoPhrase,
-        autoPhraseThreshold: c.autoPhraseThreshold,
-        zOmnipotent: c.zOmnipotent,
-        semicolonQuoteSelect: c.semicolonQuoteSelect,
-        smartPunctuation: c.smartPunctuation,
-        autoSpaceZhEn: c.autoSpaceZhEn,
-        autoSpaceDigits: c.autoSpaceDigits,
-        clipboardSuggestion: c.clipboardSuggestion,
-        cangjieKeycapRadicals: c.cangjieKeycapRadicals,
-        wubiKeycapRadicals: c.wubiKeycapRadicals,
-        keySwipeUpInput: c.keySwipeUpInput,
-        spaceCommaKey: c.spaceCommaKey,
-        keyLongPressAlternates: c.keyLongPressAlternates,
-        backspaceSwipeClear: c.backspaceSwipeClear,
-        keyboardHoldCursor: c.keyboardHoldCursor,
-        enableRareCharset: c.enableRareCharset,
-        pinyinInitialAbbr: c.pinyinInitialAbbr,
-        pinyinT9Layout: c.pinyinT9Layout,
-        shiftToggleMode: c.shiftToggleMode,
-        pageSize: c.pageSize,
-        orientation: c.orientation,
-        evalLogging: c.evalLogging,
-        emojiCandidates: c.emojiCandidates,
-        typo: c.typo,
-    }
+def patchForTypingTag(tag: Int, v: Bool): Option ConfigPatch =
+    if (tag == 1) Some(SetCangjieKeycapRadicals(v))
+    else if (tag == 2) Some(SetWubiKeycapRadicals(v))
+    else if (tag == 3) Some(SetFourthCodeAutoCommit(v))
+    else if (tag == 4) Some(SetFifthCodePushCommit(v))
+    else if (tag == 5) Some(SetPinyinT9Layout(v))
+    else if (tag == 6) Some(SetPinyinInitialAbbr(v))
+    else if (tag == 7) Some(SetSpaceless(v))
+    else if (tag == 8) Some(SetShortestCodeFirst(v))
+    else if (tag == 9) Some(SetShowShortcodeHint(v))
+    else if (tag == 10) Some(SetStrictShortcode(v))
+    else if (tag == 11) Some(SetZOmnipotent(v))
+    else if (tag == 12) Some(SetSmartPunctuation(v))
+    else if (tag == 13) Some(SetAutoSpaceZhEn(v))
+    else if (tag == 14) Some(SetAutoSpaceDigits(v))
+    else if (tag == 15) Some(SetClipboardSuggestion(v))
+    else if (tag == 16) Some(SetEmojiCandidates(v))
+    else if (tag == 17) Some(SetKeySwipeUpInput(v))
+    else if (tag == 18) Some(SetSpaceCommaKey(v))
+    else if (tag == 19) Some(SetKeyLongPressAlternates(v))
+    else if (tag == 20) Some(SetBackspaceSwipeClear(v))
+    else if (tag == 21) Some(SetKeyboardHoldCursor(v))
+    else None
 
 // ============================================================================
 // Row Construction Helpers
@@ -721,9 +674,10 @@ def typingOnSwitchChanged(_self: Ptr, _cmd: Ptr, sender: Ptr): Void =
         Some(ui) -> {
             let tag = i64ToInt(msgSendI64_0(sender, objcSel("tag")));
             let isOn = msgSendBool0(sender, objcSel("isOn"));
-            let s = bridgeShared();
-            let nextCfg = updateConfigToggleByTag(cellGet(s.jsConfig), tag, isOn);
-            bridgeApplyAndSaveConfig(s, nextCfg, true);
+            match patchForTypingTag(tag, isOn) {
+                Some(patch) -> bridgePatchConfig(bridgeShared(), patch, true),
+                None -> (),
+            };
             // Rebuild dynamic rows if `spaceless` (tag 7) or `autoSpaceZhEn` (tag 13) changed
             if (tag == 7 || tag == 13) {
                 rebuildTypingCards(ui)
@@ -735,9 +689,7 @@ def typingOnSwitchChanged(_self: Ptr, _cmd: Ptr, sender: Ptr): Void =
 def typingOnFourthEmptyChanged(_self: Ptr, _cmd: Ptr, sender: Ptr): Void = {
     let idx = i64ToInt(msgSendI64_0(sender, objcSel("selectedSegmentIndex")));
     let beh = if (idx == 1) FourthClear else FourthBlock;
-    let s = bridgeShared();
-    let nextCfg = updateConfigFourthEmpty(cellGet(s.jsConfig), beh);
-    bridgeApplyAndSaveConfig(s, nextCfg, true)
+    bridgePatchConfig(bridgeShared(), SetFourthEmptyBehavior(beh), true)
 }
 
 def typingVcViewDidLoad(self: Ptr, _cmd: Ptr): Void = {

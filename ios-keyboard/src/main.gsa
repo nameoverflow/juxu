@@ -27,7 +27,7 @@ use juxu_shared.{
     nsStr, nsStrPtrToOpt, objcAllocInitFrame,
     systemUptimeSeconds, dispatchMainAsync, dispatchMainAfterMs,
     dispatchQueueCreateSerial, dispatchAsync,
-    utf8ScalarCount, tailScalars, dropLastScalars,
+    utf8ScalarCount, tailScalars, dropLastScalars, optEq,
     JuxuActionState, activeInlinePreedit, configIsCangjieFamily,
     PunctuationAction, Plain, InsertPair, SkipClose,
     PunctuationPairingTracker, punctuationTrackerNew, punctuationTrackerReset,
@@ -49,7 +49,7 @@ use layout_engine.{
     IOSReturnKeyRole, mapUIReturnKeyType,
     IOSKeyKind, KeyLetter, KeyT9, KeyT9Clear, KeySymbol, KeyShift, KeyBackspace,
     KeyPlaneSwitch, KeyGlobe, KeyModeToggle, KeySpace, KeyReturn,
-    IOSKeySpec, rectEq, sizeEq, optStrEq,
+    IOSKeySpec, rectEq, rectOffset,
     IOSKeyboardLayoutEngine, layoutEngineNew,
     trayTopCornerRadius, candidateBarHeight, landscapeCandidateBarHeight,
     portraitTotalHeight, landscapeTotalHeight,
@@ -80,7 +80,7 @@ use gestures_editing.{
     keyAlternatesOptions, keyAlternatesSymbolOptions,
 }
 use clipboard_suggestion.{
-    IOSClipboardSuggestion, optClipSuggestionEq,
+    IOSClipboardSuggestion,
     ClipboardLookupResult, ClipNone, ClipCached, ClipNeedsRead,
     IOSClipboardSuggestionStore, clipboardStoreDefault,
     clipboardStoreSeenChangeCount, clipboardStoreHandledChangeCount,
@@ -128,7 +128,7 @@ use ios_ui_kit.{
 // Visual Layout Signature & Controller State
 // ============================================================================
 
-data VisualLayoutSignature {
+data VisualLayoutSignature : Eq {
     vlsPlane: IOSKeyPlane,
     vlsShiftState: IOSShiftState,
     vlsAsciiMode: Bool,
@@ -144,22 +144,6 @@ data VisualLayoutSignature {
     vlsIsTrackpadActive: Bool,
     vlsSize: CGSize,
 }
-
-def visualSigEq(a: VisualLayoutSignature, b: VisualLayoutSignature): Bool =
-    a.vlsPlane == b.vlsPlane
-        && a.vlsShiftState == b.vlsShiftState
-        && a.vlsAsciiMode == b.vlsAsciiMode
-        && a.vlsSchemaId == b.vlsSchemaId
-        && a.vlsPinyinT9Layout == b.vlsPinyinT9Layout
-        && a.vlsCangjieRadicals == b.vlsCangjieRadicals
-        && a.vlsWubiRadicals == b.vlsWubiRadicals
-        && a.vlsSwipeUpEnabled == b.vlsSwipeUpEnabled
-        && a.vlsSpaceCommaEnabled == b.vlsSpaceCommaEnabled
-        && a.vlsIsZLookupActive == b.vlsIsZLookupActive
-        && a.vlsShowInlineGlobe == b.vlsShowInlineGlobe
-        && a.vlsReturnRole == b.vlsReturnRole
-        && a.vlsIsTrackpadActive == b.vlsIsTrackpadActive
-        && sizeEq(a.vlsSize, b.vlsSize)
 
 data KeyboardVCState {
     vcSelf: Ptr,
@@ -290,9 +274,9 @@ def updateT9SidebarVisibility(st: KeyboardVCState): Void = {
     };
     let shouldShow =
         isT9Snap
-            && !cellGet(st.vcLayoutEngine.leIsTrackpadActive)
-            && isViewHidden(st.vcExpandedGrid.egView)
-            && !isViewHidden(st.vcKeyCanvas.kcView);
+        && !cellGet(st.vcLayoutEngine.leIsTrackpadActive)
+        && isViewHidden(st.vcExpandedGrid.egView)
+        && !isViewHidden(st.vcKeyCanvas.kcView);
     setViewHidden(st.vcT9Sidebar.sbView, !shouldShow);
     if (shouldShow) {
         match cellGet(st.vcKeyCanvas.kcSnapshot) {
@@ -327,10 +311,7 @@ def refreshKeyboardLayout(st: KeyboardVCState): Void = {
             vlsIsTrackpadActive: cellGet(le.leIsTrackpadActive),
             vlsSize: cb.size,
         };
-        let unchanged = match cellGet(st.vcLastVisualSig) {
-            Some(prev) -> visualSigEq(prev, sig),
-            None -> false,
-        };
+        let unchanged = optEq(cellGet(st.vcLastVisualSig), Some(sig));
         if (unchanged) {
             updateT9SidebarVisibility(st)
         } else {
@@ -740,7 +721,7 @@ def refreshClipboardSuggestionAsync(st: KeyboardVCState): Void = {
                             }
                         };
 
-                    if (!optClipSuggestionEq(cellGet(st.vcActiveClipboard), resolvedOpt)) {
+                    if (!optEq(cellGet(st.vcActiveClipboard), resolvedOpt)) {
                         cellSet(st.vcActiveClipboard, resolvedOpt);
                         syncEngineToUI(st)
                     } else ();
@@ -1259,7 +1240,7 @@ def handleKeyRelease(st: KeyboardVCState, spec: IOSKeySpec, pointInCanvas: CGPoi
     }
 }
 
-def wireControllerCallbacks(st: KeyboardVCState): Void = {
+def wireKeyCanvasCallbacks(st: KeyboardVCState): Void = {
     let kc = st.vcKeyCanvas;
 
     cellSet(kc.kcOnKeyTouchDown, Some((spec: IOSKeySpec) -> {
@@ -1288,15 +1269,15 @@ def wireControllerCallbacks(st: KeyboardVCState): Void = {
                 let proxy = vcProxy(st);
                 let canUndo =
                     cellGet(st.vcBridge.jsConfig).backspaceSwipeClear
-                        && strLen(cellGet(st.vcBridge.jsState).asPreedit) == 0
-                        && (match lineClearUndoRestorableIndex(
-                            st.vcLineClearUndo,
-                            proxyBeforeString(proxy),
-                            proxyDocumentIdentifier(proxy)
-                        ) {
-                            Some(_) -> true,
-                            None -> false,
-                        });
+                    && strLen(cellGet(st.vcBridge.jsState).asPreedit) == 0
+                    && (match lineClearUndoRestorableIndex(
+                        st.vcLineClearUndo,
+                        proxyBeforeString(proxy),
+                        proxyDocumentIdentifier(proxy)
+                    ) {
+                        Some(_) -> true,
+                        None -> false,
+                    });
                 cellSet(kc.kcCanUndoLineClear, canUndo);
                 cellSet(st.vcBackspaceTapDeferred, canUndo);
                 if (!canUndo) {
@@ -1492,9 +1473,11 @@ def wireControllerCallbacks(st: KeyboardVCState): Void = {
                 syncEngineToUI(st)
             } else ()
         } else ()
-    }));
+    }))
+}
 
-    // Ribbon callbacks
+def wireRibbonCallbacks(st: KeyboardVCState): Void = {
+    let kc = st.vcKeyCanvas;
     cellSet(st.vcRibbonView.rvOnSelectCandidate, Some((relIdx: Int) -> {
         keyCanvasFlushPendingTouches(kc);
         feedbackFireSoftStep(st.vcFeedback, true);
@@ -1534,9 +1517,11 @@ def wireControllerCallbacks(st: KeyboardVCState): Void = {
         keyCanvasFlushPendingTouches(kc);
         feedbackFireSoftStep(st.vcFeedback, true);
         setExpandedGridVisible(st, isViewHidden(st.vcExpandedGrid.egView))
-    }));
+    }))
+}
 
-    // T9 sidebar callbacks
+def wireT9SidebarCallbacks(st: KeyboardVCState): Void = {
+    let kc = st.vcKeyCanvas;
     cellSet(st.vcT9Sidebar.sbOnSelectPunctuation, Some((sym: String) -> {
         keyCanvasFlushPendingTouches(kc);
         feedbackFireSoftStep(st.vcFeedback, true);
@@ -1550,9 +1535,10 @@ def wireControllerCallbacks(st: KeyboardVCState): Void = {
         feedbackFireSoftStep(st.vcFeedback, true);
         let out = bridgeLockT9Syllable(st.vcBridge, syl);
         applyEngineState(st, out)
-    }));
+    }))
+}
 
-    // Expanded grid callbacks
+def wireExpandedGridCallbacks(st: KeyboardVCState): Void = {
     cellSet(st.vcExpandedGrid.egOnSelectAbsCandidate, Some((absIdx: Int) -> {
         feedbackFireSoftStep(st.vcFeedback, true);
         markUserTypedForClipboard(st);
@@ -1608,6 +1594,13 @@ def wireControllerCallbacks(st: KeyboardVCState): Void = {
         setExpandedGridVisible(st, false);
         openHostSettingsURL(st.vcSelf)
     }))
+}
+
+def wireControllerCallbacks(st: KeyboardVCState): Void = {
+    wireKeyCanvasCallbacks(st);
+    wireRibbonCallbacks(st);
+    wireT9SidebarCallbacks(st);
+    wireExpandedGridCallbacks(st)
 }
 
 // ============================================================================
@@ -1893,7 +1886,7 @@ def kbSelectionDidChange(self: Ptr, cmd: Ptr, textInput: Ptr): Void = {
     let st = getOrInitVCState(self);
     let isComposing =
         strLen(cellGet(st.vcBridge.jsState).asPreedit) > 0
-            || strLen(markedSessionMarkedCode(st.vcInlineSession)) > 0;
+        || strLen(markedSessionMarkedCode(st.vcInlineSession)) > 0;
     let elapsed = systemUptimeSeconds() - cellGet(st.vcLastKeyboardEditUptime);
     let proxy = vcProxy(st);
     if (!isComposing) {
@@ -1920,9 +1913,9 @@ def kbTextDidChange(self: Ptr, cmd: Ptr, textInput: Ptr): Void = {
     let docIdOpt = proxyDocumentIdentifier(proxy);
     let isComposing =
         strLen(cellGet(st.vcBridge.jsState).asPreedit) > 0
-            || strLen(markedSessionMarkedCode(st.vcInlineSession)) > 0;
+        || strLen(markedSessionMarkedCode(st.vcInlineSession)) > 0;
 
-    let docChanged = !optStrEq(docIdOpt, cellGet(st.vcLastKnownDocId));
+    let docChanged = !optEq(docIdOpt, cellGet(st.vcLastKnownDocId));
     if (docChanged) {
         cellSet(st.vcLastKnownDocId, docIdOpt);
         punctuationTrackerReset(st.vcPairingTracker);
@@ -1956,9 +1949,9 @@ def kbTextDidChange(self: Ptr, cmd: Ptr, textInput: Ptr): Void = {
                                 let currentBefore = proxyBeforeString(proxy);
                                 let mismatch =
                                     (strLen(base) > 0 && strLen(currentBefore) == 0)
-                                        || (strLen(currentBefore) > 0
-                                            && !strEndsWith(base, currentBefore)
-                                            && !strEndsWith(currentBefore, base));
+                                    || (strLen(currentBefore) > 0
+                                        && !strEndsWith(base, currentBefore)
+                                        && !strEndsWith(currentBefore, base));
                                 if (mismatch) {
                                     abandonCompositionForExternalFocusOrEdit(st, true, false);
                                     syncEngineToUI(st)

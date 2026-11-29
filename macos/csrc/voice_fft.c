@@ -23,37 +23,7 @@
 #include <objc/runtime.h>
 
 /* ==========================================================================
- * 1. Float32 Scratch Buffer Helpers (for Geisha tests & audio slices)
- * ========================================================================== */
-
-void *juxu_voice_f32_buf_alloc(int32_t count)
-{
-    if (count <= 0) count = 1;
-    return calloc((size_t)count, sizeof(float));
-}
-
-void juxu_voice_f32_buf_free(void *buf)
-{
-    if (buf != NULL) {
-        free(buf);
-    }
-}
-
-void juxu_voice_f32_buf_set(void *buf, int32_t idx, float val)
-{
-    if (buf != NULL && idx >= 0) {
-        ((float *)buf)[idx] = val;
-    }
-}
-
-float juxu_voice_f32_buf_get(const void *buf, int32_t idx)
-{
-    if (buf == NULL || idx < 0) return 0.0f;
-    return ((const float *)buf)[idx];
-}
-
-/* ==========================================================================
- * 2. Accelerate vDSP 11-Band Speech Spectrum Analyzer (`VoiceSpectrumAnalyzer`)
+ * 1. Accelerate vDSP 11-Band Speech Spectrum Analyzer (`VoiceSpectrumAnalyzer`)
  * ========================================================================== */
 
 #define JUXU_VOICE_BAR_COUNT 11
@@ -319,89 +289,8 @@ void juxu_voice_spectrum_process_frame(
 }
 
 /* ==========================================================================
- * 3. AppKit / QuartzCore / CoreGraphics Helpers & Weak DisplayLink Proxy
+ * 2. CoreGraphics Clip / Spoke Drawing & Weak DisplayLink Proxy
  * ========================================================================== */
-
-int64_t juxu_voice_ui_floating_window_level(void)
-{
-    return (int64_t)CGWindowLevelForKey(kCGFloatingWindowLevelKey) + 2LL;
-}
-
-bool juxu_voice_ui_reduce_motion(void)
-{
-    Class wsCls = objc_getClass("NSWorkspace");
-    if (wsCls == Nil) return false;
-    typedef id (*shared_fn)(id, SEL);
-    typedef bool (*bool_fn)(id, SEL);
-    id ws = ((shared_fn)objc_msgSend)((id)wsCls, sel_registerName("sharedWorkspace"));
-    if (ws == nil) return false;
-    SEL sel = sel_registerName("accessibilityDisplayShouldReduceMotion");
-    if (!((bool (*)(id, SEL, SEL))objc_msgSend)(ws, sel_registerName("respondsToSelector:"), sel)) {
-        return false;
-    }
-    return ((bool_fn)objc_msgSend)(ws, sel);
-}
-
-void juxu_voice_ui_layer_continuous_corner(void *layer_ptr, double radius, bool masks_to_bounds)
-{
-    if (layer_ptr == NULL) return;
-    id layer = (id)layer_ptr;
-    typedef void (*set_f_fn)(id, SEL, double);
-    typedef void (*set_b_fn)(id, SEL, bool);
-    typedef void (*set_id_fn)(id, SEL, id);
-    typedef id (*str_fn)(id, SEL, const char *);
-
-    ((set_f_fn)objc_msgSend)(layer, sel_registerName("setCornerRadius:"), radius);
-    Class nsStrCls = objc_getClass("NSString");
-    if (nsStrCls != Nil) {
-        id cont = ((str_fn)objc_msgSend)((id)nsStrCls, sel_registerName("stringWithUTF8String:"), "continuous");
-        if (cont != nil && ((bool (*)(id, SEL, SEL))objc_msgSend)(layer, sel_registerName("respondsToSelector:"), sel_registerName("setCornerCurve:"))) {
-            ((set_id_fn)objc_msgSend)(layer, sel_registerName("setCornerCurve:"), cont);
-        }
-    }
-    ((set_b_fn)objc_msgSend)(layer, sel_registerName("setMasksToBounds:"), masks_to_bounds);
-}
-
-void juxu_voice_ui_layer_border_rgba(void *layer_ptr, double width, double r, double g, double b, double a)
-{
-    if (layer_ptr == NULL) return;
-    id layer = (id)layer_ptr;
-    typedef void (*set_f_fn)(id, SEL, double);
-    typedef void (*set_cg_fn)(id, SEL, CGColorRef);
-
-    ((set_f_fn)objc_msgSend)(layer, sel_registerName("setBorderWidth:"), width);
-    if (width > 0.0) {
-        CGColorRef col = CGColorCreateSRGB(r, g, b, a);
-        if (col != NULL) {
-            ((set_cg_fn)objc_msgSend)(layer, sel_registerName("setBorderColor:"), col);
-            CGColorRelease(col);
-        }
-    } else {
-        ((set_cg_fn)objc_msgSend)(layer, sel_registerName("setBorderColor:"), NULL);
-    }
-}
-
-void juxu_voice_ui_bounding_rect(void *ns_str_ptr, double max_width, void *attrs_ptr, double *out_rect4)
-{
-    if (out_rect4 == NULL) return;
-    out_rect4[0] = 0.0;
-    out_rect4[1] = 0.0;
-    out_rect4[2] = 0.0;
-    out_rect4[3] = 0.0;
-    if (ns_str_ptr == NULL) return;
-
-    CGSize sz = { max_width, 1.0e7 };
-    /* NSStringDrawingUsesLineFragmentOrigin == 1 */
-    typedef CGRect (*bound_fn)(id, SEL, CGSize, long, id, id);
-    SEL sel = sel_registerName("boundingRectWithSize:options:attributes:context:");
-    if (((bool (*)(id, SEL, SEL))objc_msgSend)((id)ns_str_ptr, sel_registerName("respondsToSelector:"), sel)) {
-        CGRect r = ((bound_fn)objc_msgSend)((id)ns_str_ptr, sel, sz, 1L, (id)attrs_ptr, nil);
-        out_rect4[0] = r.origin.x;
-        out_rect4[1] = r.origin.y;
-        out_rect4[2] = r.size.width;
-        out_rect4[3] = r.size.height;
-    }
-}
 
 static CGContextRef juxu_voice_ui_current_cg_context(void)
 {
@@ -458,46 +347,6 @@ void juxu_voice_ui_draw_spoke(double cx, double cy, double angle_rad, double r, 
         CGColorRelease(col);
     }
     CGContextRestoreGState(cg);
-}
-
-bool juxu_voice_ui_open_url_utf8(const char *url_cstr)
-{
-    if (url_cstr == NULL || url_cstr[0] == '\0') return false;
-    Class strCls = objc_getClass("NSString");
-    Class urlCls = objc_getClass("NSURL");
-    Class wsCls = objc_getClass("NSWorkspace");
-    if (strCls == Nil || urlCls == Nil || wsCls == Nil) return false;
-    typedef id (*str_fn)(id, SEL, const char *);
-    typedef id (*url_fn)(id, SEL, id);
-    typedef id (*ws_fn)(id, SEL);
-    typedef bool (*open_fn)(id, SEL, id);
-    id s = ((str_fn)objc_msgSend)((id)strCls, sel_registerName("stringWithUTF8String:"), url_cstr);
-    if (s == nil) return false;
-    id u = ((url_fn)objc_msgSend)((id)urlCls, sel_registerName("URLWithString:"), s);
-    if (u == nil) return false;
-    id ws = ((ws_fn)objc_msgSend)((id)wsCls, sel_registerName("sharedWorkspace"));
-    if (ws == nil) return false;
-    return ((open_fn)objc_msgSend)(ws, sel_registerName("openURL:"), u);
-}
-
-void juxu_voice_ui_copy_pasteboard_utf8(const char *utf8_cstr)
-{
-    if (utf8_cstr == NULL) utf8_cstr = "";
-    Class pbCls = objc_getClass("NSPasteboard");
-    Class strCls = objc_getClass("NSString");
-    if (pbCls == Nil || strCls == Nil) return;
-    typedef id (*gen_fn)(id, SEL);
-    typedef long (*clr_fn)(id, SEL);
-    typedef id (*str_fn)(id, SEL, const char *);
-    typedef bool (*set_fn)(id, SEL, id, id);
-    id pb = ((gen_fn)objc_msgSend)((id)pbCls, sel_registerName("generalPasteboard"));
-    if (pb == nil) return;
-    (void)((clr_fn)objc_msgSend)(pb, sel_registerName("clearContents"));
-    id val = ((str_fn)objc_msgSend)((id)strCls, sel_registerName("stringWithUTF8String:"), utf8_cstr);
-    id ptype = ((str_fn)objc_msgSend)((id)strCls, sel_registerName("stringWithUTF8String:"), "public.utf8-plain-text");
-    if (val != nil && ptype != nil) {
-        (void)((set_fn)objc_msgSend)(pb, sel_registerName("setString:forType:"), val, ptype);
-    }
 }
 
 /* ---- True Zeroing-Weak CADisplayLink Proxy (`DisplayLinkWeakProxy`) ---- */
@@ -684,25 +533,14 @@ void juxu_voice_ui_weak_box_free(void *slot_ptr)
 
 #else
 /* Non-Apple stubs */
-void *juxu_voice_f32_buf_alloc(int32_t count) { return calloc((size_t)(count > 0 ? count : 1), sizeof(float)); }
-void juxu_voice_f32_buf_free(void *buf) { free(buf); }
-void juxu_voice_f32_buf_set(void *buf, int32_t idx, float val) { if (buf && idx >= 0) ((float *)buf)[idx] = val; }
-float juxu_voice_f32_buf_get(const void *buf, int32_t idx) { return (buf && idx >= 0) ? ((const float *)buf)[idx] : 0.0f; }
 void *juxu_voice_spectrum_new(void) { return NULL; }
 void juxu_voice_spectrum_free(void *ptr) { (void)ptr; }
 int32_t juxu_voice_spectrum_frame_cap(int32_t c, double sr) { (void)c; (void)sr; return 0; }
 int32_t juxu_voice_spectrum_process(void *p, const float *s, int32_t c, double sr, float *o, int32_t m) { (void)p; (void)s; (void)c; (void)sr; (void)o; (void)m; return 0; }
 void juxu_voice_spectrum_process_frame(void *p, const float *s, int32_t c, double sr, bool h, float sec, float *o) { (void)p; (void)s; (void)c; (void)sr; (void)h; (void)sec; if (o) { for (int i = 0; i < 11; i++) o[i] = 0.0f; } }
-int64_t juxu_voice_ui_floating_window_level(void) { return 5; }
-bool juxu_voice_ui_reduce_motion(void) { return false; }
-void juxu_voice_ui_layer_continuous_corner(void *l, double r, bool m) { (void)l; (void)r; (void)m; }
-void juxu_voice_ui_layer_border_rgba(void *l, double w, double r, double g, double b, double a) { (void)l; (void)w; (void)r; (void)g; (void)b; (void)a; }
-void juxu_voice_ui_bounding_rect(void *s, double w, void *a, double *o) { (void)s; (void)w; (void)a; if (o) { o[0]=0; o[1]=0; o[2]=0; o[3]=0; } }
 void juxu_voice_ui_clip_save_rounded(double x, double y, double w, double h, double r) { (void)x; (void)y; (void)w; (void)h; (void)r; }
 void juxu_voice_ui_clip_restore(void) {}
 void juxu_voice_ui_draw_spoke(double cx, double cy, double ang, double r, double g, double b, double a) { (void)cx; (void)cy; (void)ang; (void)r; (void)g; (void)b; (void)a; }
-bool juxu_voice_ui_open_url_utf8(const char *u) { (void)u; return false; }
-void juxu_voice_ui_copy_pasteboard_utf8(const char *s) { (void)s; }
 void *juxu_voice_ui_start_display_link(void *v, void *f) { (void)v; (void)f; return NULL; }
 void juxu_voice_ui_stop_display_link(void *h) { (void)h; }
 void *juxu_voice_ui_weak_box_new(void *o) { (void)o; return NULL; }

@@ -9,48 +9,20 @@ use std.generic
 use juxu_shared.{
     CGPoint, CGSize, CGRect, cgPoint, cgSize, cgRect,
     rectContainsPoint, rectInset, rectMaxX, rectMaxY,
+    minFloat, maxFloat, clampFloat, roundHalf, hypot2, optEq,
     utf8ToScalars,
 }
 
 // ============================================================================
-// Math & Geometry Helpers
+// Geometry & Option Equality Shims
 // ============================================================================
-
-def minFloat(a: Float, b: Float): Float = if (a < b) a else b
-def maxFloat(a: Float, b: Float): Float = if (a > b) a else b
-def clampFloat(v: Float, lo: Float, hi: Float): Float = maxFloat(lo, minFloat(hi, v))
-
-def roundHalfAway(x: Float): Float =
-    if (x >= 0.0) floor(x + 0.5) else 0.0 - floor(0.0 - x + 0.5)
-
-def hypot2(dx: Float, dy: Float): Float =
-    sqrt(dx * dx + dy * dy)
 
 pub def rectOffset(r: CGRect, dx: Float, dy: Float): CGRect =
     cgRect(r.origin.x + dx, r.origin.y + dy, r.size.width, r.size.height)
 
-pub def rectEq(a: CGRect, b: CGRect): Bool =
-    a.origin.x == b.origin.x
-        && a.origin.y == b.origin.y
-        && a.size.width == b.size.width
-        && a.size.height == b.size.height
-
-pub def sizeEq(a: CGSize, b: CGSize): Bool =
-    a.width == b.width && a.height == b.height
-
-pub def optStrEq(a: Option String, b: Option String): Bool =
-    match (a, b) {
-        (None, None) -> true,
-        (Some(sa), Some(sb)) -> sa == sb,
-        _ -> false,
-    }
-
-pub def optBoolEq(a: Option Bool, b: Option Bool): Bool =
-    match (a, b) {
-        (None, None) -> true,
-        (Some(ba), Some(bb)) -> ba == bb,
-        _ -> false,
-    }
+pub def rectEq(a: CGRect, b: CGRect): Bool = a == b
+pub def sizeEq(a: CGSize, b: CGSize): Bool = a == b
+pub use juxu_shared.{optEq as optStrEq, optEq as optBoolEq}
 
 // ============================================================================
 // Core Algebraic Types (`IOSKeyPlane`, `IOSShiftState`, `IOSReturnKeyRole`, `IOSKeyKind`, `IOSKeySpec`)
@@ -98,17 +70,19 @@ pub def returnRoleIsBlueProminent(r: IOSReturnKeyRole): Bool =
     r != ReturnNormal
 
 /// Map `UIReturnKeyType` (`NSInteger`) to `IOSReturnKeyRole` (`KeyboardViewController.mapReturnKeyType`).
-pub def mapUIReturnKeyType(rawType: Int64): IOSReturnKeyRole = {
-    let t = i64ToInt(rawType);
-    if (t == 1) ReturnGo
-    else if (t == 2 || t == 6 || t == 8) ReturnSearch
-    else if (t == 3) ReturnJoin
-    else if (t == 4) ReturnNext
-    else if (t == 7) ReturnSend
-    else if (t == 9) ReturnDone
-    else if (t == 11) ReturnContinue
-    else ReturnNormal
-}
+pub def mapUIReturnKeyType(rawType: Int64): IOSReturnKeyRole =
+    match i64ToInt(rawType) {
+        1 -> ReturnGo,
+        2 -> ReturnSearch,
+        3 -> ReturnJoin,
+        4 -> ReturnNext,
+        6 -> ReturnSearch,
+        7 -> ReturnSend,
+        8 -> ReturnSearch,
+        9 -> ReturnDone,
+        11 -> ReturnContinue,
+        _ -> ReturnNormal,
+    }
 
 pub data IOSKeyKind : Eq {
     KeyLetter(Int),
@@ -170,16 +144,16 @@ pub def keySpecSimple(id: String, kind: IOSKeyKind, frame: CGRect, primaryLabel:
 
 pub def keySpecEq(a: IOSKeySpec, b: IOSKeySpec): Bool =
     a.ksId == b.ksId
-        && a.ksKind == b.ksKind
-        && rectEq(a.ksFrame, b.ksFrame)
-        && a.ksPrimaryLabel == b.ksPrimaryLabel
-        && optStrEq(a.ksSecondaryInlineLabel, b.ksSecondaryInlineLabel)
-        && optStrEq(a.ksCornerSubscript, b.ksCornerSubscript)
-        && optStrEq(a.ksKeycapRadicals, b.ksKeycapRadicals)
-        && optStrEq(a.ksSystemSymbol, b.ksSystemSymbol)
-        && a.ksIsBlueAccent == b.ksIsBlueAccent
-        && optStrEq(a.ksSwipeUpSymbol, b.ksSwipeUpSymbol)
-        && a.ksUsesFunctionFill == b.ksUsesFunctionFill
+    && a.ksKind == b.ksKind
+    && a.ksFrame == b.ksFrame
+    && a.ksPrimaryLabel == b.ksPrimaryLabel
+    && optEq(a.ksSecondaryInlineLabel, b.ksSecondaryInlineLabel)
+    && optEq(a.ksCornerSubscript, b.ksCornerSubscript)
+    && optEq(a.ksKeycapRadicals, b.ksKeycapRadicals)
+    && optEq(a.ksSystemSymbol, b.ksSystemSymbol)
+    && a.ksIsBlueAccent == b.ksIsBlueAccent
+    && optEq(a.ksSwipeUpSymbol, b.ksSwipeUpSymbol)
+    && a.ksUsesFunctionFill == b.ksUsesFunctionFill
 
 pub instance Eq IOSKeySpec {
     def (==)(a: IOSKeySpec, b: IOSKeySpec): Bool = keySpecEq(a, b)
@@ -192,33 +166,35 @@ pub instance Eq IOSKeySpec {
 
 /// Secondary character entered by swiping up on letter `a..z`.
 pub def swipeUpSymbolForLetter(letter: Int, asciiMode: Bool): Option String =
-    if (letter == 113) Some("1")       // q
-    else if (letter == 119) Some("2")  // w
-    else if (letter == 101) Some("3")  // e
-    else if (letter == 114) Some("4")  // r
-    else if (letter == 116) Some("5")  // t
-    else if (letter == 121) Some("6")  // y
-    else if (letter == 117) Some("7")  // u
-    else if (letter == 105) Some("8")  // i
-    else if (letter == 111) Some("9")  // o
-    else if (letter == 112) Some("0")  // p
-    else if (letter == 97) Some("-")   // a
-    else if (letter == 115) Some("/")  // s
-    else if (letter == 100) Some(if (asciiMode) ":" else "：")   // d
-    else if (letter == 102) Some(if (asciiMode) ";" else "；")   // f
-    else if (letter == 103) Some(if (asciiMode) "(" else "（")   // g
-    else if (letter == 104) Some(if (asciiMode) ")" else "）")   // h
-    else if (letter == 106) Some(if (asciiMode) "~" else "～")   // j
-    else if (letter == 107) Some(if (asciiMode) "'" else "“")    // k
-    else if (letter == 108) Some(if (asciiMode) "\"" else "”")   // l
-    else if (letter == 122) Some("@")                            // z
-    else if (letter == 120) Some(if (asciiMode) "_" else "·")    // x
-    else if (letter == 99) Some("#")                             // c
-    else if (letter == 118) Some(if (asciiMode) "&" else "`")    // v
-    else if (letter == 98) Some(if (asciiMode) "?" else "？")    // b
-    else if (letter == 110) Some(if (asciiMode) "!" else "！")    // n
-    else if (letter == 109) Some(if (asciiMode) "..." else "…")  // m
-    else None
+    match letter {
+        113 -> Some("1"), // q
+        119 -> Some("2"), // w
+        101 -> Some("3"), // e
+        114 -> Some("4"), // r
+        116 -> Some("5"), // t
+        121 -> Some("6"), // y
+        117 -> Some("7"), // u
+        105 -> Some("8"), // i
+        111 -> Some("9"), // o
+        112 -> Some("0"), // p
+        97 -> Some("-"), // a
+        115 -> Some("/"), // s
+        100 -> Some(if (asciiMode) ":" else "："), // d
+        102 -> Some(if (asciiMode) ";" else "；"), // f
+        103 -> Some(if (asciiMode) "(" else "（"), // g
+        104 -> Some(if (asciiMode) ")" else "）"), // h
+        106 -> Some(if (asciiMode) "~" else "～"), // j
+        107 -> Some(if (asciiMode) "'" else "“"), // k
+        108 -> Some(if (asciiMode) "\"" else "”"), // l
+        122 -> Some("@"), // z
+        120 -> Some(if (asciiMode) "_" else "·"), // x
+        99 -> Some("#"), // c
+        118 -> Some(if (asciiMode) "&" else "`"), // v
+        98 -> Some(if (asciiMode) "?" else "？"), // b
+        110 -> Some(if (asciiMode) "!" else "！"), // n
+        109 -> Some(if (asciiMode) "..." else "…"), // m
+        _ -> None,
+    }
 
 pub def swipeUpArmDistance(keyHeight: Float, isComposing: Bool): Float =
     if (isComposing) maxFloat(35.0, keyHeight * 0.80)
@@ -326,93 +302,93 @@ pub def cangjieRadicalForAscii(ascii: Int): Option String = {
 pub def wubi86RadicalTable(): Vec String = {
     let v: Vec String = vecWithCap(26);
     vecPush(v, "工戈艹\n匚七廿"); // a
-    vecPush(v, "子耳了\n也阝");   // b
-    vecPush(v, "又巴马\n厶予");   // c
+    vecPush(v, "子耳了\n也阝"); // b
+    vecPush(v, "又巴马\n厶予"); // c
     vecPush(v, "大犬三\n古石厂"); // d
-    vecPush(v, "月彡乃\n用豕");   // e
+    vecPush(v, "月彡乃\n用豕"); // e
     vecPush(v, "土士二\n干十寸"); // f
-    vecPush(v, "王戋\n五一");     // g
-    vecPush(v, "目上止\n卜皮");   // h
-    vecPush(v, "水氵小\n氺");     // i
-    vecPush(v, "日早虫\n曰刂");   // j
-    vecPush(v, "口川");           // k
+    vecPush(v, "王戋\n五一"); // g
+    vecPush(v, "目上止\n卜皮"); // h
+    vecPush(v, "水氵小\n氺"); // i
+    vecPush(v, "日早虫\n曰刂"); // j
+    vecPush(v, "口川"); // k
     vecPush(v, "田甲四\n车力囗"); // l
-    vecPush(v, "山由贝\n骨几");   // m
-    vecPush(v, "已己尸\n心羽");   // n
-    vecPush(v, "火灬米\n业");     // o
-    vecPush(v, "之宀冖\n辶礻");   // p
-    vecPush(v, "金钅勹\n夕儿");   // q
-    vecPush(v, "白手扌\n斤丘");   // r
-    vecPush(v, "木丁西");         // s
-    vecPush(v, "禾竹彳\n攵夂");   // t
-    vecPush(v, "立辛六\n门疒");   // u
-    vecPush(v, "女刀九\n臼彐");   // v
-    vecPush(v, "人亻八");         // w
-    vecPush(v, "纟幺弓\n匕母");   // x
-    vecPush(v, "言讠文\n方广");   // y
-    vecPush(v, "万能");           // z
+    vecPush(v, "山由贝\n骨几"); // m
+    vecPush(v, "已己尸\n心羽"); // n
+    vecPush(v, "火灬米\n业"); // o
+    vecPush(v, "之宀冖\n辶礻"); // p
+    vecPush(v, "金钅勹\n夕儿"); // q
+    vecPush(v, "白手扌\n斤丘"); // r
+    vecPush(v, "木丁西"); // s
+    vecPush(v, "禾竹彳\n攵夂"); // t
+    vecPush(v, "立辛六\n门疒"); // u
+    vecPush(v, "女刀九\n臼彐"); // v
+    vecPush(v, "人亻八"); // w
+    vecPush(v, "纟幺弓\n匕母"); // x
+    vecPush(v, "言讠文\n方广"); // y
+    vecPush(v, "万能"); // z
     v
 }
 
 pub def wubi98RadicalTable(): Vec String = {
     let v: Vec String = vecWithCap(26);
     vecPush(v, "工戈艹\n匚七廿"); // a
-    vecPush(v, "子耳了\n也皮");   // b
-    vecPush(v, "又巴马\n厶予");   // c
+    vecPush(v, "子耳了\n也皮"); // b
+    vecPush(v, "又巴马\n厶予"); // c
     vecPush(v, "大犬三\n古石厂"); // d
-    vecPush(v, "月彡用\n力且");   // e
+    vecPush(v, "月彡用\n力且"); // e
     vecPush(v, "土士二\n干十寸"); // f
-    vecPush(v, "王戋\n五一");     // g
-    vecPush(v, "目上止\n卜具");   // h
-    vecPush(v, "水氵小\n氺");     // i
-    vecPush(v, "日早虫\n曰刂");   // j
-    vecPush(v, "口川");           // k
+    vecPush(v, "王戋\n五一"); // g
+    vecPush(v, "目上止\n卜具"); // h
+    vecPush(v, "水氵小\n氺"); // i
+    vecPush(v, "日早虫\n曰刂"); // j
+    vecPush(v, "口川"); // k
     vecPush(v, "田甲四\n车囗皿"); // l
-    vecPush(v, "山由贝\n骨冂");   // m
-    vecPush(v, "已己尸\n心羽");   // n
-    vecPush(v, "火灬米\n业广");   // o
-    vecPush(v, "之宀冖\n辶礻");   // p
-    vecPush(v, "金钅勹\n夕儿");   // q
-    vecPush(v, "白手扌\n斤气");   // r
-    vecPush(v, "木丁西");         // s
-    vecPush(v, "禾竹彳\n攵夂");   // t
-    vecPush(v, "立辛六\n门疒");   // u
-    vecPush(v, "女刀九\n彐巛");   // v
-    vecPush(v, "人亻八\n几");     // w
-    vecPush(v, "纟幺弓\n匕母");   // x
-    vecPush(v, "言讠文\n方主");   // y
-    vecPush(v, "万能");           // z
+    vecPush(v, "山由贝\n骨冂"); // m
+    vecPush(v, "已己尸\n心羽"); // n
+    vecPush(v, "火灬米\n业广"); // o
+    vecPush(v, "之宀冖\n辶礻"); // p
+    vecPush(v, "金钅勹\n夕儿"); // q
+    vecPush(v, "白手扌\n斤气"); // r
+    vecPush(v, "木丁西"); // s
+    vecPush(v, "禾竹彳\n攵夂"); // t
+    vecPush(v, "立辛六\n门疒"); // u
+    vecPush(v, "女刀九\n彐巛"); // v
+    vecPush(v, "人亻八\n几"); // w
+    vecPush(v, "纟幺弓\n匕母"); // x
+    vecPush(v, "言讠文\n方主"); // y
+    vecPush(v, "万能"); // z
     v
 }
 
 pub def wubi06RadicalTable(): Vec String = {
     let v: Vec String = vecWithCap(26);
     vecPush(v, "工戈艹\n匚七廿"); // a
-    vecPush(v, "子耳了\n也阝");   // b
-    vecPush(v, "又巴马\n厶予");   // c
+    vecPush(v, "子耳了\n也阝"); // b
+    vecPush(v, "又巴马\n厶予"); // c
     vecPush(v, "大犬三\n古石厂"); // d
-    vecPush(v, "月彡用\n力且");   // e
+    vecPush(v, "月彡用\n力且"); // e
     vecPush(v, "土士二\n干十寸"); // f
-    vecPush(v, "王五一\n青");     // g
-    vecPush(v, "目上止\n卜皮");   // h
-    vecPush(v, "水氵小\n氺");     // i
-    vecPush(v, "日早虫\n曰刂");   // j
-    vecPush(v, "口川");           // k
+    vecPush(v, "王五一\n青"); // g
+    vecPush(v, "目上止\n卜皮"); // h
+    vecPush(v, "水氵小\n氺"); // i
+    vecPush(v, "日早虫\n曰刂"); // j
+    vecPush(v, "口川"); // k
     vecPush(v, "田甲四\n车囗皿"); // l
-    vecPush(v, "山由贝\n骨冂");   // m
-    vecPush(v, "已己尸\n心羽");   // n
-    vecPush(v, "火灬米\n业广");   // o
-    vecPush(v, "之宀冖\n辶礻");   // p
-    vecPush(v, "金钅勹\n夕儿");   // q
-    vecPush(v, "白手扌\n斤气");   // r
-    vecPush(v, "木丁西");         // s
-    vecPush(v, "禾竹彳\n攵夂");   // t
-    vecPush(v, "立辛门\n疒丬");   // u
-    vecPush(v, "女刀九\n彐巛");   // v
-    vecPush(v, "人亻八\n几");     // w
-    vecPush(v, "纟幺弓\n匕母");   // x
-    vecPush(v, "言讠文\n方六");   // y
-    vecPush(v, "万能");           // z
+    vecPush(v, "山由贝\n骨冂"); // m
+    vecPush(v, "已己尸\n心羽"); // n
+    vecPush(v, "火灬米\n业广"); // o
+    vecPush(v, "之宀冖\n辶礻"); // p
+    vecPush(v, "金钅勹\n夕儿"); // q
+    vecPush(v, "白手扌\n斤气"); // r
+    vecPush(v, "木丁西"); // s
+    vecPush(v, "禾竹彳\n攵夂"); // t
+    vecPush(v, "立辛门\n疒丬"); // u
+    vecPush(v, "女刀九\n彐巛"); // v
+    vecPush(v, "人亻八\n几"); // w
+    vecPush(v, "纟幺弓\n匕母"); // x
+    vecPush(v, "言讠文\n方六"); // y
+    vecPush(v, "万能"); // z
     v
 }
 
@@ -547,9 +523,9 @@ pub def layoutEngineNew(): IOSKeyboardLayoutEngine =
 
 pub def layoutIsT9PinyinActive(eng: IOSKeyboardLayoutEngine): Bool =
     cellGet(eng.lePlane) == PlaneLetters
-        && !cellGet(eng.leAsciiMode)
-        && cellGet(eng.leSchemaId) == 20
-        && cellGet(eng.lePinyinT9Layout)
+    && !cellGet(eng.leAsciiMode)
+    && cellGet(eng.leSchemaId) == 20
+    && cellGet(eng.lePinyinT9Layout)
 
 pub def layoutTapShift(eng: IOSKeyboardLayoutEngine, timestamp: Float): Void =
     match cellGet(eng.leShiftState) {
@@ -1041,14 +1017,413 @@ def computeT9Layout(
     }
 }
 
+def appendLettersPlaneRows(
+    eng: IOSKeyboardLayoutEngine,
+    w: Float,
+    outerX: Float,
+    pitchX: Float,
+    stdKeyW: Float,
+    keyH: Float,
+    row0Y: Float,
+    row1Y: Float,
+    row2Y: Float,
+    row1StartX: Float,
+    ascii: Bool,
+    trackpad: Bool,
+    swipeOn: Bool,
+    specs: Vec IOSKeySpec
+): Void = {
+    let row0 = "qwertyuiop";
+    let c0 = cellNew(0);
+    while (cellGet(c0) < 10) {
+        let c = cellGet(c0);
+        let b = strByteAt(row0, c);
+        let x = outerX + intToFloat(c) * pitchX;
+        let swipeSym = if (trackpad || !swipeOn) None else swipeUpSymbolForLetter(b, ascii);
+        vecPush(
+            specs,
+            makeKeySpec(
+                "L_" + intToStr(b),
+                KeyLetter(b),
+                cgRect(x, row0Y, stdKeyW, keyH),
+                formatLetter(eng, b),
+                None,
+                None,
+                formatWubiRadicals(eng, b),
+                None,
+                false,
+                swipeSym,
+                false
+            )
+        );
+        cellSet(c0, c + 1)
+    };
+
+    let row1 = "asdfghjkl";
+    let c1 = cellNew(0);
+    while (cellGet(c1) < 9) {
+        let c = cellGet(c1);
+        let b = strByteAt(row1, c);
+        let swipeSym = if (trackpad || !swipeOn) None else swipeUpSymbolForLetter(b, ascii);
+        vecPush(
+            specs,
+            makeKeySpec(
+                "L_" + intToStr(b),
+                KeyLetter(b),
+                cgRect(row1StartX + intToFloat(c) * pitchX, row1Y, stdKeyW, keyH),
+                formatLetter(eng, b),
+                None,
+                None,
+                formatWubiRadicals(eng, b),
+                None,
+                false,
+                swipeSym,
+                false
+            )
+        );
+        cellSet(c1, c + 1)
+    };
+
+    let sideKeyW = stdKeyW * 1.342;
+    let shiftSym = match cellGet(eng.leShiftState) {
+        ShiftLower -> "shift",
+        ShiftUpperOnce -> "shift.fill",
+        ShiftCapsLocked -> "capslock.fill",
+    };
+    vecPush(
+        specs,
+        makeKeySpec(
+            "K_shift",
+            KeyShift,
+            cgRect(outerX, row2Y, sideKeyW, keyH),
+            "",
+            None,
+            None,
+            None,
+            if (trackpad) None else Some(shiftSym),
+            false,
+            None,
+            false
+        )
+    );
+
+    let row2 = "zxcvbnm";
+    let c2 = cellNew(0);
+    while (cellGet(c2) < 7) {
+        let c = cellGet(c2);
+        let b = strByteAt(row2, c);
+        let swipeSym = if (trackpad || !swipeOn) None else swipeUpSymbolForLetter(b, ascii);
+        vecPush(
+            specs,
+            makeKeySpec(
+                "L_" + intToStr(b),
+                KeyLetter(b),
+                cgRect(row1StartX + intToFloat(c + 1) * pitchX, row2Y, stdKeyW, keyH),
+                formatLetter(eng, b),
+                None,
+                None,
+                formatWubiRadicals(eng, b),
+                None,
+                false,
+                swipeSym,
+                false
+            )
+        );
+        cellSet(c2, c + 1)
+    };
+
+    vecPush(
+        specs,
+        makeKeySpec(
+            "K_backspace",
+            KeyBackspace,
+            cgRect(w - outerX - sideKeyW, row2Y, sideKeyW, keyH),
+            "",
+            None,
+            None,
+            None,
+            if (trackpad) None else Some("delete.backward"),
+            false,
+            None,
+            false
+        )
+    )
+}
+
+def appendNumbersPlaneRows(
+    w: Float,
+    outerX: Float,
+    gapX: Float,
+    pitchX: Float,
+    stdKeyW: Float,
+    keyH: Float,
+    row0Y: Float,
+    row1Y: Float,
+    row2Y: Float,
+    row1StartX: Float,
+    ascii: Bool,
+    trackpad: Bool,
+    specs: Vec IOSKeySpec
+): Void = {
+    let r0 = vecFrom10("1", "2", "3", "4", "5", "6", "7", "8", "9", "0");
+    appendTenRow(r0, 0, row0Y, outerX, pitchX, stdKeyW, keyH, trackpad, specs);
+
+    let r1 =
+        if (ascii) vecFrom10("-", "/", ":", ";", "(", ")", "$", "&", "@", "\"")
+        else vecFrom10("-", "/", "：", "；", "（", "）", "￥", "@", "“", "”");
+    appendTenRow(r1, 1, row1Y, outerX, pitchX, stdKeyW, keyH, trackpad, specs);
+
+    let sideKeyW = stdKeyW * 1.342;
+    vecPush(
+        specs,
+        keySpecSimple(
+            "P_symbols",
+            KeyPlaneSwitch { targetPlane: PlaneSymbols, switchLabel: "#+=" },
+            cgRect(outerX, row2Y, sideKeyW, keyH),
+            if (trackpad) "" else "#+="
+        )
+    );
+
+    let puncMid =
+        if (ascii) vecFrom5(".", ",", "?", "!", "'")
+        else vecFrom6("。", "，", "、", "？", "！", ".");
+    appendSpanSymbols(
+        puncMid,
+        row2Y,
+        row1StartX + pitchX,
+        row1StartX + 7.0 * pitchX + stdKeyW,
+        gapX,
+        keyH,
+        trackpad,
+        specs
+    );
+
+    vecPush(
+        specs,
+        makeKeySpec(
+            "K_backspace",
+            KeyBackspace,
+            cgRect(w - outerX - sideKeyW, row2Y, sideKeyW, keyH),
+            "",
+            None,
+            None,
+            None,
+            if (trackpad) None else Some("delete.backward"),
+            false,
+            None,
+            false
+        )
+    )
+}
+
+def appendSymbolsPlaneRows(
+    w: Float,
+    outerX: Float,
+    gapX: Float,
+    pitchX: Float,
+    stdKeyW: Float,
+    keyH: Float,
+    row0Y: Float,
+    row1Y: Float,
+    row2Y: Float,
+    row1StartX: Float,
+    ascii: Bool,
+    trackpad: Bool,
+    specs: Vec IOSKeySpec
+): Void = {
+    let r0 = vecFrom10("[", "]", "{", "}", "#", "%", "^", "*", "+", "=");
+    appendTenRow(r0, 0, row0Y, outerX, pitchX, stdKeyW, keyH, trackpad, specs);
+
+    let r1 =
+        if (ascii) vecFrom10("_", "\\", "|", "~", "<", ">", "€", "£", "¥", "•")
+        else vecFrom10("——", "\\", "|", "～", "《", "》", "【", "】", "…", "·");
+    appendTenRow(r1, 1, row1Y, outerX, pitchX, stdKeyW, keyH, trackpad, specs);
+
+    let sideKeyW = stdKeyW * 1.342;
+    vecPush(
+        specs,
+        keySpecSimple(
+            "P_numbers",
+            KeyPlaneSwitch { targetPlane: PlaneNumbers, switchLabel: "123" },
+            cgRect(outerX, row2Y, sideKeyW, keyH),
+            if (trackpad) "" else "123"
+        )
+    );
+
+    let symMid = vecFrom5("…", "‘", "’", "〈", "〉");
+    appendSpanSymbols(
+        symMid,
+        row2Y,
+        row1StartX + pitchX,
+        row1StartX + 7.0 * pitchX + stdKeyW,
+        gapX,
+        keyH,
+        trackpad,
+        specs
+    );
+
+    vecPush(
+        specs,
+        makeKeySpec(
+            "K_backspace",
+            KeyBackspace,
+            cgRect(w - outerX - sideKeyW, row2Y, sideKeyW, keyH),
+            "",
+            None,
+            None,
+            None,
+            if (trackpad) None else Some("delete.backward"),
+            false,
+            None,
+            false
+        )
+    )
+}
+
+def appendStandardBottomRow(
+    eng: IOSKeyboardLayoutEngine,
+    plane: IOSKeyPlane,
+    w: Float,
+    outerX: Float,
+    gapX: Float,
+    pitchX: Float,
+    stdKeyW: Float,
+    keyH: Float,
+    row3Y: Float,
+    row1StartX: Float,
+    ascii: Bool,
+    trackpad: Bool,
+    specs: Vec IOSKeySpec
+): Void =
+    if (cellGet(eng.leSpaceCommaKeyEnabled)) {
+        appendCommaBottomRow(eng, w, outerX, gapX, pitchX, stdKeyW, keyH, row3Y, specs)
+    } else {
+        let leftPairSpan = (row1StartX + pitchX + stdKeyW) - outerX;
+        let leftEachW = (leftPairSpan - gapX) * 0.5;
+        let targetPlane = if (plane == PlaneLetters) PlaneNumbers else PlaneLetters;
+        let planeLabel = if (plane == PlaneLetters) "123" else "ABC";
+
+        vecPush(
+            specs,
+            keySpecSimple(
+                "B_plane",
+                KeyPlaneSwitch { targetPlane: targetPlane, switchLabel: planeLabel },
+                cgRect(outerX, row3Y, leftEachW, keyH),
+                if (trackpad) "" else planeLabel
+            )
+        );
+
+        let secondLeftX = outerX + leftEachW + gapX;
+        if (cellGet(eng.leShowInlineGlobeKey)) {
+            vecPush(
+                specs,
+                makeKeySpec(
+                    "B_globe",
+                    KeyGlobe,
+                    cgRect(secondLeftX, row3Y, leftEachW, keyH),
+                    "",
+                    None,
+                    None,
+                    None,
+                    if (trackpad) None else Some("globe"),
+                    false,
+                    None,
+                    false
+                )
+            )
+        } else {
+            vecPush(
+                specs,
+                makeKeySpec(
+                    "B_mode",
+                    KeyModeToggle,
+                    cgRect(secondLeftX, row3Y, leftEachW, keyH),
+                    if (trackpad) "" else (if (ascii) "EN" else "中"),
+                    if (trackpad) None else Some(if (ascii) "/中" else "/英"),
+                    None,
+                    None,
+                    None,
+                    false,
+                    None,
+                    false
+                )
+            )
+        };
+
+        let spaceMinX = row1StartX + 2.0 * pitchX;
+        let spaceMaxX = row1StartX + 6.0 * pitchX + stdKeyW;
+        vecPush(
+            specs,
+            makeKeySpec(
+                "B_space",
+                KeySpace,
+                cgRect(spaceMinX, row3Y, spaceMaxX - spaceMinX, keyH),
+                "",
+                None,
+                layoutSpaceCornerTag(eng),
+                None,
+                None,
+                false,
+                None,
+                false
+            )
+        );
+
+        let returnMinX = row1StartX + 7.0 * pitchX;
+        let returnMaxX = w - outerX;
+        let role = cellGet(eng.leReturnRole);
+        let useBlue = returnRoleIsBlueProminent(role);
+        vecPush(
+            specs,
+            makeKeySpec(
+                "B_return",
+                KeyReturn,
+                cgRect(returnMinX, row3Y, returnMaxX - returnMinX, keyH),
+                if (trackpad) "" else (if (useBlue) returnRoleTitle(role) else ""),
+                None,
+                None,
+                None,
+                if (trackpad) None else (if (useBlue) None else Some("return.left")),
+                useBlue,
+                None,
+                false
+            )
+        )
+    }
+
+def buildCanonicalCenters52(): Vec Float = {
+    let centersArr = arrayNew(52, 0.0);
+    let fillRowCenters = (rowStr: String, xBias: Float, yRow: Float) -> {
+        let len = strLen(rowStr);
+        let i = cellNew(0);
+        while (cellGet(i) < len) {
+            let c = cellGet(i);
+            let idx = strByteAt(rowStr, c) - 97;
+            arraySet(centersArr, idx * 2, intToFloat(c) + xBias);
+            arraySet(centersArr, idx * 2 + 1, yRow);
+            cellSet(i, c + 1)
+        }
+    };
+    fillRowCenters("qwertyuiop", 0.0, 0.0);
+    fillRowCenters("asdfghjkl", 0.5, 1.0);
+    fillRowCenters("zxcvbnm", 1.5, 2.0);
+    let centers52: Vec Float = vecWithCap(52);
+    let k = cellNew(0);
+    while (cellGet(k) < 52) {
+        vecPush(centers52, arrayGet(centersArr, cellGet(k)));
+        cellSet(k, cellGet(k) + 1)
+    };
+    centers52
+}
+
 pub def computeLayout(eng: IOSKeyboardLayoutEngine, size: CGSize): LayoutSnapshot = {
     let w = maxFloat(280.0, size.width);
     let isLandscape = w > 540.0;
     let maxReasonableH = if (isLandscape) 220.0 else 225.0;
     let h = minFloat(maxFloat(168.0, size.height), maxReasonableH);
 
-    let outerX = if (isLandscape) 8.0 else roundHalfAway(w * (20.0 / 1320.0) * 3.0) / 3.0;
-    let gapX = if (isLandscape) 6.5 else roundHalfAway(w * (18.0 / 1320.0) * 3.0) / 3.0;
+    let outerX = if (isLandscape) 8.0 else roundHalf(w * (20.0 / 1320.0) * 3.0) / 3.0;
+    let gapX = if (isLandscape) 6.5 else roundHalf(w * (18.0 / 1320.0) * 3.0) / 3.0;
     let topPad = if (isLandscape) 2.0 else 0.0;
     let bottomPad = if (isLandscape) 4.5 else 7.0;
     let rowGap = if (isLandscape) 8.0 else 11.0;
@@ -1069,7 +1444,6 @@ pub def computeLayout(eng: IOSKeyboardLayoutEngine, size: CGSize): LayoutSnapsho
         computeT9Layout(eng, w, h, outerX, gapX, rowGap, keyH, pitchY, row0Y, row1Y, row2Y, row3Y)
     } else {
         let row1StartX = outerX + pitchX * 0.5;
-        let colRow1X = (i: Int) -> row1StartX + intToFloat(i) * pitchX;
         let specs: Vec IOSKeySpec = vecWithCap(33);
         let plane = cellGet(eng.lePlane);
         let ascii = cellGet(eng.leAsciiMode);
@@ -1077,333 +1451,27 @@ pub def computeLayout(eng: IOSKeyboardLayoutEngine, size: CGSize): LayoutSnapsho
         let swipeOn = cellGet(eng.leSwipeUpInputEnabled);
 
         match plane {
-            PlaneLetters -> {
-                let row0 = "qwertyuiop";
-                let c0 = cellNew(0);
-                while (cellGet(c0) < 10) {
-                    let c = cellGet(c0);
-                    let b = strByteAt(row0, c);
-                    let x = outerX + intToFloat(c) * pitchX;
-                    let swipeSym = if (trackpad || !swipeOn) None else swipeUpSymbolForLetter(b, ascii);
-                    vecPush(
-                        specs,
-                        makeKeySpec(
-                            "L_" + intToStr(b),
-                            KeyLetter(b),
-                            cgRect(x, row0Y, stdKeyW, keyH),
-                            formatLetter(eng, b),
-                            None,
-                            None,
-                            formatWubiRadicals(eng, b),
-                            None,
-                            false,
-                            swipeSym,
-                            false
-                        )
-                    );
-                    cellSet(c0, c + 1)
-                };
-
-                let row1 = "asdfghjkl";
-                let c1 = cellNew(0);
-                while (cellGet(c1) < 9) {
-                    let c = cellGet(c1);
-                    let b = strByteAt(row1, c);
-                    let swipeSym = if (trackpad || !swipeOn) None else swipeUpSymbolForLetter(b, ascii);
-                    vecPush(
-                        specs,
-                        makeKeySpec(
-                            "L_" + intToStr(b),
-                            KeyLetter(b),
-                            cgRect(colRow1X(c), row1Y, stdKeyW, keyH),
-                            formatLetter(eng, b),
-                            None,
-                            None,
-                            formatWubiRadicals(eng, b),
-                            None,
-                            false,
-                            swipeSym,
-                            false
-                        )
-                    );
-                    cellSet(c1, c + 1)
-                };
-
-                let sideKeyW = stdKeyW * 1.342;
-                let shiftSym = match cellGet(eng.leShiftState) {
-                    ShiftLower -> "shift",
-                    ShiftUpperOnce -> "shift.fill",
-                    ShiftCapsLocked -> "capslock.fill",
-                };
-                vecPush(
-                    specs,
-                    makeKeySpec(
-                        "K_shift",
-                        KeyShift,
-                        cgRect(outerX, row2Y, sideKeyW, keyH),
-                        "",
-                        None,
-                        None,
-                        None,
-                        if (trackpad) None else Some(shiftSym),
-                        false,
-                        None,
-                        false
-                    )
-                );
-
-                let row2 = "zxcvbnm";
-                let c2 = cellNew(0);
-                while (cellGet(c2) < 7) {
-                    let c = cellGet(c2);
-                    let b = strByteAt(row2, c);
-                    let swipeSym = if (trackpad || !swipeOn) None else swipeUpSymbolForLetter(b, ascii);
-                    vecPush(
-                        specs,
-                        makeKeySpec(
-                            "L_" + intToStr(b),
-                            KeyLetter(b),
-                            cgRect(colRow1X(c + 1), row2Y, stdKeyW, keyH),
-                            formatLetter(eng, b),
-                            None,
-                            None,
-                            formatWubiRadicals(eng, b),
-                            None,
-                            false,
-                            swipeSym,
-                            false
-                        )
-                    );
-                    cellSet(c2, c + 1)
-                };
-
-                vecPush(
-                    specs,
-                    makeKeySpec(
-                        "K_backspace",
-                        KeyBackspace,
-                        cgRect(w - outerX - sideKeyW, row2Y, sideKeyW, keyH),
-                        "",
-                        None,
-                        None,
-                        None,
-                        if (trackpad) None else Some("delete.backward"),
-                        false,
-                        None,
-                        false
-                    )
-                )
-            },
-            PlaneNumbers -> {
-                let r0 = vecFrom10("1", "2", "3", "4", "5", "6", "7", "8", "9", "0");
-                appendTenRow(r0, 0, row0Y, outerX, pitchX, stdKeyW, keyH, trackpad, specs);
-
-                let r1 =
-                    if (ascii) vecFrom10("-", "/", ":", ";", "(", ")", "$", "&", "@", "\"")
-                    else vecFrom10("-", "/", "：", "；", "（", "）", "￥", "@", "“", "”");
-                appendTenRow(r1, 1, row1Y, outerX, pitchX, stdKeyW, keyH, trackpad, specs);
-
-                let sideKeyW = stdKeyW * 1.342;
-                vecPush(
-                    specs,
-                    keySpecSimple(
-                        "P_symbols",
-                        KeyPlaneSwitch { targetPlane: PlaneSymbols, switchLabel: "#+=" },
-                        cgRect(outerX, row2Y, sideKeyW, keyH),
-                        if (trackpad) "" else "#+="
-                    )
-                );
-
-                let puncMid =
-                    if (ascii) vecFrom5(".", ",", "?", "!", "'")
-                    else vecFrom6("。", "，", "、", "？", "！", ".");
-                appendSpanSymbols(puncMid, row2Y, colRow1X(1), colRow1X(7) + stdKeyW, gapX, keyH, trackpad, specs);
-
-                vecPush(
-                    specs,
-                    makeKeySpec(
-                        "K_backspace",
-                        KeyBackspace,
-                        cgRect(w - outerX - sideKeyW, row2Y, sideKeyW, keyH),
-                        "",
-                        None,
-                        None,
-                        None,
-                        if (trackpad) None else Some("delete.backward"),
-                        false,
-                        None,
-                        false
-                    )
-                )
-            },
-            PlaneSymbols -> {
-                let r0 = vecFrom10("[", "]", "{", "}", "#", "%", "^", "*", "+", "=");
-                appendTenRow(r0, 0, row0Y, outerX, pitchX, stdKeyW, keyH, trackpad, specs);
-
-                let r1 =
-                    if (ascii) vecFrom10("_", "\\", "|", "~", "<", ">", "€", "£", "¥", "•")
-                    else vecFrom10("——", "\\", "|", "～", "《", "》", "【", "】", "…", "·");
-                appendTenRow(r1, 1, row1Y, outerX, pitchX, stdKeyW, keyH, trackpad, specs);
-
-                let sideKeyW = stdKeyW * 1.342;
-                vecPush(
-                    specs,
-                    keySpecSimple(
-                        "P_numbers",
-                        KeyPlaneSwitch { targetPlane: PlaneNumbers, switchLabel: "123" },
-                        cgRect(outerX, row2Y, sideKeyW, keyH),
-                        if (trackpad) "" else "123"
-                    )
-                );
-
-                let symMid = vecFrom5("…", "‘", "’", "〈", "〉");
-                appendSpanSymbols(symMid, row2Y, colRow1X(1), colRow1X(7) + stdKeyW, gapX, keyH, trackpad, specs);
-
-                vecPush(
-                    specs,
-                    makeKeySpec(
-                        "K_backspace",
-                        KeyBackspace,
-                        cgRect(w - outerX - sideKeyW, row2Y, sideKeyW, keyH),
-                        "",
-                        None,
-                        None,
-                        None,
-                        if (trackpad) None else Some("delete.backward"),
-                        false,
-                        None,
-                        false
-                    )
-                )
-            },
+            PlaneLetters -> appendLettersPlaneRows(
+                eng, w, outerX, pitchX, stdKeyW, keyH, row0Y, row1Y, row2Y,
+                row1StartX, ascii, trackpad, swipeOn, specs
+            ),
+            PlaneNumbers -> appendNumbersPlaneRows(
+                w, outerX, gapX, pitchX, stdKeyW, keyH, row0Y, row1Y, row2Y,
+                row1StartX, ascii, trackpad, specs
+            ),
+            PlaneSymbols -> appendSymbolsPlaneRows(
+                w, outerX, gapX, pitchX, stdKeyW, keyH, row0Y, row1Y, row2Y,
+                row1StartX, ascii, trackpad, specs
+            ),
         };
-
-        if (cellGet(eng.leSpaceCommaKeyEnabled)) {
-            appendCommaBottomRow(eng, w, outerX, gapX, pitchX, stdKeyW, keyH, row3Y, specs)
-        } else {
-            let leftPairSpan = (colRow1X(1) + stdKeyW) - outerX;
-            let leftEachW = (leftPairSpan - gapX) * 0.5;
-            let targetPlane = if (plane == PlaneLetters) PlaneNumbers else PlaneLetters;
-            let planeLabel = if (plane == PlaneLetters) "123" else "ABC";
-
-            vecPush(
-                specs,
-                keySpecSimple(
-                    "B_plane",
-                    KeyPlaneSwitch { targetPlane: targetPlane, switchLabel: planeLabel },
-                    cgRect(outerX, row3Y, leftEachW, keyH),
-                    if (trackpad) "" else planeLabel
-                )
-            );
-
-            let secondLeftX = outerX + leftEachW + gapX;
-            if (cellGet(eng.leShowInlineGlobeKey)) {
-                vecPush(
-                    specs,
-                    makeKeySpec(
-                        "B_globe",
-                        KeyGlobe,
-                        cgRect(secondLeftX, row3Y, leftEachW, keyH),
-                        "",
-                        None,
-                        None,
-                        None,
-                        if (trackpad) None else Some("globe"),
-                        false,
-                        None,
-                        false
-                    )
-                )
-            } else {
-                vecPush(
-                    specs,
-                    makeKeySpec(
-                        "B_mode",
-                        KeyModeToggle,
-                        cgRect(secondLeftX, row3Y, leftEachW, keyH),
-                        if (trackpad) "" else (if (ascii) "EN" else "中"),
-                        if (trackpad) None else Some(if (ascii) "/中" else "/英"),
-                        None,
-                        None,
-                        None,
-                        false,
-                        None,
-                        false
-                    )
-                )
-            };
-
-            let spaceMinX = colRow1X(2);
-            let spaceMaxX = colRow1X(6) + stdKeyW;
-            vecPush(
-                specs,
-                makeKeySpec(
-                    "B_space",
-                    KeySpace,
-                    cgRect(spaceMinX, row3Y, spaceMaxX - spaceMinX, keyH),
-                    "",
-                    None,
-                    layoutSpaceCornerTag(eng),
-                    None,
-                    None,
-                    false,
-                    None,
-                    false
-                )
-            );
-
-            let returnMinX = colRow1X(7);
-            let returnMaxX = w - outerX;
-            let role = cellGet(eng.leReturnRole);
-            let useBlue = returnRoleIsBlueProminent(role);
-            vecPush(
-                specs,
-                makeKeySpec(
-                    "B_return",
-                    KeyReturn,
-                    cgRect(returnMinX, row3Y, returnMaxX - returnMinX, keyH),
-                    if (trackpad) "" else (if (useBlue) returnRoleTitle(role) else ""),
-                    None,
-                    None,
-                    None,
-                    if (trackpad) None else (if (useBlue) None else Some("return.left")),
-                    useBlue,
-                    None,
-                    false
-                )
-            )
-        };
-
-        let qMidX = outerX + stdKeyW * 0.5;
-        let qMidY = row0Y + keyH * 0.5;
-        let centersArr = arrayNew(52, 0.0);
-        let fillRowCenters = (rowStr: String, xBias: Float, yRow: Float) -> {
-            let len = strLen(rowStr);
-            let i = cellNew(0);
-            while (cellGet(i) < len) {
-                let c = cellGet(i);
-                let idx = strByteAt(rowStr, c) - 97;
-                arraySet(centersArr, idx * 2, intToFloat(c) + xBias);
-                arraySet(centersArr, idx * 2 + 1, yRow);
-                cellSet(i, c + 1)
-            }
-        };
-        fillRowCenters("qwertyuiop", 0.0, 0.0);
-        fillRowCenters("asdfghjkl", 0.5, 1.0);
-        fillRowCenters("zxcvbnm", 1.5, 2.0);
-        let centers52: Vec Float = vecWithCap(52);
-        let k = cellNew(0);
-        while (cellGet(k) < 52) {
-            vecPush(centers52, arrayGet(centersArr, cellGet(k)));
-            cellSet(k, cellGet(k) + 1)
-        };
+        appendStandardBottomRow(eng, plane, w, outerX, gapX, pitchX, stdKeyW, keyH, row3Y, row1StartX, ascii, trackpad, specs);
 
         LayoutSnapshot {
             lsBounds: cgRect(0.0, 0.0, w, h),
             lsKeys: specs,
-            lsCenters52: centers52,
-            lsOriginX: qMidX,
-            lsOriginY: qMidY,
+            lsCenters52: buildCanonicalCenters52(),
+            lsOriginX: outerX + stdKeyW * 0.5,
+            lsOriginY: row0Y + keyH * 0.5,
             lsPitchX: pitchX,
             lsPitchY: pitchY,
             lsBottomRowMinY: row3Y,
@@ -1463,6 +1531,197 @@ def isCharacterKeyKind(kind: IOSKeyKind): Bool =
         _ -> false,
     }
 
+def expandAndClampKeyRect(
+    shifted: CGRect,
+    expX: Float,
+    expY: Float,
+    origHeight: Float,
+    maxLetterBottomY: Float
+): CGRect = {
+    let expanded = rectInset(shifted, 0.0 - expX, 0.0 - expY);
+    if (rectMaxY(expanded) > maxLetterBottomY) {
+        let clampedH = maxFloat(origHeight, maxLetterBottomY - expanded.origin.y);
+        cgRect(expanded.origin.x, expanded.origin.y, expanded.size.width, clampedH)
+    } else expanded
+}
+
+def personalKeyShift(hasOffsets: Bool, offsets: Vec Float, baseCode: Int, maxCode: Int, pitchX: Float, pitchY: Float): (Float, Float) =
+    if (!hasOffsets || baseCode < 0 || baseCode > maxCode) (0.0, 0.0)
+    else {
+        let dx = clampFloat(vecGetOr(offsets, baseCode * 2, 0.0), -0.20, 0.20) * pitchX;
+        let dy = clampFloat(vecGetOr(offsets, baseCode * 2 + 1, 0.0), -0.20, 0.20) * pitchY;
+        (dx, dy)
+    }
+
+def findHitFunctionKey(keys: Vec IOSKeySpec, point: CGPoint, dummyKey: IOSKeySpec): Option IOSKeySpec = {
+    let n = vecLen(keys);
+    let found: Cell (Option IOSKeySpec) = cellNew(None);
+    let i = cellNew(0);
+    while (cellGet(i) < n && optEq(cellGet(found), None)) {
+        let k = vecGetOr(keys, cellGet(i), dummyKey);
+        if (!isCharacterKeyKind(k.ksKind) && rectContainsPoint(k.ksFrame, point)) {
+            cellSet(found, Some(k))
+        } else ();
+        cellSet(i, cellGet(i) + 1)
+    };
+    cellGet(found)
+}
+
+def findDirectOrCoreHit(
+    keys: Vec IOSKeySpec,
+    qPt: CGPoint,
+    hasDynamicWeights: Bool,
+    hasTouchOffsets: Bool,
+    touchOffsets: Vec Float,
+    t9TouchOffsets: Vec Float,
+    snap: LayoutSnapshot,
+    dummyKey: IOSKeySpec
+): Option IOSKeySpec = {
+    let n = vecLen(keys);
+    let found: Cell (Option IOSKeySpec) = cellNew(None);
+    let i = cellNew(0);
+    if (!hasDynamicWeights) {
+        while (cellGet(i) < n && optEq(cellGet(found), None)) {
+            let k = vecGetOr(keys, cellGet(i), dummyKey);
+            if (rectContainsPoint(k.ksFrame, qPt)) cellSet(found, Some(k)) else ();
+            cellSet(i, cellGet(i) + 1)
+        }
+    } else {
+        while (cellGet(i) < n && optEq(cellGet(found), None)) {
+            let k = vecGetOr(keys, cellGet(i), dummyKey);
+            match k.ksKind {
+                KeyLetter(ascii) -> {
+                    let (px, py) = personalKeyShift(hasTouchOffsets, touchOffsets, ascii - 97, 25, snap.lsPitchX, snap.lsPitchY);
+                    let core = rectInset(rectOffset(k.ksFrame, px * 0.5, py * 0.5), 3.0, 2.6);
+                    if (rectContainsPoint(core, qPt)) cellSet(found, Some(k)) else ()
+                },
+                KeyT9(digit) -> {
+                    let (px, py) = personalKeyShift(hasTouchOffsets, t9TouchOffsets, digit - 50, 7, snap.lsT9PitchX, snap.lsT9PitchY);
+                    let core = rectInset(rectOffset(k.ksFrame, px * 0.5, py * 0.5), 4.5, 2.8);
+                    if (rectContainsPoint(core, qPt)) cellSet(found, Some(k)) else ()
+                },
+                KeySymbol(_) ->
+                    if (rectContainsPoint(k.ksFrame, qPt)) cellSet(found, Some(k)) else (),
+                _ -> (),
+            };
+            cellSet(i, cellGet(i) + 1)
+        }
+    };
+    cellGet(found)
+}
+
+def voronoiEvaluateKey(
+    k: IOSKeySpec,
+    point: CGPoint,
+    qPt: CGPoint,
+    snap: LayoutSnapshot,
+    hasDynamicWeights: Bool,
+    hasMaskWeights: Bool,
+    hasTouchOffsets: Bool,
+    validNextMask: Int,
+    nextKeyPriors: Vec Int,
+    touchOffsets: Vec Float,
+    t9ValidNextMask: Int,
+    t9NextKeyPriors: Vec Int,
+    t9TouchOffsets: Vec Float
+): Float = {
+    let effRect = cellNew(k.ksFrame);
+    let deadKeyPenalty = cellNew(0.0);
+    let evalPt = cellNew(qPt);
+    let maxLetterBottomY = snap.lsBottomRowMinY - 6.0;
+
+    match k.ksKind {
+        KeySpace -> {
+            cellSet(evalPt, point);
+            cellSet(effRect, cgRect(k.ksFrame.origin.x - 2.2, k.ksFrame.origin.y - 4.5, k.ksFrame.size.width + 4.4, k.ksFrame.size.height + 14.5))
+        },
+        KeyPlaneSwitch { targetPlane: _, switchLabel: lbl } ->
+            if (k.ksFrame.origin.y >= snap.lsBottomRowMinY - 1.0 && lbl != "#+=") {
+                cellSet(evalPt, point);
+                cellSet(effRect, cgRect(k.ksFrame.origin.x - 2.0, k.ksFrame.origin.y - 3.0, k.ksFrame.size.width + 2.0, k.ksFrame.size.height + 12.0))
+            } else (),
+        KeySymbol(_) ->
+            if (k.ksFrame.origin.y >= snap.lsBottomRowMinY - 1.0) {
+                cellSet(evalPt, point);
+                cellSet(effRect, cgRect(k.ksFrame.origin.x, k.ksFrame.origin.y - 3.0, k.ksFrame.size.width, k.ksFrame.size.height + 12.0))
+            } else (),
+        KeyModeToggle -> {
+            cellSet(evalPt, point);
+            cellSet(effRect, cgRect(k.ksFrame.origin.x, k.ksFrame.origin.y - 3.0, k.ksFrame.size.width, k.ksFrame.size.height + 12.0))
+        },
+        KeyGlobe -> {
+            cellSet(evalPt, point);
+            cellSet(effRect, cgRect(k.ksFrame.origin.x, k.ksFrame.origin.y - 3.0, k.ksFrame.size.width, k.ksFrame.size.height + 12.0))
+        },
+        KeyReturn -> {
+            cellSet(evalPt, point);
+            cellSet(effRect, cgRect(k.ksFrame.origin.x, k.ksFrame.origin.y - 3.0, k.ksFrame.size.width, k.ksFrame.size.height + 12.0))
+        },
+        KeyShift -> cellSet(evalPt, point),
+        KeyBackspace -> cellSet(evalPt, point),
+        KeyT9Clear -> cellSet(evalPt, point),
+        KeyT9(digit) ->
+            if (hasDynamicWeights && digit >= 50 && digit <= 57) {
+                let idx = digit - 50;
+                let (px, py) = personalKeyShift(hasTouchOffsets, t9TouchOffsets, idx, 7, snap.lsT9PitchX, snap.lsT9PitchY);
+                let shifted = rectOffset(cellGet(effRect), px, py);
+                let bit = 1 << idx;
+                let pVal =
+                    if (vecLen(t9NextKeyPriors) == 8) vecGetOr(t9NextKeyPriors, idx, 100)
+                    else if ((t9ValidNextMask & bit) != 0) 100
+                    else 0;
+                if ((hasMaskWeights && (t9ValidNextMask & bit) == 0) || pVal == 0) {
+                    cellSet(effRect, rectInset(shifted, 3.2, 2.4));
+                    cellSet(deadKeyPenalty, 4.2)
+                } else {
+                    let bias = intToFloat(pVal - 100) / 25.0;
+                    let expX = if (hasMaskWeights) clampFloat(3.6 + bias * 1.0, 1.0, 5.2) else clampFloat(bias * 1.3, -1.5, 3.4);
+                    let expY = if (hasMaskWeights) clampFloat(2.8 + bias * 0.7, 0.8, 3.8) else clampFloat(bias * 0.9, -1.0, 2.4);
+                    cellSet(deadKeyPenalty, (0.0 - bias) * (if (hasMaskWeights) 1.05 else 0.8));
+                    cellSet(effRect, expandAndClampKeyRect(shifted, expX, expY, k.ksFrame.size.height, maxLetterBottomY))
+                }
+            } else (),
+        KeyLetter(ascii) ->
+            if (hasDynamicWeights && ascii >= 97 && ascii <= 122) {
+                let idx = ascii - 97;
+                let (px, py) = personalKeyShift(hasTouchOffsets, touchOffsets, idx, 25, snap.lsPitchX, snap.lsPitchY);
+                let shifted = rectOffset(cellGet(effRect), px, py);
+                let bit = 1 << idx;
+                let pVal =
+                    if (vecLen(nextKeyPriors) == 26) vecGetOr(nextKeyPriors, idx, 100)
+                    else if ((validNextMask & bit) != 0) 100
+                    else 0;
+                if ((hasMaskWeights && (validNextMask & bit) == 0) || pVal == 0) {
+                    cellSet(effRect, rectInset(shifted, 2.8, 2.2));
+                    cellSet(deadKeyPenalty, 4.2)
+                } else {
+                    let bias = intToFloat(pVal - 100) / 25.0;
+                    let (expX, expY, pen) =
+                        if (!hasMaskWeights) (clampFloat(bias * 1.45, -1.6, 3.8), clampFloat(bias * 0.95, -1.0, 2.4), (0.0 - bias) * 0.85)
+                        else (clampFloat(4.8 + bias * 1.65, 0.0, 6.8), clampFloat(3.2 + bias * 0.75, 0.6, 4.0), (0.0 - bias) * 1.15);
+                    cellSet(deadKeyPenalty, pen);
+                    cellSet(effRect, expandAndClampKeyRect(shifted, expX, expY, k.ksFrame.size.height, maxLetterBottomY))
+                }
+            } else (),
+    };
+
+    let er = cellGet(effRect);
+    let ep = cellGet(evalPt);
+    let erMaxX = rectMaxX(er);
+    let erMaxY = rectMaxY(er);
+    let dx = maxFloat(er.origin.x - ep.x, maxFloat(0.0, ep.x - erMaxX));
+    let dy = maxFloat(er.origin.y - ep.y, maxFloat(0.0, ep.y - erMaxY));
+    if (dx == 0.0 && dy == 0.0) {
+        let innerDepth = minFloat(
+            minFloat(ep.x - er.origin.x, erMaxX - ep.x),
+            minFloat(ep.y - er.origin.y, erMaxY - ep.y)
+        );
+        (0.0 - innerDepth) + cellGet(deadKeyPenalty)
+    } else {
+        hypot2(dx, dy) + cellGet(deadKeyPenalty)
+    }
+}
+
 pub def hitTestFull(
     point: CGPoint,
     snap: LayoutSnapshot,
@@ -1476,26 +1735,11 @@ pub def hitTestFull(
     if (!rectContainsPoint(rectInset(snap.lsBounds, -18.0, -28.0), point)) None
     else {
         let keys = snap.lsKeys;
-        let keyCount = vecLen(keys);
         let dummyKey = keySpecSimple("", KeySpace, cgRect(0.0, 0.0, 0.0, 0.0), "");
-
-        // 1. Functional keys checked against unbiased `point` first
-        let funcHit: Cell (Option IOSKeySpec) = cellNew(None);
-        let fi = cellNew(0);
-        while (cellGet(fi) < keyCount && match cellGet(funcHit) { None -> true, Some(_) -> false }) {
-            let k = vecGetOr(keys, cellGet(fi), dummyKey);
-            if (!isCharacterKeyKind(k.ksKind) && rectContainsPoint(k.ksFrame, point)) {
-                cellSet(funcHit, Some(k))
-            } else ();
-            cellSet(fi, cellGet(fi) + 1)
-        };
-
-        match cellGet(funcHit) {
+        match findHitFunctionKey(keys, point, dummyKey) {
             Some(fk) -> Some(fk),
             None -> {
-                // 2. Apply ergonomic upward compensation strictly inside the 3 letter/symbol rows
                 let qPt = compensatedLetterPoint(point, snap);
-
                 let hasMaskWeights =
                     if (snap.lsIsT9Layout) (t9ValidNextMask != 0xFF && t9ValidNextMask != 0)
                     else (validNextMask != 0x03FF_FFFF && validNextMask != 0);
@@ -1507,245 +1751,25 @@ pub def hitTestFull(
                     else anyTouchOffsetNonZero(touchOffsets, 52);
                 let hasDynamicWeights = hasMaskWeights || hasNeuralPriors || hasTouchOffsets;
 
-                let personalShift = (ascii: Int) ->
-                    if (!hasTouchOffsets || ascii < 97 || ascii > 122) (0.0, 0.0)
-                    else {
-                        let idx = ascii - 97;
-                        let dx = clampFloat(vecGetOr(touchOffsets, idx * 2, 0.0), -0.20, 0.20) * snap.lsPitchX;
-                        let dy = clampFloat(vecGetOr(touchOffsets, idx * 2 + 1, 0.0), -0.20, 0.20) * snap.lsPitchY;
-                        (dx, dy)
-                    };
-
-                let personalT9Shift = (digit: Int) ->
-                    if (!hasTouchOffsets || digit < 50 || digit > 57) (0.0, 0.0)
-                    else {
-                        let idx = digit - 50;
-                        let dx = clampFloat(vecGetOr(t9TouchOffsets, idx * 2, 0.0), -0.20, 0.20) * snap.lsT9PitchX;
-                        let dy = clampFloat(vecGetOr(t9TouchOffsets, idx * 2 + 1, 0.0), -0.20, 0.20) * snap.lsT9PitchY;
-                        (dx, dy)
-                    };
-
-                let directOrCoreHit: Cell (Option IOSKeySpec) = cellNew(None);
-                if (!hasDynamicWeights) {
-                    let di = cellNew(0);
-                    while (cellGet(di) < keyCount && match cellGet(directOrCoreHit) { None -> true, Some(_) -> false }) {
-                        let k = vecGetOr(keys, cellGet(di), dummyKey);
-                        if (rectContainsPoint(k.ksFrame, qPt)) {
-                            cellSet(directOrCoreHit, Some(k))
-                        } else ();
-                        cellSet(di, cellGet(di) + 1)
-                    }
-                } else {
-                    // Sacred Keycap Core
-                    let ci = cellNew(0);
-                    while (cellGet(ci) < keyCount && match cellGet(directOrCoreHit) { None -> true, Some(_) -> false }) {
-                        let k = vecGetOr(keys, cellGet(ci), dummyKey);
-                        match k.ksKind {
-                            KeyLetter(ascii) -> {
-                                let (px, py) = personalShift(ascii);
-                                let core = rectInset(rectOffset(k.ksFrame, px * 0.5, py * 0.5), 3.0, 2.6);
-                                if (rectContainsPoint(core, qPt)) cellSet(directOrCoreHit, Some(k)) else ()
-                            },
-                            KeyT9(digit) -> {
-                                let (px, py) = personalT9Shift(digit);
-                                let core = rectInset(rectOffset(k.ksFrame, px * 0.5, py * 0.5), 4.5, 2.8);
-                                if (rectContainsPoint(core, qPt)) cellSet(directOrCoreHit, Some(k)) else ()
-                            },
-                            KeySymbol(_) ->
-                                if (rectContainsPoint(k.ksFrame, qPt)) cellSet(directOrCoreHit, Some(k)) else (),
-                            _ -> (),
-                        };
-                        cellSet(ci, cellGet(ci) + 1)
-                    }
-                };
-
-                match cellGet(directOrCoreHit) {
+                match findDirectOrCoreHit(keys, qPt, hasDynamicWeights, hasTouchOffsets, touchOffsets, t9TouchOffsets, snap, dummyKey) {
                     Some(ck) -> Some(ck),
                     None -> {
-                        // 3. C⁰-continuous signed distance Voronoi evaluation across all keys
+                        let keyCount = vecLen(keys);
                         let best: Cell (Option IOSKeySpec) = cellNew(None);
                         let bestScore = cellNew(1.0e18);
-                        let maxLetterBottomY = snap.lsBottomRowMinY - 6.0;
-
                         let vi = cellNew(0);
                         while (cellGet(vi) < keyCount) {
                             let k = vecGetOr(keys, cellGet(vi), dummyKey);
-                            let effRect = cellNew(k.ksFrame);
-                            let deadKeyPenalty = cellNew(0.0);
-                            let evalPt = cellNew(qPt);
-
-                            match k.ksKind {
-                                KeySpace -> {
-                                    cellSet(evalPt, point);
-                                    cellSet(
-                                        effRect,
-                                        cgRect(
-                                            k.ksFrame.origin.x - 2.2,
-                                            k.ksFrame.origin.y - 4.5,
-                                            k.ksFrame.size.width + 4.4,
-                                            k.ksFrame.size.height + 14.5
-                                        )
-                                    )
-                                },
-                                KeyPlaneSwitch { targetPlane: _, switchLabel: lbl } ->
-                                    if (k.ksFrame.origin.y >= snap.lsBottomRowMinY - 1.0 && lbl != "#+=") {
-                                        cellSet(evalPt, point);
-                                        cellSet(
-                                            effRect,
-                                            cgRect(
-                                                k.ksFrame.origin.x - 2.0,
-                                                k.ksFrame.origin.y - 3.0,
-                                                k.ksFrame.size.width + 2.0,
-                                                k.ksFrame.size.height + 12.0
-                                            )
-                                        )
-                                    } else (),
-                                KeySymbol(_) ->
-                                    if (k.ksFrame.origin.y >= snap.lsBottomRowMinY - 1.0) {
-                                        cellSet(evalPt, point);
-                                        cellSet(
-                                            effRect,
-                                            cgRect(
-                                                k.ksFrame.origin.x,
-                                                k.ksFrame.origin.y - 3.0,
-                                                k.ksFrame.size.width,
-                                                k.ksFrame.size.height + 12.0
-                                            )
-                                        )
-                                    } else (),
-                                KeyModeToggle -> {
-                                    cellSet(evalPt, point);
-                                    cellSet(
-                                        effRect,
-                                        cgRect(
-                                            k.ksFrame.origin.x,
-                                            k.ksFrame.origin.y - 3.0,
-                                            k.ksFrame.size.width,
-                                            k.ksFrame.size.height + 12.0
-                                        )
-                                    )
-                                },
-                                KeyGlobe -> {
-                                    cellSet(evalPt, point);
-                                    cellSet(
-                                        effRect,
-                                        cgRect(
-                                            k.ksFrame.origin.x,
-                                            k.ksFrame.origin.y - 3.0,
-                                            k.ksFrame.size.width,
-                                            k.ksFrame.size.height + 12.0
-                                        )
-                                    )
-                                },
-                                KeyReturn -> {
-                                    cellSet(evalPt, point);
-                                    cellSet(
-                                        effRect,
-                                        cgRect(
-                                            k.ksFrame.origin.x,
-                                            k.ksFrame.origin.y - 3.0,
-                                            k.ksFrame.size.width,
-                                            k.ksFrame.size.height + 12.0
-                                        )
-                                    )
-                                },
-                                KeyShift -> cellSet(evalPt, point),
-                                KeyBackspace -> cellSet(evalPt, point),
-                                KeyT9Clear -> cellSet(evalPt, point),
-                                KeyT9(digit) ->
-                                    if (hasDynamicWeights && digit >= 50 && digit <= 57) {
-                                        let (px, py) = personalT9Shift(digit);
-                                        let shifted = rectOffset(cellGet(effRect), px, py);
-                                        let idx = digit - 50;
-                                        let bit = 1 << idx;
-                                        let pVal =
-                                            if (vecLen(t9NextKeyPriors) == 8) vecGetOr(t9NextKeyPriors, idx, 100)
-                                            else if ((t9ValidNextMask & bit) != 0) 100
-                                            else 0;
-                                        if ((hasMaskWeights && (t9ValidNextMask & bit) == 0) || pVal == 0) {
-                                            cellSet(effRect, rectInset(shifted, 3.2, 2.4));
-                                            cellSet(deadKeyPenalty, 4.2)
-                                        } else {
-                                            let bias = intToFloat(pVal - 100) / 25.0;
-                                            let expX =
-                                                if (hasMaskWeights) clampFloat(3.6 + bias * 1.0, 1.0, 5.2)
-                                                else clampFloat(bias * 1.3, -1.5, 3.4);
-                                            let expY =
-                                                if (hasMaskWeights) clampFloat(2.8 + bias * 0.7, 0.8, 3.8)
-                                                else clampFloat(bias * 0.9, -1.0, 2.4);
-                                            cellSet(deadKeyPenalty, (0.0 - bias) * (if (hasMaskWeights) 1.05 else 0.8));
-                                            let expanded = rectInset(shifted, 0.0 - expX, 0.0 - expY);
-                                            if (rectMaxY(expanded) > maxLetterBottomY) {
-                                                let clampedH = maxFloat(k.ksFrame.size.height, maxLetterBottomY - expanded.origin.y);
-                                                cellSet(effRect, cgRect(expanded.origin.x, expanded.origin.y, expanded.size.width, clampedH))
-                                            } else {
-                                                cellSet(effRect, expanded)
-                                            }
-                                        }
-                                    } else (),
-                                KeyLetter(ascii) ->
-                                    if (hasDynamicWeights && ascii >= 97 && ascii <= 122) {
-                                        let (px, py) = personalShift(ascii);
-                                        let shifted = rectOffset(cellGet(effRect), px, py);
-                                        let idx = ascii - 97;
-                                        let bit = 1 << idx;
-                                        let pVal =
-                                            if (vecLen(nextKeyPriors) == 26) vecGetOr(nextKeyPriors, idx, 100)
-                                            else if ((validNextMask & bit) != 0) 100
-                                            else 0;
-                                        if ((hasMaskWeights && (validNextMask & bit) == 0) || pVal == 0) {
-                                            cellSet(effRect, rectInset(shifted, 2.8, 2.2));
-                                            cellSet(deadKeyPenalty, 4.2)
-                                        } else {
-                                            let bias = intToFloat(pVal - 100) / 25.0;
-                                            let (expX, expY, pen) =
-                                                if (!hasMaskWeights) {
-                                                    (
-                                                        clampFloat(bias * 1.45, -1.6, 3.8),
-                                                        clampFloat(bias * 0.95, -1.0, 2.4),
-                                                        (0.0 - bias) * 0.85
-                                                    )
-                                                } else {
-                                                    (
-                                                        clampFloat(4.8 + bias * 1.65, 0.0, 6.8),
-                                                        clampFloat(3.2 + bias * 0.75, 0.6, 4.0),
-                                                        (0.0 - bias) * 1.15
-                                                    )
-                                                };
-                                            cellSet(deadKeyPenalty, pen);
-                                            let expanded = rectInset(shifted, 0.0 - expX, 0.0 - expY);
-                                            if (rectMaxY(expanded) > maxLetterBottomY) {
-                                                let clampedH = maxFloat(k.ksFrame.size.height, maxLetterBottomY - expanded.origin.y);
-                                                cellSet(effRect, cgRect(expanded.origin.x, expanded.origin.y, expanded.size.width, clampedH))
-                                            } else {
-                                                cellSet(effRect, expanded)
-                                            }
-                                        }
-                                    } else (),
-                            };
-
-                            let er = cellGet(effRect);
-                            let ep = cellGet(evalPt);
-                            let erMaxX = rectMaxX(er);
-                            let erMaxY = rectMaxY(er);
-                            let dx = maxFloat(er.origin.x - ep.x, maxFloat(0.0, ep.x - erMaxX));
-                            let dy = maxFloat(er.origin.y - ep.y, maxFloat(0.0, ep.y - erMaxY));
-                            let score =
-                                if (dx == 0.0 && dy == 0.0) {
-                                    let innerDepth = minFloat(
-                                        minFloat(ep.x - er.origin.x, erMaxX - ep.x),
-                                        minFloat(ep.y - er.origin.y, erMaxY - ep.y)
-                                    );
-                                    (0.0 - innerDepth) + cellGet(deadKeyPenalty)
-                                } else {
-                                    hypot2(dx, dy) + cellGet(deadKeyPenalty)
-                                };
-
+                            let score = voronoiEvaluateKey(
+                                k, point, qPt, snap,
+                                hasDynamicWeights, hasMaskWeights, hasTouchOffsets,
+                                validNextMask, nextKeyPriors, touchOffsets,
+                                t9ValidNextMask, t9NextKeyPriors, t9TouchOffsets
+                            );
                             if (score < cellGet(bestScore)) {
                                 cellSet(bestScore, score);
                                 cellSet(best, Some(k))
                             } else ();
-
                             cellSet(vi, cellGet(vi) + 1)
                         };
                         cellGet(best)

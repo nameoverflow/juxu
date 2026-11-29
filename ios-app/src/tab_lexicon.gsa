@@ -10,11 +10,11 @@ use objc.{
     msgSendVoid1Ptr, msgSendVoid1I64, msgSendVoid1Bool, msgSendVoid1Float,
 }
 use juxu_core.{
-    JuxuConfig, UserPhraseInfo, UserPhrase,
+    UserPhraseInfo, UserPhrase,
 }
-use juxu_core.config.{MkJuxuConfig}
 use juxu_core.user_data.{MkUserPhrase}
 use juxu_shared.{
+    ConfigPatch, SetAutoPhrase, SetDynamicWordFreq, SetDynamicCharFreq,
     cgSize, cgRect,
     msgSendRect0,
     msgSendVoid1Rect, msgSendVoid1Size,
@@ -22,7 +22,7 @@ use juxu_shared.{
     objcSendSuperVoid0, objcSendSuperVoid1Bool,
     nsStr, nsStrPtrToString, objcAllocInit, objcAllocInitFrame,
     utf8ScalarCount,
-    bridgeShared, bridgeLoadConfigAndUser, bridgeApplyAndSaveConfig,
+    bridgeShared, bridgeLoadConfigAndUser, bridgePatchConfig,
     bridgeAddUserPhrase, bridgeRemoveUserPhrase,
 }
 use uikit_kit.{
@@ -77,43 +77,11 @@ data LexiconTabUi {
 
 def gLexiconUi: Cell (Option LexiconTabUi) = cellNew(None)
 
-def updateLexiconToggle(c: JuxuConfig, tag: Int, v: Bool): JuxuConfig =
-    MkJuxuConfig {
-        schema: c.schema,
-        fourthCodeAutoCommit: c.fourthCodeAutoCommit,
-        fifthCodePushCommit: c.fifthCodePushCommit,
-        fourthEmptyBehavior: c.fourthEmptyBehavior,
-        shortestCodeFirst: c.shortestCodeFirst,
-        strictShortcode: c.strictShortcode,
-        spaceless: c.spaceless,
-        showShortcodeHint: c.showShortcodeHint,
-        dynamicWordFreq: if (tag == 2) v else c.dynamicWordFreq,
-        dynamicCharFreq: if (tag == 3) v else c.dynamicCharFreq,
-        autoPhrase: if (tag == 1) v else c.autoPhrase,
-        autoPhraseThreshold: c.autoPhraseThreshold,
-        zOmnipotent: c.zOmnipotent,
-        semicolonQuoteSelect: c.semicolonQuoteSelect,
-        smartPunctuation: c.smartPunctuation,
-        autoSpaceZhEn: c.autoSpaceZhEn,
-        autoSpaceDigits: c.autoSpaceDigits,
-        clipboardSuggestion: c.clipboardSuggestion,
-        cangjieKeycapRadicals: c.cangjieKeycapRadicals,
-        wubiKeycapRadicals: c.wubiKeycapRadicals,
-        keySwipeUpInput: c.keySwipeUpInput,
-        spaceCommaKey: c.spaceCommaKey,
-        keyLongPressAlternates: c.keyLongPressAlternates,
-        backspaceSwipeClear: c.backspaceSwipeClear,
-        keyboardHoldCursor: c.keyboardHoldCursor,
-        enableRareCharset: c.enableRareCharset,
-        pinyinInitialAbbr: c.pinyinInitialAbbr,
-        pinyinT9Layout: c.pinyinT9Layout,
-        shiftToggleMode: c.shiftToggleMode,
-        pageSize: c.pageSize,
-        orientation: c.orientation,
-        evalLogging: c.evalLogging,
-        emojiCandidates: c.emojiCandidates,
-        typo: c.typo,
-    }
+def patchForLexiconTag(tag: Int, v: Bool): Option ConfigPatch =
+    if (tag == 1) Some(SetAutoPhrase(v))
+    else if (tag == 2) Some(SetDynamicWordFreq(v))
+    else if (tag == 3) Some(SetDynamicCharFreq(v))
+    else None
 
 def syncAddButtonState(ui: LexiconTabUi): Void = {
     let raw = nsStrPtrToString(msgSend0(ui.lxuWordField, objcSel("text")));
@@ -406,9 +374,10 @@ def deletePhraseByRowIdx(ui: LexiconTabUi, idx: Int): Void =
 def lexiconOnSwitchChanged(_self: Ptr, _cmd: Ptr, sender: Ptr): Void = {
     let tag = i64ToInt(msgSendI64_0(sender, objcSel("tag")));
     let isOn = msgSendBool0(sender, objcSel("isOn"));
-    let s = bridgeShared();
-    let nextCfg = updateLexiconToggle(cellGet(s.jsConfig), tag, isOn);
-    bridgeApplyAndSaveConfig(s, nextCfg, true)
+    match patchForLexiconTag(tag, isOn) {
+        Some(patch) -> bridgePatchConfig(bridgeShared(), patch, true),
+        None -> (),
+    }
 }
 
 def lexiconOnTextChanged(_self: Ptr, _cmd: Ptr, _arg: Ptr): Void =

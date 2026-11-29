@@ -12,6 +12,7 @@ use objc.{objcClass, objcSel, msgSendInt0, msgSendI64_0, msgSendVoid0}
 use juxu_shared.{
     CGRect, cgRect, nsStr, nsStrPtrToString, nsStrPtrToOpt,
     systemUptimeSeconds, dispatchMainAfterMs, bridgeShared,
+    ptrToI64, asciiLower,
 }
 use juxu_core.{UserPhraseInfo, MkUserPhrase}
 use voice_common.{
@@ -46,7 +47,7 @@ use voice_common.{
 use voice_prompt.{
     VoiceContext, emptyVoiceContext, voiceContextWithVocab, vctxMergeSummary,
     vctxPromptSafe, vctxRestricted, vpRecognitionContext, vpPolishContext,
-    vcpBlacklistReason, vpAsciiLower, vpJoinStrings, vctHead,
+    vcpBlacklistReason, vpJoinStrings, vctHead,
     VoiceASRContextTarget, VatQwen, VatWhisper, VatCloud,
     vacbRecognitionContext, vacbContextualStrings, vacbIsPromptEcho,
     VoicePolishContextBudget, VpcbFull, VpcbCompact,
@@ -97,9 +98,6 @@ extern "juxu_voice_global_tap_is_listening" def c_voiceTapIsListening(): Bool
 extern "juxu_voice_committer_capture_target" def c_voiceCommitterCapture(outX: Ptr, outY: Ptr): Void
 extern "juxu_voice_committer_selected_text" def c_voiceCommitterSelected(): Ptr
 extern "juxu_voice_committer_commit" def c_voiceCommitterCommit(nsText: Ptr, fnPtr: Ptr, h: Int64): Void
-
-extern "juxu_voice_read_i64" def c_readI64(buf: Ptr, byteOff: Int64): Int64
-extern "juxu_voice_read_f64" def c_readF64(buf: Ptr, byteOff: Int64): Float
 
 // Callback trampolines
 def __trampOkStr(h: Int64, ok: Bool, nsMsg: Ptr): Void = {
@@ -174,10 +172,10 @@ pub data VoiceGlobalKeyDecision : Eq {
 }
 
 def triggerModifierMask(trigger: VoiceTriggerKey): Option Int64 = match trigger {
-    VtkRightOption  -> Some(intToI64(0x80000)),   // NSEventModifierFlagOption
-    VtkRightCommand -> Some(intToI64(0x100000)),  // NSEventModifierFlagCommand
-    VtkFnKey        -> Some(intToI64(0x800000)),  // NSEventModifierFlagFunction
-    VtkOptionSpace  -> None,
+    VtkRightOption -> Some(intToI64(0x80000)), // NSEventModifierFlagOption
+    VtkRightCommand -> Some(intToI64(0x100000)), // NSEventModifierFlagCommand
+    VtkFnKey -> Some(intToI64(0x800000)), // NSEventModifierFlagFunction
+    VtkOptionSpace -> None,
 }
 
 pub def vgkrDecide(
@@ -210,36 +208,36 @@ pub data VoiceGlobalInsertRoute : Eq {
 
 pub def vgcpAllowsPasteFallback(bundleIdOpt: Option String, roleOpt: Option String): Bool = {
     let isFinder = match bundleIdOpt {
-        Some(raw) -> vpAsciiLower(raw) == "com.apple.finder",
-        None      -> false,
+        Some(raw) -> asciiLower(raw) == "com.apple.finder",
+        None -> false,
     };
     if (isFinder) false
     else {
         let byBid = match bundleIdOpt {
             None -> false,
             Some(raw) -> {
-                let bid = vpAsciiLower(raw);
+                let bid = asciiLower(raw);
                 strStartsWith(bid, "com.tencent.xinwechat")
-                || strStartsWith(bid, "com.tencent.wechat")
-                || strStartsWith(bid, "com.tencent.qq")
-                || strStartsWith(bid, "com.electron.")
-                || strStartsWith(bid, "com.bytedance.lark")
-                || strStartsWith(bid, "com.alibaba.dingtalk")
-                || strStartsWith(bid, "com.tinyspeck.slackmacgap")
-                || strStartsWith(bid, "com.hnc.discord")
-                || strStartsWith(bid, "ru.keepcoder.telegram")
-                || strStartsWith(bid, "com.apple.terminal")
-                || strStartsWith(bid, "com.googlecode.iterm2")
-                || strStartsWith(bid, "com.mitchellh.ghostty")
-                || strStartsWith(bid, "dev.warp.warp-stable")
-                || strStartsWith(bid, "net.kovidgoyal.kitty")
-                || strStartsWith(bid, "org.alacritty")
-                || strStartsWith(bid, "com.microsoft.vscode")
-                || strStartsWith(bid, "com.todesktop.230313mzl4w4u92")
-                || strStartsWith(bid, "dev.zed.zed")
-                || strStartsWith(bid, "com.jetbrains.")
-        },
-    };
+                    || strStartsWith(bid, "com.tencent.wechat")
+                    || strStartsWith(bid, "com.tencent.qq")
+                    || strStartsWith(bid, "com.electron.")
+                    || strStartsWith(bid, "com.bytedance.lark")
+                    || strStartsWith(bid, "com.alibaba.dingtalk")
+                    || strStartsWith(bid, "com.tinyspeck.slackmacgap")
+                    || strStartsWith(bid, "com.hnc.discord")
+                    || strStartsWith(bid, "ru.keepcoder.telegram")
+                    || strStartsWith(bid, "com.apple.terminal")
+                    || strStartsWith(bid, "com.googlecode.iterm2")
+                    || strStartsWith(bid, "com.mitchellh.ghostty")
+                    || strStartsWith(bid, "dev.warp.warp-stable")
+                    || strStartsWith(bid, "net.kovidgoyal.kitty")
+                    || strStartsWith(bid, "org.alacritty")
+                    || strStartsWith(bid, "com.microsoft.vscode")
+                    || strStartsWith(bid, "com.todesktop.230313mzl4w4u92")
+                    || strStartsWith(bid, "dev.zed.zed")
+                    || strStartsWith(bid, "com.jetbrains.")
+            },
+        };
         if (byBid) true
         else match roleOpt {
             None -> false,
@@ -289,12 +287,12 @@ pub def voiceProbeAsrStatus(preset: VoiceLocalASRModelPreset): VoiceLocalCompone
     let pairNs = c_voiceProbeAsr(
         nsStr(vlaToRaw(preset)),
         buf,
-        i64ToPtr(ptrToI64(buf) + intToI64(8)),
-        i64ToPtr(ptrToI64(buf) + intToI64(16))
+        ptrOffset64(buf, intToI64(8)),
+        ptrOffset64(buf, intToI64(16))
     );
-    let depOk = c_readI64(buf, intToI64(0)) != intToI64(0);
-    let modOk = c_readI64(buf, intToI64(8)) != intToI64(0);
-    let bytes = c_readI64(buf, intToI64(16));
+    let depOk = ptrReadI64Le(buf, 0) != intToI64(0);
+    let modOk = ptrReadI64Le(buf, 8) != intToI64(0);
+    let bytes = ptrReadI64Le(buf, 16);
     let (depOpt, modOpt) = splitPipePair(nsStrPtrToString(pairNs));
     VoiceLocalComponentStatus {
         vlcsDependencyInstalled: depOk,
@@ -310,12 +308,12 @@ pub def voiceProbeLlmStatus(preset: VoiceLocalLLMPreset): VoiceLocalComponentSta
     let pairNs = c_voiceProbeLlm(
         nsStr(vllToRaw(preset)),
         buf,
-        i64ToPtr(ptrToI64(buf) + intToI64(8)),
-        i64ToPtr(ptrToI64(buf) + intToI64(16))
+        ptrOffset64(buf, intToI64(8)),
+        ptrOffset64(buf, intToI64(16))
     );
-    let depOk = c_readI64(buf, intToI64(0)) != intToI64(0);
-    let modOk = c_readI64(buf, intToI64(8)) != intToI64(0);
-    let bytes = c_readI64(buf, intToI64(16));
+    let depOk = ptrReadI64Le(buf, 0) != intToI64(0);
+    let modOk = ptrReadI64Le(buf, 8) != intToI64(0);
+    let bytes = ptrReadI64Le(buf, 16);
     let (depOpt, modOpt) = splitPipePair(nsStrPtrToString(pairNs));
     VoiceLocalComponentStatus {
         vlcsDependencyInstalled: depOk,
@@ -326,16 +324,29 @@ pub def voiceProbeLlmStatus(preset: VoiceLocalLLMPreset): VoiceLocalComponentSta
     }
 }
 
-def ptrToI64(p: Ptr): Int64 = juxu_shared.ptrToI64(p)
-def i64ToPtr(v: Int64): Ptr = juxu_shared.i64ToPtr(v)
+data VoiceInstallKind {
+    VikDep,
+    VikDownload,
+    VikCompleted,
+    VikFailed,
+    VikUnknown,
+}
+
+def voiceInstallKindFromInt(kind: Int): VoiceInstallKind =
+    if (kind == 1) VikDep
+    else if (kind == 2) VikDownload
+    else if (kind == 3) VikCompleted
+    else if (kind == 4) VikFailed
+    else VikUnknown
 
 def handleInstallerProgress(kind: Int, prog: Float, name: String, detail: String): Void = {
-    let nextPhase =
-        if (kind == 1) VipInstallingDep(name)
-        else if (kind == 2) VipDownloadingModel(name, prog, detail)
-        else if (kind == 3) VipCompleted(detail)
-        else if (kind == 4) VipFailed(detail)
-        else VipIdle;
+    let nextPhase = match voiceInstallKindFromInt(kind) {
+        VikDep -> VipInstallingDep(name),
+        VikDownload -> VipDownloadingModel(name, prog, detail),
+        VikCompleted -> VipCompleted(detail),
+        VikFailed -> VipFailed(detail),
+        VikUnknown -> VipIdle,
+    };
     cellSet(gVoiceInstallPhaseCell, nextPhase);
     voiceNotifyInstallerChanged()
 }
@@ -503,7 +514,7 @@ def armHudTick(): Void =
                 let prefs = voicePrefsGet();
                 let modeLbl = match prefs.vpProviderMode {
                     VpmCloudBYOK -> vcpDisplayName(prefs.vpCloudPreset),
-                    VpmLocal     -> "本地",
+                    VpmLocal -> "本地",
                 };
                 voiceHUDShow(
                     VhsRecording(cellGet(gLatestLevel), elapsed, partial, modeLbl, 0),
@@ -572,7 +583,7 @@ def finishRecordingAndProcess(): Void =
         let now = systemUptimeSeconds();
         let isShort = match cellGet(gPressTime) {
             Some(pt) -> (now - pt) < 0.6,
-            None     -> false,
+            None -> false,
         };
         cellSet(gPressTime, None);
         let prefs = voicePrefsGet();
@@ -585,7 +596,7 @@ def finishRecordingAndProcess(): Void =
 
         let modeLbl = match prefs.vpProviderMode {
             VpmCloudBYOK -> vcpDisplayName(prefs.vpCloudPreset),
-            VpmLocal     -> "本地",
+            VpmLocal -> "本地",
         };
         if (!isShort) {
             voiceHUDShow(VhsTranscribing(modeLbl), cellGet(gActiveCaretRect), cellGet(gActiveWinLevel), 0.0)
@@ -598,7 +609,7 @@ def finishRecordingAndProcess(): Void =
         let safePol = vctxPromptSafe(polCtx);
         let replaceSel = prefs.vpSpeakToEditSelection && (match safePol.vctxSelectedText {
             Some(s) -> strLen(strTrim(s)) > 0,
-            None    -> false,
+            None -> false,
         });
         let commitOpt = cellGet(gActiveCommit);
 
@@ -609,9 +620,9 @@ def finishRecordingAndProcess(): Void =
                 (vpEffectiveCloudASRBaseURL(prefs), k, m, VatCloud(m))
             },
             VpmLocal -> match prefs.vpLocalASRPreset {
-                VlaQwen3ASR   -> ("", "", "", VatQwen),
+                VlaQwen3ASR -> ("", "", "", VatQwen),
                 VlaCustomHTTP -> (prefs.vpLocalHTTPASRBaseURL, "", prefs.vpLocalHTTPASRModel, VatCloud(prefs.vpLocalHTTPASRModel)),
-                _             -> ("", "", "", VatWhisper),
+                _ -> ("", "", "", VatWhisper),
             },
         };
 
@@ -622,7 +633,7 @@ def finishRecordingAndProcess(): Void =
         } else {
             let promptStr = match vacbRecognitionContext(recCtx, promptTarget, prefs.vpLanguage) {
                 Some(p) -> p,
-                None    -> "",
+                None -> "",
             };
             let voicedBuf = ptrAllocBytes(8);
             c_voiceStopAndTranscribe(
@@ -670,7 +681,7 @@ def finishRecordingAndProcess(): Void =
                                     voiceHUDHide();
                                     match commitOpt {
                                         Some(cf) -> cf(txt, replaceSel),
-                                        None     -> (),
+                                        None -> (),
                                     };
                                     vstMark(gTimeline, VtmInserted)
                                 } else ()
@@ -678,7 +689,7 @@ def finishRecordingAndProcess(): Void =
 
                             let needPolish = prefs.vpOutputMode == VomSmartPolish && (match prefs.vpProviderMode {
                                 VpmCloudBYOK -> prefs.vpCloudPolishEnabled,
-                                VpmLocal     -> prefs.vpLocalLLMPreset != VllNone,
+                                VpmLocal -> prefs.vpLocalLLMPreset != VllNone,
                             });
                             if (!needPolish) {
                                 finishWithText(finalRaw)
@@ -785,7 +796,7 @@ def startVoiceRecording(
     let respectBl = vpRespectsContextBlacklist(prefs);
     let blacklisted = match initialCtx.vctxBundleIdentifier {
         Some(bid) -> match vcpBlacklistReason(bid, None, None, respectBl) { Some(_) -> true, None -> false },
-        None      -> false,
+        None -> false,
     };
 
     cellSet(gActiveCaretRect, caretRect);
@@ -833,7 +844,7 @@ def startVoiceRecording(
                     } else ();
                     match partOpt {
                         Some(p) -> cellSet(gLatestPartial, p),
-                        None    -> (),
+                        None -> (),
                     }
                 });
                 cellSet(gLevelCbHandle, lvlH);
@@ -925,7 +936,7 @@ pub def vscHandleNSEvent(
                     } else {
                         let targetFlag = match triggerModifierMask(prefs.vpTriggerKey) {
                             Some(m) -> m,
-                            None    -> intToI64(0),
+                            None -> intToI64(0),
                         };
                         let nonCaps = rawFlags & (~intToI64(0x10000));
                         if (keyCode == targetKc) {
@@ -970,7 +981,7 @@ pub def vscHandleNSEvent(
                                         None -> {
                                             let quickFirst = match cellGet(gPressTime) {
                                                 Some(pt) -> vscIsCapturing() && (systemUptimeSeconds() - pt) < 0.3,
-                                                None     -> false,
+                                                None -> false,
                                             };
                                             if (quickFirst) {
                                                 cellSet(gHoldCueGen, cellGet(gHoldCueGen) + 1);
@@ -1063,8 +1074,8 @@ def __globalHotkeyCallback(isKeyDown: Bool, keyCode: Int64, modFlags: Int64, nsE
                     nsEvent,
                     () -> {
                         let xy = ptrAllocBytes(16);
-                        c_voiceCommitterCapture(xy, i64ToPtr(ptrToI64(xy) + intToI64(8)));
-                        cgRect(c_readF64(xy, intToI64(0)), c_readF64(xy, intToI64(8)), 1.0, 20.0)
+                        c_voiceCommitterCapture(xy, ptrOffset64(xy, intToI64(8)));
+                        cgRect(ptrReadF64Le(xy, 0), ptrReadF64Le(xy, 8), 1.0, 20.0)
                     },
                     None,
                     () -> {
@@ -1097,7 +1108,7 @@ def __globalHotkeyCallback(isKeyDown: Bool, keyCode: Int64, modFlags: Int64, nsE
                                         cFnPtr(__trampCommit),
                                         gcHandleNew((nOpt: Option String) -> match nOpt {
                                             Some(n) -> showVoiceNotice(n, false, 3.2),
-                                            None    -> (),
+                                            None -> (),
                                         })
                                     )
                                 } else ()
@@ -1107,7 +1118,7 @@ def __globalHotkeyCallback(isKeyDown: Bool, keyCode: Int64, modFlags: Int64, nsE
                                 cFnPtr(__trampCommit),
                                 gcHandleNew((nOpt: Option String) -> match nOpt {
                                     Some(n) -> showVoiceNotice(n, false, 3.2),
-                                    None    -> (),
+                                    None -> (),
                                 })
                             ),
                         }

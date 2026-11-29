@@ -1,8 +1,11 @@
 /// Shared domain models & preferences helpers (`Shared/JuxuModels.swift` 1:1 port).
 
 use std.option.{Option, Some, None}
-use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGetOr}
-use std.str.{strContains, strStartsWith, strTrim}
+use std.result.{Ok, Err}
+use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGet, vecGetOr}
+use std.str.{strStartsWith, strTrim}
+use std.codec.{Value, VBool, VInt, VStr, VObj}
+use json.{parse}
 use std.generic
 use juxu_core.{
     InputSchema, Wubi86, Wubi98, Wubi06, Xiaohe, Pinyin, XiaoheShuangpin,
@@ -11,6 +14,11 @@ use juxu_core.{
     Candidate, CandidateBadge,
     EngineSnapshot, T9State, KeyTouchSample, touchKeyOffsetZero,
     snapConsumed, snapBell, snapCommitText, snapNotice,
+}
+use juxu_core.config.{
+    MkJuxuConfig, TypoConfig, MkTypoConfig,
+    FourthEmptyBehavior, ShiftToggleMode, CandidateOrientation,
+    schemaIsWubi, schemaIsCangjie, schemaIsPinyin,
 }
 
 pub def appGroupIdentifier(): String = "group.im.juxu.shared"
@@ -42,9 +50,15 @@ pub def emptyEvalLogSummary(): EvalLogSummary =
         elsAbandons: 0,
     }
 
-pub def evalLogTop1RatePercent(s: EvalLogSummary): Float =
+pub verified def evalLogTop1RatePercent(s: EvalLogSummary): Float =
     if (s.elsCommits > 0) (intToFloat(s.elsTop1Hits) * 100.0) / intToFloat(s.elsCommits)
     else 0.0
+
+def lookupJsonField(fields: List (String, Value), key: String): Option Value =
+    match fields {
+        Nil -> None,
+        Cons((k, v), rest) -> if (k == key) Some(v) else lookupJsonField(rest, key),
+    }
 
 /// Parse JSONL evaluation log lines into an `EvalLogSummary` (`JuxuBridge.reloadEvalLogSummary`).
 pub def parseEvalLogSummary(text: String): EvalLogSummary = {
@@ -68,25 +82,37 @@ pub def parseEvalLogSummary(text: String): EvalLogSummary = {
         let line = strTrim(strSlice(text, start, cellGet(end)));
         cellSet(pos, cellGet(end) + 1);
         if (strStartsWith(line, "{")) {
-            cellSet(totalEvents, cellGet(totalEvents) + 1);
-            if (strContains(line, "\"event\":\"commit\"") || strContains(line, "\"event\":\"partial_commit\"")) {
-                cellSet(commits, cellGet(commits) + 1);
-                if (strContains(line, "\"rank\":0,")) {
-                    cellSet(top1Hits, cellGet(top1Hits) + 1)
-                } else {
-                    cellSet(manualSelects, cellGet(manualSelects) + 1)
-                };
-                if (strContains(line, "\"lm_overruled\":true")) {
-                    cellSet(lmOverruled, cellGet(lmOverruled) + 1)
-                } else ();
-                if (!strContains(line, "\"typo\":\"none\"") && strContains(line, "\"typo\":\"")) {
-                    cellSet(typoTriggered, cellGet(typoTriggered) + 1)
-                } else ()
-            } else if (strContains(line, "\"event\":\"backspace_after_commit\"")) {
-                cellSet(backspaceAfterCommit, cellGet(backspaceAfterCommit) + 1)
-            } else if (strContains(line, "\"event\":\"abandon\"")) {
-                cellSet(abandons, cellGet(abandons) + 1)
-            } else ()
+            match parse(line) {
+                Ok(VObj(fs)) -> {
+                    cellSet(totalEvents, cellGet(totalEvents) + 1);
+                    match lookupJsonField(fs, "event") {
+                        Some(VStr(ev)) if (ev == "commit" || ev == "partial_commit") -> {
+                            cellSet(commits, cellGet(commits) + 1);
+                            match lookupJsonField(fs, "rank") {
+                                Some(VInt(r)) if (r == intToI64(0)) ->
+                                    cellSet(top1Hits, cellGet(top1Hits) + 1),
+                                _ ->
+                                    cellSet(manualSelects, cellGet(manualSelects) + 1),
+                            };
+                            match lookupJsonField(fs, "lm_overruled") {
+                                Some(VBool(true)) -> cellSet(lmOverruled, cellGet(lmOverruled) + 1),
+                                _ -> (),
+                            };
+                            match lookupJsonField(fs, "typo") {
+                                Some(VStr(tp)) if (tp != "none" && strLen(tp) > 0) ->
+                                    cellSet(typoTriggered, cellGet(typoTriggered) + 1),
+                                _ -> (),
+                            }
+                        },
+                        Some(VStr("backspace_after_commit")) ->
+                            cellSet(backspaceAfterCommit, cellGet(backspaceAfterCommit) + 1),
+                        Some(VStr("abandon")) ->
+                            cellSet(abandons, cellGet(abandons) + 1),
+                        _ -> (),
+                    }
+                },
+                _ -> (),
+            }
         } else ()
     };
 
@@ -227,11 +253,12 @@ pub def snapshotToActionState(
     let touch52 = match freshTouchOpt {
         Some(samples) -> {
             let v: Vec Float = vecWithCap(52);
-            let dummy = KeyTouchSample { keyLabel: "a", offset: touchKeyOffsetZero() };
             let i = cellNew(0);
             while (cellGet(i) < 26) {
-                let s: KeyTouchSample = vecGetOr(samples, cellGet(i), dummy);
-                let off = if (s.offset.samples > 0) s.offset else touchKeyOffsetZero();
+                let off = match vecGet(samples, cellGet(i)) {
+                    Some(s) if (s.offset.samples > 0) -> s.offset,
+                    _ -> touchKeyOffsetZero(),
+                };
                 vecPush(v, off.dx);
                 vecPush(v, off.dy);
                 cellSet(i, cellGet(i) + 1)
@@ -314,10 +341,21 @@ pub def categoryDefaultSchemaId(c: InputSchemaCategory): Int =
         CatCangjie -> 35,
     }
 
+pub def categoryForSchema(schema: InputSchema): InputSchemaCategory =
+    match schema {
+        Pinyin -> CatPinyin,
+        XiaoheShuangpin -> CatPinyin,
+        Xiaohe -> CatPinyin,
+        Cangjie3 -> CatCangjie,
+        Cangjie5 -> CatCangjie,
+        Cangjie6 -> CatCangjie,
+        Wubi86 -> CatWubi,
+        Wubi98 -> CatWubi,
+        Wubi06 -> CatWubi,
+    }
+
 pub def categoryForSchemaId(sid: Int): InputSchemaCategory =
-    if (sid == 20 || sid == 21 || sid == 10) CatPinyin
-    else if (sid == 33 || sid == 35 || sid == 36) CatCangjie
-    else CatWubi
+    categoryForSchema(schemaFromId(sid))
 
 pub def allSchemaCategories(): Vec InputSchemaCategory = {
     let v: Vec InputSchemaCategory = vecWithCap(3);
@@ -353,11 +391,12 @@ pub def allSchemaOptions(): Vec InputSchemaOption = {
 pub def schemaOptionsForCategory(cat: InputSchemaCategory): Vec InputSchemaOption = {
     let all = allSchemaOptions();
     let out: Vec InputSchemaOption = vecWithCap(3);
-    let dummy = InputSchemaOption { isoId: 86, isoCategory: CatWubi, isoTitle: "", isoShortTitle: "", isoTag: "", isoDesc: "" };
     let i = cellNew(0);
     while (cellGet(i) < vecLen(all)) {
-        let item: InputSchemaOption = vecGetOr(all, cellGet(i), dummy);
-        if (item.isoCategory == cat) vecPush(out, item) else ();
+        match vecGet(all, cellGet(i)) {
+            Some(item) if (item.isoCategory == cat) -> vecPush(out, item),
+            _ -> (),
+        };
         cellSet(i, cellGet(i) + 1)
     };
     out
@@ -365,31 +404,130 @@ pub def schemaOptionsForCategory(cat: InputSchemaCategory): Vec InputSchemaOptio
 
 pub def schemaOptionForId(sid: Int): Option InputSchemaOption = {
     let all = allSchemaOptions();
-    let dummy = InputSchemaOption { isoId: 86, isoCategory: CatWubi, isoTitle: "", isoShortTitle: "", isoTag: "", isoDesc: "" };
+    let n = vecLen(all);
     let i = cellNew(0);
     let res: Cell (Option InputSchemaOption) = cellNew(None);
-    while (cellGet(i) < vecLen(all)) {
-        let item: InputSchemaOption = vecGetOr(all, cellGet(i), dummy);
-        if (item.isoId == sid) cellSet(res, Some(item)) else ();
+    while (cellGet(i) < n && match cellGet(res) { None -> true, Some(_) -> false }) {
+        match vecGet(all, cellGet(i)) {
+            Some(item) if (item.isoId == sid) -> cellSet(res, Some(item)),
+            _ -> (),
+        };
         cellSet(i, cellGet(i) + 1)
     };
     cellGet(res)
 }
 
-pub def configIsPinyinFamily(cfg: JuxuConfig): Bool = {
-    let sid = schemaId(cfg.schema);
-    sid == 20 || sid == 21
-}
+pub def configIsPinyinFamily(cfg: JuxuConfig): Bool =
+    schemaIsPinyin(cfg.schema)
 
-pub def configIsCangjieFamily(cfg: JuxuConfig): Bool = {
-    let sid = schemaId(cfg.schema);
-    sid == 33 || sid == 35 || sid == 36
-}
+pub def configIsCangjieFamily(cfg: JuxuConfig): Bool =
+    schemaIsCangjie(cfg.schema)
 
-pub def configIsWubiFamily(cfg: JuxuConfig): Bool = {
-    let sid = schemaId(cfg.schema);
-    sid == 86 || sid == 98 || sid == 6
-}
+pub def configIsWubiFamily(cfg: JuxuConfig): Bool =
+    schemaIsWubi(cfg.schema)
 
 pub def configSchemaCategory(cfg: JuxuConfig): InputSchemaCategory =
-    categoryForSchemaId(schemaId(cfg.schema))
+    categoryForSchema(cfg.schema)
+
+// ============================================================================
+// Algebraic Config Patches (single point of `MkJuxuConfig` / `MkTypoConfig` reconstruction)
+// ============================================================================
+
+pub data TypoPatch {
+    SetTypoEnabled(Bool),
+    SetTypoTouchHitboxAdapt(Bool),
+    SetTypoPromoteThreshold(Float),
+    SetTypoSuggestThreshold(Float),
+    SetTypoSuppressAutoCommit(Bool),
+    SetTypoMissedSpace(Bool),
+}
+
+pub def applyTypoPatch(t: TypoConfig, patch: TypoPatch): TypoConfig =
+    MkTypoConfig {
+        enabled: match patch { SetTypoEnabled(v) -> v, _ -> t.enabled },
+        touchHitboxAdapt: match patch { SetTypoTouchHitboxAdapt(v) -> v, _ -> t.touchHitboxAdapt },
+        promoteThreshold: match patch { SetTypoPromoteThreshold(v) -> v, _ -> t.promoteThreshold },
+        suggestThreshold: match patch { SetTypoSuggestThreshold(v) -> v, _ -> t.suggestThreshold },
+        suppressAutoCommitOnCorrection: match patch { SetTypoSuppressAutoCommit(v) -> v, _ -> t.suppressAutoCommitOnCorrection },
+        missedSpaceCorrection: match patch { SetTypoMissedSpace(v) -> v, _ -> t.missedSpaceCorrection },
+    }
+
+pub data ConfigPatch {
+    SetSchema(InputSchema),
+    SetFourthCodeAutoCommit(Bool),
+    SetFifthCodePushCommit(Bool),
+    SetFourthEmptyBehavior(FourthEmptyBehavior),
+    SetShortestCodeFirst(Bool),
+    SetStrictShortcode(Bool),
+    SetSpaceless(Bool),
+    SetShowShortcodeHint(Bool),
+    SetDynamicWordFreq(Bool),
+    SetDynamicCharFreq(Bool),
+    SetAutoPhrase(Bool),
+    SetAutoPhraseThreshold(Int),
+    SetZOmnipotent(Bool),
+    SetSemicolonQuoteSelect(Bool),
+    SetSmartPunctuation(Bool),
+    SetAutoSpaceZhEn(Bool),
+    SetAutoSpaceDigits(Bool),
+    SetClipboardSuggestion(Bool),
+    SetCangjieKeycapRadicals(Bool),
+    SetWubiKeycapRadicals(Bool),
+    SetKeySwipeUpInput(Bool),
+    SetSpaceCommaKey(Bool),
+    SetKeyLongPressAlternates(Bool),
+    SetBackspaceSwipeClear(Bool),
+    SetKeyboardHoldCursor(Bool),
+    SetEnableRareCharset(Bool),
+    SetPinyinInitialAbbr(Bool),
+    SetPinyinT9Layout(Bool),
+    SetShiftToggleMode(ShiftToggleMode),
+    SetPageSize(Int),
+    SetOrientation(CandidateOrientation),
+    SetEvalLogging(Bool),
+    SetEmojiCandidates(Bool),
+    PatchTypo(TypoPatch),
+    SetTypo(TypoConfig),
+}
+
+pub def applyConfigPatch(c: JuxuConfig, patch: ConfigPatch): JuxuConfig =
+    MkJuxuConfig {
+        schema: match patch { SetSchema(v) -> v, _ -> c.schema },
+        fourthCodeAutoCommit: match patch { SetFourthCodeAutoCommit(v) -> v, _ -> c.fourthCodeAutoCommit },
+        fifthCodePushCommit: match patch { SetFifthCodePushCommit(v) -> v, _ -> c.fifthCodePushCommit },
+        fourthEmptyBehavior: match patch { SetFourthEmptyBehavior(v) -> v, _ -> c.fourthEmptyBehavior },
+        shortestCodeFirst: match patch { SetShortestCodeFirst(v) -> v, _ -> c.shortestCodeFirst },
+        strictShortcode: match patch { SetStrictShortcode(v) -> v, _ -> c.strictShortcode },
+        spaceless: match patch { SetSpaceless(v) -> v, _ -> c.spaceless },
+        showShortcodeHint: match patch { SetShowShortcodeHint(v) -> v, _ -> c.showShortcodeHint },
+        dynamicWordFreq: match patch { SetDynamicWordFreq(v) -> v, _ -> c.dynamicWordFreq },
+        dynamicCharFreq: match patch { SetDynamicCharFreq(v) -> v, _ -> c.dynamicCharFreq },
+        autoPhrase: match patch { SetAutoPhrase(v) -> v, _ -> c.autoPhrase },
+        autoPhraseThreshold: match patch { SetAutoPhraseThreshold(v) -> v, _ -> c.autoPhraseThreshold },
+        zOmnipotent: match patch { SetZOmnipotent(v) -> v, _ -> c.zOmnipotent },
+        semicolonQuoteSelect: match patch { SetSemicolonQuoteSelect(v) -> v, _ -> c.semicolonQuoteSelect },
+        smartPunctuation: match patch { SetSmartPunctuation(v) -> v, _ -> c.smartPunctuation },
+        autoSpaceZhEn: match patch { SetAutoSpaceZhEn(v) -> v, _ -> c.autoSpaceZhEn },
+        autoSpaceDigits: match patch { SetAutoSpaceDigits(v) -> v, _ -> c.autoSpaceDigits },
+        clipboardSuggestion: match patch { SetClipboardSuggestion(v) -> v, _ -> c.clipboardSuggestion },
+        cangjieKeycapRadicals: match patch { SetCangjieKeycapRadicals(v) -> v, _ -> c.cangjieKeycapRadicals },
+        wubiKeycapRadicals: match patch { SetWubiKeycapRadicals(v) -> v, _ -> c.wubiKeycapRadicals },
+        keySwipeUpInput: match patch { SetKeySwipeUpInput(v) -> v, _ -> c.keySwipeUpInput },
+        spaceCommaKey: match patch { SetSpaceCommaKey(v) -> v, _ -> c.spaceCommaKey },
+        keyLongPressAlternates: match patch { SetKeyLongPressAlternates(v) -> v, _ -> c.keyLongPressAlternates },
+        backspaceSwipeClear: match patch { SetBackspaceSwipeClear(v) -> v, _ -> c.backspaceSwipeClear },
+        keyboardHoldCursor: match patch { SetKeyboardHoldCursor(v) -> v, _ -> c.keyboardHoldCursor },
+        enableRareCharset: match patch { SetEnableRareCharset(v) -> v, _ -> c.enableRareCharset },
+        pinyinInitialAbbr: match patch { SetPinyinInitialAbbr(v) -> v, _ -> c.pinyinInitialAbbr },
+        pinyinT9Layout: match patch { SetPinyinT9Layout(v) -> v, _ -> c.pinyinT9Layout },
+        shiftToggleMode: match patch { SetShiftToggleMode(v) -> v, _ -> c.shiftToggleMode },
+        pageSize: match patch { SetPageSize(v) -> v, _ -> c.pageSize },
+        orientation: match patch { SetOrientation(v) -> v, _ -> c.orientation },
+        evalLogging: match patch { SetEvalLogging(v) -> v, _ -> c.evalLogging },
+        emojiCandidates: match patch { SetEmojiCandidates(v) -> v, _ -> c.emojiCandidates },
+        typo: match patch {
+            PatchTypo(tp) -> applyTypoPatch(c.typo, tp),
+            SetTypo(t) -> t,
+            _ -> c.typo,
+        },
+    }

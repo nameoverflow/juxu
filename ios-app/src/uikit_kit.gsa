@@ -5,7 +5,7 @@ use sys.ffi.{dlSym}
 use objc.{
     objcClass, objcSel, msgSend0, msgSend1Ptr, msgSend2Ptr,
     msgSend1Float, msgSend1I64, msgSend1Bool,
-    msgSendI64_0, msgSendFloat0,
+    msgSendI64_0, msgSendFloat0, objcReleaseRaw,
     msgSendVoid0, msgSendVoid1Ptr, msgSendVoid1I64, msgSendVoid1Bool, msgSendVoid1Float,
 }
 use juxu_shared.{
@@ -20,8 +20,9 @@ use juxu_shared.{
     msgSendVoid1Ptr1Bool, msgSendVoid1Ptr1I64, msgSendVoid3Ptr,
     msgSendVoid1Ptr1Sel1U64,
     uiDynamicColor, nsStr, objcAllocInit, objcAllocInitFrame,
-    utf8ToScalars, scalarsToUtf8, isUnicodeWhitespaceScalar,
+    utf8ToScalars, scalarsToUtf8, isUnicodeWhitespaceScalar, asciiLower,
 }
+pub use juxu_shared.{asciiLower}
 use std.vec.{vecLen, vecGetOr}
 
 // ============================================================================
@@ -272,7 +273,8 @@ pub def removeAllSubviews(container: Ptr): Void =
                     msgSendVoid0(child, objcSel("removeFromSuperview"))
                 } else ();
                 cellSet(i, cellGet(i) + 1)
-            }
+            };
+            objcReleaseRaw(snap)
         } else ()
     } else ()
 
@@ -486,20 +488,6 @@ pub def trimUnicodeWhitespace(s: String): String = {
         cellSet(hi, cellGet(hi) - 1)
     };
     scalarsToUtf8(scs, cellGet(lo), cellGet(hi))
-}
-
-pub def asciiLower(s: String): String = {
-    let scs = utf8ToScalars(s);
-    let n = vecLen(scs);
-    let out = std.vec.vecWithCap(n);
-    let i = cellNew(0);
-    while (cellGet(i) < n) {
-        let cp = vecGetOr(scs, cellGet(i), 0);
-        let lc = if (cp >= 65 && cp <= 90) cp + 32 else cp;
-        std.vec.vecPush(out, lc);
-        cellSet(i, cellGet(i) + 1)
-    };
-    scalarsToUtf8(out, 0, n)
 }
 
 pub def setButtonPlainTitle(btn: Ptr, title: String, font: Ptr, color: Ptr): Void = {

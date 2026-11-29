@@ -9,7 +9,7 @@ use objc.{objcSel, msgSend0, msgSendVoid0, msgSendVoid1Ptr}
 use juxu_shared.{
     NSRange, nsRange, nsStr, nsStrPtrToOpt, strUtf16Len,
     msgSendVoid1Ptr1Range, msgSendVoid1I64, msgSendBool1Ptr,
-    utf8ScalarCount, tailScalars,
+    utf8ScalarCount, tailScalars, optEq,
     AutoSpaceOptions, AutoSpaceContextTracker,
     autoSpaceTrackerNew, autoSpaceTrackerInvalidate, autoSpaceTrackerCurrentShadowBefore,
     autoSpaceTrackerEffectiveBefore, autoSpaceTrackerPrepareCommit, autoSpaceTrackerRecordPassthrough,
@@ -179,23 +179,14 @@ pub def markedSessionRecordKeyboardDisappear(s: IOSInlineMarkedTextSession): Voi
     markedSessionReset(s)
 }
 
-def isOptNone(opt: Option String): Bool =
-    match opt {
-        None -> true,
-        Some(_) -> false,
-    }
-
-/// Clears any orphaned `markedTextRange` left in a refocused field from a prior aborted composition,
-/// without disturbing active range selections (`selectedText`).
-/// Returns `(needsAsyncFlush, expectedBeforeTail)`.
 pub def markedSessionSweepOrphanedMarkedText(
     s: IOSInlineMarkedTextSession,
     sink: IOSMarkedTextSink
 ): (Bool, String) =
     if (!cellGet(gSharedHasOrphanedMarked)) (false, "")
     else if (!(strLen(cellGet(s.msHostMarkedCode)) == 0
-        && isOptNone(cellGet(s.msDeferredInlinePreedit))
-        && isOptNone(cellGet(s.msTurnUnmarkedCommit)))) {
+        && optEq(cellGet(s.msDeferredInlinePreedit), None)
+        && optEq(cellGet(s.msTurnUnmarkedCommit), None))) {
         (false, "")
     } else {
         let tail = cellGet(gSharedOrphanedExpectedBeforeTail);
@@ -244,7 +235,7 @@ pub def markedSessionRestoreCaretAfterOrphanedSweepIfNeeded(
 ): Void =
     if (strLen(expectedBeforeTail) > 0
         && strLen(cellGet(s.msHostMarkedCode)) == 0
-        && isOptNone(cellGet(s.msDeferredInlinePreedit))) {
+        && optEq(cellGet(s.msDeferredInlinePreedit), None)) {
         let before = match sink.sinkGetBefore() { Some(b) -> b, None -> "" };
         if (strLen(before) == 0) {
             let after = match sink.sinkGetAfter() { Some(a) -> a, None -> "" };
@@ -267,8 +258,8 @@ pub def markedSessionReconcileExternalContext(
     hostBeforeOpt: Option String
 ): Void =
     if (strLen(cellGet(s.msHostMarkedCode)) == 0
-        && isOptNone(cellGet(s.msDeferredInlinePreedit))
-        && isOptNone(cellGet(s.msTurnUnmarkedCommit))) {
+        && optEq(cellGet(s.msDeferredInlinePreedit), None)
+        && optEq(cellGet(s.msTurnUnmarkedCommit), None)) {
         autoSpaceTrackerReconcileExternal(s.msAutoSpaceTracker, hostBeforeOpt)
     } else ()
 
@@ -294,7 +285,7 @@ pub def markedSessionCancelMarkedCode(
     sink: IOSMarkedTextSink
 ): Void = {
     cellSet(s.msDeferredInlinePreedit, None);
-    if (isOptNone(cellGet(s.msTurnUnmarkedCommit)) && strLen(cellGet(s.msHostMarkedCode)) > 0) {
+    if (optEq(cellGet(s.msTurnUnmarkedCommit), None) && strLen(cellGet(s.msHostMarkedCode)) > 0) {
         sink.sinkSetMarkedText("", nsRange(intToI64(0), intToI64(0)));
         sink.sinkUnmarkText();
         cellSet(s.msHostMarkedCode, "")
@@ -458,7 +449,7 @@ pub def markedSessionApplyEngineState(
 
     if (strLen(inlinePreedit) == 0) {
         markedSessionCancelMarkedCode(s, sink)
-    } else if (!isOptNone(cellGet(s.msTurnUnmarkedCommit))) {
+    } else if (!optEq(cellGet(s.msTurnUnmarkedCommit), None)) {
         let nextBase = match cellGet(committedShadow) {
             Some(cs) -> cs,
             None -> match cellGet(s.msCompositionBaseContext) {

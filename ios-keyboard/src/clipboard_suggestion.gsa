@@ -15,7 +15,7 @@ use objc.{
     objcClass, objcSel, msgSend0, msgSend1Ptr, msgSendVoid1Ptr, msgSendVoid2Ptr,
 }
 use juxu_shared.{
-    nsStr, nsStrPtrToOpt,
+    nsStr, nsStrPtrToOpt, optEq, asciiLower,
     isUnicodeWhitespaceScalar, utf8ToScalars, scalarsToUtf8, headScalars,
 }
 
@@ -36,12 +36,7 @@ pub data IOSClipboardSuggestion : Eq {
     csIsOTP: Bool,
 }
 
-pub def optClipSuggestionEq(a: Option IOSClipboardSuggestion, b: Option IOSClipboardSuggestion): Bool =
-    match (a, b) {
-        (None, None) -> true,
-        (Some(ca), Some(cb)) -> ca == cb,
-        _ -> false,
-    }
+pub use juxu_shared.{optEq as optClipSuggestionEq}
 
 // ============================================================================
 // Unicode Classification & Trimming Helpers
@@ -55,18 +50,18 @@ def isHorizontalWsScalar(cp: Int): Bool =
 
 def isLetterScalar(cp: Int): Bool =
     (cp >= 65 && cp <= 90)
-        || (cp >= 97 && cp <= 122)
-        || (cp >= 0x00C0 && cp <= 0x00D6)
-        || (cp >= 0x00D8 && cp <= 0x00F6)
-        || (cp >= 0x00F8 && cp <= 0x02AF)
-        || (cp >= 0x0370 && cp <= 0x052F)
-        || (cp >= 0x1E00 && cp <= 0x1EFF)
-        || (cp >= 0x3040 && cp <= 0x30FF)
-        || (cp >= 0x3400 && cp <= 0x4DBF)
-        || (cp >= 0x4E00 && cp <= 0x9FFF)
-        || (cp >= 0xAC00 && cp <= 0xD7AF)
-        || (cp >= 0xF900 && cp <= 0xFAFF)
-        || (cp >= 0x20000 && cp <= 0x323AF)
+    || (cp >= 97 && cp <= 122)
+    || (cp >= 0x00C0 && cp <= 0x00D6)
+    || (cp >= 0x00D8 && cp <= 0x00F6)
+    || (cp >= 0x00F8 && cp <= 0x02AF)
+    || (cp >= 0x0370 && cp <= 0x052F)
+    || (cp >= 0x1E00 && cp <= 0x1EFF)
+    || (cp >= 0x3040 && cp <= 0x30FF)
+    || (cp >= 0x3400 && cp <= 0x4DBF)
+    || (cp >= 0x4E00 && cp <= 0x9FFF)
+    || (cp >= 0xAC00 && cp <= 0xD7AF)
+    || (cp >= 0xF900 && cp <= 0xFAFF)
+    || (cp >= 0x20000 && cp <= 0x323AF)
 
 def isAsciiDigitScalar(cp: Int): Bool =
     cp >= 48 && cp <= 57
@@ -97,18 +92,6 @@ def trimHorizontalWs(s: String): String = {
         cellSet(hi, cellGet(hi) - 1)
     };
     scalarsToUtf8(scs, cellGet(lo), cellGet(hi))
-}
-
-def asciiLowerStr(s: String): String = {
-    let n = strLen(s);
-    let b = bufWithCap(n);
-    let i = cellNew(0);
-    while (cellGet(i) < n) {
-        let ch = strByteAt(s, cellGet(i));
-        bufPushByte(b, if (ch >= 65 && ch <= 90) ch + 32 else ch);
-        cellSet(i, cellGet(i) + 1)
-    };
-    bufToString(b)
 }
 
 def containsWsOrNewline(scs: Vec Int): Bool = {
@@ -168,15 +151,15 @@ def excludedLeadingTokens(): Vec String = {
 }
 
 def isExcludedTrailingScalar(cp: Int): Bool =
-    cp == 0x5E74      // 年
-        || cp == 0x6708 // 月
-        || cp == 0x65E5 // 日
-        || cp == 0x5143 // 元
-        || cp == 0x5757 // 块
-        || cp == 0x5206 // 分
-        || cp == 0x79D2 // 秒
-        || cp == 37     // %
-        || cp == 0xFF05 // ％
+    cp == 0x5E74 // 年
+    || cp == 0x6708 // 月
+    || cp == 0x65E5 // 日
+    || cp == 0x5143 // 元
+    || cp == 0x5757 // 块
+    || cp == 0x5206 // 分
+    || cp == 0x79D2 // 秒
+    || cp == 37 // %
+    || cp == 0xFF05 // ％
 
 pub def clipboardMakeSingleLinePreview(raw: String): String = {
     let maxPreviewScanChars = 240;
@@ -262,7 +245,7 @@ def isExcludedOTPContext(chars: Vec Int, start: Int, end: Int): Bool = {
         while (cellGet(tokStart) > 0 && !isNewlineOrWsScalar(vecGetOr(chars, cellGet(tokStart) - 1, 0))) {
             cellSet(tokStart, cellGet(tokStart) - 1)
         };
-        let tokenPrefix = asciiLowerStr(scalarsToUtf8(chars, cellGet(tokStart), end));
+        let tokenPrefix = asciiLower(scalarsToUtf8(chars, cellGet(tokStart), end));
         if (strContains(tokenPrefix, "http://") || strContains(tokenPrefix, "https://")) true
         else {
             let prefixStart = if (start > 6) start - 6 else 0;
@@ -337,12 +320,12 @@ pub def clipboardExtractOTPCode(text: String): Option String = {
                 let sepCp = if (end < n) vecGetOr(chars, end, 0) else 0;
                 let isGrouped3x3 =
                     len == 3
-                        && end + 3 < n
-                        && (sepCp == 32 || sepCp == 45)
-                        && isAsciiDigitScalar(vecGetOr(chars, end + 1, 0))
-                        && isAsciiDigitScalar(vecGetOr(chars, end + 2, 0))
-                        && isAsciiDigitScalar(vecGetOr(chars, end + 3, 0))
-                        && (end + 4 == n || !isAsciiDigitScalar(vecGetOr(chars, end + 4, 0)));
+                    && end + 3 < n
+                    && (sepCp == 32 || sepCp == 45)
+                    && isAsciiDigitScalar(vecGetOr(chars, end + 1, 0))
+                    && isAsciiDigitScalar(vecGetOr(chars, end + 2, 0))
+                    && isAsciiDigitScalar(vecGetOr(chars, end + 3, 0))
+                    && (end + 4 == n || !isAsciiDigitScalar(vecGetOr(chars, end + 4, 0)));
 
                 if (isGrouped3x3) {
                     let groupedEnd = end + 4;
@@ -412,7 +395,7 @@ pub def clipboardParse(raw: String, changeCount: Int, prefersOTP: Bool): Option 
     else {
         let trimmedScs = utf8ToScalars(trimmed);
         let trimmedCount = vecLen(trimmedScs);
-        let lowerTrimmed = asciiLowerStr(trimmed);
+        let lowerTrimmed = asciiLower(trimmed);
         let isSingleURL = !containsWsOrNewline(trimmedScs)
             && (strStartsWith(lowerTrimmed, "http://") || strStartsWith(lowerTrimmed, "https://"));
 
@@ -605,10 +588,7 @@ pub def clipboardStoreHandledChangeCount(s: IOSClipboardSuggestionStore): Option
     s.cssStore.kvGetIntOpt(keyHandledChangeCount())
 
 def optIntEq(opt: Option Int, target: Int): Bool =
-    match opt {
-        Some(v) -> v == target,
-        None -> false,
-    }
+    optEq(opt, Some(target))
 
 pub def clipboardStoreLookup(
     s: IOSClipboardSuggestionStore,

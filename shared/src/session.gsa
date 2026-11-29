@@ -7,7 +7,7 @@
 
 use std.option.{Option, Some, None}
 use std.result.{Ok, Err}
-use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGetOr, vecClear}
+use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGet, vecGetOr, vecClear}
 use std.path.{pathJoin, pathDirname}
 use std.str.{strEndsWith, strTrim}
 use sys.fs.{
@@ -36,7 +36,6 @@ use juxu_core.{
     allCandidates, setContext, acceptPrediction, predictNext, drainEvalLogJsonl,
     touchProfileToJson,
 }
-use juxu_core.config.{MkJuxuConfig}
 use apple_geom.{
     nsStr, nsStrPtrToString, mainBundleResourcePath, mainBundlePath,
     appleHomeDirectory, appleTemporaryDirectory, systemUptimeSeconds, utf8ScalarCount,
@@ -47,6 +46,7 @@ use models.{
     appGroupIdentifier,
     EvalLogSummary, emptyEvalLogSummary, parseEvalLogSummary,
     JuxuActionState, emptyActionState, snapshotToActionState,
+    ConfigPatch, SetSchema, applyConfigPatch,
 }
 use text_formatting.{
     PunctuationPairingTracker, punctuationTrackerNew, punctuationTrackerReset,
@@ -111,24 +111,29 @@ def detectIsIosPlatform(): Bool =
 def detectIsAppExtension(): Bool =
     strEndsWith(mainBundlePath(), ".appex")
 
-def schemaBitMask(sid: Int): Int =
-    if (sid == 86) 1
-    else if (sid == 98) 2
-    else if (sid == 6) 4
-    else if (sid == 10) 8
-    else if (sid == 33) 16
-    else if (sid == 35) 32
-    else if (sid == 36) 64
-    else 0
+def schemaBitMask(schema: InputSchema): Int =
+    match schema {
+        Wubi86 -> 1,
+        Wubi98 -> 2,
+        Wubi06 -> 4,
+        Xiaohe -> 8,
+        Cangjie3 -> 16,
+        Cangjie5 -> 32,
+        Cangjie6 -> 64,
+        Pinyin -> 0,
+        XiaoheShuangpin -> 0,
+    }
 
-def schemaDictFilename(sid: Int): String =
-    if (sid == 98) "wubi98.wbdict"
-    else if (sid == 6) "wubi06.wbdict"
-    else if (sid == 10) "xiaohe.wbdict"
-    else if (sid == 33) "cangjie3.wbdict"
-    else if (sid == 35) "cangjie5.wbdict"
-    else if (sid == 36) "cangjie6.wbdict"
-    else "wubi86.wbdict"
+def schemaDictFilename(schema: InputSchema): String =
+    match schema {
+        Wubi98 -> "wubi98.wbdict",
+        Wubi06 -> "wubi06.wbdict",
+        Xiaohe -> "xiaohe.wbdict",
+        Cangjie3 -> "cangjie3.wbdict",
+        Cangjie5 -> "cangjie5.wbdict",
+        Cangjie6 -> "cangjie6.wbdict",
+        _ -> "wubi86.wbdict",
+    }
 
 def resolveIosDocumentsDir(): String = {
     let fmCls = objcClass("NSFileManager");
@@ -433,7 +438,7 @@ pub def bridgeEnsureDictionaryLoaded(s: JuxuSession, sid: Int): Void = {
                 } else ()
             } else ()
         } else {
-            let bit = schemaBitMask(sid);
+            let bit = schemaBitMask(schema);
             let curMask = cellGet(s.loadedSchemaMask);
             if (cellGet(s.pinyinDictLoaded) || (curMask != 0 && curMask != bit)) {
                 retainOnlySchemaDict(s.engine, schema);
@@ -442,7 +447,7 @@ pub def bridgeEnsureDictionaryLoaded(s: JuxuSession, sid: Int): Void = {
             } else ();
             let newMask = cellGet(s.loadedSchemaMask);
             if ((newMask & bit) == 0 || (schemaId(getSchema(s.engine)) == sid && !hasActiveDict(s.engine))) {
-                let pDict = pathJoin(dir, schemaDictFilename(sid));
+                let pDict = pathJoin(dir, schemaDictFilename(schema));
                 if (fileExists(pDict)) {
                     match loadDict(s.engine, SchemaDict(schema), pDict) {
                         Ok(_) -> cellSet(s.loadedSchemaMask, newMask | bit),
@@ -486,28 +491,37 @@ pub def bridgeRefreshTouchProfile(s: JuxuSession): Vec KeyTouchSample = {
     prof
 }
 
+def extractTouchOffsets(samples: Vec KeyTouchSample): Vec TouchKeyOffset = {
+    let offsets: Vec TouchKeyOffset = vecWithCap(26);
+    let i = cellNew(0);
+    while (cellGet(i) < 26) {
+        let off = match vecGet(samples, cellGet(i)) {
+            Some(ks) -> ks.offset,
+            None -> touchKeyOffsetZero(),
+        };
+        vecPush(offsets, off);
+        cellSet(i, cellGet(i) + 1)
+    };
+    offsets
+}
+
 def adoptSharedTouchSamples(s: JuxuSession, samples: Vec KeyTouchSample): Void = {
     let jsonStr = touchProfileToJson(samples);
     cellSet(s.lastSharedTouchJson, jsonStr);
     if (vecLen(samples) == 26 && jsonStr != touchProfileToJson(touchProfile(s.engine))) {
-        let offsets: Vec TouchKeyOffset = vecWithCap(26);
-        let dummy = KeyTouchSample { keyLabel: "a", offset: touchKeyOffsetZero() };
-        let i = cellNew(0);
-        while (cellGet(i) < 26) {
-            vecPush(offsets, vecGetOr(samples, cellGet(i), dummy).offset);
-            cellSet(i, cellGet(i) + 1)
-        };
-        let _ = setTouchProfile(s.engine, offsets);
+        let _ = setTouchProfile(s.engine, extractTouchOffsets(samples));
         ()
     } else ()
 }
 
 def hasAnyTouchSamples(samples: Vec KeyTouchSample): Bool = {
-    let dummy = KeyTouchSample { keyLabel: "a", offset: touchKeyOffsetZero() };
     let i = cellNew(0);
     let any = cellNew(false);
     while (cellGet(i) < vecLen(samples) && !cellGet(any)) {
-        if (vecGetOr(samples, cellGet(i), dummy).offset.samples > 0) cellSet(any, true) else ();
+        match vecGet(samples, cellGet(i)) {
+            Some(ks) if (ks.offset.samples > 0) -> cellSet(any, true),
+            _ -> (),
+        };
         cellSet(i, cellGet(i) + 1)
     };
     cellGet(any)
@@ -753,51 +767,11 @@ pub def bridgeApplyAndSaveConfig(s: JuxuSession, newCfg: JuxuConfig, persist: Bo
     ()
 }
 
-pub def bridgeSwitchSchema(s: JuxuSession, sid: Int, persist: Bool): Void = {
-    let curJson = exportConfig(s.engine, Json);
-    applyConfig(s.engine, Json, curJson);
-    applyConfig(s.engine, Toml, exportConfig(s.engine, Toml) + "\n");
-    let schema = schemaFromId(sid);
-    // Update schema field via round-trip TOML header replacement or typed config update:
-    let cur = cellGet(s.jsConfig);
-    let updated = MkJuxuConfig {
-        schema: schema,
-        fourthCodeAutoCommit: cur.fourthCodeAutoCommit,
-        fifthCodePushCommit: cur.fifthCodePushCommit,
-        fourthEmptyBehavior: cur.fourthEmptyBehavior,
-        shortestCodeFirst: cur.shortestCodeFirst,
-        strictShortcode: cur.strictShortcode,
-        spaceless: cur.spaceless,
-        showShortcodeHint: cur.showShortcodeHint,
-        dynamicWordFreq: cur.dynamicWordFreq,
-        dynamicCharFreq: cur.dynamicCharFreq,
-        autoPhrase: cur.autoPhrase,
-        autoPhraseThreshold: cur.autoPhraseThreshold,
-        zOmnipotent: cur.zOmnipotent,
-        semicolonQuoteSelect: cur.semicolonQuoteSelect,
-        smartPunctuation: cur.smartPunctuation,
-        autoSpaceZhEn: cur.autoSpaceZhEn,
-        autoSpaceDigits: cur.autoSpaceDigits,
-        clipboardSuggestion: cur.clipboardSuggestion,
-        cangjieKeycapRadicals: cur.cangjieKeycapRadicals,
-        wubiKeycapRadicals: cur.wubiKeycapRadicals,
-        keySwipeUpInput: cur.keySwipeUpInput,
-        spaceCommaKey: cur.spaceCommaKey,
-        keyLongPressAlternates: cur.keyLongPressAlternates,
-        backspaceSwipeClear: cur.backspaceSwipeClear,
-        keyboardHoldCursor: cur.keyboardHoldCursor,
-        enableRareCharset: cur.enableRareCharset,
-        pinyinInitialAbbr: cur.pinyinInitialAbbr,
-        pinyinT9Layout: cur.pinyinT9Layout,
-        shiftToggleMode: cur.shiftToggleMode,
-        pageSize: cur.pageSize,
-        orientation: cur.orientation,
-        evalLogging: cur.evalLogging,
-        emojiCandidates: cur.emojiCandidates,
-        typo: cur.typo,
-    };
-    bridgeApplyAndSaveConfig(s, updated, persist)
-}
+pub def bridgePatchConfig(s: JuxuSession, patch: ConfigPatch, persist: Bool): Void =
+    bridgeApplyAndSaveConfig(s, applyConfigPatch(cellGet(s.jsConfig), patch), persist)
+
+pub def bridgeSwitchSchema(s: JuxuSession, sid: Int, persist: Bool): Void =
+    bridgePatchConfig(s, SetSchema(schemaFromId(sid)), persist)
 
 pub def bridgeFlushPendingPersistence(s: JuxuSession): Void =
     if (!cellGet(s.inMemoryOnly) && cellGet(s.isIosPlatform)) {
@@ -1268,14 +1242,7 @@ pub def bridgeResetTouchCalibration(s: JuxuSession, persist: Bool): Void = {
 
 pub def bridgeApplyTouchCalibrations(s: JuxuSession, samples: Vec KeyTouchSample): Void =
     if (vecLen(samples) == 26) {
-        let offsets: Vec TouchKeyOffset = vecWithCap(26);
-        let dummy = KeyTouchSample { keyLabel: "a", offset: touchKeyOffsetZero() };
-        let i = cellNew(0);
-        while (cellGet(i) < 26) {
-            vecPush(offsets, vecGetOr(samples, cellGet(i), dummy).offset);
-            cellSet(i, cellGet(i) + 1)
-        };
-        let _ = setTouchProfile(s.engine, offsets);
+        let _ = setTouchProfile(s.engine, extractTouchOffsets(samples));
         let _ = bridgeRefreshState(s);
         let _ = bridgeRefreshTouchProfile(s);
         ()

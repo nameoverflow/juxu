@@ -1,5 +1,5 @@
 /// Complete 1:1 port of `iOS/KeyboardExtension/IOSCandidateViews.swift` (1,287 lines):
-/// - `cleanIOSCandidateAnnotation` & `expandedCandidateDisplayHint`
+/// - `cleanCandidateAnnotation` & `expandedCandidateDisplayHint`
 /// - `IOSRibbonSlotControl : UIControl` (zero `UIButton.Configuration`, `0.01` alpha cross-process hit backing,
 ///   `9.0pt` continuous squircle highlight, `#1` medium + monospaced `11.0pt` secondary annotation)
 /// - `IOSClipboardPillControl : UIControl` (`JuxuClipboardPill`, OTP `key.fill` vs `doc.on.clipboard`,
@@ -27,7 +27,7 @@ use objc.{
 }
 use juxu_core.{
     Candidate, candidateBadge,
-    Shortcode, TypoCorrected, Wildcard, PinyinLookup,
+    Shortcode, TypoCorrected, PinyinLookup,
 }
 use juxu_shared.{
     CGPoint, CGRect,
@@ -38,9 +38,10 @@ use juxu_shared.{
     objcSendSuperVoid0, objcSendSuperVoid1Bool,
     nsStr, objcAllocInitFrame,
     JuxuActionState,
+    minInt, maxInt, minFloat, maxFloat, roundHalf, optEq, cleanCandidateAnnotation,
 }
-use layout_engine.{keyCornerRadius, optBoolEq}
-use clipboard_suggestion.{IOSClipboardSuggestion, optClipSuggestionEq}
+use layout_engine.{keyCornerRadius}
+use clipboard_suggestion.{IOSClipboardSuggestion}
 use ios_ui_kit.{
     setContinuousCorner, initEdgeFadeLayer, applyEdgeFadeMask,
     uiColorRgba, uiColorWhite, uiColorSystemBlue, uiColorSystemBgAlpha, uiColorLabelAlpha,
@@ -59,79 +60,18 @@ use ios_ui_kit.{
     setScrollContentOffsetZero, removeAllLayerAnimations,
 }
 
-def minInt(a: Int, b: Int): Int = if (a < b) a else b
-def maxInt(a: Int, b: Int): Int = if (a > b) a else b
-def minFloat(a: Float, b: Float): Float = if (a < b) a else b
-def maxFloat(a: Float, b: Float): Float = if (a > b) a else b
-def roundHalf(x: Float): Float = floor(x + 0.5)
+pub use juxu_shared.{cleanCandidateAnnotation as cleanIOSCandidateAnnotation}
 
-// ============================================================================
-// Candidate Annotation Cleaning (`IOSCandidateViews.swift` lines 5–21 & 1263–1271)
-// ============================================================================
-
-def firstWordBeforeSpace(s: String): String = {
-    let n = strLen(s);
-    let i = cellNew(0);
-    while (cellGet(i) < n && strByteAt(s, cellGet(i)) != 32) {
-        cellSet(i, cellGet(i) + 1)
-    };
-    strSlice(s, 0, cellGet(i))
+def nonEmptyAnnotation(item: Candidate): Option String = {
+    let cleaned = cleanCandidateAnnotation(item);
+    if (strLen(cleaned) == 0) None else Some(cleaned)
 }
-
-def stripSubstr(s: String, sub: String): String = {
-    let sLen = strLen(s);
-    let subLen = strLen(sub);
-    if (subLen == 0 || sLen < subLen) s
-    else {
-        let out = bufNew();
-        let i = cellNew(0);
-        while (cellGet(i) < sLen) {
-            let idx = cellGet(i);
-            if (idx + subLen <= sLen && strSlice(s, idx, idx + subLen) == sub) {
-                cellSet(i, idx + subLen)
-            } else {
-                bufPushStr(out, strSlice(s, idx, idx + 1));
-                cellSet(i, idx + 1)
-            }
-        };
-        bufToString(out)
-    }
-}
-
-pub def cleanIOSCandidateAnnotation(item: Candidate): String =
-    if (strLen(item.comment) == 0) ""
-    else {
-        let raw = match candidateBadge(item) {
-            TypoCorrected -> firstWordBeforeSpace(item.comment),
-            PinyinLookup -> item.comment,
-            Shortcode -> item.comment,
-            Wildcard -> item.comment,
-            _ -> "",
-        };
-        if (strLen(raw) == 0) ""
-        else {
-            let c1 = stripSubstr(raw, "⌖");
-            let c2 = stripSubstr(c1, "⟲");
-            let c3 = stripSubstr(c2, "⇄");
-            let c4 = stripSubstr(c3, "⎵");
-            strTrim(c4)
-        }
-    }
 
 pub def expandedCandidateDisplayHint(item: Candidate): Option String =
     match candidateBadge(item) {
-        PinyinLookup -> {
-            let cleaned = cleanIOSCandidateAnnotation(item);
-            if (strLen(cleaned) == 0) None else Some(cleaned)
-        },
-        Shortcode -> {
-            let cleaned = cleanIOSCandidateAnnotation(item);
-            if (strLen(cleaned) == 0) None else Some(cleaned)
-        },
-        TypoCorrected -> {
-            let cleaned = cleanIOSCandidateAnnotation(item);
-            if (strLen(cleaned) == 0) None else Some(cleaned)
-        },
+        PinyinLookup -> nonEmptyAnnotation(item),
+        Shortcode -> nonEmptyAnnotation(item),
+        TypoCorrected -> nonEmptyAnnotation(item),
         _ -> None,
     }
 
@@ -1224,9 +1164,9 @@ pub def candidateRibbonUpdate(
             None -> ribbonStarterWords(),
         };
 
-        let samePreeditEmpty = optBoolEq(cellGet(rv.rvLastPreeditEmpty), Some(isEmpty));
-        let sameDark = optBoolEq(cellGet(rv.rvLastDark), Some(dark));
-        let sameClip = optClipSuggestionEq(cellGet(rv.rvActiveClipboard), effectiveClipboard);
+        let samePreeditEmpty = optEq(cellGet(rv.rvLastPreeditEmpty), Some(isEmpty));
+        let sameDark = optEq(cellGet(rv.rvLastDark), Some(dark));
+        let sameClip = optEq(cellGet(rv.rvActiveClipboard), effectiveClipboard);
         let sameList =
             if (isEmpty) {
                 match cellGet(rv.rvLastIdleWords) {
@@ -1318,7 +1258,7 @@ pub def candidateRibbonUpdate(
                                                 Some(item) -> {
                                                     cellSet(ctrl.rscSlotIndex, idx);
                                                     cellSet(ctrl.rscStarterWord, None);
-                                                    let sec = cleanIOSCandidateAnnotation(item);
+                                                    let sec = cleanCandidateAnnotation(item);
                                                     ribbonSlotSetContent(
                                                         ctrl,
                                                         item.text,

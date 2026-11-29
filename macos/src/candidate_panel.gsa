@@ -8,8 +8,7 @@
 
 use std.option.{Option, Some, None}
 use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGetOr, vecClear}
-use std.buf.{bufWithCap, bufPushByte, bufToString}
-use std.str.{intToStr, strTrim, strIndexOfByte}
+use std.str.{intToStr}
 use std.math.{ceil}
 use objc.{
     objcClass, objcSel, objcAllocateClass, objcAddMethod, objcRegisterClass,
@@ -29,9 +28,10 @@ use juxu_shared.{
     msgSendInitFrame, msgSendVoid1Rect, msgSendVoid1Point, msgSend2Ptr,
     objcSendSuperVoid0,
     utf8ScalarCount, headScalars,
+    optEq, replaceNewlinesWithSpaces, cleanCandidateAnnotation,
 }
 use macos_ffi.{
-    msgSendSizeWithAttrs, msgSendTrackingAreaInit,
+    msgSendSizeWithAttrs, msgSendTrackingAreaInit, msgSendDrawAtPointAttrs,
     roundFloat, maxFloat,
     fontWeightRegular, nsFontSystem, nsFontMonoDigit, nsFontMono, nsFontAscender, nsFontDescender,
     nsColorWhite, nsColorAlpha, nsColorLabel, nsColorSecondaryLabel, nsColorTertiaryLabel,
@@ -44,9 +44,7 @@ use floating_hud.{
     hudBackdropCreate,
 }
 
-extern "objc_msgSend" def msgSendDrawAtPointAttrs(
-    nsStrObj: Ptr, sel: Ptr, pt: CGPoint, attrs: Ptr
-): Void
+pub use juxu_shared.{cleanCandidateAnnotation}
 
 // ============================================================================
 // CandidatePanelMetrics (`CandidatePanel.swift` lines 10-17)
@@ -57,62 +55,6 @@ pub def candidateInset(): Float = 4.0
 pub def candidatePillHeight(): Float = 24.0
 pub def candidatePillCornerRadius(): Float = 7.0
 pub def candidateBarHeight(): Float = 32.0
-
-// ============================================================================
-// Badge Marker Stripping & Annotation Formatting (`CandidatePanel.swift` lines 112-136)
-// ============================================================================
-
-def removeSubstringAll(s: String, marker: String): String = {
-    let mLen = strLen(marker);
-    let n = strLen(s);
-    if (mLen == 0 || n < mLen) s
-    else {
-        let out = bufWithCap(n);
-        let i = cellNew(0);
-        while (cellGet(i) < n) {
-            let idx = cellGet(i);
-            if (idx + mLen <= n && strSlice(s, idx, idx + mLen) == marker) {
-                cellSet(i, idx + mLen)
-            } else {
-                bufPushByte(out, strByteAt(s, idx));
-                cellSet(i, idx + 1)
-            }
-        };
-        bufToString(out)
-    }
-}
-
-def stripBadgeMarkers(s: String): String = {
-    let s1 = removeSubstringAll(s, "⚡");
-    let s2 = removeSubstringAll(s1, "⌖");
-    let s3 = removeSubstringAll(s2, "⟲");
-    let s4 = removeSubstringAll(s3, "⇄");
-    let s5 = removeSubstringAll(s4, "⎵");
-    strTrim(s5)
-}
-
-/// Format clean secondary code annotation (`CandidatePanel.swift` `cleanAnnotation(for:)`):
-/// - `.shortcode`: strips `⚡` -> `"k"`
-/// - `.typoCorrected`: keeps rescued code before `' '` and strips `⌖` -> `"trwu"`
-/// - `.pinyinLookup` / `.wildcard`: strips markers -> `"fp · fpi (guō)"`
-/// - `.userPhrase` / `.emoji` / `.none`: `""`
-pub def cleanCandidateAnnotation(item: Candidate): String =
-    if (strLen(item.comment) == 0) ""
-    else match candidateBadge(item) {
-        Shortcode -> stripBadgeMarkers(item.comment),
-        TypoCorrected -> {
-            let raw = match strIndexOfByte(item.comment, 32, 0) {
-                Some(spIdx) -> strSlice(item.comment, 0, spIdx),
-                None -> item.comment,
-            };
-            stripBadgeMarkers(raw)
-        },
-        PinyinLookup -> stripBadgeMarkers(item.comment),
-        Wildcard -> stripBadgeMarkers(item.comment),
-        UserPhraseBadge -> "",
-        EmojiBadge -> "",
-        NoBadge -> "",
-    }
 
 // ============================================================================
 // Per-Instance NativeCandidateContentView State & Layout
@@ -179,18 +121,6 @@ def getOrCreateCandidateViewState(view: Ptr): CandidateViewState = {
         objcSetAssocHandle(view, candidateViewAssocKey(), gcHandleNew(st));
         st
     }
-}
-
-def replaceNewlinesWithSpaces(s: String): String = {
-    let n = strLen(s);
-    let out = bufWithCap(n);
-    let i = cellNew(0);
-    while (cellGet(i) < n) {
-        let b = strByteAt(s, cellGet(i));
-        bufPushByte(out, if (b == 10 || b == 13) 32 else b);
-        cellSet(i, cellGet(i) + 1)
-    };
-    bufToString(out)
 }
 
 def makeTruncatedParaAttrs(font: Ptr, color: Ptr): Ptr = {
@@ -304,7 +234,7 @@ def computeHorizontalLayout(cvs: CandidateViewState, apply: Bool): CGSize = {
             let (txtStr, txtSz) = truncateSingleLineText(item.text, textFont, measureColor, maxSingleTextW);
             let cleanNote = cleanCandidateAnnotation(item);
             let noteSz = if (strLen(cleanNote) == 0) cgSize(0.0, 0.0)
-                         else msgSendSizeWithAttrs(nsStr(cleanNote), objcSel("sizeWithAttributes:"), noteAttrs);
+                else msgSendSizeWithAttrs(nsStr(cleanNote), objcSel("sizeWithAttributes:"), noteAttrs);
 
             let numToTxtGap = 4.0;
             let txtToNoteGap = if (strLen(cleanNote) == 0) 0.0 else 4.0;
@@ -425,7 +355,7 @@ def computeVerticalLayout(cvs: CandidateViewState, apply: Bool): CGSize = {
             let (txtStr, txtSz) = truncateSingleLineText(item.text, textFont, measureColor, maxTextW);
             let cleanNote = cleanCandidateAnnotation(item);
             let noteSz = if (strLen(cleanNote) == 0) cgSize(0.0, 0.0)
-                         else msgSendSizeWithAttrs(nsStr(cleanNote), objcSel("sizeWithAttributes:"), noteAttrs);
+                else msgSendSizeWithAttrs(nsStr(cleanNote), objcSel("sizeWithAttributes:"), noteAttrs);
 
             let noteExtra = if (strLen(cleanNote) == 0) 0.0 else 12.0 + noteSz.width;
             let rowW = ceil(cellPadLeft + 14.0 + 5.0 + txtSz.width + noteExtra + cellPadRight);
@@ -711,19 +641,13 @@ def hitTestCandidateCell(cvs: CandidateViewState, pt: CGPoint): Option Int = {
     cellGet(hit)
 }
 
-def optIntEq(a: Option Int, b: Option Int): Bool =
-    match a {
-        None -> match b { None -> true, Some(_) -> false },
-        Some(va) -> match b { None -> false, Some(vb) -> va == vb },
-    }
-
 def candidateViewMouseMoved(self: Ptr, _cmd: Ptr, event: Ptr): Void =
     if (!ptrIsNull(event)) {
         let cvs = getOrCreateCandidateViewState(self);
         let winPt = msgSendPoint0(event, objcSel("locationInWindow"));
         let pt = msgSendPoint1Point1Ptr(self, objcSel("convertPoint:fromView:"), winPt, ptrNull());
         let hit = hitTestCandidateCell(cvs, pt);
-        if (!optIntEq(hit, cellGet(cvs.cvsHoveredIndex))) {
+        if (!optEq(hit, cellGet(cvs.cvsHoveredIndex))) {
             cellSet(cvs.cvsHoveredIndex, hit);
             msgSendVoid1Bool(self, objcSel("setNeedsDisplay:"), true)
         } else ()

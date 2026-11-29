@@ -1,26 +1,26 @@
 /// Strongly-typed UIKit / QuartzCore / CoreHaptics Geisha wrappers for `ios-keyboard`.
 
+use std.option.{Some, None}
+use sys.ffi.{dlSym}
 use objc.{
-    objcClass, objcSel,
-    msgSend0, msgSend1Ptr, msgSend1Float, msgSendI64_0, msgSendFloat0,
-    msgSendVoid0, msgSendVoid1Ptr, msgSendVoid1Bool, msgSendVoid1I64, msgSendVoid1Float,
+    objcClass, objcSel, objcBlock0, objcBlock1Bool, objcBlock2Ptr,
+    msgSend0, msgSend1Ptr, msgSend2Ptr, msgSend1Float,
+    msgSendI64_0, msgSendFloat0, msgSendBool0,
+    msgSendVoid0, msgSendVoid1Ptr, msgSendVoid2Ptr, msgSendVoid1Bool, msgSendVoid1I64, msgSendVoid1Float,
 }
 use juxu_shared.{
     CGPoint, CGSize, CGRect, CGAffineTransform,
-    msgSend1Ptr1Float, msgSendVoid1F32, msgSendVoid1Rect, msgSendVoid1Point,
+    msgSend2Float, msgSend4Float, msgSend1Float1I64, msgSend1Ptr1Float, msgSendBool1Ptr,
+    msgSendVoid1F32, msgSendVoid1Rect, msgSendVoid1Point,
     msgSendVoid1Size, msgSendVoid1Transform,
     msgSendRect0, msgSendPoint1Ptr, msgSendPoint1Point1Ptr, msgSendRect1Rect1Ptr,
     nsStr,
 }
 
 // ============================================================================
-// C ABI Imports (`csrc/ios_ui_abi.c`)
+// C ABI Imports (Complex CGRect/CGContext/Block/CoreHaptics retained in `ios_ui_abi.c`)
 // ============================================================================
 
-pub extern "juxu_ios_set_continuous_corner" def setContinuousCorner(layer: Ptr, radius: Float): Void
-pub extern "juxu_ios_set_top_masked_corners" def setTopMaskedCorners(layer: Ptr): Void
-pub extern "juxu_ios_catransaction_begin_no_actions" def caTransactionBeginNoActions(): Void
-pub extern "juxu_ios_catransaction_commit" def caTransactionCommit(): Void
 pub extern "juxu_ios_init_edge_fade_layer" def initEdgeFadeLayer(gradLayer: Ptr): Void
 pub extern "juxu_ios_apply_edge_fade_mask" def applyEdgeFadeMask(
     gradLayer: Ptr,
@@ -30,26 +30,6 @@ pub extern "juxu_ios_apply_edge_fade_mask" def applyEdgeFadeMask(
     availW: Float,
     availH: Float
 ): Void
-
-pub extern "juxu_ios_color_rgba" def uiColorRgba(r: Float, g: Float, b: Float, a: Float): Ptr
-pub extern "juxu_ios_color_white" def uiColorWhite(w: Float, a: Float): Ptr
-pub extern "juxu_ios_color_system_blue" def uiColorSystemBlue(alpha: Float): Ptr
-pub extern "juxu_ios_color_system_bg_alpha" def uiColorSystemBgAlpha(alpha: Float): Ptr
-pub extern "juxu_ios_color_label_alpha" def uiColorLabelAlpha(alpha: Float): Ptr
-pub extern "juxu_ios_cgcolor" def uiCGColor(uiColor: Ptr): Ptr
-
-/// `weightCode`: `0 = Regular`, `1 = Medium`, `2 = Semibold`, `3 = Bold`.
-pub extern "juxu_ios_system_font" def uiSystemFont(size: Float, weightCode: Int): Ptr
-pub extern "juxu_ios_monospaced_font" def uiMonospacedFont(size: Float, weightCode: Int): Ptr
-pub extern "juxu_ios_monospaced_digit_font" def uiMonospacedDigitFont(size: Float, weightCode: Int): Ptr
-
-/// `weightCode`: `-1 = unconfigured`, `0 = Regular`, `1 = Medium`, `2 = Semibold`.
-pub extern "juxu_ios_symbol_image" def uiSymbolImage(
-    name: String,
-    pointSize: Float,
-    weightCode: Int,
-    alwaysTemplate: Bool
-): Ptr
 
 pub extern "juxu_ios_measure_text_width" def uiMeasureTextWidth(text: String, uiFont: Ptr): Float
 pub extern "juxu_ios_set_dual_attributed_label" def uiSetDualAttributedLabel(
@@ -70,44 +50,7 @@ pub extern "juxu_ios_set_radical_attributed_label" def uiSetRadicalAttributedLab
     lineSpacing: Float
 ): Void
 
-extern "juxu_ios_perform_without_animation" def c_perform_without_animation(tramp: Ptr, h: Int64): Void
-extern "juxu_ios_animate" def c_animate(
-    dur: Float,
-    opts: Int64,
-    animTramp: Ptr,
-    animH: Int64,
-    compTramp: Ptr,
-    compH: Int64
-): Void
-extern "juxu_ios_animate_spring" def c_animate_spring(
-    dur: Float,
-    damping: Float,
-    vel: Float,
-    opts: Int64,
-    animTramp: Ptr,
-    animH: Int64
-): Void
-
-pub extern "juxu_ios_accessibility_trait_button" def uiAccessibilityTraitButton(): Int64
-pub extern "juxu_ios_pasteboard_changed_notification_name" def uiPasteboardChangedNotificationName(): Ptr
-extern "juxu_ios_register_style_trait_observer" def c_register_style_trait_observer(
-    vc: Ptr,
-    tramp: Ptr,
-    h: Int64
-): Void
-
-pub extern "juxu_ios_proxy_is_one_time_code" def proxyIsOneTimeCode(proxy: Ptr): Bool
-pub extern "juxu_ios_proxy_is_sensitive_eval" def proxyIsSensitiveEval(proxy: Ptr): Bool
-pub extern "juxu_ios_proxy_is_autospace_allowed" def proxyIsAutoSpaceAllowed(proxy: Ptr): Bool
-pub extern "juxu_ios_is_dark_appearance" def vcIsDarkAppearance(vc: Ptr, proxy: Ptr): Bool
-pub extern "juxu_ios_display_scale" def viewDisplayScale(view: Ptr): Float
-pub extern "juxu_ios_main_screen_width" def mainScreenWidth(): Float
-pub extern "juxu_ios_now_seconds_1970" def nowSeconds1970(): Float
-pub extern "juxu_ios_now_ms_1970" def nowMs1970(): Int64
 pub extern "juxu_ios_extract_sorted_touches" def extractSortedTouches(uiSet: Ptr): Ptr
-pub extern "juxu_ios_disable_container_touch_delays" def disableContainerTouchDelays(startView: Ptr): Void
-pub extern "juxu_ios_suppress_ios26_scroll_edge_effects" def suppressIOS26ScrollEdgeEffects(scrollView: Ptr): Void
-pub extern "juxu_ios_open_settings_url" def openHostSettingsURL(vc: Ptr): Void
 pub extern "juxu_ios_msgSendSuper_hitTest" def objcSendSuperHitTest(
     receiver: Ptr,
     superClsName: String,
@@ -122,27 +65,361 @@ pub extern "juxu_ios_haptics_release" def coreHapticsRelease(): Void
 pub extern "juxu_ios_haptics_play_key_tap" def coreHapticsPlayKeyTap(): Bool
 pub extern "juxu_ios_haptics_play_soft_tick" def coreHapticsPlaySoftTick(): Bool
 
-// Additional `objc_msgSend` signatures for UIBezierPath & UIButton
+// Additional `objc_msgSend` signatures for UIView animations, trait observers, UIBezierPath, UIButton & URL opening
+extern "objc_msgSend" def msgSendVoid3Ptr(obj: Ptr, sel: Ptr, a: Ptr, b: Ptr, c: Ptr): Void
+extern "objc_msgSend" def msgSendVoid1ScopedPtr(obj: Ptr, sel: Ptr, blk: ScopedPtr): Void
+extern "objc_msgSend" def msgSend1Ptr1ScopedPtr(obj: Ptr, sel: Ptr, a: Ptr, blk: ScopedPtr): Ptr
+extern "objc_msgSend" def msgSendAnimNoComp(
+    obj: Ptr,
+    sel: Ptr,
+    dur: Float,
+    delay: Float,
+    opts: Int64,
+    animBlk: ScopedPtr,
+    compNull: Ptr
+): Void
+extern "objc_msgSend" def msgSendAnimWithComp(
+    obj: Ptr,
+    sel: Ptr,
+    dur: Float,
+    delay: Float,
+    opts: Int64,
+    animBlk: ScopedPtr,
+    compBlk: ScopedPtr
+): Void
+extern "objc_msgSend" def msgSendAnimSpringNoComp(
+    obj: Ptr,
+    sel: Ptr,
+    dur: Float,
+    delay: Float,
+    damping: Float,
+    vel: Float,
+    opts: Int64,
+    animBlk: ScopedPtr,
+    compNull: Ptr
+): Void
 pub extern "objc_msgSend" def msgSendVoid2Point(obj: Ptr, sel: Ptr, p1: CGPoint, p2: CGPoint): Void
 pub extern "objc_msgSend" def msgSendVoid3Point(obj: Ptr, sel: Ptr, p1: CGPoint, p2: CGPoint, p3: CGPoint): Void
 pub extern "objc_msgSend" def msgSendInitStyle(obj: Ptr, sel: Ptr, frame: CGRect, style: Int64): Ptr
 
 // ============================================================================
-// Trampolines & High-Level Animation / Layout Helpers
+// Pure Geisha UIKit / QuartzCore / Foundation Wrappers
 // ============================================================================
 
-def __uiAnimTramp0(h: Int64): Void = {
-    let f: () -> Void = gcHandleGet(h);
-    f()
+def dlSymObjVal(name: String): Ptr =
+    match dlSym(ptrNull(), name) {
+        Some(slot) -> ptrOffset64(ptrNull(), ptrReadI64Le(slot, 0)),
+        None -> ptrNull(),
+    }
+
+def dlSymF64Val(name: String, fallback: Float): Float =
+    match dlSym(ptrNull(), name) {
+        Some(slot) -> ptrReadF64Le(slot, 0),
+        None -> fallback,
+    }
+
+def nsStrEqPtr(a: Ptr, b: Ptr): Bool =
+    if (ptrIsNull(a) || ptrIsNull(b)) false
+    else msgSendBool1Ptr(a, objcSel("isEqualToString:"), b)
+
+def proxyRespondsTo(proxy: Ptr, selName: String): Bool =
+    msgSendBool1Ptr(proxy, objcSel("respondsToSelector:"), objcSel(selName))
+
+pub def setContinuousCorner(layer: Ptr, radius: Float): Void =
+    if (!ptrIsNull(layer)) {
+        msgSendVoid1Float(layer, objcSel("setCornerRadius:"), radius);
+        let curve = dlSymObjVal("kCACornerCurveContinuous");
+        if (!ptrIsNull(curve)) msgSendVoid1Ptr(layer, objcSel("setCornerCurve:"), curve) else ()
+    } else ()
+
+pub def setTopMaskedCorners(layer: Ptr): Void =
+    if (!ptrIsNull(layer)) {
+        // kCALayerMinXMinYCorner (1) | kCALayerMaxXMinYCorner (2) == 3
+        msgSendVoid1I64(layer, objcSel("setMaskedCorners:"), intToI64(3))
+    } else ()
+
+pub def caTransactionBeginNoActions(): Void = {
+    let cls = objcClass("CATransaction");
+    if (!ptrIsNull(cls)) {
+        msgSendVoid0(cls, objcSel("begin"));
+        msgSendVoid1Bool(cls, objcSel("setDisableActions:"), true)
+    } else ()
 }
 
-def __uiAnimCompTramp(h: Int64, finished: Bool): Void = {
-    let f: (Bool) -> Void = gcHandleGet(h);
-    f(finished)
+pub def caTransactionCommit(): Void = {
+    let cls = objcClass("CATransaction");
+    if (!ptrIsNull(cls)) msgSendVoid0(cls, objcSel("commit")) else ()
 }
 
-pub def uiPerformWithoutAnimation(body: () -> Void): Void =
-    c_perform_without_animation(cFnPtr(__uiAnimTramp0), gcHandleNew(body))
+pub def uiColorRgba(r: Float, g: Float, b: Float, a: Float): Ptr = {
+    let cls = objcClass("UIColor");
+    if (ptrIsNull(cls)) ptrNull()
+    else msgSend4Float(cls, objcSel("colorWithRed:green:blue:alpha:"), r, g, b, a)
+}
+
+pub def uiColorWhite(w: Float, a: Float): Ptr = {
+    let cls = objcClass("UIColor");
+    if (ptrIsNull(cls)) ptrNull()
+    else msgSend2Float(cls, objcSel("colorWithWhite:alpha:"), w, a)
+}
+
+pub def uiColorSystemBlue(alpha: Float): Ptr = {
+    let cls = objcClass("UIColor");
+    if (ptrIsNull(cls)) ptrNull()
+    else {
+        let blue = msgSend0(cls, objcSel("systemBlueColor"));
+        if (alpha >= 0.999) blue
+        else msgSend1Float(blue, objcSel("colorWithAlphaComponent:"), alpha)
+    }
+}
+
+pub def uiColorSystemBgAlpha(alpha: Float): Ptr = {
+    let cls = objcClass("UIColor");
+    if (ptrIsNull(cls)) ptrNull()
+    else msgSend1Float(msgSend0(cls, objcSel("systemBackgroundColor")), objcSel("colorWithAlphaComponent:"), alpha)
+}
+
+pub def uiColorLabelAlpha(alpha: Float): Ptr = {
+    let cls = objcClass("UIColor");
+    if (ptrIsNull(cls)) ptrNull()
+    else msgSend1Float(msgSend0(cls, objcSel("labelColor")), objcSel("colorWithAlphaComponent:"), alpha)
+}
+
+pub def uiCGColor(uiColor: Ptr): Ptr =
+    if (ptrIsNull(uiColor)) ptrNull() else msgSend0(uiColor, objcSel("CGColor"))
+
+def decodeFontWeight(weightCode: Int): Float =
+    match weightCode {
+        1 -> dlSymF64Val("UIFontWeightMedium", 0.23),
+        2 -> dlSymF64Val("UIFontWeightSemibold", 0.30),
+        3 -> dlSymF64Val("UIFontWeightBold", 0.40),
+        _ -> dlSymF64Val("UIFontWeightRegular", 0.0),
+    }
+
+def uiFontBySelector(selName: String, size: Float, weightCode: Int): Ptr = {
+    let cls = objcClass("UIFont");
+    if (ptrIsNull(cls)) ptrNull()
+    else msgSend2Float(cls, objcSel(selName), size, decodeFontWeight(weightCode))
+}
+
+/// `weightCode`: `0 = Regular`, `1 = Medium`, `2 = Semibold`, `3 = Bold`.
+pub def uiSystemFont(size: Float, weightCode: Int): Ptr =
+    uiFontBySelector("systemFontOfSize:weight:", size, weightCode)
+
+pub def uiMonospacedFont(size: Float, weightCode: Int): Ptr =
+    uiFontBySelector("monospacedSystemFontOfSize:weight:", size, weightCode)
+
+pub def uiMonospacedDigitFont(size: Float, weightCode: Int): Ptr =
+    uiFontBySelector("monospacedDigitSystemFontOfSize:weight:", size, weightCode)
+
+/// `weightCode`: `-1 = unconfigured`, `0 = Regular`, `1 = Medium`, `2 = Semibold`.
+pub def uiSymbolImage(name: String, pointSize: Float, weightCode: Int, alwaysTemplate: Bool): Ptr =
+    if (strLen(name) == 0) ptrNull()
+    else {
+        let imgCls = objcClass("UIImage");
+        if (ptrIsNull(imgCls)) ptrNull()
+        else {
+            let nsName = nsStr(name);
+            let img = if (weightCode < 0) {
+                msgSend1Ptr(imgCls, objcSel("systemImageNamed:"), nsName)
+            } else {
+                let symWeight = match weightCode {
+                    1 -> 5, // UIImageSymbolWeightMedium
+                    2 -> 6, // UIImageSymbolWeightSemibold
+                    _ -> 4, // UIImageSymbolWeightRegular
+                };
+                let cfgCls = objcClass("UIImageSymbolConfiguration");
+                if (ptrIsNull(cfgCls)) ptrNull()
+                else {
+                    let cfg = msgSend1Float1I64(
+                        cfgCls,
+                        objcSel("configurationWithPointSize:weight:"),
+                        pointSize,
+                        intToI64(symWeight)
+                    );
+                    msgSend2Ptr(imgCls, objcSel("systemImageNamed:withConfiguration:"), nsName, cfg)
+                }
+            };
+            if (!ptrIsNull(img) && alwaysTemplate) {
+                // UIImageRenderingModeAlwaysTemplate == 2
+                msgSend1I64_retPtr(img, objcSel("imageWithRenderingMode:"), intToI64(2))
+            } else img
+        }
+    }
+
+// Note: `imageWithRenderingMode:` takes NSInteger (Int64) rather than Ptr; use explicit signature cleanly.
+extern "objc_msgSend" def msgSend1I64_retPtr(obj: Ptr, sel: Ptr, v: Int64): Ptr
+
+pub def uiAccessibilityTraitButton(): Int64 =
+    match dlSym(ptrNull(), "UIAccessibilityTraitButton") {
+        Some(slot) -> ptrReadI64Le(slot, 0),
+        None -> intToI64(1),
+    }
+
+pub def uiPasteboardChangedNotificationName(): Ptr =
+    dlSymObjVal("UIPasteboardChangedNotification")
+
+pub def proxyIsOneTimeCode(proxy: Ptr): Bool =
+    if (ptrIsNull(proxy) || !proxyRespondsTo(proxy, "textContentType")) false
+    else nsStrEqPtr(msgSend0(proxy, objcSel("textContentType")), dlSymObjVal("UITextContentTypeOneTimeCode"))
+
+def isSensitiveKeyboardType(kt: Int64): Bool = {
+    // URL=3, NumberPad=4, PhonePad=5, NamePhonePad=6, EmailAddress=7, DecimalPad=8, ASCIICapableNumberPad=11
+    let k = i64ToInt(kt);
+    k == 3 || k == 4 || k == 5 || k == 6 || k == 7 || k == 8 || k == 11
+}
+
+def isAutoSpaceBlockedKeyboardType(kt: Int64): Bool = {
+    let k = i64ToInt(kt);
+    k == 3 || k == 4 || k == 5 || k == 7 || k == 8 || k == 11
+}
+
+pub def proxyIsSensitiveEval(proxy: Ptr): Bool =
+    if (ptrIsNull(proxy)) false
+    else if (proxyRespondsTo(proxy, "isSecureTextEntry") && msgSendBool0(proxy, objcSel("isSecureTextEntry"))) true
+    else if (proxyRespondsTo(proxy, "textContentType") && {
+        let ct = msgSend0(proxy, objcSel("textContentType"));
+        !ptrIsNull(ct) && (
+            nsStrEqPtr(ct, dlSymObjVal("UITextContentTypePassword"))
+            || nsStrEqPtr(ct, dlSymObjVal("UITextContentTypeNewPassword"))
+            || nsStrEqPtr(ct, dlSymObjVal("UITextContentTypeOneTimeCode"))
+            || nsStrEqPtr(ct, dlSymObjVal("UITextContentTypeCreditCardNumber"))
+            || nsStrEqPtr(ct, dlSymObjVal("UITextContentTypeTelephoneNumber"))
+            || nsStrEqPtr(ct, dlSymObjVal("UITextContentTypeEmailAddress"))
+            || nsStrEqPtr(ct, dlSymObjVal("UITextContentTypeURL"))
+            || nsStrEqPtr(ct, dlSymObjVal("UITextContentTypeUsername"))
+        )
+    }) true
+    else proxyRespondsTo(proxy, "keyboardType") && isSensitiveKeyboardType(msgSendI64_0(proxy, objcSel("keyboardType")))
+
+pub def proxyIsAutoSpaceAllowed(proxy: Ptr): Bool =
+    if (ptrIsNull(proxy)) true
+    else if (proxyRespondsTo(proxy, "isSecureTextEntry") && msgSendBool0(proxy, objcSel("isSecureTextEntry"))) false
+    else if (proxyIsOneTimeCode(proxy)) false
+    else if (proxyRespondsTo(proxy, "keyboardType") && isAutoSpaceBlockedKeyboardType(msgSendI64_0(proxy, objcSel("keyboardType")))) false
+    else true
+
+pub def vcIsDarkAppearance(vc: Ptr, proxy: Ptr): Bool = {
+    let proxyDark = !ptrIsNull(proxy)
+        && proxyRespondsTo(proxy, "keyboardAppearance")
+        && msgSendI64_0(proxy, objcSel("keyboardAppearance")) == intToI64(1);
+    if (proxyDark) true
+    else if (ptrIsNull(vc)) false
+    else {
+        let traits = msgSend0(vc, objcSel("traitCollection"));
+        !ptrIsNull(traits) && msgSendI64_0(traits, objcSel("userInterfaceStyle")) == intToI64(2)
+    }
+}
+
+pub def viewDisplayScale(view: Ptr): Float =
+    if (ptrIsNull(view)) 2.0
+    else {
+        let traits = msgSend0(view, objcSel("traitCollection"));
+        if (ptrIsNull(traits)) 2.0
+        else {
+            let sc = msgSendFloat0(traits, objcSel("displayScale"));
+            if (sc > 1.0) sc else 1.0
+        }
+    }
+
+pub def mainScreenWidth(): Float = {
+    let scrCls = objcClass("UIScreen");
+    if (ptrIsNull(scrCls)) 393.0
+    else {
+        let mainScr = msgSend0(scrCls, objcSel("mainScreen"));
+        if (ptrIsNull(mainScr)) 393.0
+        else {
+            let b = msgSendRect0(mainScr, objcSel("bounds"));
+            if (b.size.width > 0.0) b.size.width else 393.0
+        }
+    }
+}
+
+pub def nowSeconds1970(): Float = {
+    let dateCls = objcClass("NSDate");
+    if (ptrIsNull(dateCls)) 0.0
+    else {
+        let now = msgSend0(dateCls, objcSel("date"));
+        if (ptrIsNull(now)) 0.0 else msgSendFloat0(now, objcSel("timeIntervalSince1970"))
+    }
+}
+
+pub def nowMs1970(): Int64 = intToI64(floatToInt(nowSeconds1970() * 1000.0))
+
+def disableGestureDelaysLoop(grs: Ptr, i: Int, n: Int): Void =
+    if (i >= n) ()
+    else {
+        let gr = msgSend1I64_retPtr(grs, objcSel("objectAtIndex:"), intToI64(i));
+        if (!ptrIsNull(gr) && msgSendBool0(gr, objcSel("delaysTouchesBegan"))) {
+            msgSendVoid1Bool(gr, objcSel("setDelaysTouchesBegan:"), false)
+        } else ();
+        disableGestureDelaysLoop(grs, i + 1, n)
+    }
+
+pub def disableContainerTouchDelays(startView: Ptr): Void =
+    if (ptrIsNull(startView)) ()
+    else {
+        let grs = msgSend0(startView, objcSel("gestureRecognizers"));
+        if (!ptrIsNull(grs)) {
+            let n = i64ToInt(msgSendI64_0(grs, objcSel("count")));
+            disableGestureDelaysLoop(grs, 0, n)
+        } else ();
+        disableContainerTouchDelays(msgSend0(startView, objcSel("superview")))
+    }
+
+def hideScrollEdgeEffect(sv: Ptr, getterName: String): Void =
+    if (proxyRespondsTo(sv, getterName)) {
+        let eff = msgSend0(sv, objcSel(getterName));
+        if (!ptrIsNull(eff) && proxyRespondsTo(eff, "setHidden:")) {
+            msgSendVoid1Bool(eff, objcSel("setHidden:"), true)
+        } else ()
+    } else ()
+
+pub def suppressIOS26ScrollEdgeEffects(scrollView: Ptr): Void =
+    if (!ptrIsNull(scrollView)) {
+        hideScrollEdgeEffect(scrollView, "topEdgeEffect");
+        hideScrollEdgeEffect(scrollView, "bottomEdgeEffect");
+        hideScrollEdgeEffect(scrollView, "leftEdgeEffect");
+        hideScrollEdgeEffect(scrollView, "rightEdgeEffect")
+    } else ()
+
+def openSettingsViaAppResponder(cur: Ptr, appCls: Ptr, url: Ptr): Bool =
+    if (ptrIsNull(cur)) false
+    else if (!ptrIsNull(appCls) && msgSendBool1Ptr(cur, objcSel("isKindOfClass:"), appCls)) {
+        let emptyDict = msgSend0(objcClass("NSDictionary"), objcSel("dictionary"));
+        msgSendVoid3Ptr(cur, objcSel("openURL:options:completionHandler:"), url, emptyDict, ptrNull());
+        true
+    } else openSettingsViaAppResponder(msgSend0(cur, objcSel("nextResponder")), appCls, url)
+
+pub def openHostSettingsURL(vc: Ptr): Void =
+    if (!ptrIsNull(vc)) {
+        let urlCls = objcClass("NSURL");
+        if (!ptrIsNull(urlCls)) {
+            let url = msgSend1Ptr(urlCls, objcSel("URLWithString:"), nsStr("juxu://settings"));
+            if (!ptrIsNull(url)) {
+                let opened = openSettingsViaAppResponder(vc, objcClass("UIApplication"), url);
+                if (!opened) {
+                    let extCtx = msgSend0(vc, objcSel("extensionContext"));
+                    if (!ptrIsNull(extCtx)) {
+                        msgSendVoid2Ptr(extCtx, objcSel("openURL:completionHandler:"), url, ptrNull())
+                    } else ()
+                } else ()
+            } else ()
+        } else ()
+    } else ()
+
+// ============================================================================
+// High-Level Animation & Trait Observer Helpers (`objcBlock*`)
+// ============================================================================
+
+pub def uiPerformWithoutAnimation(body: () -> Void): Void = {
+    let viewCls = objcClass("UIView");
+    if (ptrIsNull(viewCls)) body()
+    else {
+        let blk = objcBlock0(body);
+        msgSendVoid1ScopedPtr(viewCls, objcSel("performWithoutAnimation:"), blk)
+    }
+}
 
 /// UIViewAnimationOptionAllowUserInteraction = 1 << 1 (2)
 /// UIViewAnimationOptionBeginFromCurrentState = 1 << 2 (4)
@@ -153,23 +430,47 @@ pub def uiAnimOptBeginFromCurrentState(): Int64 = intToI64(4)
 pub def uiAnimOptCurveEaseIn(): Int64 = intToI64(65536)
 pub def uiAnimOptCurveEaseOut(): Int64 = intToI64(131072)
 
-pub def uiAnimate(duration: Float, options: Int64, animations: () -> Void): Void =
-    c_animate(duration, options, cFnPtr(__uiAnimTramp0), gcHandleNew(animations), ptrNull(), intToI64(0))
+pub def uiAnimate(duration: Float, options: Int64, animations: () -> Void): Void = {
+    let viewCls = objcClass("UIView");
+    if (ptrIsNull(viewCls)) animations()
+    else {
+        let animBlk = objcBlock0(animations);
+        msgSendAnimNoComp(
+            viewCls,
+            objcSel("animateWithDuration:delay:options:animations:completion:"),
+            duration,
+            0.0,
+            options,
+            animBlk,
+            ptrNull()
+        )
+    }
+}
 
 pub def uiAnimateWithCompletion(
     duration: Float,
     options: Int64,
     animations: () -> Void,
     completion: (Bool) -> Void
-): Void =
-    c_animate(
-        duration,
-        options,
-        cFnPtr(__uiAnimTramp0),
-        gcHandleNew(animations),
-        cFnPtr(__uiAnimCompTramp),
-        gcHandleNew(completion)
-    )
+): Void = {
+    let viewCls = objcClass("UIView");
+    if (ptrIsNull(viewCls)) {
+        animations();
+        completion(true)
+    } else {
+        let animBlk = objcBlock0(animations);
+        let compBlk = objcBlock1Bool(completion);
+        msgSendAnimWithComp(
+            viewCls,
+            objcSel("animateWithDuration:delay:options:animations:completion:"),
+            duration,
+            0.0,
+            options,
+            animBlk,
+            compBlk
+        )
+    }
+}
 
 pub def uiAnimateSpring(
     duration: Float,
@@ -177,11 +478,37 @@ pub def uiAnimateSpring(
     velocity: Float,
     options: Int64,
     animations: () -> Void
-): Void =
-    c_animate_spring(duration, damping, velocity, options, cFnPtr(__uiAnimTramp0), gcHandleNew(animations))
+): Void = {
+    let viewCls = objcClass("UIView");
+    if (ptrIsNull(viewCls)) animations()
+    else {
+        let animBlk = objcBlock0(animations);
+        msgSendAnimSpringNoComp(
+            viewCls,
+            objcSel("animateWithDuration:delay:usingSpringWithDamping:initialSpringVelocity:options:animations:completion:"),
+            duration,
+            0.0,
+            damping,
+            velocity,
+            options,
+            animBlk,
+            ptrNull()
+        )
+    }
+}
 
-pub def registerUserInterfaceStyleObserver(vc: Ptr, onChanged: () -> Void): Void =
-    c_register_style_trait_observer(vc, cFnPtr(__uiAnimTramp0), gcHandleNew(onChanged))
+pub def registerUserInterfaceStyleObserver(vc: Ptr, onChanged: () -> Void): Void = {
+    let traitCls = objcClass("UITraitUserInterfaceStyle");
+    let nsArrCls = objcClass("NSArray");
+    let regSel = objcSel("registerForTraitChanges:withHandler:");
+    if (!ptrIsNull(vc) && !ptrIsNull(traitCls) && !ptrIsNull(nsArrCls)
+        && msgSendBool1Ptr(vc, objcSel("respondsToSelector:"), regSel)) {
+        let arr = msgSend1Ptr(nsArrCls, objcSel("arrayWithObject:"), traitCls);
+        let blk = objcBlock2Ptr((_env: Ptr, _prev: Ptr) -> { onChanged() });
+        let _ = msgSend1Ptr1ScopedPtr(vc, regSel, arr, blk);
+        ()
+    } else ()
+}
 
 // ============================================================================
 // Common Color & View / Constraint Helpers
@@ -284,12 +611,6 @@ pub def setLabelFont(lbl: Ptr, font: Ptr): Void =
 
 pub def setLabelAlignment(lbl: Ptr, align: Int): Void =
     if (!ptrIsNull(lbl)) msgSendVoid1I64(lbl, objcSel("setTextAlignment:"), intToI64(align)) else ()
-
-pub def setViewSize(v: Ptr, s: CGSize): Void = {
-    let _ = v;
-    let _ = s;
-    ()
-}
 
 pub def setLayerShadowOffset(layer: Ptr, s: CGSize): Void =
     if (!ptrIsNull(layer)) msgSendVoid1Size(layer, objcSel("setShadowOffset:"), s) else ()
