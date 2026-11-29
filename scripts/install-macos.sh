@@ -1,9 +1,9 @@
 #!/bin/sh
 # 句序 (Juxu) macOS 一键安装 / 升级脚本
 # 用法:
-#   1. 本地构建安装:   sh Scripts/install-macos.sh --local-app build/Juxu.app
+#   1. 本地构建安装:   sh scripts/install-macos.sh --local-app build/Juxu.app
 #   2. DMG 双击安装:   自动检测脚本同级目录下的 Juxu.app
-#   3. 在线一键安装:   curl -fsSL https://raw.githubusercontent.com/nameoverflow/juxu/main/Scripts/install-macos.sh | sh
+#   3. 在线一键安装:   curl -fsSL https://raw.githubusercontent.com/nameoverflow/juxu/main/scripts/install-macos.sh | sh
 set -eu
 export COPYFILE_DISABLE=1
 

@@ -3,7 +3,7 @@ set -euo pipefail
 
 usage() {
   cat <<'EOF'
-Usage: scripts/build_mlx_metallib.sh [debug|release]
+Usage: helpers/juxu-qwen-asr/build-mlx-metallib.sh [debug|release]
 
 Builds MLX's Metal shader library (mlx.metallib) and places it next to the
 SwiftPM-built executable output (e.g. .build/release/mlx.metallib).

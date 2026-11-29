@@ -32,5 +32,5 @@ fi
 [ "$(shasum -a 256 "$WHL" | cut -d' ' -f1)" = "$WHEEL_SHA" ] || { echo "MLX shader wheel checksum mismatch" >&2; exit 1; }
 
 JUXU_MLX_SWIFT_PATH="$MLX_DIR" MACOSX_DEPLOYMENT_TARGET=14.0 \
-    swift build -c release --package-path "$ROOT/Helpers/JuxuQwenASR" --build-path "$OUT"
+    swift build -c release --package-path "$ROOT/helpers/juxu-qwen-asr" --build-path "$OUT"
 unzip -o -q -j "$WHL" mlx/lib/mlx.metallib -d "$OUT/release/"

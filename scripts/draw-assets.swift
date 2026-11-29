@@ -3,7 +3,7 @@ import CoreGraphics
 
 let args = CommandLine.arguments
 guard args.count >= 3 else {
-    fputs("Usage: DrawAssets <app-icon-png> <menu-icon-pdf> [ios-icon-png]\n", stderr)
+    fputs("Usage: draw-assets.swift <app-icon-png> <menu-icon-pdf> [ios-icon-png]\n", stderr)
     exit(1)
 }
 

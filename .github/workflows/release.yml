@@ -77,8 +77,8 @@ jobs:
 
       - name: Update Info.plist Version
         run: |
-          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${{ steps.meta.outputs.version }}" Resources/Info.plist
-          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${{ steps.meta.outputs.build }}" Resources/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${{ steps.meta.outputs.version }}" resources/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${{ steps.meta.outputs.build }}" resources/Info.plist
 
       - name: Run Typecheck & Tests
         run: |
@@ -119,7 +119,7 @@ jobs:
             security set-key-partition-list -S apple-tool:,apple:,codesign:,productsign: -s -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
             security list-keychains -d user -s "$KEYCHAIN_PATH" login.keychain-db
 
-            SIGN_ID="$(sh Scripts/resolve-codesign-identity.sh dist)"
+            SIGN_ID="$(sh scripts/resolve-codesign-identity.sh dist)"
             if [ -f build/Juxu.app/Contents/MacOS/mlx.metallib ]; then
               codesign --force --sign "$SIGN_ID" build/Juxu.app/Contents/MacOS/mlx.metallib
             fi
@@ -143,8 +143,8 @@ jobs:
           fi
 
           # 1. Build native .pkg guided installer (installs to /Library/Input Methods + auto-registers & enables!)
-          chmod +x Scripts/build-macos-pkg.sh
-          sh Scripts/build-macos-pkg.sh build/Juxu.app "${VERSION}" "dist/Juxu-${VERSION}-macOS-arm64.pkg" "$INSTALLER_SIGN_ID"
+          chmod +x scripts/build-macos-pkg.sh
+          sh scripts/build-macos-pkg.sh build/Juxu.app "${VERSION}" "dist/Juxu-${VERSION}-macOS-arm64.pkg" "$INSTALLER_SIGN_ID"
           if [ -n "$INSTALLER_SIGN_ID" ] && [ -n "$NOTARY_KEY_ID" ] && [ -n "$NOTARY_ISSUER_ID" ] && [ -n "$NOTARY_PRIVATE_KEY" ]; then
             xcrun notarytool submit "dist/Juxu-${VERSION}-macOS-arm64.pkg" \
               --key "$RUNNER_TEMP/AuthKey.p8" \
@@ -154,12 +154,12 @@ jobs:
             xcrun stapler staple "dist/Juxu-${VERSION}-macOS-arm64.pkg"
           fi
 
-          # 2. Build portable .zip (also consumed by Scripts/install-macos.sh)
+          # 2. Build portable .zip (also consumed by scripts/install-macos.sh)
           ditto -c -k --sequesterRsrc --keepParent build/Juxu.app "dist/Juxu-${VERSION}-macOS-arm64.zip"
 
-          # 3. Build .dmg with double-clickable local installer helper sharing Scripts/install-macos.sh
+          # 3. Build .dmg with double-clickable local installer helper sharing scripts/install-macos.sh
           cp -R build/Juxu.app dist/dmg-root/Juxu.app
-          cp Scripts/install-macos.sh "dist/dmg-root/双击安装句序输入法.command"
+          cp scripts/install-macos.sh "dist/dmg-root/双击安装句序输入法.command"
           chmod 0755 "dist/dmg-root/双击安装句序输入法.command"
           for attempt in 1 2 3; do
             hdiutil create -volname "Juxu ${VERSION}" -srcfolder dist/dmg-root -ov -format UDZO "dist/Juxu-${VERSION}-macOS-arm64.dmg" && break
@@ -177,7 +177,7 @@ jobs:
 
           #### 方式一：一行命令安装 / 升级（推荐，免 Gatekeeper 弹窗、免注销，后续升级免密码）
           \`\`\`sh
-          curl -fsSL https://raw.githubusercontent.com/nameoverflow/juxu/main/Scripts/install-macos.sh | sh
+          curl -fsSL https://raw.githubusercontent.com/nameoverflow/juxu/main/scripts/install-macos.sh | sh
           \`\`\`
           > 自动下载并校验 SHA-256、安装至系统输入法目录 \`/Library/Input Methods/Juxu.app\`（首次写入需验证一次管理员密码/Touch ID，后续升级直接免密覆盖），首次安装会自动拉起输入法启用确认，**无需注销重启**，装完按 \`Ctrl + Space\` / 🌐 切换使用。
 

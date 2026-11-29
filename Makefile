@@ -6,7 +6,7 @@ export MACOSX_DEPLOYMENT_TARGET := 14.0
 export DEVELOPER_DIR ?= /Applications/Xcode.app/Contents/Developer
 
 QWEN_HELPER = build/qwen/release/juxu-qwen-asr
-QWEN_SOURCES = Helpers/JuxuQwenASR/Package.swift $(wildcard Helpers/JuxuQwenASR/Sources/juxu-qwen-asr/*.swift) $(wildcard Helpers/JuxuQwenASR/Sources/juxu-qwen-asr/Vendor/*.swift)
+QWEN_SOURCES = helpers/juxu-qwen-asr/Package.swift $(wildcard helpers/juxu-qwen-asr/src/*.swift) $(wildcard helpers/juxu-qwen-asr/src/vendor/*.swift)
 
 .PHONY: all check macos-app app qwen-helper previews install pkg ios-sim-app ios-app all-targets test clean
 
@@ -20,15 +20,15 @@ check:
 
 qwen-helper: $(QWEN_HELPER)
 
-$(QWEN_HELPER): $(QWEN_SOURCES) Scripts/build-qwen-helper.sh
-	sh Scripts/build-qwen-helper.sh
+$(QWEN_HELPER): $(QWEN_SOURCES) scripts/build-qwen-helper.sh
+	sh scripts/build-qwen-helper.sh
 
 macos-app:
 	cd macos && MACOSX_DEPLOYMENT_TARGET=14.0 $(GEISHA) build --target macos-app -o build/Juxu.app
 	@if [ -f "$(QWEN_HELPER)" ] && [ -f "build/qwen/release/mlx.metallib" ]; then \
 	  cp "$(QWEN_HELPER)" build/qwen/release/mlx.metallib macos/build/Juxu.app/Contents/MacOS/; \
 	fi
-	@id="$$(sh Scripts/resolve-codesign-identity.sh "$(CODESIGN_IDENTITY)" "$(CERT_NAME)")"; \
+	@id="$$(sh scripts/resolve-codesign-identity.sh "$(CODESIGN_IDENTITY)" "$(CERT_NAME)")"; \
 	echo "Signing macos/build/Juxu.app with identity: $$id"; \
 	if [ -f macos/build/Juxu.app/Contents/MacOS/mlx.metallib ]; then \
 	  codesign --force --sign "$$id" macos/build/Juxu.app/Contents/MacOS/mlx.metallib; \
@@ -48,13 +48,13 @@ previews: macos-app
 	./macos/build/Juxu.app/Contents/MacOS/Juxu --render-previews build/previews
 
 pkg: app
-	chmod +x Scripts/build-macos-pkg.sh
+	chmod +x scripts/build-macos-pkg.sh
 	mkdir -p build
-	@ver="$$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/Info.plist)"; \
-	sh Scripts/build-macos-pkg.sh build/Juxu.app "$$ver" "build/Juxu-$$ver-macOS-arm64.pkg"
+	@ver="$$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' resources/Info.plist)"; \
+	sh scripts/build-macos-pkg.sh build/Juxu.app "$$ver" "build/Juxu-$$ver-macOS-arm64.pkg"
 
 install: macos-app
-	sh Scripts/install-macos.sh --local-app macos/build/Juxu.app
+	sh scripts/install-macos.sh --local-app macos/build/Juxu.app
 
 ios-sim-app:
 	cd ios-keyboard && $(GEISHA) build --target ios-sim-app -o build/JuxuKeyboard.appex

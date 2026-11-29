@@ -1484,6 +1484,6 @@ if __name__ == "__main__":
 
     repo_root = Path(__file__).resolve().parent.parent
     base = args.work_dir or (Path("/tmp/rwkv_smoke") if args.smoke else Path("/content/rwkv_work"))
-    seed = args.seed_dir or (repo_root / "Resources" / "RawTables" / "wubi86")
+    seed = args.seed_dir or (repo_root / "resources" / "raw-tables" / "wubi86")
     base.mkdir(parents=True, exist_ok=True)
     run_training(base, seed, smoke_test=args.smoke)

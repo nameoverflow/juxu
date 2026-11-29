@@ -1,6 +1,6 @@
 /// Complete 1:1 port of `Shared/JuxuBridge.swift` (1,352 lines):
 /// - Lazy single-active-schema `.wbdict`/`.pydict` mmap management (`retainOnlySchemaDict`)
-/// - `.appex` parent `../../Dicts` lookup + lazy `emoji.tsv` loading
+/// - `.appex` parent `../../dicts` lookup + lazy `emoji.tsv` loading
 /// - macOS `~/.juxu.toml` / `~/.priswubi.toml` & `PrisWubi` legacy migration
 /// - iOS App Group (`group.im.juxu.shared`) + Keychain (`input-settings`, `touch-profile`, `user-data-zlib`, `eval-log-ring`)
 /// - Serial background persistence queue with debounced iOS Keychain flushes & log rotation.
@@ -344,17 +344,21 @@ pub def bridgeDiscoverDicts(s: JuxuSession, overrideDirOpt: Option String): Void
     };
     let bundleP = mainBundlePath();
     if (strLen(bundleP) > 0) {
-        // On iOS App Extensions (`JuxuApp.app/PlugIns/JuxuKeyboard.appex`), prefer containing app's `../../Dicts` first!
+        // On iOS App Extensions (`JuxuApp.app/PlugIns/JuxuKeyboard.appex`), prefer containing app's `../../dicts` first!
         let parent2 = pathDirname(pathDirname(bundleP));
-        if (strLen(parent2) > 0) vecPush(candidates, pathJoin(parent2, "Dicts")) else ()
+        if (strLen(parent2) > 0) {
+            vecPush(candidates, pathJoin(parent2, "dicts"));
+            vecPush(candidates, pathJoin(parent2, "Dicts"))
+        } else ()
     } else ();
     let resP = mainBundleResourcePath();
     if (strLen(resP) > 0) {
+        vecPush(candidates, pathJoin(resP, "dicts"));
         vecPush(candidates, pathJoin(resP, "Dicts"));
         vecPush(candidates, resP)
     } else ();
-    vecPush(candidates, "Resources/Dicts");
-    vecPush(candidates, "../Resources/Dicts");
+    vecPush(candidates, "resources/dicts");
+    vecPush(candidates, "../resources/dicts");
 
     let n = vecLen(candidates);
     let i = cellNew(0);

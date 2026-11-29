@@ -12,7 +12,7 @@
 ### 方式一：一行命令安装 / 升级（推荐，免注销、零拦截）
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/nameoverflow/juxu/main/Scripts/install-macos.sh | sh
+curl -fsSL https://raw.githubusercontent.com/nameoverflow/juxu/main/scripts/install-macos.sh | sh
 ```
 
 自动校验 SHA-256、安装至 `/Library/Input Methods/Juxu.app`（首次写入需验证一次管理员密码/Touch ID，设为 `staff` 组可写后后续升级免密）并自动注册拉起启用确认，**无需手动找隐藏目录、无需注销或重启**，装完直接按 `Ctrl + Space`（或地球键 🌐）切换输入。
@@ -58,7 +58,7 @@ make ios-app      # 编译 iOS 真机包 ios-app/build/Juxu-device.app (arm64-ap
 ## 开源协议与词库来源
 
 - **仓库本体源代码**：采用 **[WTFPL v2](LICENSE)** 协议。
-- **第三方词库与派生词典**：`Resources/Dicts/` 中的二进制词典、读音表、Emoji 词表与语言模型统计由 `Resources/RawTables/` 中的第三方开源数据经 `juxu-core` 编译生成，所有原始词表及协议原文均已随仓库提供并沿用各自上游协议，详见 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)：
+- **第三方词库与派生词典**：`resources/dicts/` 中的二进制词典、读音表、Emoji 词表与语言模型统计由 `resources/raw-tables/` 中的第三方开源数据经 `juxu-core` 编译生成，所有原始词表及协议原文均已随仓库提供并沿用各自上游协议，详见 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)：
   - **五笔 86 码表**：[rime/rime-wubi](https://github.com/rime/rime-wubi)（`LGPL-3.0`）
   - **五笔 98 码表**：[lotem/rime-wubi98](https://github.com/lotem/rime-wubi98)（`GPL-3.0`）
   - **新世纪（06）五笔码表**：[g178253/rime-wubi06](https://github.com/g178253/rime-wubi06)（`Apache-2.0`）
