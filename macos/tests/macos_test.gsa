@@ -22,9 +22,11 @@ use juxu_shared.{
     MkJuxuConfig,
     JuxuActionState, emptyActionState, macOSPreedit,
     bridgeNew, bridgeApplyAndSaveConfig, bridgeHandleKey, bridgeSetContext,
-    CGPoint, CGRect, cgPoint, cgSize, cgRect, nsStr, objcAllocInit,
-    msgSendVoid1Rect, msgSendBool1Ptr,
+    CGPoint, CGRect, NSRange, cgPoint, cgSize, cgRect, nsRange, nsNotFound,
+    nsStr, nsStrPtrToString, strUtf16Len, objcAllocInit,
+    msgSendVoid1Rect, msgSendBool1Ptr, msgSendBool2Ptr,
 }
+use input_controller.{freshReplacementRange, inputControllerSetSession}
 use macos_ffi.{msgSendKeyEvent}
 use shift_tap.{
     leftShiftKeyCode, rightShiftKeyCode,
@@ -372,9 +374,160 @@ def testSettingsWindowCloseShortcutAll9Cases(): Void = {
     objcReleaseRaw(spy)
 }
 
+extern "objc_msgSend" def testMsgSendInit3Ptr(
+    obj: Ptr, sel: Ptr, server: Ptr, delegate: Ptr, client: Ptr
+): Ptr
+
+def gMockSelLoc: Cell Int64 = cellNew(intToI64(0))
+def gMockSelLen: Cell Int64 = cellNew(intToI64(0))
+def gMockMarkedLoc: Cell Int64 = cellNew(nsNotFound())
+def gMockMarkedLen: Cell Int64 = cellNew(intToI64(0))
+def gMockMarkedCalls: Cell Int = cellNew(0)
+def gMockInsertCalls: Cell Int = cellNew(0)
+def gMockLastMarkedReplLoc: Cell Int64 = cellNew(intToI64(0))
+def gMockLastMarkedReplLen: Cell Int64 = cellNew(intToI64(0))
+def gMockLastInsertReplLoc: Cell Int64 = cellNew(intToI64(0))
+def gMockLastInsertReplLen: Cell Int64 = cellNew(intToI64(0))
+
+def mockExtractStringLen(textObj: Ptr): Int64 =
+    if (ptrIsNull(textObj)) intToI64(0)
+    else {
+        let sPtr =
+            if (msgSendBool1Ptr(textObj, objcSel("respondsToSelector:"), objcSel("string")))
+                msgSend0(textObj, objcSel("string"))
+            else textObj;
+        strUtf16Len(nsStrPtrToString(sPtr))
+    }
+
+def mockClientLength(_self: Ptr, _cmd: Ptr): Int64 =
+    intToI64(11)
+
+def mockClientSelectedRange(_self: Ptr, _cmd: Ptr): NSRange =
+    nsRange(cellGet(gMockSelLoc), cellGet(gMockSelLen))
+
+def mockClientMarkedRange(_self: Ptr, _cmd: Ptr): NSRange =
+    nsRange(cellGet(gMockMarkedLoc), cellGet(gMockMarkedLen))
+
+def mockClientAttributedSubstring(_self: Ptr, _cmd: Ptr, _rng: NSRange): Ptr =
+    ptrNull()
+
+def mockClientAttributesForIndex(_self: Ptr, _cmd: Ptr, _idx: Int64, _rectOut: Ptr): Ptr =
+    ptrNull()
+
+def mockClientSetMarkedText(
+    _self: Ptr, _cmd: Ptr, textObj: Ptr, selRange: NSRange, replRange: NSRange
+): Void = {
+    let mLen = mockExtractStringLen(textObj);
+    cellSet(gMockMarkedCalls, cellGet(gMockMarkedCalls) + 1);
+    cellSet(gMockLastMarkedReplLoc, replRange.location);
+    cellSet(gMockLastMarkedReplLen, replRange.length);
+    let anchor =
+        if (replRange.location != nsNotFound()) replRange.location
+        else if (cellGet(gMockMarkedLoc) != nsNotFound()) cellGet(gMockMarkedLoc)
+        else cellGet(gMockSelLoc);
+    if (mLen > intToI64(0)) {
+        cellSet(gMockMarkedLoc, anchor);
+        cellSet(gMockMarkedLen, mLen)
+    } else {
+        cellSet(gMockMarkedLoc, nsNotFound());
+        cellSet(gMockMarkedLen, intToI64(0))
+    };
+    cellSet(gMockSelLoc, anchor + selRange.location);
+    cellSet(gMockSelLen, selRange.length)
+}
+
+def mockClientInsertText(_self: Ptr, _cmd: Ptr, textObj: Ptr, replRange: NSRange): Void = {
+    let iLen = mockExtractStringLen(textObj);
+    cellSet(gMockInsertCalls, cellGet(gMockInsertCalls) + 1);
+    cellSet(gMockLastInsertReplLoc, replRange.location);
+    cellSet(gMockLastInsertReplLen, replRange.length);
+    let anchor =
+        if (replRange.location != nsNotFound()) replRange.location
+        else if (cellGet(gMockMarkedLoc) != nsNotFound()) cellGet(gMockMarkedLoc)
+        else cellGet(gMockSelLoc);
+    cellSet(gMockMarkedLoc, nsNotFound());
+    cellSet(gMockMarkedLen, intToI64(0));
+    cellSet(gMockSelLoc, anchor + iLen);
+    cellSet(gMockSelLen, intToI64(0))
+}
+
+extern init(111) def registerMockIMKClientClass(): Void = {
+    let cls = objcAllocateClass("NSObject", "JuxuMockIMKClient");
+    if (!ptrIsNull(cls)) {
+        let _ = objcAddMethod(cls, "length", cFnPtr(mockClientLength), "q@:");
+        let _ = objcAddMethod(cls, "selectedRange", cFnPtr(mockClientSelectedRange), "{_NSRange=QQ}@:");
+        let _ = objcAddMethod(cls, "markedRange", cFnPtr(mockClientMarkedRange), "{_NSRange=QQ}@:");
+        let _ = objcAddMethod(cls, "attributedSubstringFromRange:", cFnPtr(mockClientAttributedSubstring), "@@:{_NSRange=QQ}");
+        let _ = objcAddMethod(cls, "attributesForCharacterIndex:lineHeightRectangle:", cFnPtr(mockClientAttributesForIndex), "@@:q^{_NSRect={_NSPoint=dd}{_NSSize=dd}}");
+        let _ = objcAddMethod(cls, "setMarkedText:selectionRange:replacementRange:", cFnPtr(mockClientSetMarkedText), "v@:@{_NSRange=QQ}{_NSRange=QQ}");
+        let _ = objcAddMethod(cls, "insertText:replacementRange:", cFnPtr(mockClientInsertText), "v@:@{_NSRange=QQ}");
+        objcRegisterClass(cls)
+    } else ()
+}
+
+def testSelectionReplacementOnMockIMKClient(): Void = {
+    let bridge = bridgeNew(Some("../resources/dicts"), true);
+    inputControllerSetSession(bridge);
+    let client = objcAllocInit("JuxuMockIMKClient");
+    let controller = testMsgSendInit3Ptr(
+        msgSend0(objcClass("JuxuInputController"), objcSel("alloc")),
+        objcSel("initWithServer:delegate:client:"),
+        ptrNull(),
+        ptrNull(),
+        ptrNull()
+    );
+    assertTrue(!ptrIsNull(controller), "JuxuInputController created for mock IMK client");
+
+    cellSet(gMockSelLoc, intToI64(6));
+    cellSet(gMockSelLen, intToI64(5));
+    cellSet(gMockMarkedLoc, nsNotFound());
+    cellSet(gMockMarkedLen, intToI64(0));
+    cellSet(gMockMarkedCalls, 0);
+    cellSet(gMockInsertCalls, 0);
+
+    let r0 = freshReplacementRange(client);
+    assertTrue(r0.location == intToI64(6) && r0.length == intToI64(5), "freshReplacementRange returns active selection {6, 5}");
+
+    let evKeyDown = intToI64(10);
+    let evW = makeKeyEvent(evKeyDown, "w", "w", intToI64(0), 13);
+    let handledW = msgSendBool2Ptr(controller, objcSel("handleEvent:client:"), evW, client);
+    assertTrue(handledW, "handleEvent handles 'w' on selected text");
+    assertTrue(cellGet(gMockMarkedCalls) == 1, "first preedit calls setMarkedText");
+    assertTrue(
+        cellGet(gMockLastMarkedReplLoc) == intToI64(6) && cellGet(gMockLastMarkedReplLen) == intToI64(5),
+        "first preedit passes replacementRange == {6, 5}"
+    );
+    assertTrue(cellGet(gMockSelLen) == intToI64(0) && cellGet(gMockMarkedLoc) == intToI64(6), "mock host tracks marked text at 6");
+
+    let rActive = freshReplacementRange(client);
+    assertTrue(rActive.location == nsNotFound() && rActive.length == intToI64(0), "freshReplacementRange ignores selection while markedRange is active");
+
+    let evQ = makeKeyEvent(evKeyDown, "q", "q", intToI64(0), 12);
+    let handledQ = msgSendBool2Ptr(controller, objcSel("handleEvent:client:"), evQ, client);
+    assertTrue(handledQ && cellGet(gMockMarkedCalls) == 2, "second key updates marked text");
+    assertTrue(
+        cellGet(gMockLastMarkedReplLoc) == nsNotFound() && cellGet(gMockLastMarkedReplLen) == intToI64(0),
+        "subsequent preedit uses {NSNotFound, 0} replacementRange"
+    );
+
+    let evOne = makeKeyEvent(evKeyDown, "1", "1", intToI64(0), 18);
+    let handledOne = msgSendBool2Ptr(controller, objcSel("handleEvent:client:"), evOne, client);
+    assertTrue(handledOne && cellGet(gMockInsertCalls) == 1, "'1' commits candidate");
+    assertTrue(
+        cellGet(gMockLastInsertReplLoc) == nsNotFound() && cellGet(gMockLastInsertReplLen) == intToI64(0),
+        "commit from active markedText uses {NSNotFound, 0} replacementRange"
+    );
+    assertTrue(cellGet(gMockMarkedLoc) == nsNotFound(), "markedRange cleared after commit");
+
+    msgSendVoid1Ptr(controller, objcSel("deactivateServer:"), ptrNull());
+    objcReleaseRaw(controller);
+    objcReleaseRaw(client)
+}
+
 def main(): Void = withAutoreleasePool(() -> {
     testShiftTapDetectorAll10Cases();
     testCandidateViewAndPanelPositioning();
     testSettingsWindowCloseShortcutAll9Cases();
-    printLn("macos_test: ALL SHIFT-TAP, CANDIDATE-VIEW & SETTINGS-WINDOW PARITY TESTS PASSED!")
+    testSelectionReplacementOnMockIMKClient();
+    printLn("macos_test: ALL SHIFT-TAP, CANDIDATE-VIEW, SETTINGS-WINDOW & SELECTION PARITY TESTS PASSED!")
 })

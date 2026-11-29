@@ -472,6 +472,19 @@ def syncEngineContextBeforeFreshCompositionIfNeeded(cs: ControllerState, s: Juxu
 // Auto-Spacing, Punctuation Pairing & Client Text Commit Helpers
 // ============================================================================
 
+pub def freshReplacementRange(client: Ptr): NSRange =
+    if (ptrIsNull(client)) nsRange(nsNotFound(), intToI64(0))
+    else {
+        let marked = msgSendRange0(client, objcSel("markedRange"));
+        if (marked.location != nsNotFound() && marked.length > intToI64(0)) {
+            nsRange(nsNotFound(), intToI64(0))
+        } else {
+            let sel = msgSendRange0(client, objcSel("selectedRange"));
+            if (sel.location != nsNotFound() && sel.length > intToI64(0)) sel
+            else nsRange(nsNotFound(), intToI64(0))
+        }
+    }
+
 def insertTextToClient(client: Ptr, text: String, replRange: NSRange): Void =
     if (!ptrIsNull(client) && strLen(text) > 0) {
         msgSendVoid1Ptr1Range(client, objcSel("insertText:replacementRange:"), nsStr(text), replRange)
@@ -484,7 +497,7 @@ def setMarkedTextPlainEmpty(client: Ptr): Void =
             objcSel("setMarkedText:selectionRange:replacementRange:"),
             nsStr(""),
             nsRange(intToI64(0), intToI64(0)),
-            nsRange(nsNotFound(), nsNotFound())
+            nsRange(nsNotFound(), intToI64(0))
         )
     } else ()
 
@@ -537,7 +550,8 @@ def commitWithOptionalPairing(
     cs: ControllerState,
     s: JuxuSession,
     out: JuxuActionState,
-    client: Ptr
+    client: Ptr,
+    replRange: NSRange
 ): Bool = {
     let cfg = cellGet(s.jsConfig);
     if (!cfg.smartPunctuation
@@ -565,7 +579,7 @@ def commitWithOptionalPairing(
                 },
                 InsertPair(close) -> {
                     let formatted = formatTextForCommit(cs, s, out.asCommitText, true, client);
-                    insertTextToClient(client, formatted + close, nsRange(nsNotFound(), nsNotFound()));
+                    insertTextToClient(client, formatted + close, replRange);
                     moveClientCursorRelative(client, intToI64(0) - strUtf16Len(close));
                     advanceExpectedAnchor(cs, strUtf16Len(formatted));
                     autoSpaceTrackerInvalidate(cs.csAutoSpaceTracker);
@@ -577,7 +591,7 @@ def commitWithOptionalPairing(
     }
 }
 
-def applyEngineOutput(
+pub def applyEngineOutput(
     cs: ControllerState,
     s: JuxuSession,
     out: JuxuActionState,
@@ -585,12 +599,15 @@ def applyEngineOutput(
 ): Void = {
     if (out.asBell) nsBeep() else ();
 
+    let replRange = freshReplacementRange(client);
+    let usedReplForCommit = cellNew(false);
     if (strLen(out.asCommitText) > 0) {
-        if (!commitWithOptionalPairing(cs, s, out, client)) {
+        if (!commitWithOptionalPairing(cs, s, out, client, replRange)) {
             let formatted = formatTextForCommit(cs, s, out.asCommitText, true, client);
-            insertTextToClient(client, formatted, nsRange(nsNotFound(), nsNotFound()));
+            insertTextToClient(client, formatted, replRange);
             advanceExpectedAnchor(cs, strUtf16Len(formatted))
         } else ();
+        cellSet(usedReplForCommit, true);
         scheduleUserDataFlush(cs, s)
     } else ();
 
@@ -602,13 +619,16 @@ def applyEngineOutput(
         candidatePanelHide()
     } else {
         if (!ptrIsNull(client)) {
+            let markedReplRange =
+                if (cellGet(usedReplForCommit)) nsRange(nsNotFound(), intToI64(0))
+                else replRange;
             let attr = makeUnderlinedAttrString(markedText);
             msgSendVoid1Ptr2Range(
                 client,
                 objcSel("setMarkedText:selectionRange:replacementRange:"),
                 attr,
                 nsRange(strUtf16Len(markedText), intToI64(0)),
-                nsRange(nsNotFound(), nsNotFound())
+                markedReplRange
             );
             objcReleaseRaw(attr)
         } else ();
@@ -624,7 +644,7 @@ def commitPendingAndHide(cs: ControllerState, s: JuxuSession, sender: Ptr): Void
         let out = bridgeCommitPending(s, wallNowMs());
         if (strLen(out.asCommitText) > 0) {
             let formatted = formatTextForCommit(cs, s, out.asCommitText, true, clientObj);
-            insertTextToClient(clientObj, formatted, nsRange(nsNotFound(), nsNotFound()));
+            insertTextToClient(clientObj, formatted, nsRange(nsNotFound(), intToI64(0)));
             advanceExpectedAnchor(cs, strUtf16Len(formatted))
         } else {
             setMarkedTextPlainEmpty(clientObj)
@@ -657,7 +677,7 @@ def commitVoiceText(
             } else false;
         if (!replaced) {
             let formatted = formatTextForCommit(cs, s, trimmed, false, targetClient);
-            insertTextToClient(targetClient, formatted, nsRange(nsNotFound(), nsNotFound()));
+            insertTextToClient(targetClient, formatted, nsRange(nsNotFound(), intToI64(0)));
             advanceExpectedAnchor(cs, strUtf16Len(formatted));
             bridgeSetContext(s, tailScalars(autoSpaceTrackerCurrentShadowBefore(cs.csAutoSpaceTracker), 32))
         } else ()
@@ -765,7 +785,8 @@ def handlePassthroughAutoSpace(
                 opts
             );
             if (formatted != chars) {
-                insertTextToClient(client, formatted, nsRange(nsNotFound(), nsNotFound()));
+                let replRange = freshReplacementRange(client);
+                insertTextToClient(client, formatted, replRange);
                 advanceExpectedAnchor(cs, strUtf16Len(formatted));
                 true
             } else {

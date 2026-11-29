@@ -27,6 +27,7 @@ pub data IOSMarkedTextSink {
     sinkSetMarkedText: (String, NSRange) -> Void,
     sinkUnmarkText: () -> Void,
     sinkInsertText: (String) -> Void,
+    sinkDeleteBackward: () -> Void,
     sinkAdjustTextPosition: (Int) -> Void,
 }
 
@@ -52,6 +53,10 @@ pub def makeProxyDocumentSink(proxy: Ptr): IOSMarkedTextSink =
         sinkInsertText: (text: String) ->
             if (!ptrIsNull(proxy)) {
                 msgSendVoid1Ptr(proxy, objcSel("insertText:"), nsStr(text))
+            } else (),
+        sinkDeleteBackward: () ->
+            if (!ptrIsNull(proxy)) {
+                msgSendVoid0(proxy, objcSel("deleteBackward"))
             } else (),
         sinkAdjustTextPosition: (offset: Int) ->
             if (!ptrIsNull(proxy)) {
@@ -470,7 +475,15 @@ pub def markedSessionApplyEngineState(
                 Some(cs) -> cs,
                 None -> autoSpaceTrackerEffectiveBefore(s.msAutoSpaceTracker, sink.sinkGetBefore(), false),
             };
-            cellSet(s.msCompositionBaseContext, Some(nextBase))
+            cellSet(s.msCompositionBaseContext, Some(nextBase));
+            // Delete any active selection before starting a fresh marked composition:
+            // some UITextInput / UIKeyboardImpl paths append after selectedText on setMarkedText alone.
+            if (!cellGet(didCommit)) {
+                match sink.sinkGetSelected() {
+                    Some(sel) if (strLen(sel) > 0) -> sink.sinkDeleteBackward(),
+                    _ -> (),
+                }
+            } else ()
         } else ();
         sink.sinkSetMarkedText(inlinePreedit, nsRange(strUtf16Len(inlinePreedit), intToI64(0)));
         cellSet(s.msHostMarkedCode, inlinePreedit)

@@ -411,10 +411,38 @@ def hostMockSink(m: HostTextMock): IOSMarkedTextSink =
             cellSet(m.hmSelLoc, scalarIdxToUtf16(scs, clamped));
             cellSet(m.hmSelLen, intToI64(0))
         },
+        sinkDeleteBackward: () -> {
+            if (cellGet(m.hmHasMarked) && cellGet(m.hmMarkedLen) > intToI64(0)) {
+                let ml = cellGet(m.hmMarkedLoc);
+                let curMarked = utf16Substring(cellGet(m.hmStorage), ml, cellGet(m.hmMarkedLen));
+                let nextMarked = dropLastScalars(curMarked, 1);
+                let nextLen = strUtf16Len(nextMarked);
+                cellSet(m.hmStorage, utf16ReplaceRange(cellGet(m.hmStorage), ml, cellGet(m.hmMarkedLen), nextMarked));
+                cellSet(m.hmMarkedLen, nextLen);
+                cellSet(m.hmHasMarked, nextLen > intToI64(0));
+                cellSet(m.hmSelLoc, ml + nextLen);
+                cellSet(m.hmSelLen, intToI64(0))
+            } else if (cellGet(m.hmSelLen) > intToI64(0)) {
+                let sLoc = cellGet(m.hmSelLoc);
+                let sLen = cellGet(m.hmSelLen);
+                cellSet(m.hmStorage, utf16ReplaceRange(cellGet(m.hmStorage), sLoc, sLen, ""));
+                cellSet(m.hmSelLen, intToI64(0))
+            } else if (cellGet(m.hmSelLoc) > intToI64(0)) {
+                let scs = utf8ToScalars(cellGet(m.hmStorage));
+                let curIdx = utf16ScalarIndexAt(scs, cellGet(m.hmSelLoc));
+                if (curIdx > 0) {
+                    let prevU16 = scalarIdxToUtf16(scs, curIdx - 1);
+                    let curU16 = cellGet(m.hmSelLoc);
+                    cellSet(m.hmStorage, utf16ReplaceRange(cellGet(m.hmStorage), prevU16, curU16 - prevU16, ""));
+                    cellSet(m.hmSelLoc, prevU16)
+                } else ()
+            } else ()
+        },
     }
 
 data TIKeyboardOutputMock {
     tiHost: IOSMarkedTextSink,
+    tiDeleteCount: Cell Int,
     tiInsertion: Cell String,
     tiMarked: Cell (Option (String, NSRange)),
     tiUnmark: Cell Bool,
@@ -423,6 +451,7 @@ data TIKeyboardOutputMock {
 def tiOutputMockNew(host: IOSMarkedTextSink): TIKeyboardOutputMock =
     TIKeyboardOutputMock {
         tiHost: host,
+        tiDeleteCount: cellNew(0),
         tiInsertion: cellNew(""),
         tiMarked: cellNew(None),
         tiUnmark: cellNew(false),
@@ -437,15 +466,23 @@ def tiOutputSink(ti: TIKeyboardOutputMock): IOSMarkedTextSink =
         sinkUnmarkText: () -> cellSet(ti.tiUnmark, true),
         sinkInsertText: (txt: String) -> cellSet(ti.tiInsertion, cellGet(ti.tiInsertion) + txt),
         sinkAdjustTextPosition: (off: Int) -> ti.tiHost.sinkAdjustTextPosition(off),
+        sinkDeleteBackward: () -> cellSet(ti.tiDeleteCount, cellGet(ti.tiDeleteCount) + 1),
     }
 
 def tiFlushXPCBatch(ti: TIKeyboardOutputMock): Void = {
+    let dels = cellGet(ti.tiDeleteCount);
     let ins = cellGet(ti.tiInsertion);
     let mkOpt = cellGet(ti.tiMarked);
     let unm = cellGet(ti.tiUnmark);
+    cellSet(ti.tiDeleteCount, 0);
     cellSet(ti.tiInsertion, "");
     cellSet(ti.tiMarked, None);
     cellSet(ti.tiUnmark, false);
+    let di = cellNew(0);
+    while (cellGet(di) < dels) {
+        ti.tiHost.sinkDeleteBackward();
+        cellSet(di, cellGet(di) + 1)
+    };
     if (strLen(ins) > 0) ti.tiHost.sinkInsertText(ins) else ();
     match mkOpt {
         Some((txt, rng)) -> ti.tiHost.sinkSetMarkedText(txt, rng),
@@ -1507,5 +1544,97 @@ def main(): Void = {
     let onNumEnSnap = computeLayout(onNum, commaSize);
     check(hasSymbolKey(onNumEnSnap, ",") && !hasSymbolKey(onNumEnSnap, "，"), "123 plane English symbols in place");
 
-    printLn("✓ All 22 iOS Keyboard Geisha parity test suites passed!")
+    // 23. Selection replacement on both standard & append-on-selection UITextInput hosts (+ stale-selection !didCommit guard)
+    bridgeApplyAndSaveConfig(bridge, defaultConfig(), false);
+    let selCase = cellNew(0);
+    while (cellGet(selCase) < 4) {
+        let isPrefix = cellGet(selCase) < 2;
+        let isYY = (cellGet(selCase) % 2) == 1;
+        let initTxt = "hello world";
+        let selStart = if (isPrefix) intToI64(0) else intToI64(6);
+        let host = hostMockNew(isYY, initTxt, Some(selStart));
+        cellSet(host.hmSelLen, intToI64(5));
+        let baseSink = hostMockSink(host);
+        // Simulate a UITextInput/UIKeyboardImpl host whose setMarkedText appends after selectedRange when selection > 0
+        let buggySelSink = IOSMarkedTextSink {
+            sinkGetBefore: () -> baseSink.sinkGetBefore(),
+            sinkGetAfter: () -> baseSink.sinkGetAfter(),
+            sinkGetSelected: () -> baseSink.sinkGetSelected(),
+            sinkSetMarkedText: (markedText: String, relSel: NSRange) -> {
+                if (!cellGet(host.hmHasMarked) && cellGet(host.hmSelLen) > intToI64(0)) {
+                    let appendAt = cellGet(host.hmSelLoc) + cellGet(host.hmSelLen);
+                    let mLen = strUtf16Len(markedText);
+                    cellSet(host.hmHasMarked, mLen > intToI64(0));
+                    cellSet(host.hmMarkedLoc, appendAt);
+                    cellSet(host.hmMarkedLen, mLen);
+                    cellSet(host.hmStorage, utf16ReplaceRange(cellGet(host.hmStorage), appendAt, intToI64(0), markedText));
+                    cellSet(host.hmSelLoc, appendAt + relSel.location);
+                    cellSet(host.hmSelLen, relSel.length)
+                } else {
+                    baseSink.sinkSetMarkedText(markedText, relSel)
+                }
+            },
+            sinkUnmarkText: () -> baseSink.sinkUnmarkText(),
+            sinkInsertText: (t: String) -> baseSink.sinkInsertText(t),
+            sinkAdjustTextPosition: (off: Int) -> baseSink.sinkAdjustTextPosition(off),
+            sinkDeleteBackward: () -> baseSink.sinkDeleteBackward(),
+        };
+        let ti = tiOutputMockNew(buggySelSink);
+        let proxy = tiOutputSink(ti);
+        let selSess = markedSessionNew();
+        bridgeClearComposition(bridge);
+        markedSessionReconcileExternalContext(selSess, proxy.sinkGetBefore());
+
+        let st1 = bridgeHandleKey(bridge, 0, 119, false, intToI64(9400));
+        let _ = markedSessionApplyEngineState(selSess, st1.asCommitText, activeInlinePreedit(st1), onOpts, proxy);
+        tiDrainTurn(ti, selSess);
+        check(
+            cellGet(host.hmSelLen) == intToI64(0) && cellGet(host.hmHasMarked),
+            "Selection cleared on first marked preedit"
+        );
+        if (isPrefix) {
+            check(cellGet(host.hmStorage) == "w world", "Prefix selection replaced by preedit: " + cellGet(host.hmStorage))
+        } else {
+            check(cellGet(host.hmStorage) == "hello w", "Suffix selection replaced by preedit: " + cellGet(host.hmStorage))
+        };
+
+        let st2 = bridgeHandleKey(bridge, 0, 113, false, intToI64(9410));
+        let _ = markedSessionApplyEngineState(selSess, st2.asCommitText, activeInlinePreedit(st2), onOpts, proxy);
+        tiDrainTurn(ti, selSess);
+        let stCommit = bridgeHandleKey(bridge, 0x31, 32, false, intToI64(9420));
+        let _ = markedSessionApplyEngineState(selSess, stCommit.asCommitText, activeInlinePreedit(stCommit), onOpts, proxy);
+        tiDrainTurn(ti, selSess);
+        check(!cellGet(host.hmHasMarked) && strLen(markedSessionMarkedCode(selSess)) == 0, "Committed cleanly");
+        let afterSel = cellGet(host.hmStorage);
+        if (isPrefix) {
+            check(afterSel == "你 world", "Prefix selection replaced cleanly: " + afterSel)
+        } else {
+            check(afterSel == "hello 你", "Suffix selection replaced cleanly: " + afterSel)
+        };
+        cellSet(selCase, cellGet(selCase) + 1)
+    };
+
+    // 23b. Stale XPC sinkGetSelected() after didCommit must NOT emit deleteBackward
+    let guardHost = hostMockNew(false, "hello world", Some(intToI64(6)));
+    cellSet(guardHost.hmSelLen, intToI64(5));
+    let guardBase = hostMockSink(guardHost);
+    let staleSink = IOSMarkedTextSink {
+        sinkGetBefore: () -> guardBase.sinkGetBefore(),
+        sinkGetAfter: () -> guardBase.sinkGetAfter(),
+        sinkGetSelected: () -> Some("world"),
+        sinkSetMarkedText: (txt: String, rng: NSRange) -> guardBase.sinkSetMarkedText(txt, rng),
+        sinkUnmarkText: () -> guardBase.sinkUnmarkText(),
+        sinkInsertText: (txt: String) -> guardBase.sinkInsertText(txt),
+        sinkAdjustTextPosition: (off: Int) -> guardBase.sinkAdjustTextPosition(off),
+        sinkDeleteBackward: () -> guardBase.sinkDeleteBackward(),
+    };
+    let guardTi = tiOutputMockNew(staleSink);
+    let guardProxy = tiOutputSink(guardTi);
+    let guardSess = markedSessionNew();
+    let _ = markedSessionApplyEngineState(guardSess, "啊", "b", onOpts, guardProxy);
+    check(cellGet(guardTi.tiDeleteCount) == 0, "didCommit suppresses deleteBackward even if sinkGetSelected is stale");
+    tiDrainTurn(guardTi, guardSess);
+    check(cellGet(guardHost.hmStorage) == "hello 啊b", "Direct commit + preedit replaces selection without extra deletion: " + cellGet(guardHost.hmStorage));
+
+    printLn("✓ All 23 iOS Keyboard Geisha parity test suites passed!")
 }
