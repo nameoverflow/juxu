@@ -24,6 +24,8 @@ jobs:
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Ensure xz is installed
         env:
@@ -172,6 +174,15 @@ jobs:
             "Juxu-${VERSION}-macOS-arm64.dmg" \
             "Juxu-${VERSION}-macOS-arm64.zip" > SHA256SUMS.txt)
 
+          TAG="${{ steps.meta.outputs.tag }}"
+          PREV_TAG="$(git tag --list 'v*' --sort=-v:refname --merged HEAD | grep -Fxv "$TAG" | head -n 1 || true)"
+          if [ -n "$PREV_TAG" ]; then
+            COMMITS="$(git log --no-merges --format='- %s (%h)' "${PREV_TAG}..HEAD")"
+          else
+            COMMITS="$(git log --no-merges --format='- %s (%h)' HEAD)"
+          fi
+          [ -n "$COMMITS" ] || COMMITS="- Release ${TAG}"
+
           cat <<EOF > dist/RELEASE_NOTES.md
           ### macOS 快速安装 / 升级（Apple Silicon）
 
@@ -185,7 +196,15 @@ jobs:
           1. 下载下方 **\`Juxu-${VERSION}-macOS-arm64.pkg\`**；
           2. 双击运行（若系统拦截未公证包，在 **系统设置 → 隐私与安全性** 底部点一次「仍要打开」，或右键安装器选「打开」）；
           3. 安装完成后已自动注册启用输入法，**无需找隐藏目录、无需注销重启**。
+
+          ## What's Changed
+          ${COMMITS}
           EOF
+
+          if [ -n "$PREV_TAG" ]; then
+            printf '\n**Full Changelog**: https://github.com/%s/compare/%s...%s\n' \
+              "${{ github.repository }}" "${PREV_TAG}" "${TAG}" >> dist/RELEASE_NOTES.md
+          fi
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
@@ -193,7 +212,7 @@ jobs:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: 句序 Juxu ${{ steps.meta.outputs.tag }}
           prerelease: ${{ inputs.prerelease || false }}
-          generate_release_notes: true
+          generate_release_notes: false
           body_path: dist/RELEASE_NOTES.md
           files: |
             dist/Juxu-${{ steps.meta.outputs.version }}-macOS-arm64.pkg
