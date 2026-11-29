@@ -8,7 +8,7 @@ export DEVELOPER_DIR ?= /Applications/Xcode.app/Contents/Developer
 QWEN_HELPER = build/qwen/release/juxu-qwen-asr
 QWEN_SOURCES = Helpers/JuxuQwenASR/Package.swift $(wildcard Helpers/JuxuQwenASR/Sources/juxu-qwen-asr/*.swift) $(wildcard Helpers/JuxuQwenASR/Sources/juxu-qwen-asr/Vendor/*.swift)
 
-.PHONY: all check macos-app qwen-helper previews install pkg ios-sim-app ios-app all-targets test clean
+.PHONY: all check macos-app app qwen-helper previews install pkg ios-sim-app ios-app all-targets test clean
 
 all: macos-app ios-sim-app
 
@@ -38,15 +38,20 @@ macos-app:
 	fi; \
 	codesign --force --deep --sign "$$id" macos/build/Juxu.app
 
+app: qwen-helper macos-app
+	mkdir -p build
+	rm -rf build/Juxu.app
+	cp -R macos/build/Juxu.app build/Juxu.app
+
 previews: macos-app
 	mkdir -p build/previews
 	./macos/build/Juxu.app/Contents/MacOS/Juxu --render-previews build/previews
 
-pkg: macos-app
+pkg: app
 	chmod +x Scripts/build-macos-pkg.sh
 	mkdir -p build
-	@ver="$$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' macos/Info.plist)"; \
-	sh Scripts/build-macos-pkg.sh macos/build/Juxu.app "$$ver" "build/Juxu-$$ver-macOS-arm64.pkg"
+	@ver="$$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/Info.plist)"; \
+	sh Scripts/build-macos-pkg.sh build/Juxu.app "$$ver" "build/Juxu-$$ver-macOS-arm64.pkg"
 
 install: macos-app
 	sh Scripts/install-macos.sh --local-app macos/build/Juxu.app

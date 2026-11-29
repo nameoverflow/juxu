@@ -5,26 +5,63 @@ on:
     branches: [main]
   pull_request:
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   build-and-test:
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Ensure xz is installed
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: command -v xz >/dev/null 2>&1 || brew install xz
+
+      - name: Resolve Geisha compiler commit
+        id: geisha-rev
+        run: |
+          SHA="$(git ls-remote https://github.com/geisha-lang/geisha.gsa.git refs/heads/main | awk '{print $1}')"
+          echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Geisha toolchain (macOS + iOS + iOS Simulator)
+        id: cache-geisha
+        uses: actions/cache@v4
         with:
-          targets: aarch64-apple-darwin,aarch64-apple-ios,aarch64-apple-ios-sim
-      - name: Run Core, macOS & iOS Tests + Build App
+          path: ~/.geisha
+          key: geisha-juxu-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.geisha-rev.outputs.sha }}
+
+      - name: Build Geisha toolchain (on cache miss)
+        if: steps.cache-geisha.outputs.cache-hit != 'true'
         run: |
           export DEVELOPER_DIR="$(xcode-select -p)"
-          make test app CODESIGN_IDENTITY="-"
-      - name: Generate & Build iOS Host App + Keyboard Extension (Simulator)
+          SRC="$(mktemp -d)"
+          git init "$SRC"
+          git -C "$SRC" fetch --depth 1 https://github.com/geisha-lang/geisha.gsa.git "${{ steps.geisha-rev.outputs.sha }}"
+          git -C "$SRC" checkout --detach FETCH_HEAD
+          make -C "$SRC" runtime runtime-ios runtime-ios-sim stage1 stage2
+          mkdir -p "$HOME/.geisha/bin" "$HOME/.geisha/lib"
+          cp "$SRC/build/geisha2" "$HOME/.geisha/bin/geisha"
+          cp "$SRC/build/libgeisha_runtime.a" "$HOME/.geisha/lib/libgeisha_runtime.a"
+          cp "$SRC/build/libgeisha_runtime_ios.a" "$HOME/.geisha/lib/libgeisha_runtime_ios.a"
+          cp "$SRC/build/libgeisha_runtime_ios_sim.a" "$HOME/.geisha/lib/libgeisha_runtime_ios_sim.a"
+          rm -rf "$SRC"
+
+      - name: Add Geisha to PATH
+        run: echo "$HOME/.geisha/bin" >> "$GITHUB_PATH"
+
+      - name: Typecheck & Run All Geisha Test Suites
         run: |
           export DEVELOPER_DIR="$(xcode-select -p)"
-          brew install xcodegen
-          cd iOS && xcodegen generate
-          xcodebuild -project Juxu.xcodeproj \
-            -scheme JuxuApp \
-            -sdk iphonesimulator \
-            -configuration Release \
-            CODE_SIGNING_ALLOWED=NO \
-            build
+          make check
+          make test
+
+      - name: Build macOS Input Method, iOS Simulator & iOS Device Bundles
+        run: |
+          export DEVELOPER_DIR="$(xcode-select -p)"
+          make macos-app CODESIGN_IDENTITY="-"
+          make ios-sim-app
+          make ios-app

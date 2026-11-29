@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version without leading v (e.g. 0.1.0)'
+        description: 'Release version without leading v (e.g. 0.2.0)'
         required: true
         type: string
       prerelease:
@@ -25,9 +25,41 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Ensure xz is installed
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: command -v xz >/dev/null 2>&1 || brew install xz
+
+      - name: Resolve Geisha compiler commit
+        id: geisha-rev
+        run: |
+          SHA="$(git ls-remote https://github.com/geisha-lang/geisha.gsa.git refs/heads/main | awk '{print $1}')"
+          echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Geisha toolchain
+        id: cache-geisha
+        uses: actions/cache@v4
         with:
-          targets: aarch64-apple-darwin
+          path: ~/.geisha
+          key: geisha-juxu-macos-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.geisha-rev.outputs.sha }}
+
+      - name: Build Geisha toolchain (on cache miss)
+        if: steps.cache-geisha.outputs.cache-hit != 'true'
+        run: |
+          export DEVELOPER_DIR="$(xcode-select -p)"
+          SRC="$(mktemp -d)"
+          git init "$SRC"
+          git -C "$SRC" fetch --depth 1 https://github.com/geisha-lang/geisha.gsa.git "${{ steps.geisha-rev.outputs.sha }}"
+          git -C "$SRC" checkout --detach FETCH_HEAD
+          make -C "$SRC" runtime stage1 stage2
+          mkdir -p "$HOME/.geisha/bin" "$HOME/.geisha/lib"
+          cp "$SRC/build/geisha2" "$HOME/.geisha/bin/geisha"
+          cp "$SRC/build/libgeisha_runtime.a" "$HOME/.geisha/lib/libgeisha_runtime.a"
+          rm -rf "$SRC"
+
+      - name: Add Geisha to PATH
+        run: echo "$HOME/.geisha/bin" >> "$GITHUB_PATH"
 
       - name: Resolve Version
         id: meta
@@ -48,9 +80,10 @@ jobs:
           /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${{ steps.meta.outputs.version }}" Resources/Info.plist
           /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${{ steps.meta.outputs.build }}" Resources/Info.plist
 
-      - name: Run Tests
+      - name: Run Typecheck & Tests
         run: |
           export DEVELOPER_DIR="$(xcode-select -p)"
+          make check
           make test
 
       - name: Build, Sign & Package macOS Installer (.pkg / .dmg / .zip)
@@ -87,7 +120,12 @@ jobs:
             security list-keychains -d user -s "$KEYCHAIN_PATH" login.keychain-db
 
             SIGN_ID="$(sh Scripts/resolve-codesign-identity.sh dist)"
-            codesign --force --options runtime --timestamp --sign "$SIGN_ID" build/Juxu.app/Contents/MacOS/juxu-qwen-asr
+            if [ -f build/Juxu.app/Contents/MacOS/mlx.metallib ]; then
+              codesign --force --sign "$SIGN_ID" build/Juxu.app/Contents/MacOS/mlx.metallib
+            fi
+            if [ -f build/Juxu.app/Contents/MacOS/juxu-qwen-asr ]; then
+              codesign --force --options runtime --timestamp --sign "$SIGN_ID" build/Juxu.app/Contents/MacOS/juxu-qwen-asr
+            fi
             codesign --force --deep --options runtime --timestamp --sign "$SIGN_ID" build/Juxu.app
 
             INSTALLER_SIGN_ID="$(security find-identity -v -p basic "$KEYCHAIN_PATH" 2>/dev/null | grep -F '"Developer ID Installer:' | head -n 1 | awk -F'"' '{print $2}' || true)"
