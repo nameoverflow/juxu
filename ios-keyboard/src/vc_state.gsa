@@ -415,21 +415,13 @@ pub def applyDesiredTrayDimensions(st: KeyboardVCState): Void = {
     let targetH = if (isLandscape) landscapeTotalHeight() else portraitTotalHeight();
     let targetRibbonH = if (isLandscape) landscapeCandidateBarHeight() else candidateBarHeight();
 
-    let changed = cellNew(false);
     let hc = cellGet(st.vcHeightConstraint);
     if (!ptrIsNull(hc) && msgSendFloat0(hc, objcSel("constant")) != targetH) {
-        msgSendVoid1Float(hc, objcSel("setConstant:"), targetH);
-        cellSet(changed, true)
+        msgSendVoid1Float(hc, objcSel("setConstant:"), targetH)
     } else ();
 
     let rhc = cellGet(st.vcRibbonHeightConstraint);
     if (!ptrIsNull(rhc) && msgSendFloat0(rhc, objcSel("constant")) != targetRibbonH) {
-        msgSendVoid1Float(rhc, objcSel("setConstant:"), targetRibbonH);
-        cellSet(changed, true)
-    } else ();
-
-    if (cellGet(changed)) {
-        let iv = vcInputView(st);
-        if (!ptrIsNull(iv)) msgSendVoid0(iv, objcSel("setNeedsUpdateConstraints")) else ()
+        msgSendVoid1Float(rhc, objcSel("setConstant:"), targetRibbonH)
     } else ()
 }
