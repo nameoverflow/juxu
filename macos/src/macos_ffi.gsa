@@ -1116,18 +1116,20 @@ def macHostedUpdateTrackingAreas(self: Ptr, cmd: Ptr): Void = {
             if (oldH != intToI64(0)) {
                 let oldArea: Ptr = gcHandleGet(oldH);
                 if (!ptrIsNull(oldArea)) {
-                    msgSendVoid1Ptr(self, objcSel("removeTrackingArea:"), oldArea)
+                    msgSendVoid1Ptr(self, objcSel("removeTrackingArea:"), oldArea);
+                    msgSendVoid0(oldArea, objcSel("release"))
                 } else ();
                 gcHandleFree(oldH)
             } else ();
             let b = msgSendRect0(self, objcSel("bounds"));
             let taCls = objcClass("NSTrackingArea");
             if (!ptrIsNull(taCls) && b.size.width > 0.0 && b.size.height > 0.0) {
+                // [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect] = 0x283
                 let area = msgSendTrackingAreaInit(
                     msgSend0(taCls, objcSel("alloc")),
                     objcSel("initWithRect:options:owner:userInfo:"),
                     b,
-                    intToI64(0x201),
+                    intToI64(0x283),
                     self,
                     ptrNull()
                 );
