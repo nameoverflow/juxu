@@ -48,7 +48,7 @@ use macos_ffi.{
     imkWindowLevel, imkLineHeightRectAtIndex, imkSelectedRange, imkMarkedRange,
     imkSupportsSelectedRange, imkSetSelectedRange, imkFirstRectForRange,
     imkLength, imkAttrSubstringOpt, imkInsertText, imkSetMarkedText,
-    buildMacMenu, registerIMKInputControllerClass,
+    buildMacMenu, registerIMKInputControllerClass, addGlobalFlagsChangedMonitor,
     wallNowMs, isSecureEventInputEnabled, cgPreflightPostEventAccess,
     postVirtualKey, hasInterveningHidInput, nsBeep, mouseScreenLocation,
 }
@@ -82,9 +82,14 @@ data ControllerState {
     csSawClientSupportForRanges: Cell Bool,
     csNeedsEngineContextSync: Cell Bool,
     csSaveTimerGen: Cell Int64,
+    csLastFlagsTs: Cell Float,
+    csLastFlagsKc: Cell Int,
+    csLastFlagsMods: Cell Int,
 }
 
 def gOverrideSession: Cell (Option JuxuSession) = cellNew(None)
+def gActiveImkStId: Cell Int64 = cellNew(intToI64(0))
+def gFlagsMonitorInstalled: Cell Bool = cellNew(false)
 
 pub def inputControllerSetSession(s: JuxuSession): Void =
     cellSet(gOverrideSession, Some(s))
@@ -104,6 +109,9 @@ def newControllerState(initialClient: IMKClientHandle): ControllerState = Contro
     csSawClientSupportForRanges: cellNew(false),
     csNeedsEngineContextSync: cellNew(true),
     csSaveTimerGen: cellNew(intToI64(0)),
+    csLastFlagsTs: cellNew(-1.0),
+    csLastFlagsKc: cellNew(-1),
+    csLastFlagsMods: cellNew(-1),
 }
 
 def cancelSaveTimer(cs: ControllerState): Void =
@@ -761,9 +769,82 @@ def imkRecognizedEvents(_stId: Int64, _sender: IMKClientHandle): Int64 =
     // NSEventMaskKeyDown (1 << 10) | NSEventMaskFlagsChanged (1 << 12) = 5120
     intToI64(5120)
 
+def handleFlagsChangedCommon(cs: ControllerState, s: JuxuSession, ev: NSEventInfo, clientObj: IMKClientHandle): Bool = {
+    let kc = ev.evKeyCode;
+    let mods = nsEventModifiersToShiftMask(ev.evMods);
+    let rawTs = ev.evTimestamp;
+    if (rawTs == cellGet(cs.csLastFlagsTs) && kc == cellGet(cs.csLastFlagsKc) && mods == cellGet(cs.csLastFlagsMods)) {
+        false
+    } else {
+        cellSet(cs.csLastFlagsTs, rawTs);
+        cellSet(cs.csLastFlagsKc, kc);
+        cellSet(cs.csLastFlagsMods, mods);
+        let now = systemUptimeSeconds();
+        let eventTs = if (rawTs > 0.0 && abs(now - rawTs) < 5.0) rawTs else now;
+        let triggered = shiftTapHandleFlagsChangedWithHid(
+            cs.csShiftTap,
+            kc,
+            mods,
+            eventTs,
+            (downTs: Float) -> hasInterveningHidInput(downTs, systemUptimeSeconds())
+        );
+        if (triggered) {
+            let out = bridgeToggleAsciiMode(s);
+            applyEngineOutput(cs, s, out, clientObj);
+            if (strLen(out.asPreedit) == 0) {
+                modeIndicatorShow(out.asAsciiMode, queryCaretRect(clientObj), queryClientWindowLevel(clientObj))
+            } else ();
+            true
+        } else false
+    }
+}
+
+pub def testControllerFlagsChangedDedup(s: JuxuSession): Bool = {
+    let cs = newControllerState(imkNull());
+    let downEv = NSEventInfo {
+        evType: 12,
+        evKeyCode: 56,
+        evMods: intToI64(0x20000),
+        evChars: "",
+        evCharsIgnoringMods: "",
+        evIsRepeat: false,
+        evTimestamp: 100.0,
+        evWinNum: intToI64(0),
+        evLoc: cgRect(0.0, 0.0, 0.0, 0.0).origin,
+    };
+    let upEv = NSEventInfo {
+        evType: 12,
+        evKeyCode: 56,
+        evMods: intToI64(0),
+        evChars: "",
+        evCharsIgnoringMods: "",
+        evIsRepeat: false,
+        evTimestamp: 100.05,
+        evWinNum: intToI64(0),
+        evLoc: cgRect(0.0, 0.0, 0.0, 0.0).origin,
+    };
+    let d1 = handleFlagsChangedCommon(cs, s, downEv, imkNull());
+    let d2 = handleFlagsChangedCommon(cs, s, downEv, imkNull());
+    let u1 = handleFlagsChangedCommon(cs, s, upEv, imkNull());
+    let u2 = handleFlagsChangedCommon(cs, s, upEv, imkNull());
+    !d1 && !d2 && u1 && !u2
+}
+
 def imkActivateServer(stId: Int64, sender: IMKClientHandle): Void = {
     let cs: ControllerState = gcHandleGet(stId);
     let s = activeSession();
+    cellSet(gActiveImkStId, stId);
+    if (!cellGet(gFlagsMonitorInstalled)) {
+        cellSet(gFlagsMonitorInstalled, true);
+        addGlobalFlagsChangedMonitor((ev: NSEventInfo) -> {
+            let activeId = cellGet(gActiveImkStId);
+            if (activeId != intToI64(0)) {
+                let activeCs: ControllerState = gcHandleGet(activeId);
+                let _ = handleFlagsChangedCommon(activeCs, activeSession(), ev, cellGet(activeCs.csActiveClient));
+                ()
+            } else ()
+        })
+    } else ();
     cellSet(cs.csActiveClient, sender);
     shiftTapReset(cs.csShiftTap);
     invalidateContextAndQuoteState(cs, s);
@@ -783,6 +864,9 @@ def imkActivateServer(stId: Int64, sender: IMKClientHandle): Void = {
 def imkDeactivateServer(stId: Int64, sender: IMKClientHandle): Void = {
     let cs: ControllerState = gcHandleGet(stId);
     let s = activeSession();
+    if (cellGet(gActiveImkStId) == stId) {
+        cellSet(gActiveImkStId, intToI64(0))
+    } else ();
     voiceClearInputMethodSink(sender);
     voiceHandleDeactivate();
     cancelSaveTimer(cs);
@@ -838,26 +922,7 @@ def imkHandleEvent(stId: Int64, ev: NSEventInfo, sender: IMKClientHandle): Bool 
             let evType = ev.evType;
             // NSEventTypeFlagsChanged == 12
             if (evType == 12) {
-                let now = systemUptimeSeconds();
-                let rawTs = ev.evTimestamp;
-                let eventTs = if (rawTs > 0.0 && abs(now - rawTs) < 5.0) rawTs else now;
-                let kc = ev.evKeyCode;
-                let mods = nsEventModifiersToShiftMask(ev.evMods);
-                let triggered = shiftTapHandleFlagsChangedWithHid(
-                    cs.csShiftTap,
-                    kc,
-                    mods,
-                    eventTs,
-                    (downTs: Float) -> hasInterveningHidInput(downTs, systemUptimeSeconds())
-                );
-                if (triggered) {
-                    let out = bridgeToggleAsciiMode(s);
-                    applyEngineOutput(cs, s, out, clientObj);
-                    if (strLen(out.asPreedit) == 0) {
-                        modeIndicatorShow(out.asAsciiMode, queryCaretRect(clientObj), winLvlOpt)
-                    } else ();
-                    true
-                } else false
+                handleFlagsChangedCommon(cs, s, ev, clientObj)
                 // NSEventTypeKeyDown == 10
             } else if (evType == 10) {
                 shiftTapHandleKeyDown(cs.csShiftTap);

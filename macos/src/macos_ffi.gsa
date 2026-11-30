@@ -116,6 +116,7 @@ pub extern "objc_msgSend" def msgSendKeyEvent(
     cls: Ptr, sel: Ptr, evType: Int64, loc: CGPoint, mods: Int64, ts: Float,
     winNum: Int64, ctx: Ptr, chars: Ptr, ignChars: Ptr, isRepeat: Bool, keyCode: Int
 ): Ptr
+extern "objc_msgSend" def msgSendAddGlobalMonitor(cls: Ptr, sel: Ptr, mask: Int64, handler: ScopedPtr): Ptr
 pub extern "objc_msgSend" def msgSendGradInit(obj: Ptr, sel: Ptr, startCol: Ptr, endCol: Ptr): Ptr
 pub extern "objc_msgSend" def msgSendGradDrawInRect(grad: Ptr, sel: Ptr, r: CGRect, angle: Float): Void
 pub extern "objc_msgSend" def msgSendDrawAtPointAttrs(nsStrObj: Ptr, sel: Ptr, pt: CGPoint, attrs: Ptr): Void
@@ -488,6 +489,26 @@ pub def extractNSEventInfo(nsEvent: Ptr): NSEventInfo =
             evLoc: loc,
         }
     }
+
+def gGlobalFlagsMonitor: Cell Ptr = cellNew(ptrNull())
+
+pub def addGlobalFlagsChangedMonitor(onEvent: (NSEventInfo) -> Void): Void =
+    if (ptrIsNull(cellGet(gGlobalFlagsMonitor))) {
+        let evCls = objcClass("NSEvent");
+        if (!ptrIsNull(evCls)) {
+            let blk = objcBlock1Ptr((evPtr: Ptr) -> {
+                if (!ptrIsNull(evPtr)) onEvent(extractNSEventInfo(evPtr)) else ()
+            });
+            // NSEventMaskFlagsChanged = 1 << 12 = 4096
+            let tok = withForeignPtr(blk, (bp: ScopedPtr) -> msgSendAddGlobalMonitor(
+                evCls,
+                objcSel("addGlobalMonitorForEventsMatchingMask:handler:"),
+                intToI64(4096),
+                bp
+            ));
+            cellSet(gGlobalFlagsMonitor, tok)
+        } else ()
+    } else ()
 
 // Security / CoreFoundation / Accessibility Wrappers
 extern "SecItemCopyMatching" def c_secItemCopyMatching(query: Ptr, resultOut: Ptr): Int

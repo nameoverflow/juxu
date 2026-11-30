@@ -26,7 +26,7 @@ use juxu_shared.{
     nsStr, nsStrPtrToString, strUtf16Len, objcAllocInit,
     msgSendVoid1Rect, msgSendBool1Ptr, msgSendBool2Ptr, msgSend2Ptr,
 }
-use input_controller.{freshReplacementRange, inputControllerSetSession, registerInputControllerClass}
+use input_controller.{freshReplacementRange, inputControllerSetSession, registerInputControllerClass, testControllerFlagsChangedDedup}
 use macos_ffi.{
     msgSendKeyEvent, isCloseWindowShortcut,
     IMKClientHandle, NSWindowHandle, nwhNull, nwhClose, nwhCreateSettingsWindow,
@@ -542,6 +542,9 @@ def testSelectionReplacementOnMockIMKClient(): Void = {
     msgSendVoid1Ptr(controller, objcSel("juxuMenuAction:"), infoDict);
     assertTrue(cellGet(menuFired) == 2, "juxuMenuAction dispatches IMKCommandMenuItem dictionary");
     objcReleaseRaw(menuH.raw);
+
+    // Verify FlagsChanged dedup (same timestamp/keyCode/mods only toggles once)
+    assertTrue(testControllerFlagsChangedDedup(bridge), "duplicate FlagsChanged event is deduplicated");
 
     objcReleaseRaw(controller);
     objcReleaseRaw(client)
