@@ -30,6 +30,7 @@ use input_controller.{freshReplacementRange, inputControllerSetSession, register
 use macos_ffi.{
     msgSendKeyEvent, isCloseWindowShortcut,
     IMKClientHandle, NSWindowHandle, nwhNull, nwhClose, nwhCreateSettingsWindow,
+    HostedMacViewCallbacks, defaultHostedMacViewCallbacks, nvhCreateHostedView, nvhSetFrame,
 }
 use shift_tap.{
     leftShiftKeyCode, rightShiftKeyCode,
@@ -531,10 +532,43 @@ def testSelectionReplacementOnMockIMKClient(): Void = {
     objcReleaseRaw(client)
 }
 
+def testHostedViewTrackingAreaLifecycle(): Void = {
+    let base = defaultHostedMacViewCallbacks();
+    let v = nvhCreateHostedView(
+        cgRect(0.0, 0.0, 120.0, 36.0),
+        HostedMacViewCallbacks {
+            hvOnDraw: base.hvOnDraw,
+            hvOnLayout: base.hvOnLayout,
+            hvOnIntrinsicSize: base.hvOnIntrinsicSize,
+            hvOnAppearanceChanged: base.hvOnAppearanceChanged,
+            hvOnMouseMoved: base.hvOnMouseMoved,
+            hvOnMouseExited: base.hvOnMouseExited,
+            hvOnMouseDown: base.hvOnMouseDown,
+            hvTrackMouse: true,
+        }
+    );
+    msgSendVoid0(v.raw, objcSel("updateTrackingAreas"));
+    let tas1 = msgSend0(v.raw, objcSel("trackingAreas"));
+    assertTrue(msgSendI64_0(tas1, objcSel("count")) == intToI64(1), "hostedView adds 1 trackingArea when bounds non-empty");
+
+    nvhSetFrame(v, cgRect(0.0, 0.0, 0.0, 0.0));
+    msgSendVoid0(v.raw, objcSel("updateTrackingAreas"));
+    let tas2 = msgSend0(v.raw, objcSel("trackingAreas"));
+    assertTrue(msgSendI64_0(tas2, objcSel("count")) == intToI64(0), "hostedView clears trackingArea when bounds become zero");
+
+    nvhSetFrame(v, cgRect(0.0, 0.0, 140.0, 40.0));
+    msgSendVoid0(v.raw, objcSel("updateTrackingAreas"));
+    let tas3 = msgSend0(v.raw, objcSel("trackingAreas"));
+    assertTrue(msgSendI64_0(tas3, objcSel("count")) == intToI64(1), "hostedView restores trackingArea after zero->non-zero resize");
+
+    objcReleaseRaw(v.raw)
+}
+
 def main(): Void = withAutoreleasePool(() -> {
     testShiftTapDetectorAll10Cases();
     testCandidateViewAndPanelPositioning();
     testSettingsWindowCloseShortcutAll9Cases();
     testSelectionReplacementOnMockIMKClient();
+    testHostedViewTrackingAreaLifecycle();
     printLn("macos_test: ALL SHIFT-TAP, CANDIDATE-VIEW, SETTINGS-WINDOW & SELECTION PARITY TESTS PASSED!")
 })

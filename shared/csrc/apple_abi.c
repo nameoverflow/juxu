@@ -289,6 +289,89 @@ void *juxu_nscolor_dynamic(
     return (void *)color;
 }
 
+/* ---- Retained ObjC Associated Objects & Auto-Releasing GC Handle Box ---- */
+
+void juxu_objc_set_assoc_retained(void *obj, const void *key, void *val)
+{
+    if (obj == NULL || key == NULL) return;
+    objc_setAssociatedObject((id)obj, key, (id)val, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+void *juxu_objc_get_assoc_ptr(void *obj, const void *key)
+{
+    if (obj == NULL || key == NULL) return NULL;
+    return (void *)objc_getAssociatedObject((id)obj, key);
+}
+
+static Class g_gc_box_cls = Nil;
+static dispatch_once_t g_gc_box_once;
+
+static void juxu_gc_box_dealloc(id self, SEL _cmd)
+{
+    Ivar iv = class_getInstanceVariable(object_getClass(self), "_juxu_gc_h");
+    if (iv != NULL) {
+        int64_t h = *(int64_t *)((char *)(void *)self + ivar_getOffset(iv));
+        if (h != 0) {
+            gc_handle_free(h);
+        }
+    }
+    struct objc_super sup = { self, objc_getClass("NSObject") };
+    ((void (*)(struct objc_super *, SEL))objc_msgSendSuper)(&sup, _cmd);
+}
+
+static void ensure_gc_box_class(void)
+{
+    dispatch_once(&g_gc_box_once, ^{
+        Class cls = objc_allocateClassPair(objc_getClass("NSObject"), "JuxuGCHandleBox", 0);
+        if (cls != Nil) {
+            class_addIvar(cls, "_juxu_gc_h", sizeof(int64_t), 3, "q");
+            class_addMethod(cls, sel_registerName("dealloc"), (IMP)juxu_gc_box_dealloc, "v@:");
+            objc_registerClassPair(cls);
+            g_gc_box_cls = cls;
+        } else {
+            g_gc_box_cls = objc_getClass("JuxuGCHandleBox");
+        }
+    });
+}
+
+void juxu_objc_set_assoc_gc_handle(void *obj, const void *key, int64_t handle)
+{
+    if (obj == NULL || key == NULL) {
+        if (handle != 0) gc_handle_free(handle);
+        return;
+    }
+    if (handle == 0) {
+        objc_setAssociatedObject((id)obj, key, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        return;
+    }
+    ensure_gc_box_class();
+    if (g_gc_box_cls == Nil) {
+        gc_handle_free(handle);
+        return;
+    }
+    typedef id (*alloc_fn)(Class, SEL);
+    typedef id (*init_fn)(id, SEL);
+    id box = ((alloc_fn)objc_msgSend)(g_gc_box_cls, sel_registerName("alloc"));
+    box = ((init_fn)objc_msgSend)(box, sel_registerName("init"));
+    Ivar iv = class_getInstanceVariable(g_gc_box_cls, "_juxu_gc_h");
+    if (iv != NULL && box != nil) {
+        *(int64_t *)((char *)(void *)box + ivar_getOffset(iv)) = handle;
+    }
+    objc_setAssociatedObject((id)obj, key, box, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    typedef void (*rel_fn)(id, SEL);
+    ((rel_fn)objc_msgSend)(box, sel_registerName("release"));
+}
+
+int64_t juxu_objc_get_assoc_gc_handle(void *obj, const void *key)
+{
+    if (obj == NULL || key == NULL) return 0;
+    id box = objc_getAssociatedObject((id)obj, key);
+    if (box == nil) return 0;
+    Ivar iv = class_getInstanceVariable(object_getClass(box), "_juxu_gc_h");
+    if (iv == NULL) return 0;
+    return *(int64_t *)((char *)(void *)box + ivar_getOffset(iv));
+}
+
 #else
 
 void juxu_msgSendSuper_void0(void *r, const char *c, void *s) { (void)r; (void)c; (void)s; }
@@ -307,5 +390,9 @@ void *juxu_uicolor_dynamic(double a, double b, double c, double d, double e, dou
 void *juxu_nscolor_dynamic(double a, double b, double c, double d, double e, double f, double g, double h) {
     (void)a; (void)b; (void)c; (void)d; (void)e; (void)f; (void)g; (void)h; return NULL;
 }
+void juxu_objc_set_assoc_retained(void *o, const void *k, void *v) { (void)o; (void)k; (void)v; }
+void *juxu_objc_get_assoc_ptr(void *o, const void *k) { (void)o; (void)k; return NULL; }
+void juxu_objc_set_assoc_gc_handle(void *o, const void *k, int64_t h) { (void)o; (void)k; (void)h; }
+int64_t juxu_objc_get_assoc_gc_handle(void *o, const void *k) { (void)o; (void)k; return 0; }
 
 #endif

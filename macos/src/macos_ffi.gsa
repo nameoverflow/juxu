@@ -16,6 +16,7 @@ use juxu_shared.{
     CGPoint, CGSize, CGRect, NSRange, cgPoint, cgSize, cgRect, nsRange,
     rectContainsPoint, rectIntersectsRect,
     ptrToI64, nsStr, nsStrPtrToString, nsStrPtrToOpt, objcAllocInit, objcAllocInitFrame,
+    objcSetAssocRetained, objcGetAssocPtr, objcSetAssocGCHandle, objcGetAssocGCHandle,
     mainBundleIdentifier, utf8ToScalars, asciiLower,
     maxFloat, minFloat, clampFloat,
     msgSendRect0, msgSendSize0, msgSendInitFrame, msgSend1Rect1U64_1I64_1Bool, msgSend1I64_1Ptr,
@@ -1106,36 +1107,37 @@ def macHostedAppearanceChanged(self: Ptr, cmd: Ptr): Void = {
     } else ()
 }
 
+def nsTrackingMouseEnteredAndExited(): Int64 = intToI64(0x01)
+def nsTrackingMouseMoved(): Int64 = intToI64(0x02)
+def nsTrackingActiveAlways(): Int64 = intToI64(0x80)
+def nsTrackingInVisibleRect(): Int64 = intToI64(0x200)
+
 def macHostedUpdateTrackingAreas(self: Ptr, cmd: Ptr): Void = {
     objcSendSuperVoid0(self, "NSView", cmd);
     let h = objcGetAssocHandle(self, macHostedViewAssocKey());
     if (h != intToI64(0)) {
         let cb: HostedMacViewCallbacks = gcHandleGet(h);
         if (cb.hvTrackMouse) {
-            let oldH = objcGetAssocHandle(self, macHostedTrackingAssocKey());
-            if (oldH != intToI64(0)) {
-                let oldArea: Ptr = gcHandleGet(oldH);
-                if (!ptrIsNull(oldArea)) {
-                    msgSendVoid1Ptr(self, objcSel("removeTrackingArea:"), oldArea)
-                } else ();
-                gcHandleFree(oldH);
-                objcSetAssocHandle(self, macHostedTrackingAssocKey(), intToI64(0))
+            let oldArea = objcGetAssocPtr(self, macHostedTrackingAssocKey());
+            if (!ptrIsNull(oldArea)) {
+                msgSendVoid1Ptr(self, objcSel("removeTrackingArea:"), oldArea);
+                objcSetAssocRetained(self, macHostedTrackingAssocKey(), ptrNull())
             } else ();
             let b = msgSendRect0(self, objcSel("bounds"));
             let taCls = objcClass("NSTrackingArea");
             if (!ptrIsNull(taCls) && b.size.width > 0.0 && b.size.height > 0.0) {
-                // [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect] = 0x283
+                let opts = nsTrackingMouseMoved() | nsTrackingMouseEnteredAndExited() | nsTrackingActiveAlways() | nsTrackingInVisibleRect();
                 let area = msgSendTrackingAreaInit(
                     msgSend0(taCls, objcSel("alloc")),
                     objcSel("initWithRect:options:owner:userInfo:"),
                     b,
-                    intToI64(0x283),
+                    opts,
                     self,
                     ptrNull()
                 );
                 if (!ptrIsNull(area)) {
                     msgSendVoid1Ptr(self, objcSel("addTrackingArea:"), area);
-                    objcSetAssocHandle(self, macHostedTrackingAssocKey(), gcHandleNew(area));
+                    objcSetAssocRetained(self, macHostedTrackingAssocKey(), area);
                     msgSendVoid0(area, objcSel("release"))
                 } else ()
             } else ()
