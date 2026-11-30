@@ -1116,10 +1116,10 @@ def macHostedUpdateTrackingAreas(self: Ptr, cmd: Ptr): Void = {
             if (oldH != intToI64(0)) {
                 let oldArea: Ptr = gcHandleGet(oldH);
                 if (!ptrIsNull(oldArea)) {
-                    msgSendVoid1Ptr(self, objcSel("removeTrackingArea:"), oldArea);
-                    msgSendVoid0(oldArea, objcSel("release"))
+                    msgSendVoid1Ptr(self, objcSel("removeTrackingArea:"), oldArea)
                 } else ();
-                gcHandleFree(oldH)
+                gcHandleFree(oldH);
+                objcSetAssocHandle(self, macHostedTrackingAssocKey(), intToI64(0))
             } else ();
             let b = msgSendRect0(self, objcSel("bounds"));
             let taCls = objcClass("NSTrackingArea");
@@ -1135,7 +1135,8 @@ def macHostedUpdateTrackingAreas(self: Ptr, cmd: Ptr): Void = {
                 );
                 if (!ptrIsNull(area)) {
                     msgSendVoid1Ptr(self, objcSel("addTrackingArea:"), area);
-                    objcSetAssocHandle(self, macHostedTrackingAssocKey(), gcHandleNew(area))
+                    objcSetAssocHandle(self, macHostedTrackingAssocKey(), gcHandleNew(area));
+                    msgSendVoid0(area, objcSel("release"))
                 } else ()
             } else ()
         } else ()
