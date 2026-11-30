@@ -1077,10 +1077,8 @@ pub def fhMonospaced(size: Float, weight: Int): FontHandle =
 pub def fhMonospacedDigit(size: Float, weight: Int): FontHandle =
     FontHandle { fntRaw: uiMonospacedDigitFont(size, weight) }
 
-pub def vhAllocInitFrame(frame: CGRect): OwnedView = {
-    let raw = objcAllocInitFrame("UIView", frame);
-    OwnedView { ovView: ViewHandle { vhRaw: raw }, ovOwner: idAdoptOpt(raw) }
-}
+pub def vhAllocInitFrame(frame: CGRect): ViewHandle =
+    autoreleaseViewRaw(objcAllocInitFrame("UIView", frame))
 
 def autoreleaseViewRaw(raw: Ptr): ViewHandle =
     if (ptrIsNull(raw)) viewHandleNull()
@@ -1250,7 +1248,7 @@ pub def bpClose(bp: BezierPathHandle): Void =
 
 // --- Additional Typed View / Label / ImageView / Button / ScrollView / StackView / Constraint APIs ---
 pub def vhNewInit(): ViewHandle =
-    ViewHandle { vhRaw: objcAllocInit("UIView") }
+    autoreleaseViewRaw(objcAllocInit("UIView"))
 
 pub def vhLabelAllocInit(): ViewHandle =
     autoreleaseViewRaw(objcAllocInit("UILabel"))
@@ -1912,10 +1910,10 @@ pub def vhCreateHostedInputView(frame: CGRect, inputViewStyle: Int, cb: HostedVi
     OwnedView { ovView: ViewHandle { vhRaw: raw }, ovOwner: idAdoptOpt(raw) }
 }
 
-pub def vhCreateHostedScrollView(frame: CGRect, cb: HostedViewCallbacks): OwnedView = {
+pub def vhCreateHostedScrollView(frame: CGRect, cb: HostedViewCallbacks): ViewHandle = {
     let raw = objcAllocInitFrame("JuxuHostedScrollView", frame);
     if (!ptrIsNull(raw)) objcSetAssocHandle(raw, hostedViewAssocKey(), gcHandleRaw(gcPin(cb))) else ();
-    OwnedView { ovView: ViewHandle { vhRaw: raw }, ovOwner: idAdoptOpt(raw) }
+    autoreleaseViewRaw(raw)
 }
 
 pub def vhCreateHostedButton(isSystemType: Bool, cb: HostedViewCallbacks): ViewHandle = {

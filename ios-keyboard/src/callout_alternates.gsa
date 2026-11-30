@@ -17,7 +17,7 @@ use gestures_editing.{
     keyAlternatesStripFrame, keyAlternatesIndexAtX,
 }
 use ios_ui_kit.{
-    ViewHandle, OwnedView, LayerHandle, BezierPathHandle,
+    ViewHandle, LayerHandle, BezierPathHandle,
     viewHandleIsNull,
     chRgba, chWhite, chSystemBlue, chPureWhite, chBlack,
     fhSystem,
@@ -53,9 +53,7 @@ def scaleAndTranslateTransform(sx: Float, sy: Float, tx: Float, ty: Float): CGAf
 
 pub data IOSKeyAlternatesView {
     avView: ViewHandle,
-    avOwner: OwnedView,
     avHighlight: ViewHandle,
-    avHighlightOwner: OwnedView,
     avLabels: Vec ViewHandle,
     avItems: Vec String,
     avSelectedIndex: Cell Int,
@@ -63,10 +61,8 @@ pub data IOSKeyAlternatesView {
 }
 
 pub def alternatesViewNew(): IOSKeyAlternatesView = {
-    let ownedV = vhAllocInitFrame(cgRect(0.0, 0.0, 0.0, 0.0));
-    let v = ownedV.ovView;
-    let ownedHl = vhAllocInitFrame(cgRect(0.0, 0.0, 0.0, 0.0));
-    let hl = ownedHl.ovView;
+    let v = vhAllocInitFrame(cgRect(0.0, 0.0, 0.0, 0.0));
+    let hl = vhAllocInitFrame(cgRect(0.0, 0.0, 0.0, 0.0));
     if (!viewHandleIsNull(v)) {
         vhSetUserInteraction(v, false);
         vhSetHidden(v, true);
@@ -85,9 +81,7 @@ pub def alternatesViewNew(): IOSKeyAlternatesView = {
 
     IOSKeyAlternatesView {
         avView: v,
-        avOwner: ownedV,
         avHighlight: hl,
-        avHighlightOwner: ownedHl,
         avLabels: vecNew(),
         avItems: vecNew(),
         avSelectedIndex: cellNew(0),
@@ -213,7 +207,6 @@ pub def alternatesHide(av: IOSKeyAlternatesView): Void =
 
 pub data IOSKeyCalloutView {
     cvView: ViewHandle,
-    cvOwner: OwnedView,
     cvShapeLayer: LayerHandle,
     cvGlyphLabel: ViewHandle,
     cvDismissGen: Cell Int64,
@@ -221,8 +214,7 @@ pub data IOSKeyCalloutView {
 }
 
 pub def calloutViewNew(): IOSKeyCalloutView = {
-    let ownedV = vhAllocInitFrame(cgRect(0.0, 0.0, 61.33, 65.0));
-    let v = ownedV.ovView;
+    let v = vhAllocInitFrame(cgRect(0.0, 0.0, 61.33, 65.0));
     let shape = lhShapeNew();
     let lbl = vhLabelAllocInitFrame(cgRect(0.0, 0.0, 61.33, 65.0));
 
@@ -247,7 +239,6 @@ pub def calloutViewNew(): IOSKeyCalloutView = {
 
     IOSKeyCalloutView {
         cvView: v,
-        cvOwner: ownedV,
         cvShapeLayer: shape,
         cvGlyphLabel: lbl,
         cvDismissGen: cellNew(intToI64(0)),
