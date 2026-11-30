@@ -15,7 +15,7 @@ use sys.proc.{exit}
 use objc.{
     objcClass, objcSel, objcAllocateClass, objcAddMethod, objcRegisterClass,
     objcReleaseRaw, withAutoreleasePool,
-    msgSend0, msgSendI64_0, msgSendVoid0, msgSendVoid1Ptr, msgSendVoid1Bool,
+    msgSend0, msgSend1I64, msgSendI64_0, msgSendVoid0, msgSendVoid1Ptr, msgSendVoid1Bool,
 }
 use juxu_core.{Candidate, MkCandidate, Wubi98}
 use juxu_shared.{
@@ -24,13 +24,14 @@ use juxu_shared.{
     bridgeNew, bridgeApplyAndSaveConfig, bridgeHandleKey, bridgeSetContext,
     CGPoint, CGRect, NSRange, cgPoint, cgSize, cgRect, nsRange, nsNotFound,
     nsStr, nsStrPtrToString, strUtf16Len, objcAllocInit,
-    msgSendVoid1Rect, msgSendBool1Ptr, msgSendBool2Ptr,
+    msgSendVoid1Rect, msgSendBool1Ptr, msgSendBool2Ptr, msgSend2Ptr,
 }
 use input_controller.{freshReplacementRange, inputControllerSetSession, registerInputControllerClass}
 use macos_ffi.{
     msgSendKeyEvent, isCloseWindowShortcut,
     IMKClientHandle, NSWindowHandle, nwhNull, nwhClose, nwhCreateSettingsWindow,
     HostedMacViewCallbacks, defaultHostedMacViewCallbacks, nvhCreateHostedView, nvhSetFrame,
+    MacMenuItemSpec, MacMenuAction, buildMacMenu,
 }
 use shift_tap.{
     leftShiftKeyCode, rightShiftKeyCode,
@@ -528,6 +529,20 @@ def testSelectionReplacementOnMockIMKClient(): Void = {
     assertTrue(cellGet(gMockMarkedLoc) == nsNotFound(), "markedRange cleared after commit");
 
     msgSendVoid1Ptr(controller, objcSel("deactivateServer:"), ptrNull());
+
+    // Verify IMK menu routing via `juxuMenuAction:` + `NSMenuItem.tag` and `IMKCommandMenuItem` dictionary
+    let menuFired = cellNew(0);
+    let mItems: Vec MacMenuItemSpec = vecNew();
+    vecPush(mItems, MacMenuAction { mmaTitle: "Test Item", mmaChecked: false, mmaOnSelect: () -> cellSet(menuFired, cellGet(menuFired) + 1) });
+    let menuH = buildMacMenu("Test", mItems);
+    let firstItem = msgSend1I64(menuH.raw, objcSel("itemAtIndex:"), intToI64(0));
+    msgSendVoid1Ptr(controller, objcSel("juxuMenuAction:"), firstItem);
+    assertTrue(cellGet(menuFired) == 1, "juxuMenuAction dispatches NSMenuItem directly");
+    let infoDict = msgSend2Ptr(objcClass("NSDictionary"), objcSel("dictionaryWithObject:forKey:"), firstItem, nsStr("IMKCommandMenuItem"));
+    msgSendVoid1Ptr(controller, objcSel("juxuMenuAction:"), infoDict);
+    assertTrue(cellGet(menuFired) == 2, "juxuMenuAction dispatches IMKCommandMenuItem dictionary");
+    objcReleaseRaw(menuH.raw);
+
     objcReleaseRaw(controller);
     objcReleaseRaw(client)
 }

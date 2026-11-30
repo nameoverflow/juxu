@@ -2,7 +2,7 @@
 /// used across `floating_hud`, `candidate_panel`, `input_controller`, `settings_window`, and `main`.
 
 use std.option.{Option, Some, None}
-use std.vec.{Vec, vecWithCap, vecLen, vecPush, vecGetOr}
+use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGetOr, vecClear}
 use std.math.{floor, ceil}
 use std.str.{strContains}
 use objc.{
@@ -1552,7 +1552,9 @@ def makeMenuTarget(cb: () -> Void): Ptr = {
     t
 }
 
-pub def buildMacMenu(title: String, items: Vec MacMenuItemSpec): NSMenuHandle = {
+def gMenuActions: Vec (() -> Void) = vecNew()
+
+def buildMacMenuInner(title: String, items: Vec MacMenuItemSpec): NSMenuHandle = {
     let m = msgSendMenuInitTitle(msgSend0(objcClass("NSMenu"), objcSel("alloc")), objcSel("initWithTitle:"), nsStr(title));
     let n = vecLen(items);
     let i = cellNew(0);
@@ -1563,16 +1565,16 @@ pub def buildMacMenu(title: String, items: Vec MacMenuItemSpec): NSMenuHandle = 
                 msgSendVoid1Ptr(m, objcSel("addItem:"), msgSend0(objcClass("NSMenuItem"), objcSel("separatorItem")))
             },
             MacMenuAction { mmaTitle, mmaChecked, mmaOnSelect } -> {
-                let target = makeMenuTarget(mmaOnSelect);
+                vecPush(gMenuActions, mmaOnSelect);
+                let tag = vecLen(gMenuActions);
                 let item = msgSendMenuItemInit(
                     msgSend0(objcClass("NSMenuItem"), objcSel("alloc")),
                     objcSel("initWithTitle:action:keyEquivalent:"),
                     nsStr(mmaTitle),
-                    objcSel("onMenu:"),
+                    objcSel("juxuMenuAction:"),
                     nsStr("")
                 );
-                msgSendVoid1Ptr(item, objcSel("setTarget:"), target);
-                objcSetAssocHandle(item, ensureMenuKeepAliveKey(), gcHandleNew(target));
+                msgSendVoid1I64(item, objcSel("setTag:"), intToI64(tag));
                 msgSendVoid1I64(item, objcSel("setState:"), intToI64(if (mmaChecked) 1 else 0));
                 msgSendVoid1Ptr(m, objcSel("addItem:"), item);
                 objcReleaseRaw(item)
@@ -1586,7 +1588,7 @@ pub def buildMacMenu(title: String, items: Vec MacMenuItemSpec): NSMenuHandle = 
                     nsStr("")
                 );
                 msgSendVoid1I64(item, objcSel("setState:"), intToI64(if (mmsChecked) 1 else 0));
-                let sub: NSMenuHandle = buildMacMenu(mmsTitle, mmsItems);
+                let sub: NSMenuHandle = buildMacMenuInner(mmsTitle, mmsItems);
                 msgSendVoid1Ptr(item, objcSel("setSubmenu:"), sub.raw);
                 objcReleaseRaw(sub.raw);
                 msgSendVoid1Ptr(m, objcSel("addItem:"), item);
@@ -1596,6 +1598,11 @@ pub def buildMacMenu(title: String, items: Vec MacMenuItemSpec): NSMenuHandle = 
         cellSet(i, cellGet(i) + 1)
     };
     NSMenuHandle { raw: m }
+}
+
+pub def buildMacMenu(title: String, items: Vec MacMenuItemSpec): NSMenuHandle = {
+    vecClear(gMenuActions);
+    buildMacMenuInner(title, items)
 }
 
 // IMKInputController Host
@@ -1675,6 +1682,25 @@ def imkHostMenu(self: Ptr, _cmd: Ptr): Ptr =
         None -> ptrNull(),
     }
 
+def imkExtractMenuTag(sender: Ptr): Int =
+    if (ptrIsNull(sender)) 0
+    else if (msgSendBool1Ptr(sender, objcSel("respondsToSelector:"), objcSel("tag"))) {
+        i64ToInt(msgSendI64_0(sender, objcSel("tag")))
+    } else if (msgSendBool1Ptr(sender, objcSel("respondsToSelector:"), objcSel("objectForKey:"))) {
+        let mi = msgSend1Ptr(sender, objcSel("objectForKey:"), nsStr("IMKCommandMenuItem"));
+        if (!ptrIsNull(mi) && msgSendBool1Ptr(mi, objcSel("respondsToSelector:"), objcSel("tag"))) {
+            i64ToInt(msgSendI64_0(mi, objcSel("tag")))
+        } else 0
+    } else 0
+
+def imkHostMenuAction(_self: Ptr, _cmd: Ptr, sender: Ptr): Void = {
+    let tag = imkExtractMenuTag(sender);
+    if (tag >= 1 && tag <= vecLen(gMenuActions)) {
+        let cb = vecGetOr(gMenuActions, tag - 1, () -> ());
+        cb()
+    } else ()
+}
+
 def imkHostOpenSettings(_self: Ptr, _cmd: Ptr, _sender: Ptr): Void =
     match cellGet(gImkCallbacks) {
         Some(cb) -> cb.imkOnOpenSettings(),
@@ -1692,6 +1718,7 @@ pub def registerIMKInputControllerClass(cb: IMKControllerCallbacks): Void = {
         let _ = objcAddMethod(cls, "commitComposition:", cFnPtr(imkHostCommitComposition), "v@:@");
         let _ = objcAddMethod(cls, "handleEvent:client:", cFnPtr(imkHostHandleEvent), "B@:@@");
         let _ = objcAddMethod(cls, "menu", cFnPtr(imkHostMenu), "@@:");
+        let _ = objcAddMethod(cls, "juxuMenuAction:", cFnPtr(imkHostMenuAction), "v@:@");
         let _ = objcAddMethod(cls, "openSettings:", cFnPtr(imkHostOpenSettings), "v@:@");
         let _ = objcAddMethod(cls, "showPreferences:", cFnPtr(imkHostOpenSettings), "v@:@");
         objcRegisterClass(cls)
