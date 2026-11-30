@@ -65,7 +65,7 @@ use macos_ffi.{
     nvhCreateTextField, nvhCreateSlider, nvhSetSliderTickMarks,
     nvhCreateSegmentedControl, nvhCreatePopUpButton, nvhCreateStepper,
     nvhCreateScrollView, nvhSetScrollBars, nvhSetScrollBackground,
-    nvhSetScrollDocumentView, nvhScrollOriginY, nvhScrollToY, nvhRenderToPng2x,
+    nvhSetScrollDocumentView, nvhScrollOriginY, nvhScrollToY, nvhScrollContentWidth, nvhRenderToPng2x,
     nwhNull, nwhIsNull, nwhClose, nwhSetContentMinSize,
     nwhCreateSettingsWindow, nwhActivateAndOrderFront,
     nsRevealFileInFinder, nsOpenDirectoryInFinder, nsAppSetAccessoryPolicy,
@@ -1250,7 +1250,7 @@ def rebuildSidebarItems(ui: SettingsUiState): Void = {
     clearSubviews(ui.susSidebarContainer);
     let secs = allSettingsSections();
     let curSec = cellGet(ui.susSection);
-    let topY = if (ui.susIsPreviewChrome) 14.0 else 50.0;
+    let topY = 14.0;
     let i = cellNew(0);
     while (cellGet(i) < vecLen(secs)) {
         let idx = cellGet(i);
@@ -1275,11 +1275,12 @@ def rebuildSidebarItems(ui: SettingsUiState): Void = {
 
 def rebuildSettingsDetail(ui: SettingsUiState, resetScrollTop: Bool): Void = {
     let scrollBounds = nvhBounds(ui.susScrollView);
-    let scrollW = maxFloat(480.0, scrollBounds.size.width);
+    let contentClipW = nvhScrollContentWidth(ui.susScrollView);
+    let scrollW = maxFloat(480.0, if (contentClipW > 1.0) contentClipW else scrollBounds.size.width);
     cellSet(ui.susLastContentW, scrollW);
 
-    let padX = 22.0;
-    let topPad = if (ui.susIsPreviewChrome) 20.0 else 50.0;
+    let padX = 24.0;
+    let topPad = 20.0;
     let contentW = scrollW - padX * 2.0;
 
     let oldScrollY = nvhScrollOriginY(ui.susScrollView);
@@ -1316,7 +1317,7 @@ pub def buildSettingsRootView(
     isPreviewChrome: Bool
 ): (NSViewHandle, SettingsUiState) = {
     let sideW = 200.0;
-    let sidebarFx = nvhCreateSidebarVisualEffectView(cgRect(0.0, 0.0, sideW, frame.size.height), isPreviewChrome);
+    let sidebarFx = nvhCreateSidebarVisualEffectView(cgRect(0.0, 0.0, sideW, frame.size.height), true);
     nvhSetAutoresizingMask(sidebarFx, 16);
 
     let sidebarFlipped = makeFlippedView(cgRect(0.0, 0.0, sideW, frame.size.height));
@@ -1352,9 +1353,12 @@ pub def buildSettingsRootView(
         (selfView: NSViewHandle) -> {
             let b = nvhBounds(selfView);
             let rightW = maxFloat(300.0, b.size.width - sideW - 1.0);
+            nvhSetFrame(sidebarFx, cgRect(0.0, 0.0, sideW, b.size.height));
             nvhSetFrame(ui.susSidebarContainer, cgRect(0.0, 0.0, sideW, b.size.height));
             nvhSetFrame(ui.susScrollView, cgRect(sideW + 1.0, 0.0, rightW, b.size.height));
-            if (std.math.abs(rightW - cellGet(ui.susLastContentW)) > 1.0) {
+            let clipW = nvhScrollContentWidth(ui.susScrollView);
+            let effectiveW = if (clipW > 1.0) clipW else rightW;
+            if (std.math.abs(effectiveW - cellGet(ui.susLastContentW)) > 1.0) {
                 rebuildSettingsDetail(ui, false)
             } else ()
         }
@@ -1388,7 +1392,7 @@ pub def settingsWindowShowSection(session: JuxuSession, section: SettingsSection
         };
         existingWin
     } else {
-        let initRect = cgRect(0.0, 0.0, 780.0, 620.0);
+        let initRect = cgRect(0.0, 0.0, 840.0, 660.0);
         let (rootView, ui) = buildSettingsRootView(session, initRect, section, false);
         let w = nwhCreateSettingsWindow(
             initRect,
@@ -1405,7 +1409,7 @@ pub def settingsWindowShowSection(session: JuxuSession, section: SettingsSection
                 voiceOnSettingsWindowClosed()
             }
         );
-        nwhSetContentMinSize(w, cgSize(740.0, 600.0));
+        nwhSetContentMinSize(w, cgSize(780.0, 600.0));
         cellSet(gSettingsWin, w);
         cellSet(gSettingsUi, Some(ui));
         w
