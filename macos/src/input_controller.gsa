@@ -773,13 +773,15 @@ def handleFlagsChangedCommon(cs: ControllerState, s: JuxuSession, ev: NSEventInf
     let kc = ev.evKeyCode;
     let mods = nsEventModifiersToShiftMask(ev.evMods);
     let rawTs = ev.evTimestamp;
-    if (rawTs == cellGet(cs.csLastFlagsTs) && kc == cellGet(cs.csLastFlagsKc) && mods == cellGet(cs.csLastFlagsMods)) {
+    let now = systemUptimeSeconds();
+    let prevTs = cellGet(cs.csLastFlagsTs);
+    let isDupSameTs = prevTs >= 0.0 && (now - prevTs) >= 0.0 && (now - prevTs) < 0.05;
+    if (kc == cellGet(cs.csLastFlagsKc) && mods == cellGet(cs.csLastFlagsMods) && isDupSameTs) {
         false
     } else {
-        cellSet(cs.csLastFlagsTs, rawTs);
+        cellSet(cs.csLastFlagsTs, now);
         cellSet(cs.csLastFlagsKc, kc);
         cellSet(cs.csLastFlagsMods, mods);
-        let now = systemUptimeSeconds();
         let eventTs = if (rawTs > 0.0 && abs(now - rawTs) < 5.0) rawTs else now;
         let triggered = shiftTapHandleFlagsChangedWithHid(
             cs.csShiftTap,
