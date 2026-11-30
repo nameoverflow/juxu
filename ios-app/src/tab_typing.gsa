@@ -8,7 +8,7 @@ use juxu_core.{schemaId}
 use juxu_shared.{
     FourthEmptyBehavior, FourthBlock, FourthClear,
     ConfigPatch, SetFourthCodeAutoCommit, SetFifthCodePushCommit, SetFourthEmptyBehavior,
-    SetShortestCodeFirst, SetStrictShortcode, SetSpaceless, SetShowShortcodeHint,
+    SetShortestCodeFirst, SetStrictShortcode, SetSpaceless, SetShowShortcodeHint, SetShowCompletionHint,
     SetZOmnipotent, SetSmartPunctuation, SetAutoSpaceZhEn, SetAutoSpaceDigits,
     SetClipboardSuggestion, SetCangjieKeycapRadicals, SetWubiKeycapRadicals,
     SetKeySwipeUpInput, SetSpaceCommaKey, SetKeyLongPressAlternates, SetBackspaceSwipeClear,
@@ -121,6 +121,7 @@ def patchForTypingTag(tag: Int, v: Bool): Option ConfigPatch =
     else if (tag == 19) Some(SetKeyLongPressAlternates(v))
     else if (tag == 20) Some(SetBackspaceSwipeClear(v))
     else if (tag == 21) Some(SetKeyboardHoldCursor(v))
+    else if (tag == 22) Some(SetShowCompletionHint(v))
     else None
 
 def onTypingSwitchChanged(tag: Int, isOn: Bool): Void =
@@ -355,6 +356,15 @@ def rebuildTypingCards(ui: TypingTabUi): Void = {
             "打全码时提示更短简码",
             cfg.showShortcodeHint,
             9
+        );
+        appendDividerRow(ui.ttuCard3, ui.ttuCard3Rows);
+        appendToggleRow(
+            ui.ttuCard3,
+            ui.ttuCard3Rows,
+            "补全显示 … 剩余码提示",
+            "输入部分编码时提示剩余键位",
+            cfg.showCompletionHint,
+            22
         );
         appendDividerRow(ui.ttuCard3, ui.ttuCard3Rows);
         let strictSub =
