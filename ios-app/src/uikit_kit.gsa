@@ -569,7 +569,7 @@ pub def vhCreateActionButton(title: String, font: FontHandle, color: ColorHandle
     let target = makeActionTarget(onTap);
     // UIControlEventTouchUpInside = 64
     msgSendVoid1Ptr1Sel1U64(btn, objcSel("addTarget:action:forControlEvents:"), target, objcSel("onAction:"), intToI64(64));
-    objcSetAssocHandle(btn, ensureTargetKeepAliveKey(), gcHandleNew(target));
+    objcSetAssocHandle(btn, ensureTargetKeepAliveKey(), gcHandleRaw(gcPin(target)));
     ViewHandle { raw: btn }
 }
 
@@ -831,12 +831,12 @@ def makeActionTarget(onTap: () -> Void): Ptr = {
         cellSet(gActionTargetRegistered, true);
         let cls = objcAllocateClass("NSObject", "JuxuUIKitActionTarget");
         if (!ptrIsNull(cls)) {
-            let _ = objcAddMethod(cls, "onAction:", cFnPtr(actionTargetOnAction), "v@:@");
+            let _ = objcAddMethod(cls, "onAction:", cFnPtr(actionTargetOnAction), objcMethodEncoding(actionTargetOnAction));
             objcRegisterClass(cls)
         } else ()
     } else ();
     let t = objcAllocInit("JuxuUIKitActionTarget");
-    objcSetAssocHandle(t, ensureActionAssocKey(), gcHandleNew(onTap));
+    objcSetAssocHandle(t, ensureActionAssocKey(), gcHandleRaw(gcPin(onTap)));
     t
 }
 
@@ -859,8 +859,8 @@ pub def vhCreateHostedDrawView(frame: CGRect, onDraw: (ViewHandle, CGRect) -> Vo
         cellSet(gHostedDrawViewRegistered, true);
         let cls = objcAllocateClass("UIView", "JuxuHostedDrawView");
         if (!ptrIsNull(cls)) {
-            let _ = objcAddMethod(cls, "drawRect:", cFnPtr(hostedDrawViewDrawRect), "v@:{CGRect={CGPoint=dd}{CGSize=dd}}");
-            let _ = objcAddMethod(cls, "traitCollectionDidChange:", cFnPtr(hostedDrawViewTraitChanged), "v@:@");
+            let _ = objcAddMethod(cls, "drawRect:", cFnPtr(hostedDrawViewDrawRect), objcMethodEncoding(hostedDrawViewDrawRect));
+            let _ = objcAddMethod(cls, "traitCollectionDidChange:", cFnPtr(hostedDrawViewTraitChanged), objcMethodEncoding(hostedDrawViewTraitChanged));
             objcRegisterClass(cls)
         } else ()
     } else ();
@@ -869,7 +869,7 @@ pub def vhCreateHostedDrawView(frame: CGRect, onDraw: (ViewHandle, CGRect) -> Vo
     msgSendVoid1Bool(v, objcSel("setOpaque:"), false);
     // UIViewContentModeRedraw = 3
     msgSendVoid1I64(v, objcSel("setContentMode:"), intToI64(3));
-    objcSetAssocHandle(v, ensureDrawViewAssocKey(), gcHandleNew(onDraw));
+    objcSetAssocHandle(v, ensureDrawViewAssocKey(), gcHandleRaw(gcPin(onDraw)));
     ViewHandle { raw: v }
 }
 
@@ -1077,24 +1077,24 @@ pub def runIOSApp(cb: IOSAppCallbacks): Void = {
     let scCls = objcAllocateClass("UIResponder", "JuxuIOSSceneDelegate");
     if (!ptrIsNull(scCls)) {
         let _ = objcAddProtocol(scCls, "UIWindowSceneDelegate");
-        let _ = objcAddMethod(scCls, "window", cFnPtr(appSceneGetWindow), "@@:");
-        let _ = objcAddMethod(scCls, "setWindow:", cFnPtr(appSceneSetWindow), "v@:@");
-        let _ = objcAddMethod(scCls, "scene:willConnectToSession:options:", cFnPtr(appSceneWillConnect), "v@:@@@");
-        let _ = objcAddMethod(scCls, "scene:openURLContexts:", cFnPtr(appSceneOpenUrlContexts), "v@:@@");
-        let _ = objcAddMethod(scCls, "sceneWillEnterForeground:", cFnPtr(appSceneWillEnterForeground), "v@:@");
-        let _ = objcAddMethod(scCls, "sceneDidBecomeActive:", cFnPtr(appSceneDidBecomeActive), "v@:@");
-        let _ = objcAddMethod(scCls, "sceneDidEnterBackground:", cFnPtr(appSceneDidEnterBackground), "v@:@");
+        let _ = objcAddMethod(scCls, "window", cFnPtr(appSceneGetWindow), objcMethodEncoding(appSceneGetWindow));
+        let _ = objcAddMethod(scCls, "setWindow:", cFnPtr(appSceneSetWindow), objcMethodEncoding(appSceneSetWindow));
+        let _ = objcAddMethod(scCls, "scene:willConnectToSession:options:", cFnPtr(appSceneWillConnect), objcMethodEncoding(appSceneWillConnect));
+        let _ = objcAddMethod(scCls, "scene:openURLContexts:", cFnPtr(appSceneOpenUrlContexts), objcMethodEncoding(appSceneOpenUrlContexts));
+        let _ = objcAddMethod(scCls, "sceneWillEnterForeground:", cFnPtr(appSceneWillEnterForeground), objcMethodEncoding(appSceneWillEnterForeground));
+        let _ = objcAddMethod(scCls, "sceneDidBecomeActive:", cFnPtr(appSceneDidBecomeActive), objcMethodEncoding(appSceneDidBecomeActive));
+        let _ = objcAddMethod(scCls, "sceneDidEnterBackground:", cFnPtr(appSceneDidEnterBackground), objcMethodEncoding(appSceneDidEnterBackground));
         objcRegisterClass(scCls)
     } else ();
 
     let appCls = objcAllocateClass("UIResponder", "JuxuIOSAppDelegate");
     if (!ptrIsNull(appCls)) {
         let _ = objcAddProtocol(appCls, "UIApplicationDelegate");
-        let _ = objcAddMethod(appCls, "application:didFinishLaunchingWithOptions:", cFnPtr(appDelegateDidFinishLaunching), "B@:@@");
-        let _ = objcAddMethod(appCls, "application:openURL:options:", cFnPtr(appDelegateOpenUrl), "B@:@@@");
-        let _ = objcAddMethod(appCls, "applicationDidReceiveMemoryWarning:", cFnPtr(appDelegateDidReceiveMemoryWarning), "v@:@");
-        let _ = objcAddMethod(appCls, "onAppWillEnterForeground:", cFnPtr(appDelegateOnWillEnterForeground), "v@:@");
-        let _ = objcAddMethod(appCls, "onAppDidEnterBackground:", cFnPtr(appDelegateOnDidEnterBackground), "v@:@");
+        let _ = objcAddMethod(appCls, "application:didFinishLaunchingWithOptions:", cFnPtr(appDelegateDidFinishLaunching), objcMethodEncoding(appDelegateDidFinishLaunching));
+        let _ = objcAddMethod(appCls, "application:openURL:options:", cFnPtr(appDelegateOpenUrl), objcMethodEncoding(appDelegateOpenUrl));
+        let _ = objcAddMethod(appCls, "applicationDidReceiveMemoryWarning:", cFnPtr(appDelegateDidReceiveMemoryWarning), objcMethodEncoding(appDelegateDidReceiveMemoryWarning));
+        let _ = objcAddMethod(appCls, "onAppWillEnterForeground:", cFnPtr(appDelegateOnWillEnterForeground), objcMethodEncoding(appDelegateOnWillEnterForeground));
+        let _ = objcAddMethod(appCls, "onAppDidEnterBackground:", cFnPtr(appDelegateOnDidEnterBackground), objcMethodEncoding(appDelegateOnDidEnterBackground));
         objcRegisterClass(appCls)
     } else ();
 
@@ -1134,7 +1134,7 @@ pub def vhCreatePlainButton(frame: CGRect, onTap: () -> Void): ViewHandle = {
     let btn = objcAllocInitFrame("UIButton", frame);
     let target = makeActionTarget(onTap);
     msgSendVoid1Ptr1Sel1U64(btn, objcSel("addTarget:action:forControlEvents:"), target, objcSel("onAction:"), intToI64(64));
-    objcSetAssocHandle(btn, ensureTargetKeepAliveKey(), gcHandleNew(target));
+    objcSetAssocHandle(btn, ensureTargetKeepAliveKey(), gcHandleRaw(gcPin(target)));
     ViewHandle { raw: btn }
 }
 
@@ -1223,9 +1223,9 @@ def ensureValueTargetClass(): Void =
         cellSet(gValueTargetRegistered, true);
         let cls = objcAllocateClass("NSObject", "JuxuUIKitValueTarget");
         if (!ptrIsNull(cls)) {
-            let _ = objcAddMethod(cls, "onSwitch:", cFnPtr(valueTargetOnSwitch), "v@:@");
-            let _ = objcAddMethod(cls, "onSlider:", cFnPtr(valueTargetOnSlider), "v@:@");
-            let _ = objcAddMethod(cls, "onSeg:", cFnPtr(valueTargetOnSeg), "v@:@");
+            let _ = objcAddMethod(cls, "onSwitch:", cFnPtr(valueTargetOnSwitch), objcMethodEncoding(valueTargetOnSwitch));
+            let _ = objcAddMethod(cls, "onSlider:", cFnPtr(valueTargetOnSlider), objcMethodEncoding(valueTargetOnSlider));
+            let _ = objcAddMethod(cls, "onSeg:", cFnPtr(valueTargetOnSeg), objcMethodEncoding(valueTargetOnSeg));
             objcRegisterClass(cls)
         } else ()
     } else ()
@@ -1233,9 +1233,9 @@ def ensureValueTargetClass(): Void =
 pub def vhCreateSwitch(title: String, isOn: Bool, onChanged: (Bool) -> Void): ViewHandle = {
     ensureValueTargetClass();
     let t = objcAllocInit("JuxuUIKitValueTarget");
-    objcSetAssocHandle(t, ensureSwitchAssocKey(), gcHandleNew(onChanged));
+    objcSetAssocHandle(t, ensureSwitchAssocKey(), gcHandleRaw(gcPin(onChanged)));
     let sw = makeSwitch(title, isOn, t, objcSel("onSwitch:"));
-    objcSetAssocHandle(sw, ensureTargetKeepAliveKey(), gcHandleNew(t));
+    objcSetAssocHandle(sw, ensureTargetKeepAliveKey(), gcHandleRaw(gcPin(t)));
     ViewHandle { raw: sw }
 }
 
@@ -1245,9 +1245,9 @@ pub def vhSetSwitchOn(v: ViewHandle, isOn: Bool): Void =
 pub def vhCreateSlider(title: String, minVal: Float, maxVal: Float, curVal: Float, onChanged: (Float) -> Void): ViewHandle = {
     ensureValueTargetClass();
     let t = objcAllocInit("JuxuUIKitValueTarget");
-    objcSetAssocHandle(t, ensureSliderAssocKey(), gcHandleNew(onChanged));
+    objcSetAssocHandle(t, ensureSliderAssocKey(), gcHandleRaw(gcPin(onChanged)));
     let sl = makeSlider(title, minVal, maxVal, curVal, t, objcSel("onSlider:"));
-    objcSetAssocHandle(sl, ensureTargetKeepAliveKey(), gcHandleNew(t));
+    objcSetAssocHandle(sl, ensureTargetKeepAliveKey(), gcHandleRaw(gcPin(t)));
     ViewHandle { raw: sl }
 }
 
@@ -1270,9 +1270,9 @@ pub def vhCreateSegmentedControl(items: Vec String, selectedIdx: Int, onChanged:
     msgSendVoid1Ptr1I64(seg, objcSel("setTitleTextAttributes:forState:"), attrs, intToI64(0));
     msgSendVoid1I64(seg, objcSel("setSelectedSegmentIndex:"), intToI64(selectedIdx));
     let t = objcAllocInit("JuxuUIKitValueTarget");
-    objcSetAssocHandle(t, ensureSegAssocKey(), gcHandleNew(onChanged));
+    objcSetAssocHandle(t, ensureSegAssocKey(), gcHandleRaw(gcPin(onChanged)));
     msgSendVoid1Ptr1Sel1U64(seg, objcSel("addTarget:action:forControlEvents:"), t, objcSel("onSeg:"), intToI64(4096));
-    objcSetAssocHandle(seg, ensureTargetKeepAliveKey(), gcHandleNew(t));
+    objcSetAssocHandle(seg, ensureTargetKeepAliveKey(), gcHandleRaw(gcPin(t)));
     ViewHandle { raw: seg }
 }
 
@@ -1363,13 +1363,13 @@ def ensureTextDelegateSingleton(): Ptr = {
         if (!ptrIsNull(cls)) {
             let _ = objcAddProtocol(cls, "UITextFieldDelegate");
             let _ = objcAddProtocol(cls, "UITextViewDelegate");
-            let _ = objcAddMethod(cls, "textFieldDidBeginEditing:", cFnPtr(textDelFieldDidBegin), "v@:@");
-            let _ = objcAddMethod(cls, "textFieldDidEndEditing:", cFnPtr(textDelFieldDidEnd), "v@:@");
-            let _ = objcAddMethod(cls, "onFieldEditingChanged:", cFnPtr(textDelFieldEditingChanged), "v@:@");
-            let _ = objcAddMethod(cls, "textFieldShouldReturn:", cFnPtr(textDelFieldShouldReturn), "B@:@");
-            let _ = objcAddMethod(cls, "textViewDidBeginEditing:", cFnPtr(textDelViewDidBegin), "v@:@");
-            let _ = objcAddMethod(cls, "textViewDidEndEditing:", cFnPtr(textDelViewDidEnd), "v@:@");
-            let _ = objcAddMethod(cls, "textViewDidChange:", cFnPtr(textDelViewDidChange), "v@:@");
+            let _ = objcAddMethod(cls, "textFieldDidBeginEditing:", cFnPtr(textDelFieldDidBegin), objcMethodEncoding(textDelFieldDidBegin));
+            let _ = objcAddMethod(cls, "textFieldDidEndEditing:", cFnPtr(textDelFieldDidEnd), objcMethodEncoding(textDelFieldDidEnd));
+            let _ = objcAddMethod(cls, "onFieldEditingChanged:", cFnPtr(textDelFieldEditingChanged), objcMethodEncoding(textDelFieldEditingChanged));
+            let _ = objcAddMethod(cls, "textFieldShouldReturn:", cFnPtr(textDelFieldShouldReturn), objcMethodEncoding(textDelFieldShouldReturn));
+            let _ = objcAddMethod(cls, "textViewDidBeginEditing:", cFnPtr(textDelViewDidBegin), objcMethodEncoding(textDelViewDidBegin));
+            let _ = objcAddMethod(cls, "textViewDidEndEditing:", cFnPtr(textDelViewDidEnd), objcMethodEncoding(textDelViewDidEnd));
+            let _ = objcAddMethod(cls, "textViewDidChange:", cFnPtr(textDelViewDidChange), objcMethodEncoding(textDelViewDidChange));
             objcRegisterClass(cls)
         } else ()
     } else ();
@@ -1379,8 +1379,8 @@ def ensureTextDelegateSingleton(): Ptr = {
 pub def vhCreateTextField(placeholder: String, accIdOpt: Option String, cb: TextFieldCallbacks): ViewHandle = {
     let del = ensureTextDelegateSingleton();
     let tf = makeRoundedTextField(placeholder, accIdOpt, del, del, objcSel("onFieldEditingChanged:"));
-    objcSetAssocHandle(tf, ensureTextFieldCbKey(), gcHandleNew(cb));
-    objcSetAssocHandle(tf, ensureTargetKeepAliveKey(), gcHandleNew(del));
+    objcSetAssocHandle(tf, ensureTextFieldCbKey(), gcHandleRaw(gcPin(cb)));
+    objcSetAssocHandle(tf, ensureTargetKeepAliveKey(), gcHandleRaw(gcPin(del)));
     ViewHandle { raw: tf }
 }
 
@@ -1394,8 +1394,8 @@ pub def vhCreateTextView(frame: CGRect, font: FontHandle, accId: String, cb: Tex
     if (strLen(accId) > 0) {
         msgSendVoid1Ptr(tv, objcSel("setAccessibilityIdentifier:"), nsStr(accId))
     } else ();
-    objcSetAssocHandle(tv, ensureTextViewCbKey(), gcHandleNew(cb));
-    objcSetAssocHandle(tv, ensureTargetKeepAliveKey(), gcHandleNew(del));
+    objcSetAssocHandle(tv, ensureTextViewCbKey(), gcHandleRaw(gcPin(cb)));
+    objcSetAssocHandle(tv, ensureTargetKeepAliveKey(), gcHandleRaw(gcPin(del)));
     ViewHandle { raw: tv }
 }
 
@@ -1412,7 +1412,7 @@ pub def vhAddTapGesture(v: ViewHandle, cancelsTouchesInView: Bool, onTap: () -> 
         let gr = objcAllocInit("UITapGestureRecognizer");
         msgSendVoid1Ptr1Sel(gr, objcSel("addTarget:action:"), t, objcSel("onAction:"));
         msgSendVoid1Bool(gr, objcSel("setCancelsTouchesInView:"), cancelsTouchesInView);
-        objcSetAssocHandle(gr, ensureTargetKeepAliveKey(), gcHandleNew(t));
+        objcSetAssocHandle(gr, ensureTargetKeepAliveKey(), gcHandleRaw(gcPin(t)));
         msgSendVoid1Ptr(v.raw, objcSel("addGestureRecognizer:"), gr)
     } else ()
 
@@ -1423,7 +1423,7 @@ pub def vhAddSwipeLeftGesture(v: ViewHandle, onSwipe: () -> Void): Void =
         msgSendVoid1Ptr1Sel(gr, objcSel("addTarget:action:"), t, objcSel("onAction:"));
         // UISwipeGestureRecognizerDirectionLeft = 2
         msgSendVoid1I64(gr, objcSel("setDirection:"), intToI64(2));
-        objcSetAssocHandle(gr, ensureTargetKeepAliveKey(), gcHandleNew(t));
+        objcSetAssocHandle(gr, ensureTargetKeepAliveKey(), gcHandleRaw(gcPin(t)));
         msgSendVoid1Ptr(v.raw, objcSel("addGestureRecognizer:"), gr)
     } else ()
 
@@ -1461,15 +1461,15 @@ pub def observeKeyboardForScroll(scrollView: ViewHandle, hostView: ViewHandle, o
         cellSet(gKbObserverRegistered, true);
         let cls = objcAllocateClass("NSObject", "JuxuUIKitKeyboardObserver");
         if (!ptrIsNull(cls)) {
-            let _ = objcAddMethod(cls, "onKbChange:", cFnPtr(kbObserverOnChange), "v@:@");
-            let _ = objcAddMethod(cls, "onKbHide:", cFnPtr(kbObserverOnHide), "v@:@");
+            let _ = objcAddMethod(cls, "onKbChange:", cFnPtr(kbObserverOnChange), objcMethodEncoding(kbObserverOnChange));
+            let _ = objcAddMethod(cls, "onKbHide:", cFnPtr(kbObserverOnHide), objcMethodEncoding(kbObserverOnHide));
             objcRegisterClass(cls)
         } else ()
     } else ();
     let obs = objcAllocInit("JuxuUIKitKeyboardObserver");
     let obsData = KeyboardScrollObserver { ksoScroll: scrollView, ksoHost: hostView, ksoOnUpdate: onUpdate };
-    objcSetAssocHandle(obs, ensureKbObserverKey(), gcHandleNew(obsData));
-    objcSetAssocHandle(scrollView.raw, ensureTargetKeepAliveKey(), gcHandleNew(obs));
+    objcSetAssocHandle(obs, ensureKbObserverKey(), gcHandleRaw(gcPin(obsData)));
+    objcSetAssocHandle(scrollView.raw, ensureTargetKeepAliveKey(), gcHandleRaw(gcPin(obs)));
     let nc = msgSend0(objcClass("NSNotificationCenter"), objcSel("defaultCenter"));
     if (!ptrIsNull(nc)) {
         msgSendVoid1Ptr1Sel2Ptr(nc, objcSel("addObserver:selector:name:object:"), obs, objcSel("onKbChange:"), notifKeyboardWillChangeFrame(), ptrNull());
@@ -1559,11 +1559,11 @@ pub def registerHostedVCClass(className: String, cb: HostedVCCallbacks): Void = 
     vecPush(items, (className, cb));
     let cls = objcAllocateClass("UIViewController", className);
     if (!ptrIsNull(cls)) {
-        let _ = objcAddMethod(cls, "viewDidLoad", cFnPtr(hostedVCViewDidLoad), "v@:");
-        let _ = objcAddMethod(cls, "viewWillAppear:", cFnPtr(hostedVCViewWillAppear), "v@:B");
-        let _ = objcAddMethod(cls, "viewDidAppear:", cFnPtr(hostedVCViewDidAppear), "v@:B");
-        let _ = objcAddMethod(cls, "viewDidLayoutSubviews", cFnPtr(hostedVCViewDidLayoutSubviews), "v@:");
-        let _ = objcAddMethod(cls, "traitCollectionDidChange:", cFnPtr(hostedVCTraitChanged), "v@:@");
+        let _ = objcAddMethod(cls, "viewDidLoad", cFnPtr(hostedVCViewDidLoad), objcMethodEncoding(hostedVCViewDidLoad));
+        let _ = objcAddMethod(cls, "viewWillAppear:", cFnPtr(hostedVCViewWillAppear), objcMethodEncoding(hostedVCViewWillAppear));
+        let _ = objcAddMethod(cls, "viewDidAppear:", cFnPtr(hostedVCViewDidAppear), objcMethodEncoding(hostedVCViewDidAppear));
+        let _ = objcAddMethod(cls, "viewDidLayoutSubviews", cFnPtr(hostedVCViewDidLayoutSubviews), objcMethodEncoding(hostedVCViewDidLayoutSubviews));
+        let _ = objcAddMethod(cls, "traitCollectionDidChange:", cFnPtr(hostedVCTraitChanged), objcMethodEncoding(hostedVCTraitChanged));
         objcRegisterClass(cls)
     } else ()
 }

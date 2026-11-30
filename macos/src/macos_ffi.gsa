@@ -754,8 +754,8 @@ def ensureNonKeyPanelClass(): Void =
         cellSet(gMacPanelClassRegistered, true);
         let cls = objcAllocateClass("NSPanel", "JuxuMacNonKeyPanel");
         if (!ptrIsNull(cls)) {
-            let _ = objcAddMethod(cls, "canBecomeKeyWindow", cFnPtr(nonKeyPanelFalse), "B@:");
-            let _ = objcAddMethod(cls, "canBecomeMainWindow", cFnPtr(nonKeyPanelFalse), "B@:");
+            let _ = objcAddMethod(cls, "canBecomeKeyWindow", cFnPtr(nonKeyPanelFalse), objcMethodEncoding(nonKeyPanelFalse));
+            let _ = objcAddMethod(cls, "canBecomeMainWindow", cFnPtr(nonKeyPanelFalse), objcMethodEncoding(nonKeyPanelFalse));
             objcRegisterClass(cls)
         } else ()
     } else ()
@@ -984,10 +984,10 @@ def ensureHudBackdropClass(): Void =
         cellSet(gHudBackdropRegistered, true);
         let bdCls = objcAllocateClass("NSView", "JuxuHudBackdropView");
         if (!ptrIsNull(bdCls)) {
-            let _ = objcAddMethod(bdCls, "isFlipped", cFnPtr(hudBdIsFlipped), "B@:");
-            let _ = objcAddMethod(bdCls, "layout", cFnPtr(hudBdLayout), "v@:");
-            let _ = objcAddMethod(bdCls, "resizeSubviewsWithOldSize:", cFnPtr(hudBdResizeSubviews), "v@:{CGSize=dd}");
-            let _ = objcAddMethod(bdCls, "viewDidChangeEffectiveAppearance", cFnPtr(hudBdDidChangeEffectiveAppearance), "v@:");
+            let _ = objcAddMethod(bdCls, "isFlipped", cFnPtr(hudBdIsFlipped), objcMethodEncoding(hudBdIsFlipped));
+            let _ = objcAddMethod(bdCls, "layout", cFnPtr(hudBdLayout), objcMethodEncoding(hudBdLayout));
+            let _ = objcAddMethod(bdCls, "resizeSubviewsWithOldSize:", cFnPtr(hudBdResizeSubviews), objcMethodEncoding(hudBdResizeSubviews));
+            let _ = objcAddMethod(bdCls, "viewDidChangeEffectiveAppearance", cFnPtr(hudBdDidChangeEffectiveAppearance), objcMethodEncoding(hudBdDidChangeEffectiveAppearance));
             objcRegisterClass(bdCls)
         } else ()
     } else ()
@@ -1035,7 +1035,7 @@ pub def hudBackdropCreateH(
         hbCornerRadius: cellNew(cornerRadius),
         hbShowsHairlineBorder: cellNew(showsHairlineBorder),
     };
-    objcSetAssocHandle(wrapper, hudBackdropAssocKey(), gcHandleNew(st));
+    objcSetAssocHandle(wrapper, hudBackdropAssocKey(), gcHandleRaw(gcPin(st)));
     applyHudBackdropCornerRadius(st);
     applyHudBackdropBorder(wrapper, st);
     (NSViewHandle { raw: wrapper }, NSViewHandle { raw: container })
@@ -1201,15 +1201,15 @@ def ensureMacHostedViewClass(): Void =
         cellSet(gMacHostedViewRegistered, true);
         let cls = objcAllocateClass("NSView", "JuxuMacHostedView");
         if (!ptrIsNull(cls)) {
-            let _ = objcAddMethod(cls, "isFlipped", cFnPtr(macHostedIsFlipped), "B@:");
-            let _ = objcAddMethod(cls, "drawRect:", cFnPtr(macHostedDrawRect), "v@:{CGRect={CGPoint=dd}{CGSize=dd}}");
-            let _ = objcAddMethod(cls, "layout", cFnPtr(macHostedLayout), "v@:");
-            let _ = objcAddMethod(cls, "intrinsicContentSize", cFnPtr(macHostedIntrinsicSize), "{CGSize=dd}@:");
-            let _ = objcAddMethod(cls, "viewDidChangeEffectiveAppearance", cFnPtr(macHostedAppearanceChanged), "v@:");
-            let _ = objcAddMethod(cls, "updateTrackingAreas", cFnPtr(macHostedUpdateTrackingAreas), "v@:");
-            let _ = objcAddMethod(cls, "mouseMoved:", cFnPtr(macHostedMouseMoved), "v@:@");
-            let _ = objcAddMethod(cls, "mouseExited:", cFnPtr(macHostedMouseExited), "v@:@");
-            let _ = objcAddMethod(cls, "mouseDown:", cFnPtr(macHostedMouseDown), "v@:@");
+            let _ = objcAddMethod(cls, "isFlipped", cFnPtr(macHostedIsFlipped), objcMethodEncoding(macHostedIsFlipped));
+            let _ = objcAddMethod(cls, "drawRect:", cFnPtr(macHostedDrawRect), objcMethodEncoding(macHostedDrawRect));
+            let _ = objcAddMethod(cls, "layout", cFnPtr(macHostedLayout), objcMethodEncoding(macHostedLayout));
+            let _ = objcAddMethod(cls, "intrinsicContentSize", cFnPtr(macHostedIntrinsicSize), objcMethodEncoding(macHostedIntrinsicSize));
+            let _ = objcAddMethod(cls, "viewDidChangeEffectiveAppearance", cFnPtr(macHostedAppearanceChanged), objcMethodEncoding(macHostedAppearanceChanged));
+            let _ = objcAddMethod(cls, "updateTrackingAreas", cFnPtr(macHostedUpdateTrackingAreas), objcMethodEncoding(macHostedUpdateTrackingAreas));
+            let _ = objcAddMethod(cls, "mouseMoved:", cFnPtr(macHostedMouseMoved), objcMethodEncoding(macHostedMouseMoved));
+            let _ = objcAddMethod(cls, "mouseExited:", cFnPtr(macHostedMouseExited), objcMethodEncoding(macHostedMouseExited));
+            let _ = objcAddMethod(cls, "mouseDown:", cFnPtr(macHostedMouseDown), objcMethodEncoding(macHostedMouseDown));
             objcRegisterClass(cls)
         } else ()
     } else ()
@@ -1217,7 +1217,7 @@ def ensureMacHostedViewClass(): Void =
 pub def nvhCreateHostedView(frame: CGRect, cb: HostedMacViewCallbacks): NSViewHandle = {
     ensureMacHostedViewClass();
     let v = msgSendInitFrame(msgSend0(objcClass("JuxuMacHostedView"), objcSel("alloc")), objcSel("initWithFrame:"), frame);
-    objcSetAssocHandle(v, macHostedViewAssocKey(), gcHandleNew(cb));
+    objcSetAssocHandle(v, macHostedViewAssocKey(), gcHandleRaw(gcPin(cb)));
     NSViewHandle { raw: v }
 }
 
@@ -1564,12 +1564,12 @@ def makeMenuTarget(cb: () -> Void): Ptr = {
         cellSet(gMenuTargetRegistered, true);
         let cls = objcAllocateClass("NSObject", "JuxuMacMenuTarget");
         if (!ptrIsNull(cls)) {
-            let _ = objcAddMethod(cls, "onMenu:", cFnPtr(menuTargetOnAction), "v@:@");
+            let _ = objcAddMethod(cls, "onMenu:", cFnPtr(menuTargetOnAction), objcMethodEncoding(menuTargetOnAction));
             objcRegisterClass(cls)
         } else ()
     } else ();
     let t = objcAllocInit("JuxuMacMenuTarget");
-    objcSetAssocHandle(t, ensureMenuTargetCbKey(), gcHandleNew(cb));
+    objcSetAssocHandle(t, ensureMenuTargetCbKey(), gcHandleRaw(gcPin(cb)));
     t
 }
 
@@ -1732,16 +1732,16 @@ pub def registerIMKInputControllerClass(cb: IMKControllerCallbacks): Void = {
     cellSet(gImkCallbacks, Some(cb));
     let cls = objcAllocateClass("IMKInputController", "JuxuInputController");
     if (!ptrIsNull(cls)) {
-        let _ = objcAddMethod(cls, "initWithServer:delegate:client:", cFnPtr(imkHostInit), "@@:@@@");
-        let _ = objcAddMethod(cls, "recognizedEvents:", cFnPtr(imkHostRecognizedEvents), "Q@:@");
-        let _ = objcAddMethod(cls, "activateServer:", cFnPtr(imkHostActivateServer), "v@:@");
-        let _ = objcAddMethod(cls, "deactivateServer:", cFnPtr(imkHostDeactivateServer), "v@:@");
-        let _ = objcAddMethod(cls, "commitComposition:", cFnPtr(imkHostCommitComposition), "v@:@");
-        let _ = objcAddMethod(cls, "handleEvent:client:", cFnPtr(imkHostHandleEvent), "B@:@@");
-        let _ = objcAddMethod(cls, "menu", cFnPtr(imkHostMenu), "@@:");
-        let _ = objcAddMethod(cls, "juxuMenuAction:", cFnPtr(imkHostMenuAction), "v@:@");
-        let _ = objcAddMethod(cls, "openSettings:", cFnPtr(imkHostOpenSettings), "v@:@");
-        let _ = objcAddMethod(cls, "showPreferences:", cFnPtr(imkHostOpenSettings), "v@:@");
+        let _ = objcAddMethod(cls, "initWithServer:delegate:client:", cFnPtr(imkHostInit), objcMethodEncoding(imkHostInit));
+        let _ = objcAddMethod(cls, "recognizedEvents:", cFnPtr(imkHostRecognizedEvents), objcMethodEncoding(imkHostRecognizedEvents));
+        let _ = objcAddMethod(cls, "activateServer:", cFnPtr(imkHostActivateServer), objcMethodEncoding(imkHostActivateServer));
+        let _ = objcAddMethod(cls, "deactivateServer:", cFnPtr(imkHostDeactivateServer), objcMethodEncoding(imkHostDeactivateServer));
+        let _ = objcAddMethod(cls, "commitComposition:", cFnPtr(imkHostCommitComposition), objcMethodEncoding(imkHostCommitComposition));
+        let _ = objcAddMethod(cls, "handleEvent:client:", cFnPtr(imkHostHandleEvent), objcMethodEncoding(imkHostHandleEvent));
+        let _ = objcAddMethod(cls, "menu", cFnPtr(imkHostMenu), objcMethodEncoding(imkHostMenu));
+        let _ = objcAddMethod(cls, "juxuMenuAction:", cFnPtr(imkHostMenuAction), objcMethodEncoding(imkHostMenuAction));
+        let _ = objcAddMethod(cls, "openSettings:", cFnPtr(imkHostOpenSettings), objcMethodEncoding(imkHostOpenSettings));
+        let _ = objcAddMethod(cls, "showPreferences:", cFnPtr(imkHostOpenSettings), objcMethodEncoding(imkHostOpenSettings));
         objcRegisterClass(cls)
     } else ()
 }
@@ -1836,8 +1836,8 @@ pub def runMacosApp(onDidLaunch: () -> Void, onWillTerminate: () -> Void): Void 
     cellSet(gMacAppTermCb, Some(onWillTerminate));
     let cls = objcAllocateClass("NSObject", "JuxuAppDelegate");
     if (!ptrIsNull(cls)) {
-        let _ = objcAddMethod(cls, "applicationDidFinishLaunching:", cFnPtr(macAppDidFinishLaunching), "v@:@");
-        let _ = objcAddMethod(cls, "applicationWillTerminate:", cFnPtr(macAppWillTerminate), "v@:@");
+        let _ = objcAddMethod(cls, "applicationDidFinishLaunching:", cFnPtr(macAppDidFinishLaunching), objcMethodEncoding(macAppDidFinishLaunching));
+        let _ = objcAddMethod(cls, "applicationWillTerminate:", cFnPtr(macAppWillTerminate), objcMethodEncoding(macAppWillTerminate));
         objcRegisterClass(cls)
     } else ();
     let app = msgSend0(objcClass("NSApplication"), objcSel("sharedApplication"));
@@ -1892,12 +1892,12 @@ def makeSwActionTarget(cb: (Ptr) -> Void): Ptr = {
         cellSet(gSwActionRegistered, true);
         let cls = objcAllocateClass("NSObject", "JuxuSwActionTarget");
         if (!ptrIsNull(cls)) {
-            let _ = objcAddMethod(cls, "invokeSw:", cFnPtr(swActionInvoke), "v@:@");
+            let _ = objcAddMethod(cls, "invokeSw:", cFnPtr(swActionInvoke), objcMethodEncoding(swActionInvoke));
             objcRegisterClass(cls)
         } else ()
     } else ();
     let t = objcAllocInit("JuxuSwActionTarget");
-    objcSetAssocHandle(t, ensureSwActionKey(), gcHandleNew(cb));
+    objcSetAssocHandle(t, ensureSwActionKey(), gcHandleRaw(gcPin(cb)));
     t
 }
 
@@ -1918,7 +1918,7 @@ def ensureSwTfDelegate(): Ptr = {
         cellSet(gSwTfDelegateRegistered, true);
         let cls = objcAllocateClass("NSObject", "JuxuSwTextFieldDelegate");
         if (!ptrIsNull(cls)) {
-            let _ = objcAddMethod(cls, "controlTextDidChange:", cFnPtr(swTfDidChange), "v@:@");
+            let _ = objcAddMethod(cls, "controlTextDidChange:", cFnPtr(swTfDidChange), objcMethodEncoding(swTfDidChange));
             objcRegisterClass(cls)
         } else ()
     } else ();
@@ -2010,7 +2010,7 @@ pub def nvhCreatePushButton(
     let tgt = makeSwActionTarget((_s: Ptr) -> onTap());
     msgSendVoid1Ptr(btn, objcSel("setTarget:"), tgt);
     msgSendVoid1Ptr(btn, objcSel("setAction:"), objcSel("invokeSw:"));
-    objcSetAssocHandle(btn, ensureSwKeepAliveKey(), gcHandleNew(tgt));
+    objcSetAssocHandle(btn, ensureSwKeepAliveKey(), gcHandleRaw(gcPin(tgt)));
     NSViewHandle { raw: btn }
 }
 
@@ -2037,8 +2037,8 @@ pub def nvhCreateTextField(
     msgSendVoid1Bool(tf, objcSel("setEditable:"), true);
     let del = ensureSwTfDelegate();
     msgSendVoid1Ptr(tf, objcSel("setDelegate:"), del);
-    objcSetAssocHandle(tf, ensureSwTfCbKey(), gcHandleNew(onChanged));
-    objcSetAssocHandle(tf, ensureSwKeepAliveKey(), gcHandleNew(del));
+    objcSetAssocHandle(tf, ensureSwTfCbKey(), gcHandleRaw(gcPin(onChanged)));
+    objcSetAssocHandle(tf, ensureSwKeepAliveKey(), gcHandleRaw(gcPin(del)));
     NSViewHandle { raw: tf }
 }
 
@@ -2053,7 +2053,7 @@ pub def nvhCreateSlider(frame: CGRect, minV: Float, maxV: Float, curV: Float, on
     });
     msgSendVoid1Ptr(sl, objcSel("setTarget:"), tgt);
     msgSendVoid1Ptr(sl, objcSel("setAction:"), objcSel("invokeSw:"));
-    objcSetAssocHandle(sl, ensureSwKeepAliveKey(), gcHandleNew(tgt));
+    objcSetAssocHandle(sl, ensureSwKeepAliveKey(), gcHandleRaw(gcPin(tgt)));
     NSViewHandle { raw: sl }
 }
 
@@ -2091,7 +2091,7 @@ pub def nvhCreateSegmentedControl(
     });
     msgSendVoid1Ptr(seg, objcSel("setTarget:"), tgt);
     msgSendVoid1Ptr(seg, objcSel("setAction:"), objcSel("invokeSw:"));
-    objcSetAssocHandle(seg, ensureSwKeepAliveKey(), gcHandleNew(tgt));
+    objcSetAssocHandle(seg, ensureSwKeepAliveKey(), gcHandleRaw(gcPin(tgt)));
     NSViewHandle { raw: seg }
 }
 
@@ -2124,7 +2124,7 @@ pub def nvhCreatePopUpButton(
     });
     msgSendVoid1Ptr(pop, objcSel("setTarget:"), tgt);
     msgSendVoid1Ptr(pop, objcSel("setAction:"), objcSel("invokeSw:"));
-    objcSetAssocHandle(pop, ensureSwKeepAliveKey(), gcHandleNew(tgt));
+    objcSetAssocHandle(pop, ensureSwKeepAliveKey(), gcHandleRaw(gcPin(tgt)));
     NSViewHandle { raw: pop }
 }
 
@@ -2155,7 +2155,7 @@ pub def nvhCreateStepper(frame: CGRect, minV: Float, maxV: Float, inc: Float, cu
     });
     msgSendVoid1Ptr(st, objcSel("setTarget:"), tgt);
     msgSendVoid1Ptr(st, objcSel("setAction:"), objcSel("invokeSw:"));
-    objcSetAssocHandle(st, ensureSwKeepAliveKey(), gcHandleNew(tgt));
+    objcSetAssocHandle(st, ensureSwKeepAliveKey(), gcHandleRaw(gcPin(tgt)));
     NSViewHandle { raw: st }
 }
 
@@ -2235,8 +2235,8 @@ pub def nvhCreateVoiceInputField(
     msgSendVoid1Ptr(fld, objcSel("setStringValue:"), nsStr(value));
     let del = ensureSwTfDelegate();
     msgSendVoid1Ptr(fld, objcSel("setDelegate:"), del);
-    objcSetAssocHandle(fld, ensureSwTfCbKey(), gcHandleNew(onChange));
-    objcSetAssocHandle(fld, ensureSwKeepAliveKey(), gcHandleNew(del));
+    objcSetAssocHandle(fld, ensureSwTfCbKey(), gcHandleRaw(gcPin(onChange)));
+    objcSetAssocHandle(fld, ensureSwKeepAliveKey(), gcHandleRaw(gcPin(del)));
     NSViewHandle { raw: fld }
 }
 
@@ -2258,7 +2258,7 @@ pub def nvhCreateVoiceButton(
     let tgt = makeSwActionTarget((_s: Ptr) -> onClick());
     msgSendVoid1Ptr(btn, objcSel("setTarget:"), tgt);
     msgSendVoid1Ptr(btn, objcSel("setAction:"), objcSel("invokeSw:"));
-    objcSetAssocHandle(btn, ensureSwKeepAliveKey(), gcHandleNew(tgt));
+    objcSetAssocHandle(btn, ensureSwKeepAliveKey(), gcHandleRaw(gcPin(tgt)));
     let sz = msgSendRect0(btn, objcSel("frame")).size;
     (NSViewHandle { raw: btn }, sz)
 }
@@ -2319,9 +2319,9 @@ pub def nvhCreateHostedSplitView(
         cellSet(gSwSplitRegistered, true);
         let cls = objcAllocateClass("NSView", "JuxuSwHostedSplitView");
         if (!ptrIsNull(cls)) {
-            let _ = objcAddMethod(cls, "isFlipped", cFnPtr(macHostedIsFlipped), "B@:");
-            let _ = objcAddMethod(cls, "drawRect:", cFnPtr(swSplitDrawRect), "v@:{CGRect={CGPoint=dd}{CGSize=dd}}");
-            let _ = objcAddMethod(cls, "resizeSubviewsWithOldSize:", cFnPtr(swSplitResizeSubviews), "v@:{CGSize=dd}");
+            let _ = objcAddMethod(cls, "isFlipped", cFnPtr(macHostedIsFlipped), objcMethodEncoding(macHostedIsFlipped));
+            let _ = objcAddMethod(cls, "drawRect:", cFnPtr(swSplitDrawRect), objcMethodEncoding(swSplitDrawRect));
+            let _ = objcAddMethod(cls, "resizeSubviewsWithOldSize:", cFnPtr(swSplitResizeSubviews), objcMethodEncoding(swSplitResizeSubviews));
             objcRegisterClass(cls)
         } else ()
     } else ();
@@ -2336,8 +2336,8 @@ pub def nvhCreateHostedSplitView(
         hvOnMouseDown: (_v: NSViewHandle, _p: CGPoint) -> (),
         hvTrackMouse: false,
     };
-    objcSetAssocHandle(v, macHostedViewAssocKey(), gcHandleNew(cb));
-    objcSetAssocHandle(v, ensureSwSplitResizeKey(), gcHandleNew(onResize));
+    objcSetAssocHandle(v, macHostedViewAssocKey(), gcHandleRaw(gcPin(cb)));
+    objcSetAssocHandle(v, ensureSwSplitResizeKey(), gcHandleRaw(gcPin(onResize)));
     NSViewHandle { raw: v }
 }
 
@@ -2404,12 +2404,12 @@ pub def nwhCreateSettingsWindow(
         cellSet(gSwWinRegistered, true);
         let wCls = objcAllocateClass("NSWindow", "JuxuSwSettingsWindow");
         if (!ptrIsNull(wCls)) {
-            let _ = objcAddMethod(wCls, "performKeyEquivalent:", cFnPtr(swWinPerformKeyEquivalent), "B@:@");
+            let _ = objcAddMethod(wCls, "performKeyEquivalent:", cFnPtr(swWinPerformKeyEquivalent), objcMethodEncoding(swWinPerformKeyEquivalent));
             objcRegisterClass(wCls)
         } else ();
         let dCls = objcAllocateClass("NSObject", "JuxuSwSettingsWindowDelegate");
         if (!ptrIsNull(dCls)) {
-            let _ = objcAddMethod(dCls, "windowWillClose:", cFnPtr(swWinWillClose), "v@:@");
+            let _ = objcAddMethod(dCls, "windowWillClose:", cFnPtr(swWinWillClose), objcMethodEncoding(swWinWillClose));
             objcRegisterClass(dCls)
         } else ()
     } else ();
@@ -2429,11 +2429,11 @@ pub def nwhCreateSettingsWindow(
     msgSendVoid1Ptr(win, objcSel("setContentView:"), contentView.raw);
     msgSendVoid0(win, objcSel("center"));
 
-    objcSetAssocHandle(win, ensureSwWinCmdWKey(), gcHandleNew(onCmdW));
+    objcSetAssocHandle(win, ensureSwWinCmdWKey(), gcHandleRaw(gcPin(onCmdW)));
     let del = objcAllocInit("JuxuSwSettingsWindowDelegate");
-    objcSetAssocHandle(del, ensureSwWinCloseKey(), gcHandleNew(onWillClose));
+    objcSetAssocHandle(del, ensureSwWinCloseKey(), gcHandleRaw(gcPin(onWillClose)));
     msgSendVoid1Ptr(win, objcSel("setDelegate:"), del);
-    objcSetAssocHandle(win, ensureSwKeepAliveKey(), gcHandleNew(del));
+    objcSetAssocHandle(win, ensureSwKeepAliveKey(), gcHandleRaw(gcPin(del)));
     NSWindowHandle { raw: win }
 }
 
@@ -2472,8 +2472,8 @@ pub def nvhRenderToPng2x(view: NSViewHandle, isDark: Bool, outPath: String): Boo
             cellSet(gPreviewWinRegistered, true);
             let cls = objcAllocateClass("NSWindow", "JuxuSwPreviewKeyWindow");
             if (!ptrIsNull(cls)) {
-                let _ = objcAddMethod(cls, "canBecomeKeyWindow", cFnPtr(previewWinTrue), "B@:");
-                let _ = objcAddMethod(cls, "isKeyWindow", cFnPtr(previewWinTrue), "B@:");
+                let _ = objcAddMethod(cls, "canBecomeKeyWindow", cFnPtr(previewWinTrue), objcMethodEncoding(previewWinTrue));
+                let _ = objcAddMethod(cls, "isKeyWindow", cFnPtr(previewWinTrue), objcMethodEncoding(previewWinTrue));
                 objcRegisterClass(cls)
             } else ()
         } else ();

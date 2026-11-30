@@ -185,23 +185,25 @@ pub def voiceInstallComponentFfi(
     dispName: String,
     onProgress: (Int, Float, String, String) -> Void
 ): Void =
-    c_voiceInstallComp(isLlm, nsStr(rawPreset), nsStr(dispName), cFnPtr(trampProg), gcHandleNew(onProgress))
+    c_voiceInstallComp(isLlm, nsStr(rawPreset), nsStr(dispName), cFnPtr(trampProg), gcHandleRaw(gcPin(onProgress)))
 
 pub def voiceReqMicSpeechFfi(needSpeech: Bool, onDone: (Bool, String) -> Void): Void =
-    c_voiceReqMicSpeech(needSpeech, cFnPtr(trampOkStr), gcHandleNew(onDone))
+    c_voiceReqMicSpeech(needSpeech, cFnPtr(trampOkStr), gcHandleRaw(gcPin(onDone)))
 
 pub def voiceRecCancelFfi(): Void = c_voiceRecCancel()
 pub def voiceRecMuteFfi(sec: Float): Void = c_voiceRecMute(sec)
 
-pub data VoiceLevelHandle { raw: Int64 }
+pub data VoiceLevelHandle { handle: Option (GCHandle ((Float, Option String) -> Void)) }
 
-pub def voiceLevelHandleNull(): VoiceLevelHandle = VoiceLevelHandle { raw: intToI64(0) }
+pub def voiceLevelHandleNull(): VoiceLevelHandle = VoiceLevelHandle { handle: None }
 
 pub def voiceLevelHandleNew(onLevel: (Float, Option String) -> Void): VoiceLevelHandle =
-    VoiceLevelHandle { raw: gcHandleNew(onLevel) }
+    VoiceLevelHandle { handle: Some(gcPin(onLevel)) }
 
-pub def voiceLevelHandleFree(h: VoiceLevelHandle): Void =
-    if (h.raw != intToI64(0)) gcHandleFree(h.raw) else ()
+pub def voiceLevelHandleFree(h: VoiceLevelHandle): Void = match h.handle {
+    Some(gch) -> if (gcHandleIsValid(gch)) gcUnpin(gch) else (),
+    None -> (),
+}
 
 pub def voiceRecStartFfi(
     useApple: Bool,
@@ -217,9 +219,9 @@ pub def voiceRecStartFfi(
         reqOnDev,
         nsStr(phrases),
         cFnPtr(trampOkStr),
-        gcHandleNew(onStarted),
+        gcHandleRaw(gcPin(onStarted)),
         cFnPtr(trampLevel),
-        lvlHandle.raw
+        match lvlHandle.handle { Some(gch) -> gcHandleRaw(gch), None -> intToI64(0) }
     )
 
 pub def voiceStopAndTranscribeFfi(
@@ -247,7 +249,7 @@ pub def voiceStopAndTranscribeFfi(
         nsStr(lang),
         nsStr(prompt),
         cFnPtr(trampOkStr),
-        gcHandleNew(onDone),
+        gcHandleRaw(gcPin(onDone)),
         voicedBuf
     );
     ptrReadI64Le(voicedBuf, 0) != intToI64(0)
@@ -270,7 +272,7 @@ pub def voicePolishAsyncFfi(
         nsStr(sysP),
         nsStr(usrP),
         cFnPtr(trampOkStr),
-        gcHandleNew(onDone)
+        gcHandleRaw(gcPin(onDone))
     )
 
 pub def voicePermInputMonFfi(): Bool = c_voicePermInputMon()
@@ -279,7 +281,7 @@ pub def voiceIsSecureInputFfi(): Bool = c_voiceIsSecureInput()
 pub def voiceFrontmostInfoFfi(): String = nsStrPtrToString(c_voiceFrontmostInfo())
 
 pub def voiceCaptureCtxAsyncFfi(respectBl: Bool, onDone: (VoiceContextSummary) -> Void): Void =
-    c_voiceCaptureCtxAsync(respectBl, cFnPtr(trampAx), gcHandleNew(onDone))
+    c_voiceCaptureCtxAsync(respectBl, cFnPtr(trampAx), gcHandleRaw(gcPin(onDone)))
 
 def globalTapTrampoline(isKeyDown: Bool, keyCode: Int64, modFlags: Int64, nsEvent: Ptr): Void =
     match cellGet(gTapHandler) {
@@ -311,7 +313,7 @@ pub def voiceCommitterSelectedFfi(): Option String =
     nsStrPtrToOpt(c_voiceCommitterSelected())
 
 pub def voiceCommitterCommitFfi(text: String, onNotice: (Option String) -> Void): Void =
-    c_voiceCommitterCommit(nsStr(text), cFnPtr(trampCommit), gcHandleNew(onNotice))
+    c_voiceCommitterCommit(nsStr(text), cFnPtr(trampCommit), gcHandleRaw(gcPin(onNotice)))
 
 // ============================================================================
 // Voice Spectrum & DisplayLink UI Helpers (`juxu_voice_spectrum_*`, `juxu_voice_ui_*`)
@@ -368,14 +370,14 @@ pub def voiceSpectrumNewFfi(): VoiceSpectrumAnalyzer = {
         cellSet(gSpectrumClsRegistered, true);
         let spCls = objcAllocateClass("NSObject", "JuxuGeishaVoiceSpectrumHolder");
         if (!ptrIsNull(spCls)) {
-            let _ = objcAddMethod(spCls, "dealloc", cFnPtr(spectrumHolderDealloc), "v@:");
+            let _ = objcAddMethod(spCls, "dealloc", cFnPtr(spectrumHolderDealloc), objcMethodEncoding(spectrumHolderDealloc));
             objcRegisterClass(spCls)
         } else ()
     } else ();
     let raw = c_spectrumNew();
     let obj = msgSend0(msgSend0(objcClass("JuxuGeishaVoiceSpectrumHolder"), objcSel("alloc")), objcSel("init"));
     let box = SpectrumRawBox { srbPtr: cellNew(raw) };
-    objcSetAssocHandle(obj, spectrumObjAssocKey(), gcHandleNew(box));
+    objcSetAssocHandle(obj, spectrumObjAssocKey(), gcHandleRaw(gcPin(box)));
     VoiceSpectrumAnalyzer {
         vsaHolder: idAdopt(obj),
         vsaRawPtr: raw,

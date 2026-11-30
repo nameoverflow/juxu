@@ -386,19 +386,19 @@ def __juxuGcdTramp0(h: Int64): Void = {
 
 /// Schedule `cb` asynchronously on the main RunLoop / `dispatch_get_main_queue()`.
 pub def dispatchMainAsync(cb: () -> Void): Void =
-    c_dispatch_main_async(cFnPtr(__juxuGcdTramp0), gcHandleNew(cb))
+    c_dispatch_main_async(cFnPtr(__juxuGcdTramp0), gcHandleRaw(gcPin(cb)))
 
 /// Schedule `cb` on `dispatch_get_main_queue()` after `delayMs` milliseconds.
 pub def dispatchMainAfterMs(delayMs: Int, cb: () -> Void): Void =
-    c_dispatch_main_after_ms(intToI64(delayMs), cFnPtr(__juxuGcdTramp0), gcHandleNew(cb))
+    c_dispatch_main_after_ms(intToI64(delayMs), cFnPtr(__juxuGcdTramp0), gcHandleRaw(gcPin(cb)))
 
 /// Enqueue `cb` asynchronously on a serial dispatch queue created with `dispatchQueueCreateSerial`.
 pub def dispatchAsync(queue: Ptr, cb: () -> Void): Void =
-    c_dispatch_async_on(queue, cFnPtr(__juxuGcdTramp0), gcHandleNew(cb))
+    c_dispatch_async_on(queue, cFnPtr(__juxuGcdTramp0), gcHandleRaw(gcPin(cb)))
 
 /// Execute `cb` synchronously as a barrier on a serial dispatch queue.
 pub def dispatchSync(queue: Ptr, cb: () -> Void): Void =
-    c_dispatch_sync_on(queue, cFnPtr(__juxuGcdTramp0), gcHandleNew(cb))
+    c_dispatch_sync_on(queue, cFnPtr(__juxuGcdTramp0), gcHandleRaw(gcPin(cb)))
 
 /// Create a `UIColor*` (`colorWithDynamicProvider:`) resolving to `(lr,lg,lb,la)` in Light and `(dr,dg,db,da)` in Dark.
 pub extern "juxu_uicolor_dynamic" def uiDynamicColor(
