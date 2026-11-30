@@ -1082,18 +1082,16 @@ pub def vhAllocInitFrame(frame: CGRect): OwnedView = {
     OwnedView { ovView: ViewHandle { vhRaw: raw }, ovOwner: idAdoptOpt(raw) }
 }
 
+def autoreleaseViewRaw(raw: Ptr): ViewHandle =
+    if (ptrIsNull(raw)) viewHandleNull()
+    else ViewHandle { vhRaw: msgSend0(raw, objcSel("autorelease")) }
+
 pub def vhLabelAllocInitFrame(frame: CGRect): ViewHandle =
-    ViewHandle { vhRaw: objcAllocInitFrame("UILabel", frame) }
+    autoreleaseViewRaw(objcAllocInitFrame("UILabel", frame))
 
 pub def vhAddSubview(parent: ViewHandle, child: ViewHandle): Void =
     if (!ptrIsNull(parent.vhRaw) && !ptrIsNull(child.vhRaw)) {
         msgSendVoid1Ptr(parent.vhRaw, objcSel("addSubview:"), child.vhRaw)
-    } else ()
-
-pub def vhAddOwnedSubviewAndRelease(parent: ViewHandle, child: ViewHandle): Void =
-    if (!ptrIsNull(parent.vhRaw) && !ptrIsNull(child.vhRaw)) {
-        msgSendVoid1Ptr(parent.vhRaw, objcSel("addSubview:"), child.vhRaw);
-        objcReleaseRaw(child.vhRaw)
     } else ()
 
 pub def vhRemoveFromSuperview(v: ViewHandle): Void =
@@ -1255,10 +1253,10 @@ pub def vhNewInit(): ViewHandle =
     ViewHandle { vhRaw: objcAllocInit("UIView") }
 
 pub def vhLabelAllocInit(): ViewHandle =
-    ViewHandle { vhRaw: objcAllocInit("UILabel") }
+    autoreleaseViewRaw(objcAllocInit("UILabel"))
 
 pub def vhImageViewAllocInitFrame(frame: CGRect): ViewHandle =
-    ViewHandle { vhRaw: objcAllocInitFrame("UIImageView", frame) }
+    autoreleaseViewRaw(objcAllocInitFrame("UIImageView", frame))
 
 pub def vhImageViewSetImage(iv: ViewHandle, img: Option ImageHandle): Void =
     if (!ptrIsNull(iv.vhRaw)) {
@@ -1469,7 +1467,7 @@ pub def lhApplyEdgeFadeMask(l: LayerHandle, clipView: ViewHandle, hasLeft: Bool,
     applyEdgeFadeMask(l.lhRaw, clipView.vhRaw, hasLeft, hasRight, availW, availH)
 
 pub def svAllocInitFrame(frame: CGRect): ViewHandle =
-    ViewHandle { vhRaw: objcAllocInitFrame("UIScrollView", frame) }
+    autoreleaseViewRaw(objcAllocInitFrame("UIScrollView", frame))
 
 pub def svSetContentOffsetZero(sv: ViewHandle): Void =
     setScrollContentOffsetZero(sv.vhRaw)
@@ -1497,7 +1495,7 @@ pub def stackAllocInitVertical(spacing: Float): ViewHandle = {
         msgSendVoid1I64(sv, objcSel("setDistribution:"), intToI64(1));
         msgSendVoid1Float(sv, objcSel("setSpacing:"), spacing)
     } else ();
-    ViewHandle { vhRaw: sv }
+    autoreleaseViewRaw(sv)
 }
 
 pub def stackAddArrangedSubview(stack: ViewHandle, sub: ViewHandle): Void =
