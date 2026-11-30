@@ -1,22 +1,28 @@
 /// Strongly-typed UIKit / QuartzCore / CoreHaptics Geisha wrappers for `ios-keyboard`.
 
-use std.option.{Some, None}
+use std.option.{Option, Some, None}
+use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGet}
 use sys.ffi.{dlSym}
 use objc.{
+    Id, NSObject, idAdoptOpt, idRetain,
     objcClass, objcSel, objcReleaseRaw, objcBlock0, objcBlock1Bool, objcBlock2Ptr,
+    objcAllocateClass, objcAddMethod, objcAddProtocol, objcRegisterClass,
+    objcSetAssocHandle, objcGetAssocHandle,
     msgSend0, msgSend1Ptr, msgSend2Ptr, msgSend1I64, msgSend1Float,
     msgSendI64_0, msgSendFloat0, msgSendBool0,
     msgSendVoid0, msgSendVoid1Ptr, msgSendVoid2Ptr, msgSendVoid1Bool, msgSendVoid1I64, msgSendVoid1Float,
 }
 use juxu_shared.{
-    CGPoint, CGSize, CGRect, CGAffineTransform,
-    cgPoint, cgRect, minFloat, ptrToI64, objcAllocInit,
-    msgSend2Float, msgSend4Float, msgSend1Float1I64, msgSend1Ptr1Float, msgSendBool1Ptr,
-    msgSendSize0, msgSendSize1Ptr,
+    CGPoint, CGSize, CGRect, NSRange, CGAffineTransform,
+    cgPoint, cgRect, rectContainsPoint, minFloat, ptrToI64, objcAllocInit, objcAllocInitFrame,
+    msgSend2Float, msgSend4Float, msgSend1Float1I64, msgSend1Ptr1Float, msgSend1I64_1Ptr, msgSendBool1Ptr,
+    msgSendSize0, msgSendSize1Ptr, msgSendSize1Size, msgSendPoint0,
     msgSendVoid1F32, msgSendVoid1Rect, msgSendVoid1Point,
-    msgSendVoid1Size, msgSendVoid1Transform,
-    msgSendRect0, msgSendPoint1Ptr, msgSendPoint1Point1Ptr, msgSendRect1Rect1Ptr,
-    nsStr,
+    msgSendVoid1Size, msgSendVoid1Transform, msgSendVoid1Ptr1Range,
+    msgSendVoid1Ptr1I64, msgSendVoid1Ptr1Sel, msgSendVoid1Ptr1Sel1U64, msgSendVoid1Ptr1Sel2Ptr,
+    msgSendRect0, msgSend1Rect1F, msgSendPoint1Ptr, msgSendPoint1Point1Ptr, msgSendRect1Rect1Ptr,
+    objcSendSuperVoid0, objcSendSuperVoid1Ptr, objcSendSuperVoid1Bool, objcSendSuperBool1Ptr,
+    nsStr, nsStrPtrToOpt,
 }
 
 // ============================================================================
@@ -818,4 +824,1411 @@ pub def setScrollContentOffsetZero(sv: Ptr): Void =
 pub def removeAllLayerAnimations(v: Ptr): Void = {
     let l = viewLayer(v);
     if (!ptrIsNull(l)) msgSendVoid0(l, objcSel("removeAllAnimations")) else ()
+}
+
+// ============================================================================
+// Typed Platform Handles & High-Level Abstractions (Zero-FFI App Boundary)
+// ============================================================================
+
+pub data ViewHandle { vhRaw: Ptr }
+pub data LayerHandle { lhRaw: Ptr }
+pub data ConstraintHandle { chRaw: Ptr }
+pub data ColorHandle { colRaw: Ptr }
+pub data FontHandle { fntRaw: Ptr }
+pub data ImageHandle { imgRaw: Ptr, imgOwner: Option (Id NSObject) }
+pub data TextProxyHandle { tpRaw: Ptr }
+
+pub def viewHandleNull(): ViewHandle = ViewHandle { vhRaw: ptrNull() }
+pub def viewHandleIsNull(v: ViewHandle): Bool = ptrIsNull(v.vhRaw)
+pub def viewHandleEq(a: ViewHandle, b: ViewHandle): Bool = ptrToI64(a.vhRaw) == ptrToI64(b.vhRaw)
+
+pub def layerHandleNull(): LayerHandle = LayerHandle { lhRaw: ptrNull() }
+pub def layerHandleIsNull(l: LayerHandle): Bool = ptrIsNull(l.lhRaw)
+
+pub def constraintHandleNull(): ConstraintHandle = ConstraintHandle { chRaw: ptrNull() }
+pub def constraintHandleIsNull(c: ConstraintHandle): Bool = ptrIsNull(c.chRaw)
+
+// --- UserDefaults ---
+extern "objc_msgSend" def msgSendI64_1PtrUD(obj: Ptr, sel: Ptr, k: Ptr): Int64
+extern "objc_msgSend" def msgSendF64_1PtrUD(obj: Ptr, sel: Ptr, k: Ptr): Float
+extern "objc_msgSend" def msgSendVoid1I64_1PtrUD(obj: Ptr, sel: Ptr, v: Int64, k: Ptr): Void
+extern "objc_msgSend" def msgSendVoid1F64_1PtrUD(obj: Ptr, sel: Ptr, v: Float, k: Ptr): Void
+
+def standardUserDefaults(): Ptr = {
+    let cls = objcClass("NSUserDefaults");
+    if (ptrIsNull(cls)) ptrNull() else msgSend0(cls, objcSel("standardUserDefaults"))
+}
+
+pub def udGetInt(key: String): Option Int = {
+    let ud = standardUserDefaults();
+    if (ptrIsNull(ud)) None
+    else {
+        let kObj = nsStr(key);
+        let rawObj = msgSend1Ptr(ud, objcSel("objectForKey:"), kObj);
+        if (ptrIsNull(rawObj)) None
+        else Some(i64ToInt(msgSendI64_1PtrUD(ud, objcSel("integerForKey:"), kObj)))
+    }
+}
+
+pub def udGetFloat(key: String): Float = {
+    let ud = standardUserDefaults();
+    if (ptrIsNull(ud)) 0.0
+    else msgSendF64_1PtrUD(ud, objcSel("doubleForKey:"), nsStr(key))
+}
+
+pub def udGetString(key: String): Option String = {
+    let ud = standardUserDefaults();
+    if (ptrIsNull(ud)) None
+    else nsStrPtrToOpt(msgSend1Ptr(ud, objcSel("stringForKey:"), nsStr(key)))
+}
+
+pub def udSetInt(key: String, val: Int): Void = {
+    let ud = standardUserDefaults();
+    if (!ptrIsNull(ud)) msgSendVoid1I64_1PtrUD(ud, objcSel("setInteger:forKey:"), intToI64(val), nsStr(key)) else ()
+}
+
+pub def udSetFloat(key: String, val: Float): Void = {
+    let ud = standardUserDefaults();
+    if (!ptrIsNull(ud)) msgSendVoid1F64_1PtrUD(ud, objcSel("setDouble:forKey:"), val, nsStr(key)) else ()
+}
+
+pub def udSetString(key: String, val: String): Void = {
+    let ud = standardUserDefaults();
+    if (!ptrIsNull(ud)) msgSendVoid2Ptr(ud, objcSel("setObject:forKey:"), nsStr(val), nsStr(key)) else ()
+}
+
+pub def udRemove(key: String): Void = {
+    let ud = standardUserDefaults();
+    if (!ptrIsNull(ud)) msgSendVoid1Ptr(ud, objcSel("removeObjectForKey:"), nsStr(key)) else ()
+}
+
+// --- Haptics & System Input Click ---
+pub data HapticDriver {
+    hdRigidRing: Vec (Ptr, Id NSObject),
+    hdRingIndex: Cell Int,
+    hdSelectionGen: Option (Ptr, Id NSObject),
+}
+
+pub def playSystemInputClick(): Void = {
+    let cls = objcClass("UIDevice");
+    if (!ptrIsNull(cls)) {
+        let dev = msgSend0(cls, objcSel("currentDevice"));
+        if (!ptrIsNull(dev)) msgSendVoid0(dev, objcSel("playInputClick")) else ()
+    } else ()
+}
+
+pub def hapticDriverNew(attachingToView: ViewHandle): HapticDriver = {
+    let ring: Vec (Ptr, Id NSObject) = vecWithCap(3);
+    let impCls = objcClass("UIImpactFeedbackGenerator");
+    if (!ptrIsNull(impCls)) {
+        let initViewSel = objcSel("initWithStyle:view:");
+        let i = cellNew(0);
+        while (cellGet(i) < 3) {
+            let allocObj = msgSend0(impCls, objcSel("alloc"));
+            let rawGen =
+                if (!ptrIsNull(attachingToView.vhRaw) && msgSendBool1Ptr(allocObj, objcSel("respondsToSelector:"), initViewSel)) {
+                    msgSend1I64_1Ptr(allocObj, initViewSel, intToI64(4), attachingToView.vhRaw)
+                } else {
+                    msgSend1I64(allocObj, objcSel("initWithStyle:"), intToI64(4))
+                };
+            match idAdoptOpt(rawGen) {
+                Some(adopted) -> vecPush(ring, (rawGen, adopted)),
+                None -> (),
+            };
+            cellSet(i, cellGet(i) + 1)
+        }
+    } else ();
+    let rawSel = objcAllocInit("UISelectionFeedbackGenerator");
+    let selGenOpt = match idAdoptOpt(rawSel) {
+        Some(adopted) -> Some((rawSel, adopted)),
+        None -> None,
+    };
+    HapticDriver {
+        hdRigidRing: ring,
+        hdRingIndex: cellNew(0),
+        hdSelectionGen: selGenOpt,
+    }
+}
+
+pub def hapticDriverPrepare(hd: HapticDriver): Void = {
+    let n = vecLen(hd.hdRigidRing);
+    let i = cellNew(0);
+    while (cellGet(i) < n) {
+        match vecGet(hd.hdRigidRing, cellGet(i)) {
+            Some((rawPtr, _)) -> msgSendVoid0(rawPtr, objcSel("prepare")),
+            None -> (),
+        };
+        cellSet(i, cellGet(i) + 1)
+    };
+    match hd.hdSelectionGen {
+        Some((rawSel, _)) -> msgSendVoid0(rawSel, objcSel("prepare")),
+        None -> (),
+    }
+}
+
+pub def hapticDriverFireRigid(hd: HapticDriver, intensity: Float): Void = {
+    let n = vecLen(hd.hdRigidRing);
+    if (n > 0) {
+        let idx = cellGet(hd.hdRingIndex) % n;
+        cellSet(hd.hdRingIndex, idx + 1);
+        match vecGet(hd.hdRigidRing, idx) {
+            Some((rawGen, _)) -> {
+                msgSendVoid1Float(rawGen, objcSel("impactOccurredWithIntensity:"), intensity);
+                msgSendVoid0(rawGen, objcSel("prepare"))
+            },
+            None -> (),
+        }
+    } else ()
+}
+
+pub def hapticDriverFireSelection(hd: HapticDriver): Void =
+    match hd.hdSelectionGen {
+        Some((rawSel, _)) -> {
+            msgSendVoid0(rawSel, objcSel("selectionChanged"));
+            msgSendVoid0(rawSel, objcSel("prepare"))
+        },
+        None -> (),
+    }
+
+// --- UITextDocumentProxy ---
+pub def textProxyContextBefore(tp: TextProxyHandle): Option String =
+    if (ptrIsNull(tp.tpRaw)) None
+    else nsStrPtrToOpt(msgSend0(tp.tpRaw, objcSel("documentContextBeforeInput")))
+
+pub def textProxyContextAfter(tp: TextProxyHandle): Option String =
+    if (ptrIsNull(tp.tpRaw)) None
+    else nsStrPtrToOpt(msgSend0(tp.tpRaw, objcSel("documentContextAfterInput")))
+
+pub def textProxySelectedText(tp: TextProxyHandle): Option String =
+    if (ptrIsNull(tp.tpRaw)) None
+    else nsStrPtrToOpt(msgSend0(tp.tpRaw, objcSel("selectedText")))
+
+pub def textProxySetMarkedText(tp: TextProxyHandle, markedText: String, selRange: NSRange): Void =
+    if (!ptrIsNull(tp.tpRaw)) {
+        msgSendVoid1Ptr1Range(tp.tpRaw, objcSel("setMarkedText:selectedRange:"), nsStr(markedText), selRange)
+    } else ()
+
+pub def textProxyUnmarkText(tp: TextProxyHandle): Void =
+    if (!ptrIsNull(tp.tpRaw)) msgSendVoid0(tp.tpRaw, objcSel("unmarkText")) else ()
+
+pub def textProxyInsertText(tp: TextProxyHandle, text: String): Void =
+    if (!ptrIsNull(tp.tpRaw)) msgSendVoid1Ptr(tp.tpRaw, objcSel("insertText:"), nsStr(text)) else ()
+
+pub def textProxyDeleteBackward(tp: TextProxyHandle): Void =
+    if (!ptrIsNull(tp.tpRaw)) msgSendVoid0(tp.tpRaw, objcSel("deleteBackward")) else ()
+
+pub def textProxyAdjustPosition(tp: TextProxyHandle, offset: Int): Void =
+    if (!ptrIsNull(tp.tpRaw)) {
+        msgSendVoid1I64(tp.tpRaw, objcSel("adjustTextPositionByCharacterOffset:"), intToI64(offset))
+    } else ()
+
+pub def textProxyDocumentId(tp: TextProxyHandle): Option String =
+    if (ptrIsNull(tp.tpRaw)) None
+    else if (!msgSendBool1Ptr(tp.tpRaw, objcSel("respondsToSelector:"), objcSel("documentIdentifier"))) None
+    else {
+        let uuidObj = msgSend0(tp.tpRaw, objcSel("documentIdentifier"));
+        if (ptrIsNull(uuidObj)) None
+        else nsStrPtrToOpt(msgSend0(uuidObj, objcSel("UUIDString")))
+    }
+
+// --- Typed OwnedView / ColorHandle / FontHandle / BezierPathHandle / View & Layer APIs ---
+pub data OwnedView {
+    ovView: ViewHandle,
+    ovOwner: Option (Id NSObject),
+}
+
+pub data BezierPathHandle {
+    bpRaw: Ptr,
+}
+
+pub def chRgba(r: Float, g: Float, b: Float, a: Float): ColorHandle =
+    ColorHandle { colRaw: uiColorRgba(r, g, b, a) }
+
+pub def chWhite(w: Float, a: Float): ColorHandle =
+    ColorHandle { colRaw: uiColorWhite(w, a) }
+
+pub def chSystemBlue(a: Float): ColorHandle =
+    ColorHandle { colRaw: uiColorSystemBlue(a) }
+
+pub def chPureWhite(): ColorHandle =
+    ColorHandle { colRaw: uiColorPureWhite() }
+
+pub def chBlack(): ColorHandle =
+    ColorHandle { colRaw: uiColorBlack() }
+
+pub def chClear(): ColorHandle =
+    ColorHandle { colRaw: uiColorClear() }
+
+pub def chSystemBgAlpha(alpha: Float): ColorHandle =
+    ColorHandle { colRaw: uiColorSystemBgAlpha(alpha) }
+
+pub def chLabelAlpha(alpha: Float): ColorHandle =
+    ColorHandle { colRaw: uiColorLabelAlpha(alpha) }
+
+pub def fhNull(): FontHandle =
+    FontHandle { fntRaw: ptrNull() }
+
+pub def fhSystem(size: Float, weight: Int): FontHandle =
+    FontHandle { fntRaw: uiSystemFont(size, weight) }
+
+pub def fhMonospaced(size: Float, weight: Int): FontHandle =
+    FontHandle { fntRaw: uiMonospacedFont(size, weight) }
+
+pub def fhMonospacedDigit(size: Float, weight: Int): FontHandle =
+    FontHandle { fntRaw: uiMonospacedDigitFont(size, weight) }
+
+pub def vhAllocInitFrame(frame: CGRect): OwnedView = {
+    let raw = objcAllocInitFrame("UIView", frame);
+    OwnedView { ovView: ViewHandle { vhRaw: raw }, ovOwner: idAdoptOpt(raw) }
+}
+
+pub def vhLabelAllocInitFrame(frame: CGRect): ViewHandle =
+    ViewHandle { vhRaw: objcAllocInitFrame("UILabel", frame) }
+
+pub def vhAddSubview(parent: ViewHandle, child: ViewHandle): Void =
+    if (!ptrIsNull(parent.vhRaw) && !ptrIsNull(child.vhRaw)) {
+        msgSendVoid1Ptr(parent.vhRaw, objcSel("addSubview:"), child.vhRaw)
+    } else ()
+
+pub def vhAddOwnedSubviewAndRelease(parent: ViewHandle, child: ViewHandle): Void =
+    if (!ptrIsNull(parent.vhRaw) && !ptrIsNull(child.vhRaw)) {
+        msgSendVoid1Ptr(parent.vhRaw, objcSel("addSubview:"), child.vhRaw);
+        objcReleaseRaw(child.vhRaw)
+    } else ()
+
+pub def vhRemoveFromSuperview(v: ViewHandle): Void =
+    if (!ptrIsNull(v.vhRaw)) msgSendVoid0(v.vhRaw, objcSel("removeFromSuperview")) else ()
+
+pub def vhSuperview(v: ViewHandle): ViewHandle =
+    if (ptrIsNull(v.vhRaw)) viewHandleNull()
+    else ViewHandle { vhRaw: msgSend0(v.vhRaw, objcSel("superview")) }
+
+pub def vhSetHidden(v: ViewHandle, hidden: Bool): Void =
+    setViewHidden(v.vhRaw, hidden)
+
+pub def vhIsHidden(v: ViewHandle): Bool =
+    isViewHidden(v.vhRaw)
+
+pub def vhBounds(v: ViewHandle): CGRect =
+    viewBounds(v.vhRaw)
+
+pub def vhFrame(v: ViewHandle): CGRect =
+    viewFrame(v.vhRaw)
+
+pub def vhSetFrame(v: ViewHandle, r: CGRect): Void =
+    setViewFrame(v.vhRaw, r)
+
+pub def vhSetAlpha(v: ViewHandle, a: Float): Void =
+    setViewAlpha(v.vhRaw, a)
+
+pub def vhAlpha(v: ViewHandle): Float =
+    viewAlpha(v.vhRaw)
+
+pub def vhSetTransform(v: ViewHandle, t: CGAffineTransform): Void =
+    setViewTransform(v.vhRaw, t)
+
+pub def vhSetBgColor(v: ViewHandle, c: ColorHandle): Void =
+    setViewBgColor(v.vhRaw, c.colRaw)
+
+pub def vhSetUserInteraction(v: ViewHandle, enabled: Bool): Void =
+    if (!ptrIsNull(v.vhRaw)) msgSendVoid1Bool(v.vhRaw, objcSel("setUserInteractionEnabled:"), enabled) else ()
+
+pub def vhSetOpaque(v: ViewHandle, opaque: Bool): Void =
+    if (!ptrIsNull(v.vhRaw)) msgSendVoid1Bool(v.vhRaw, objcSel("setOpaque:"), opaque) else ()
+
+pub def vhSetClipsToBounds(v: ViewHandle, clips: Bool): Void =
+    if (!ptrIsNull(v.vhRaw)) msgSendVoid1Bool(v.vhRaw, objcSel("setClipsToBounds:"), clips) else ()
+
+pub def vhLayer(v: ViewHandle): LayerHandle =
+    LayerHandle { lhRaw: viewLayer(v.vhRaw) }
+
+pub def vhRemoveAllAnimations(v: ViewHandle): Void =
+    removeAllLayerAnimations(v.vhRaw)
+
+pub def vhConvertRect(src: ViewHandle, r: CGRect, dst: ViewHandle): CGRect =
+    convertRectToView(src.vhRaw, r, dst.vhRaw)
+
+pub def vhConvertPoint(src: ViewHandle, p: CGPoint, dst: ViewHandle): CGPoint =
+    convertPointToView(src.vhRaw, p, dst.vhRaw)
+
+pub def lhShapeNew(): LayerHandle = {
+    let cls = objcClass("CAShapeLayer");
+    if (ptrIsNull(cls)) layerHandleNull()
+    else LayerHandle { lhRaw: msgSend0(cls, objcSel("layer")) }
+}
+
+pub def lhAddSublayer(parent: LayerHandle, child: LayerHandle): Void =
+    if (!ptrIsNull(parent.lhRaw) && !ptrIsNull(child.lhRaw)) {
+        msgSendVoid1Ptr(parent.lhRaw, objcSel("addSublayer:"), child.lhRaw)
+    } else ()
+
+pub def lhSetFrame(l: LayerHandle, r: CGRect): Void =
+    if (!ptrIsNull(l.lhRaw)) msgSendVoid1Rect(l.lhRaw, objcSel("setFrame:"), r) else ()
+
+pub def lhSetContinuousCorner(l: LayerHandle, r: Float): Void =
+    setContinuousCorner(l.lhRaw, r)
+
+pub def lhSetShadowColor(l: LayerHandle, c: ColorHandle): Void =
+    setLayerShadowColor(l.lhRaw, uiCGColor(c.colRaw))
+
+pub def lhSetShadowOffset(l: LayerHandle, s: CGSize): Void =
+    setLayerShadowOffset(l.lhRaw, s)
+
+pub def lhSetShadowRadius(l: LayerHandle, r: Float): Void =
+    setLayerShadowRadius(l.lhRaw, r)
+
+pub def lhSetShadowOpacity(l: LayerHandle, o: Float): Void =
+    setLayerShadowOpacity(l.lhRaw, o)
+
+pub def lhSetShadowPath(l: LayerHandle, bp: BezierPathHandle): Void =
+    if (!ptrIsNull(l.lhRaw) && !ptrIsNull(bp.bpRaw)) {
+        setLayerShadowPath(l.lhRaw, msgSend0(bp.bpRaw, objcSel("CGPath")))
+    } else ()
+
+pub def lhClearShadowPath(l: LayerHandle): Void =
+    setLayerShadowPath(l.lhRaw, ptrNull())
+
+pub def lhShapeSetPath(l: LayerHandle, bp: BezierPathHandle): Void =
+    if (!ptrIsNull(l.lhRaw) && !ptrIsNull(bp.bpRaw)) {
+        msgSendVoid1Ptr(l.lhRaw, objcSel("setPath:"), msgSend0(bp.bpRaw, objcSel("CGPath")))
+    } else ()
+
+pub def lhShapeSetFillColor(l: LayerHandle, c: ColorHandle): Void =
+    if (!ptrIsNull(l.lhRaw)) msgSendVoid1Ptr(l.lhRaw, objcSel("setFillColor:"), uiCGColor(c.colRaw)) else ()
+
+pub def lhShapeSetStrokeColor(l: LayerHandle, c: ColorHandle): Void =
+    if (!ptrIsNull(l.lhRaw)) msgSendVoid1Ptr(l.lhRaw, objcSel("setStrokeColor:"), uiCGColor(c.colRaw)) else ()
+
+pub def lhShapeSetLineWidth(l: LayerHandle, w: Float): Void =
+    if (!ptrIsNull(l.lhRaw)) msgSendVoid1Float(l.lhRaw, objcSel("setLineWidth:"), w) else ()
+
+pub def lblSetText(lbl: ViewHandle, s: String): Void =
+    setLabelText(lbl.vhRaw, s)
+
+pub def lblSetTextColor(lbl: ViewHandle, c: ColorHandle): Void =
+    setLabelTextColor(lbl.vhRaw, c.colRaw)
+
+pub def lblSetFont(lbl: ViewHandle, f: FontHandle): Void =
+    setLabelFont(lbl.vhRaw, f.fntRaw)
+
+pub def lblSetAlignment(lbl: ViewHandle, align: Int): Void =
+    setLabelAlignment(lbl.vhRaw, align)
+
+pub def lblSetAdjustsFontSize(lbl: ViewHandle, adjusts: Bool, minScale: Float): Void =
+    if (!ptrIsNull(lbl.vhRaw)) {
+        msgSendVoid1Bool(lbl.vhRaw, objcSel("setAdjustsFontSizeToFitWidth:"), adjusts);
+        msgSendVoid1Float(lbl.vhRaw, objcSel("setMinimumScaleFactor:"), minScale)
+    } else ()
+
+pub def bpNew(): BezierPathHandle = {
+    let bp = objcAllocInit("UIBezierPath");
+    if (!ptrIsNull(bp)) {
+        let _ = msgSend0(bp, objcSel("autorelease"));
+        ()
+    } else ();
+    BezierPathHandle { bpRaw: bp }
+}
+
+pub def bpRoundedRect(r: CGRect, radius: Float): BezierPathHandle = {
+    let cls = objcClass("UIBezierPath");
+    if (ptrIsNull(cls)) BezierPathHandle { bpRaw: ptrNull() }
+    else BezierPathHandle { bpRaw: msgSend1Rect1F(cls, objcSel("bezierPathWithRoundedRect:cornerRadius:"), r, radius) }
+}
+
+pub def bpMoveTo(bp: BezierPathHandle, pt: CGPoint): Void =
+    if (!ptrIsNull(bp.bpRaw)) msgSendVoid1Point(bp.bpRaw, objcSel("moveToPoint:"), pt) else ()
+
+pub def bpLineTo(bp: BezierPathHandle, pt: CGPoint): Void =
+    if (!ptrIsNull(bp.bpRaw)) msgSendVoid1Point(bp.bpRaw, objcSel("addLineToPoint:"), pt) else ()
+
+pub def bpQuadCurveTo(bp: BezierPathHandle, pt: CGPoint, ctrl: CGPoint): Void =
+    if (!ptrIsNull(bp.bpRaw)) msgSendVoid2Point(bp.bpRaw, objcSel("addQuadCurveToPoint:controlPoint:"), pt, ctrl) else ()
+
+pub def bpCurveTo(bp: BezierPathHandle, pt: CGPoint, c1: CGPoint, c2: CGPoint): Void =
+    if (!ptrIsNull(bp.bpRaw)) msgSendVoid3Point(bp.bpRaw, objcSel("addCurveToPoint:controlPoint1:controlPoint2:"), pt, c1, c2) else ()
+
+pub def bpClose(bp: BezierPathHandle): Void =
+    if (!ptrIsNull(bp.bpRaw)) msgSendVoid0(bp.bpRaw, objcSel("closePath")) else ()
+
+// --- Additional Typed View / Label / ImageView / Button / ScrollView / StackView / Constraint APIs ---
+pub def vhNewInit(): ViewHandle =
+    ViewHandle { vhRaw: objcAllocInit("UIView") }
+
+pub def vhLabelAllocInit(): ViewHandle =
+    ViewHandle { vhRaw: objcAllocInit("UILabel") }
+
+pub def vhImageViewAllocInitFrame(frame: CGRect): ViewHandle =
+    ViewHandle { vhRaw: objcAllocInitFrame("UIImageView", frame) }
+
+pub def vhImageViewSetImage(iv: ViewHandle, img: Option ImageHandle): Void =
+    if (!ptrIsNull(iv.vhRaw)) {
+        let p = match img { Some(im) -> im.imgRaw, None -> ptrNull() };
+        msgSendVoid1Ptr(iv.vhRaw, objcSel("setImage:"), p)
+    } else ()
+
+pub def vhImageViewSetTintColor(iv: ViewHandle, col: ColorHandle): Void =
+    if (!ptrIsNull(iv.vhRaw) && !ptrIsNull(col.colRaw)) {
+        msgSendVoid1Ptr(iv.vhRaw, objcSel("setTintColor:"), col.colRaw)
+    } else ()
+
+pub def vhImageViewSetContentMode(iv: ViewHandle, mode: Int): Void =
+    if (!ptrIsNull(iv.vhRaw)) msgSendVoid1I64(iv.vhRaw, objcSel("setContentMode:"), intToI64(mode)) else ()
+
+pub def ihSymbolImage(name: String, pointSize: Float, weightCode: Int, alwaysTemplate: Bool): Option ImageHandle = {
+    let p = uiSymbolImage(name, pointSize, weightCode, alwaysTemplate);
+    if (ptrIsNull(p)) None else Some(ImageHandle { imgRaw: p, imgOwner: Some(idRetain(p)) })
+}
+
+pub def lblSetNumberOfLines(lbl: ViewHandle, n: Int): Void =
+    if (!ptrIsNull(lbl.vhRaw)) msgSendVoid1I64(lbl.vhRaw, objcSel("setNumberOfLines:"), intToI64(n)) else ()
+
+pub def lblSetLineBreakMode(lbl: ViewHandle, mode: Int): Void =
+    if (!ptrIsNull(lbl.vhRaw)) msgSendVoid1I64(lbl.vhRaw, objcSel("setLineBreakMode:"), intToI64(mode)) else ()
+
+pub def lblClearAttributedText(lbl: ViewHandle): Void =
+    if (!ptrIsNull(lbl.vhRaw)) msgSendVoid1Ptr(lbl.vhRaw, objcSel("setAttributedText:"), ptrNull()) else ()
+
+pub def lblSetDualAttributed(
+    lbl: ViewHandle,
+    primary: String,
+    primaryFont: FontHandle,
+    primaryColor: ColorHandle,
+    secondary: String,
+    secondaryFont: FontHandle,
+    secondaryColor: ColorHandle
+): Float =
+    uiSetDualAttributedLabel(lbl.vhRaw, primary, primaryFont.fntRaw, primaryColor.colRaw, secondary, secondaryFont.fntRaw, secondaryColor.colRaw)
+
+pub def lblSetRadicalAttributed(
+    lbl: ViewHandle,
+    radicals: String,
+    fontSize: Float,
+    textColor: ColorHandle,
+    lineHeightMultiple: Float,
+    lineSpacing: Float
+): Void =
+    uiSetRadicalAttributedLabel(lbl.vhRaw, radicals, fontSize, textColor.colRaw, lineHeightMultiple, lineSpacing)
+
+pub def fhMeasureWidth(text: String, font: FontHandle): Float =
+    uiMeasureTextWidth(text, font.fntRaw)
+
+pub def vhSizeThatFits(v: ViewHandle, sz: CGSize): CGSize =
+    if (ptrIsNull(v.vhRaw)) sz else msgSendSize1Size(v.vhRaw, objcSel("sizeThatFits:"), sz)
+
+pub def vhSetNeedsLayout(v: ViewHandle): Void =
+    if (!ptrIsNull(v.vhRaw)) msgSendVoid0(v.vhRaw, objcSel("setNeedsLayout")) else ()
+
+pub def vhLayoutIfNeeded(v: ViewHandle): Void =
+    if (!ptrIsNull(v.vhRaw)) msgSendVoid0(v.vhRaw, objcSel("layoutIfNeeded")) else ()
+
+pub def lblLineHeight(lbl: ViewHandle, fallback: Float): Float =
+    if (ptrIsNull(lbl.vhRaw)) fallback
+    else {
+        let f = msgSend0(lbl.vhRaw, objcSel("font"));
+        if (ptrIsNull(f)) fallback else msgSendFloat0(f, objcSel("lineHeight"))
+    }
+
+pub def vhSetTranslatesAutoresizingMask(v: ViewHandle, b: Bool): Void =
+    if (!ptrIsNull(v.vhRaw)) msgSendVoid1Bool(v.vhRaw, objcSel("setTranslatesAutoresizingMaskIntoConstraints:"), b) else ()
+
+pub def vhSetAccessibilityId(v: ViewHandle, ident: String): Void =
+    setAccessibilityId(v.vhRaw, ident)
+
+pub def vhSetAccessibilityLabel(v: ViewHandle, lbl: String): Void =
+    setAccessibilityLabelStr(v.vhRaw, lbl)
+
+pub def vhSetIsAccessibilityElement(v: ViewHandle, b: Bool): Void =
+    if (!ptrIsNull(v.vhRaw)) msgSendVoid1Bool(v.vhRaw, objcSel("setIsAccessibilityElement:"), b) else ()
+
+pub def vhSetAccessibilityTraitButton(v: ViewHandle): Void =
+    if (!ptrIsNull(v.vhRaw)) msgSendVoid1I64(v.vhRaw, objcSel("setAccessibilityTraits:"), uiAccessibilityTraitButton()) else ()
+
+pub def vhDisplayScale(v: ViewHandle): Float =
+    viewDisplayScale(v.vhRaw)
+
+pub def vhIsUserInteractionEnabled(v: ViewHandle): Bool =
+    !ptrIsNull(v.vhRaw) && msgSendI64_0(v.vhRaw, objcSel("isUserInteractionEnabled")) != intToI64(0)
+
+pub data OwnedLayer {
+    olLayer: LayerHandle,
+    olOwner: Option (Id NSObject),
+}
+
+pub def lhGradientOwnedNew(): OwnedLayer = {
+    let cls = objcClass("CAGradientLayer");
+    let raw = if (ptrIsNull(cls)) ptrNull() else msgSend0(msgSend0(cls, objcSel("alloc")), objcSel("init"));
+    OwnedLayer { olLayer: LayerHandle { lhRaw: raw }, olOwner: idAdoptOpt(raw) }
+}
+
+pub def btnSystemNew(): ViewHandle = {
+    let cls = objcClass("UIButton");
+    if (ptrIsNull(cls)) viewHandleNull()
+    else ViewHandle { vhRaw: msgSend1I64(cls, objcSel("buttonWithType:"), intToI64(1)) }
+}
+
+pub def btnSetImage(btn: ViewHandle, img: Option ImageHandle): Void =
+    if (!ptrIsNull(btn.vhRaw)) {
+        let p = match img { Some(im) -> im.imgRaw, None -> ptrNull() };
+        msgSendVoid1Ptr1I64(btn.vhRaw, objcSel("setImage:forState:"), p, intToI64(0))
+    } else ()
+
+pub def btnSetTitle(btn: ViewHandle, title: String): Void =
+    if (!ptrIsNull(btn.vhRaw)) msgSendVoid1Ptr1I64(btn.vhRaw, objcSel("setTitle:forState:"), nsStr(title), intToI64(0)) else ()
+
+pub def btnSetTitleColor(btn: ViewHandle, col: ColorHandle): Void =
+    if (!ptrIsNull(btn.vhRaw) && !ptrIsNull(col.colRaw)) {
+        msgSendVoid1Ptr1I64(btn.vhRaw, objcSel("setTitleColor:forState:"), col.colRaw, intToI64(0))
+    } else ()
+
+pub def btnSetTitleFont(btn: ViewHandle, font: FontHandle): Void =
+    if (!ptrIsNull(btn.vhRaw) && !ptrIsNull(font.fntRaw)) {
+        let lbl = msgSend0(btn.vhRaw, objcSel("titleLabel"));
+        if (!ptrIsNull(lbl)) setLabelFont(lbl, font.fntRaw) else ()
+    } else ()
+
+pub def svSetPanDelaysTouchesBegan(sv: ViewHandle, b: Bool): Void =
+    if (!ptrIsNull(sv.vhRaw)) {
+        let pgr = msgSend0(sv.vhRaw, objcSel("panGestureRecognizer"));
+        if (!ptrIsNull(pgr)) msgSendVoid1Bool(pgr, objcSel("setDelaysTouchesBegan:"), b) else ()
+    } else ()
+
+pub def svSetContentInsetAdjustmentNever(sv: ViewHandle): Void =
+    if (!ptrIsNull(sv.vhRaw)) msgSendVoid1I64(sv.vhRaw, objcSel("setContentInsetAdjustmentBehavior:"), intToI64(2)) else ()
+
+pub def chPinExpandedGrid(sv: ViewHandle, rail: ViewHandle, parent: ViewHandle): Void =
+    if (!ptrIsNull(sv.vhRaw) && !ptrIsNull(rail.vhRaw) && !ptrIsNull(parent.vhRaw)) {
+        let _ = pinAnchorConst(msgSend0(sv.vhRaw, objcSel("topAnchor")), msgSend0(parent.vhRaw, objcSel("topAnchor")), 5.0);
+        let _ = pinAnchorConst(msgSend0(sv.vhRaw, objcSel("leadingAnchor")), msgSend0(parent.vhRaw, objcSel("leadingAnchor")), 7.0);
+        let _ = pinAnchorConst(msgSend0(sv.vhRaw, objcSel("bottomAnchor")), msgSend0(parent.vhRaw, objcSel("bottomAnchor")), -8.0);
+        let _ = pinAnchorConst(msgSend0(sv.vhRaw, objcSel("trailingAnchor")), msgSend0(rail.vhRaw, objcSel("leadingAnchor")), -8.0);
+        let _ = pinAnchorConst(msgSend0(rail.vhRaw, objcSel("topAnchor")), msgSend0(parent.vhRaw, objcSel("topAnchor")), 5.0);
+        let _ = pinAnchorConst(msgSend0(rail.vhRaw, objcSel("trailingAnchor")), msgSend0(parent.vhRaw, objcSel("trailingAnchor")), -7.0);
+        let _ = pinAnchorConst(msgSend0(rail.vhRaw, objcSel("bottomAnchor")), msgSend0(parent.vhRaw, objcSel("bottomAnchor")), -8.0);
+        let _ = pinDimensionConst(msgSend0(rail.vhRaw, objcSel("widthAnchor")), 50.0);
+        ()
+    } else ()
+
+pub def vhHasWindow(v: ViewHandle): Bool =
+    !ptrIsNull(v.vhRaw) && !ptrIsNull(msgSend0(v.vhRaw, objcSel("window")))
+
+pub def vhTintColor(v: ViewHandle): ColorHandle =
+    if (ptrIsNull(v.vhRaw)) chClear()
+    else ColorHandle { colRaw: msgSend0(v.vhRaw, objcSel("tintColor")) }
+
+pub def vhSetTintColor(v: ViewHandle, c: ColorHandle): Void =
+    if (!ptrIsNull(v.vhRaw) && !ptrIsNull(c.colRaw)) msgSendVoid1Ptr(v.vhRaw, objcSel("setTintColor:"), c.colRaw) else ()
+
+pub def vhSetEnabled(v: ViewHandle, enabled: Bool): Void =
+    if (!ptrIsNull(v.vhRaw)) msgSendVoid1Bool(v.vhRaw, objcSel("setEnabled:"), enabled) else ()
+
+pub def vhIsHighlighted(v: ViewHandle): Bool =
+    !ptrIsNull(v.vhRaw) && msgSendBool0(v.vhRaw, objcSel("isHighlighted"))
+
+pub def lhNew(): LayerHandle = {
+    let cls = objcClass("CALayer");
+    if (ptrIsNull(cls)) layerHandleNull()
+    else LayerHandle { lhRaw: msgSend0(cls, objcSel("layer")) }
+}
+
+pub def lhSetBgColor(l: LayerHandle, c: ColorHandle): Void =
+    if (!ptrIsNull(l.lhRaw) && !ptrIsNull(c.colRaw)) {
+        msgSendVoid1Ptr(l.lhRaw, objcSel("setBackgroundColor:"), uiCGColor(c.colRaw))
+    } else ()
+
+pub def lhSetBorder(l: LayerHandle, width: Float, c: ColorHandle): Void =
+    if (!ptrIsNull(l.lhRaw)) {
+        msgSendVoid1Float(l.lhRaw, objcSel("setBorderWidth:"), width);
+        if (!ptrIsNull(c.colRaw)) msgSendVoid1Ptr(l.lhRaw, objcSel("setBorderColor:"), uiCGColor(c.colRaw)) else ()
+    } else ()
+
+pub def lhSetCornerRadius(l: LayerHandle, r: Float): Void =
+    if (!ptrIsNull(l.lhRaw)) msgSendVoid1Float(l.lhRaw, objcSel("setCornerRadius:"), r) else ()
+
+pub def lhSetTopMaskedCorners(l: LayerHandle): Void =
+    setTopMaskedCorners(l.lhRaw)
+
+pub def lhSetHidden(l: LayerHandle, h: Bool): Void =
+    if (!ptrIsNull(l.lhRaw)) msgSendVoid1Bool(l.lhRaw, objcSel("setHidden:"), h) else ()
+
+pub def lhSetOpacity(l: LayerHandle, o: Float): Void =
+    if (!ptrIsNull(l.lhRaw)) msgSendVoid1Float(l.lhRaw, objcSel("setOpacity:"), o) else ()
+
+pub def lhRemoveFromSuperlayer(l: LayerHandle): Void =
+    if (!ptrIsNull(l.lhRaw)) msgSendVoid0(l.lhRaw, objcSel("removeFromSuperlayer")) else ()
+
+pub def lhGradientNew(): LayerHandle = {
+    let cls = objcClass("CAGradientLayer");
+    if (ptrIsNull(cls)) layerHandleNull()
+    else LayerHandle { lhRaw: msgSend0(cls, objcSel("layer")) }
+}
+
+pub def lhInitEdgeFade(l: LayerHandle): Void =
+    initEdgeFadeLayer(l.lhRaw)
+
+pub def lhApplyEdgeFadeMask(l: LayerHandle, clipView: ViewHandle, hasLeft: Bool, hasRight: Bool, availW: Float, availH: Float): Void =
+    applyEdgeFadeMask(l.lhRaw, clipView.vhRaw, hasLeft, hasRight, availW, availH)
+
+pub def svAllocInitFrame(frame: CGRect): ViewHandle =
+    ViewHandle { vhRaw: objcAllocInitFrame("UIScrollView", frame) }
+
+pub def svSetContentOffsetZero(sv: ViewHandle): Void =
+    setScrollContentOffsetZero(sv.vhRaw)
+
+pub def svSetContentOffset(sv: ViewHandle, pt: CGPoint): Void =
+    if (!ptrIsNull(sv.vhRaw)) msgSendVoid1Point(sv.vhRaw, objcSel("setContentOffset:"), pt) else ()
+
+pub def svSetContentSize(sv: ViewHandle, sz: CGSize): Void =
+    if (!ptrIsNull(sv.vhRaw)) msgSendVoid1Size(sv.vhRaw, objcSel("setContentSize:"), sz) else ()
+
+pub def svSetScrollDefaults(sv: ViewHandle, verticalOnly: Bool): Void =
+    if (!ptrIsNull(sv.vhRaw)) {
+        msgSendVoid1Bool(sv.vhRaw, objcSel("setShowsVerticalScrollIndicator:"), verticalOnly);
+        msgSendVoid1Bool(sv.vhRaw, objcSel("setShowsHorizontalScrollIndicator:"), false);
+        msgSendVoid1Bool(sv.vhRaw, objcSel("setAlwaysBounceVertical:"), verticalOnly);
+        msgSendVoid1Bool(sv.vhRaw, objcSel("setAlwaysBounceHorizontal:"), false);
+        msgSendVoid1Bool(sv.vhRaw, objcSel("setDelaysContentTouches:"), false);
+        msgSendVoid1Bool(sv.vhRaw, objcSel("setCanCancelContentTouches:"), true)
+    } else ()
+
+pub def stackAllocInitVertical(spacing: Float): ViewHandle = {
+    let sv = objcAllocInit("UIStackView");
+    if (!ptrIsNull(sv)) {
+        msgSendVoid1I64(sv, objcSel("setAxis:"), intToI64(1));
+        msgSendVoid1I64(sv, objcSel("setDistribution:"), intToI64(1));
+        msgSendVoid1Float(sv, objcSel("setSpacing:"), spacing)
+    } else ();
+    ViewHandle { vhRaw: sv }
+}
+
+pub def stackAddArrangedSubview(stack: ViewHandle, sub: ViewHandle): Void =
+    if (!ptrIsNull(stack.vhRaw) && !ptrIsNull(sub.vhRaw)) {
+        msgSendVoid1Ptr(stack.vhRaw, objcSel("addArrangedSubview:"), sub.vhRaw)
+    } else ()
+
+pub def chPinHeight(v: ViewHandle, constant: Float, priorityF32: Float): ConstraintHandle =
+    if (ptrIsNull(v.vhRaw)) constraintHandleNull()
+    else {
+        let c = msgSend1Float(msgSend0(v.vhRaw, objcSel("heightAnchor")), objcSel("constraintEqualToConstant:"), constant);
+        msgSendVoid1F32(c, objcSel("setPriority:"), floatToF32(priorityF32));
+        msgSendVoid1Bool(c, objcSel("setActive:"), true);
+        ConstraintHandle { chRaw: c }
+    }
+
+pub def chPinWidth(v: ViewHandle, constant: Float): ConstraintHandle =
+    if (ptrIsNull(v.vhRaw)) constraintHandleNull()
+    else ConstraintHandle { chRaw: pinDimensionConst(msgSend0(v.vhRaw, objcSel("widthAnchor")), constant) }
+
+pub def chPinEdges(child: ViewHandle, parent: ViewHandle): Void =
+    if (!ptrIsNull(child.vhRaw) && !ptrIsNull(parent.vhRaw)) {
+        let _ = pinAnchorEqual(msgSend0(child.vhRaw, objcSel("topAnchor")), msgSend0(parent.vhRaw, objcSel("topAnchor")));
+        let _ = pinAnchorEqual(msgSend0(child.vhRaw, objcSel("leadingAnchor")), msgSend0(parent.vhRaw, objcSel("leadingAnchor")));
+        let _ = pinAnchorEqual(msgSend0(child.vhRaw, objcSel("trailingAnchor")), msgSend0(parent.vhRaw, objcSel("trailingAnchor")));
+        let _ = pinAnchorEqual(msgSend0(child.vhRaw, objcSel("bottomAnchor")), msgSend0(parent.vhRaw, objcSel("bottomAnchor")));
+        ()
+    } else ()
+
+pub def chPinTopLeadingTrailing(child: ViewHandle, parent: ViewHandle): Void =
+    if (!ptrIsNull(child.vhRaw) && !ptrIsNull(parent.vhRaw)) {
+        let _ = pinAnchorEqual(msgSend0(child.vhRaw, objcSel("topAnchor")), msgSend0(parent.vhRaw, objcSel("topAnchor")));
+        let _ = pinAnchorEqual(msgSend0(child.vhRaw, objcSel("leadingAnchor")), msgSend0(parent.vhRaw, objcSel("leadingAnchor")));
+        let _ = pinAnchorEqual(msgSend0(child.vhRaw, objcSel("trailingAnchor")), msgSend0(parent.vhRaw, objcSel("trailingAnchor")));
+        ()
+    } else ()
+
+pub def chPinBelow(child: ViewHandle, topSibling: ViewHandle, parent: ViewHandle): Void =
+    if (!ptrIsNull(child.vhRaw) && !ptrIsNull(topSibling.vhRaw) && !ptrIsNull(parent.vhRaw)) {
+        let _ = pinAnchorEqual(msgSend0(child.vhRaw, objcSel("topAnchor")), msgSend0(topSibling.vhRaw, objcSel("bottomAnchor")));
+        let _ = pinAnchorEqual(msgSend0(child.vhRaw, objcSel("leadingAnchor")), msgSend0(parent.vhRaw, objcSel("leadingAnchor")));
+        let _ = pinAnchorEqual(msgSend0(child.vhRaw, objcSel("trailingAnchor")), msgSend0(parent.vhRaw, objcSel("trailingAnchor")));
+        let _ = pinAnchorEqual(msgSend0(child.vhRaw, objcSel("bottomAnchor")), msgSend0(parent.vhRaw, objcSel("bottomAnchor")));
+        ()
+    } else ()
+
+pub def chPinTrailingBottom(child: ViewHandle, parent: ViewHandle, width: Float, height: Float, trailingConst: Float, bottomConst: Float): Void =
+    if (!ptrIsNull(child.vhRaw) && !ptrIsNull(parent.vhRaw)) {
+        let _ = pinAnchorConst(msgSend0(child.vhRaw, objcSel("trailingAnchor")), msgSend0(parent.vhRaw, objcSel("trailingAnchor")), trailingConst);
+        let _ = pinAnchorConst(msgSend0(child.vhRaw, objcSel("bottomAnchor")), msgSend0(parent.vhRaw, objcSel("bottomAnchor")), bottomConst);
+        let _ = pinDimensionConst(msgSend0(child.vhRaw, objcSel("widthAnchor")), width);
+        let _ = pinDimensionConst(msgSend0(child.vhRaw, objcSel("heightAnchor")), height);
+        ()
+    } else ()
+
+pub def chGetConstant(c: ConstraintHandle): Float =
+    if (ptrIsNull(c.chRaw)) 0.0 else msgSendFloat0(c.chRaw, objcSel("constant"))
+
+pub def chSetConstant(c: ConstraintHandle, v: Float): Void =
+    if (!ptrIsNull(c.chRaw)) msgSendVoid1Float(c.chRaw, objcSel("setConstant:"), v) else ()
+
+// --- TouchRef / UIEventHandle / TouchSample ---
+pub data TouchRef { trRaw: Ptr, trOwner: Id NSObject }
+pub data UIEventHandle { evRaw: Ptr }
+pub data TouchSample {
+    tsId: Int64,
+    tsTouch: TouchRef,
+    tsLocation: CGPoint,
+    tsTimestamp: Float,
+}
+
+pub def touchRefPhase(tr: TouchRef): Int =
+    if (ptrIsNull(tr.trRaw)) 4
+    else i64ToInt(msgSendI64_0(tr.trRaw, objcSel("phase")))
+
+pub def touchRefIsAlive(tr: TouchRef): Bool =
+    touchRefPhase(tr) < 3
+
+def extractTouchSamples(touchesSet: Ptr, inView: Ptr): Vec TouchSample = {
+    let out: Vec TouchSample = vecNew();
+    if (!ptrIsNull(touchesSet) && !ptrIsNull(inView)) {
+        let ordered = extractSortedTouches(touchesSet);
+        if (!ptrIsNull(ordered)) {
+            let count = i64ToInt(msgSendI64_0(ordered, objcSel("count")));
+            let i = cellNew(0);
+            while (cellGet(i) < count) {
+                let touch = msgSend1I64_1Ptr(ordered, objcSel("objectAtIndex:"), intToI64(cellGet(i)), ptrNull());
+                vecPush(out, TouchSample {
+                    tsId: ptrToI64(touch),
+                    tsTouch: TouchRef { trRaw: touch, trOwner: idRetain(touch) },
+                    tsLocation: touchLocationInView(touch, inView),
+                    tsTimestamp: msgSendFloat0(touch, objcSel("timestamp")),
+                });
+                cellSet(i, cellGet(i) + 1)
+            }
+        } else ()
+    } else ();
+    out
+}
+
+// --- Generic Hosted UIView / UIInputView / UIControl / UIScrollView Trampolines ---
+pub data HostedViewCallbacks {
+    hvcOnLayout: Option (() -> Void),
+    hvcOnPointInside: Option (CGPoint -> Bool),
+    hvcOnHitTest: Option ((Option ViewHandle, CGPoint) -> Option ViewHandle),
+    hvcOnSetHighlighted: Option (Bool -> Void),
+    hvcOnTintColorDidChange: Option (() -> Void),
+    hvcOnWillMoveToWindow: Option (Bool -> Void),
+    hvcOnSetHidden: Option (Bool -> Void),
+    hvcOnTouchesBegan: Option ((Vec TouchSample, UIEventHandle) -> Void),
+    hvcOnTouchesMoved: Option ((Vec TouchSample, UIEventHandle) -> Void),
+    hvcOnTouchesEnded: Option ((Vec TouchSample, UIEventHandle) -> Void),
+    hvcOnTouchesCancelled: Option ((Vec TouchSample, UIEventHandle) -> Void),
+    hvcOnTouchesShouldCancelInContentView: Option (ViewHandle -> Bool),
+    hvcEnableInputClicks: Bool,
+}
+
+pub def defaultHostedViewCallbacks(): HostedViewCallbacks =
+    HostedViewCallbacks {
+        hvcOnLayout: None,
+        hvcOnPointInside: None,
+        hvcOnHitTest: None,
+        hvcOnSetHighlighted: None,
+        hvcOnTintColorDidChange: None,
+        hvcOnWillMoveToWindow: None,
+        hvcOnSetHidden: None,
+        hvcOnTouchesBegan: None,
+        hvcOnTouchesMoved: None,
+        hvcOnTouchesEnded: None,
+        hvcOnTouchesCancelled: None,
+        hvcOnTouchesShouldCancelInContentView: None,
+        hvcEnableInputClicks: false,
+    }
+
+def hostedViewAssocKey(): Ptr = objcSel("__juxuHostedViewCallbacksKey")
+
+def getHostedCallbacks(self: Ptr): Option HostedViewCallbacks = {
+    let h = objcGetAssocHandle(self, hostedViewAssocKey());
+    if (h == intToI64(0)) None else Some(gcHandleGet(h))
+}
+
+def hvLayoutSubviews(self: Ptr, cmd: Ptr, superCls: String): Void = {
+    objcSendSuperVoid0(self, superCls, cmd);
+    match getHostedCallbacks(self) {
+        Some(cb) -> match cb.hvcOnLayout {
+            Some(fn) -> fn(),
+            None -> (),
+        },
+        None -> (),
+    }
+}
+
+def hvLayoutView(self: Ptr, cmd: Ptr): Void = hvLayoutSubviews(self, cmd, "UIView")
+def hvLayoutCtrl(self: Ptr, cmd: Ptr): Void = hvLayoutSubviews(self, cmd, "UIControl")
+def hvLayoutBtn(self: Ptr, cmd: Ptr): Void = hvLayoutSubviews(self, cmd, "UIButton")
+
+def hvPointInside(self: Ptr, _cmd: Ptr, pt: CGPoint, _ev: Ptr, _superCls: String): Bool =
+    match getHostedCallbacks(self) {
+        Some(cb) -> match cb.hvcOnPointInside {
+            Some(fn) -> fn(pt),
+            None -> rectContainsPoint(viewBounds(self), pt),
+        },
+        None -> rectContainsPoint(viewBounds(self), pt),
+    }
+
+def hvPointInsideView(self: Ptr, cmd: Ptr, pt: CGPoint, ev: Ptr): Bool = hvPointInside(self, cmd, pt, ev, "UIView")
+def hvPointInsideCtrl(self: Ptr, cmd: Ptr, pt: CGPoint, ev: Ptr): Bool = hvPointInside(self, cmd, pt, ev, "UIControl")
+def hvPointInsideInput(self: Ptr, cmd: Ptr, pt: CGPoint, ev: Ptr): Bool = hvPointInside(self, cmd, pt, ev, "UIInputView")
+
+def hvHitTestView(self: Ptr, cmd: Ptr, pt: CGPoint, ev: Ptr): Ptr = {
+    let superRaw = objcSendSuperHitTest(self, "UIView", cmd, pt.x, pt.y, ev);
+    match getHostedCallbacks(self) {
+        Some(cb) -> match cb.hvcOnHitTest {
+            Some(fn) -> {
+                let superOpt = if (ptrIsNull(superRaw)) None else Some(ViewHandle { vhRaw: superRaw });
+                match fn(superOpt, pt) {
+                    Some(v) -> v.vhRaw,
+                    None -> ptrNull(),
+                }
+            },
+            None -> superRaw,
+        },
+        None -> superRaw,
+    }
+}
+
+def hvSetHighlightedCtrl(self: Ptr, cmd: Ptr, hl: Bool): Void = {
+    objcSendSuperVoid1Bool(self, "UIControl", cmd, hl);
+    match getHostedCallbacks(self) {
+        Some(cb) -> match cb.hvcOnSetHighlighted {
+            Some(fn) -> fn(hl),
+            None -> (),
+        },
+        None -> (),
+    }
+}
+
+def hvSetHighlightedBtn(self: Ptr, cmd: Ptr, hl: Bool): Void = {
+    objcSendSuperVoid1Bool(self, "UIButton", cmd, hl);
+    match getHostedCallbacks(self) {
+        Some(cb) -> match cb.hvcOnSetHighlighted {
+            Some(fn) -> fn(hl),
+            None -> (),
+        },
+        None -> (),
+    }
+}
+
+def hvTintColorDidChangeCtrl(self: Ptr, cmd: Ptr): Void = {
+    objcSendSuperVoid0(self, "UIControl", cmd);
+    match getHostedCallbacks(self) {
+        Some(cb) -> match cb.hvcOnTintColorDidChange {
+            Some(fn) -> fn(),
+            None -> (),
+        },
+        None -> (),
+    }
+}
+
+def hvEnableInputClicksInput(self: Ptr, _cmd: Ptr): Bool =
+    match getHostedCallbacks(self) {
+        Some(cb) -> cb.hvcEnableInputClicks,
+        None -> false,
+    }
+
+def hvWillMoveToWindowInput(self: Ptr, cmd: Ptr, newWin: Ptr): Void = {
+    objcSendSuperVoid1Ptr(self, "UIInputView", cmd, newWin);
+    match getHostedCallbacks(self) {
+        Some(cb) -> match cb.hvcOnWillMoveToWindow {
+            Some(fn) -> fn(!ptrIsNull(newWin)),
+            None -> (),
+        },
+        None -> (),
+    }
+}
+
+def hvSetHiddenInput(self: Ptr, cmd: Ptr, hidden: Bool): Void = {
+    objcSendSuperVoid1Bool(self, "UIInputView", cmd, hidden);
+    match getHostedCallbacks(self) {
+        Some(cb) -> match cb.hvcOnSetHidden {
+            Some(fn) -> fn(hidden),
+            None -> (),
+        },
+        None -> (),
+    }
+}
+
+def hvTouchesBeganInput(self: Ptr, _cmd: Ptr, touches: Ptr, ev: Ptr): Void =
+    match getHostedCallbacks(self) {
+        Some(cb) -> match cb.hvcOnTouchesBegan {
+            Some(fn) -> fn(extractTouchSamples(touches, self), UIEventHandle { evRaw: ev }),
+            None -> (),
+        },
+        None -> (),
+    }
+
+def hvTouchesMovedInput(self: Ptr, _cmd: Ptr, touches: Ptr, ev: Ptr): Void =
+    match getHostedCallbacks(self) {
+        Some(cb) -> match cb.hvcOnTouchesMoved {
+            Some(fn) -> fn(extractTouchSamples(touches, self), UIEventHandle { evRaw: ev }),
+            None -> (),
+        },
+        None -> (),
+    }
+
+def hvTouchesEndedInput(self: Ptr, _cmd: Ptr, touches: Ptr, ev: Ptr): Void =
+    match getHostedCallbacks(self) {
+        Some(cb) -> match cb.hvcOnTouchesEnded {
+            Some(fn) -> fn(extractTouchSamples(touches, self), UIEventHandle { evRaw: ev }),
+            None -> (),
+        },
+        None -> (),
+    }
+
+def hvTouchesCancelledInput(self: Ptr, _cmd: Ptr, touches: Ptr, ev: Ptr): Void =
+    match getHostedCallbacks(self) {
+        Some(cb) -> match cb.hvcOnTouchesCancelled {
+            Some(fn) -> fn(extractTouchSamples(touches, self), UIEventHandle { evRaw: ev }),
+            None -> (),
+        },
+        None -> (),
+    }
+
+def hvTouchesShouldCancelScroll(self: Ptr, cmd: Ptr, subview: Ptr): Bool =
+    match getHostedCallbacks(self) {
+        Some(cb) -> match cb.hvcOnTouchesShouldCancelInContentView {
+            Some(fn) -> fn(ViewHandle { vhRaw: subview }),
+            None -> objcSendSuperBool1Ptr(self, "UIScrollView", cmd, subview),
+        },
+        None -> objcSendSuperBool1Ptr(self, "UIScrollView", cmd, subview),
+    }
+
+// Action & Gesture Target Trampolines
+def actionTargetAssocKey(): Ptr = objcSel("__juxuActionTargetAssocKey")
+
+def hvTapTargetAction(self: Ptr, _cmd: Ptr, _sender: Ptr): Void = {
+    let h = objcGetAssocHandle(self, actionTargetAssocKey());
+    if (h != intToI64(0)) {
+        let cb: () -> Void = gcHandleGet(h);
+        cb()
+    } else ()
+}
+
+data PanHandler {
+    phShouldBegin: CGPoint -> Bool,
+    phOnPan: (Int, CGPoint, CGPoint) -> Void,
+}
+
+def hvPanShouldBegin(self: Ptr, _cmd: Ptr, gr: Ptr): Bool = {
+    let h = objcGetAssocHandle(self, actionTargetAssocKey());
+    if (h == intToI64(0)) true
+    else {
+        let ph: PanHandler = gcHandleGet(h);
+        let vel = msgSendPoint1Ptr(gr, objcSel("velocityInView:"), msgSend0(gr, objcSel("view")));
+        ph.phShouldBegin(vel)
+    }
+}
+
+def hvPanAction(self: Ptr, _cmd: Ptr, gr: Ptr): Void = {
+    let h = objcGetAssocHandle(self, actionTargetAssocKey());
+    if (h != intToI64(0)) {
+        let ph: PanHandler = gcHandleGet(h);
+        let v = msgSend0(gr, objcSel("view"));
+        let state = i64ToInt(msgSendI64_0(gr, objcSel("state")));
+        let tr = msgSendPoint1Ptr(gr, objcSel("translationInView:"), v);
+        let vel = msgSendPoint1Ptr(gr, objcSel("velocityInView:"), v);
+        ph.phOnPan(state, tr, vel)
+    } else ()
+}
+
+extern init(100) def registerHostedUIKitClasses(): Void = {
+    let vCls = objcAllocateClass("UIView", "JuxuHostedView");
+    if (!ptrIsNull(vCls)) {
+        let _ = objcAddMethod(vCls, "layoutSubviews", cFnPtr(hvLayoutView), "v@:");
+        let _ = objcAddMethod(vCls, "pointInside:withEvent:", cFnPtr(hvPointInsideView), "B@:{CGPoint=dd}@");
+        let _ = objcAddMethod(vCls, "hitTest:withEvent:", cFnPtr(hvHitTestView), "@@:{CGPoint=dd}@");
+        objcRegisterClass(vCls)
+    } else ();
+
+    let cCls = objcAllocateClass("UIControl", "JuxuHostedControl");
+    if (!ptrIsNull(cCls)) {
+        let _ = objcAddMethod(cCls, "layoutSubviews", cFnPtr(hvLayoutCtrl), "v@:");
+        let _ = objcAddMethod(cCls, "pointInside:withEvent:", cFnPtr(hvPointInsideCtrl), "B@:{CGPoint=dd}@");
+        let _ = objcAddMethod(cCls, "setHighlighted:", cFnPtr(hvSetHighlightedCtrl), "v@:B");
+        let _ = objcAddMethod(cCls, "tintColorDidChange", cFnPtr(hvTintColorDidChangeCtrl), "v@:");
+        objcRegisterClass(cCls)
+    } else ();
+
+    let ivCls = objcAllocateClass("UIInputView", "JuxuHostedInputView");
+    if (!ptrIsNull(ivCls)) {
+        let _ = objcAddProtocol(ivCls, "UIInputViewAudioFeedback");
+        let _ = objcAddMethod(ivCls, "enableInputClicksWhenVisible", cFnPtr(hvEnableInputClicksInput), "B@:");
+        let _ = objcAddMethod(ivCls, "pointInside:withEvent:", cFnPtr(hvPointInsideInput), "B@:{CGPoint=dd}@");
+        let _ = objcAddMethod(ivCls, "willMoveToWindow:", cFnPtr(hvWillMoveToWindowInput), "v@:@");
+        let _ = objcAddMethod(ivCls, "setHidden:", cFnPtr(hvSetHiddenInput), "v@:B");
+        let _ = objcAddMethod(ivCls, "touchesBegan:withEvent:", cFnPtr(hvTouchesBeganInput), "v@:@@");
+        let _ = objcAddMethod(ivCls, "touchesMoved:withEvent:", cFnPtr(hvTouchesMovedInput), "v@:@@");
+        let _ = objcAddMethod(ivCls, "touchesEnded:withEvent:", cFnPtr(hvTouchesEndedInput), "v@:@@");
+        let _ = objcAddMethod(ivCls, "touchesCancelled:withEvent:", cFnPtr(hvTouchesCancelledInput), "v@:@@");
+        objcRegisterClass(ivCls)
+    } else ();
+
+    let svCls = objcAllocateClass("UIScrollView", "JuxuHostedScrollView");
+    if (!ptrIsNull(svCls)) {
+        let _ = objcAddMethod(svCls, "touchesShouldCancelInContentView:", cFnPtr(hvTouchesShouldCancelScroll), "B@:@");
+        objcRegisterClass(svCls)
+    } else ();
+
+    let btnCls = objcAllocateClass("UIButton", "JuxuHostedButton");
+    if (!ptrIsNull(btnCls)) {
+        let _ = objcAddMethod(btnCls, "setHighlighted:", cFnPtr(hvSetHighlightedBtn), "v@:B");
+        let _ = objcAddMethod(btnCls, "layoutSubviews", cFnPtr(hvLayoutBtn), "v@:");
+        objcRegisterClass(btnCls)
+    } else ();
+
+    let tapCls = objcAllocateClass("NSObject", "JuxuHostedActionTarget");
+    if (!ptrIsNull(tapCls)) {
+        let _ = objcAddMethod(tapCls, "invoke:", cFnPtr(hvTapTargetAction), "v@:@");
+        objcRegisterClass(tapCls)
+    } else ();
+
+    let panCls = objcAllocateClass("NSObject", "JuxuHostedPanDelegate");
+    if (!ptrIsNull(panCls)) {
+        let _ = objcAddMethod(panCls, "gestureRecognizerShouldBegin:", cFnPtr(hvPanShouldBegin), "B@:@");
+        let _ = objcAddMethod(panCls, "handlePan:", cFnPtr(hvPanAction), "v@:@");
+        objcRegisterClass(panCls)
+    } else ()
+}
+
+pub def vhCreateHostedView(frame: CGRect, cb: HostedViewCallbacks): OwnedView = {
+    let raw = objcAllocInitFrame("JuxuHostedView", frame);
+    if (!ptrIsNull(raw)) objcSetAssocHandle(raw, hostedViewAssocKey(), gcHandleNew(cb)) else ();
+    OwnedView { ovView: ViewHandle { vhRaw: raw }, ovOwner: idAdoptOpt(raw) }
+}
+
+pub def vhCreateHostedControl(frame: CGRect, cb: HostedViewCallbacks): OwnedView = {
+    let raw = objcAllocInitFrame("JuxuHostedControl", frame);
+    if (!ptrIsNull(raw)) objcSetAssocHandle(raw, hostedViewAssocKey(), gcHandleNew(cb)) else ();
+    OwnedView { ovView: ViewHandle { vhRaw: raw }, ovOwner: idAdoptOpt(raw) }
+}
+
+pub def vhSetMultipleTouch(v: ViewHandle, enabled: Bool): Void =
+    if (!ptrIsNull(v.vhRaw)) msgSendVoid1Bool(v.vhRaw, objcSel("setMultipleTouchEnabled:"), enabled) else ()
+
+pub def vhSetHostedCallbacks(v: ViewHandle, cb: HostedViewCallbacks): Void =
+    if (!ptrIsNull(v.vhRaw)) objcSetAssocHandle(v.vhRaw, hostedViewAssocKey(), gcHandleNew(cb)) else ()
+
+pub def vhCreateHostedInputView(frame: CGRect, inputViewStyle: Int, cb: HostedViewCallbacks): OwnedView = {
+    let cls = objcClass("JuxuHostedInputView");
+    let raw =
+        if (ptrIsNull(cls)) ptrNull()
+        else msgSendInitStyle(msgSend0(cls, objcSel("alloc")), objcSel("initWithFrame:inputViewStyle:"), frame, intToI64(inputViewStyle));
+    if (!ptrIsNull(raw)) objcSetAssocHandle(raw, hostedViewAssocKey(), gcHandleNew(cb)) else ();
+    OwnedView { ovView: ViewHandle { vhRaw: raw }, ovOwner: idAdoptOpt(raw) }
+}
+
+pub def vhCreateHostedScrollView(frame: CGRect, cb: HostedViewCallbacks): OwnedView = {
+    let raw = objcAllocInitFrame("JuxuHostedScrollView", frame);
+    if (!ptrIsNull(raw)) objcSetAssocHandle(raw, hostedViewAssocKey(), gcHandleNew(cb)) else ();
+    OwnedView { ovView: ViewHandle { vhRaw: raw }, ovOwner: idAdoptOpt(raw) }
+}
+
+pub def vhCreateHostedButton(isSystemType: Bool, cb: HostedViewCallbacks): ViewHandle = {
+    let cls = objcClass("JuxuHostedButton");
+    let raw =
+        if (ptrIsNull(cls)) ptrNull()
+        else msgSend1I64(cls, objcSel("buttonWithType:"), intToI64(if (isSystemType) 1 else 0));
+    if (!ptrIsNull(raw)) objcSetAssocHandle(raw, hostedViewAssocKey(), gcHandleNew(cb)) else ();
+    ViewHandle { vhRaw: raw }
+}
+
+pub def vhCreateSystemButton(title: String, font: FontHandle, fg: ColorHandle, onTap: () -> Void): ViewHandle = {
+    let cls = objcClass("UIButton");
+    if (ptrIsNull(cls)) viewHandleNull()
+    else {
+        let btn = msgSend1I64(cls, objcSel("buttonWithType:"), intToI64(1));
+        if (!ptrIsNull(btn)) {
+            msgSendVoid1Ptr1I64(btn, objcSel("setTitle:forState:"), nsStr(title), intToI64(0));
+            msgSendVoid1Ptr1I64(btn, objcSel("setTitleColor:forState:"), fg.colRaw, intToI64(0));
+            let titleLbl = msgSend0(btn, objcSel("titleLabel"));
+            if (!ptrIsNull(titleLbl)) {
+                setLabelFont(titleLbl, font.fntRaw);
+                msgSendVoid1Bool(titleLbl, objcSel("setAdjustsFontSizeToFitWidth:"), true);
+                msgSendVoid1Float(titleLbl, objcSel("setMinimumScaleFactor:"), 0.72)
+            } else ();
+            let tgt = objcAllocInit("JuxuHostedActionTarget");
+            if (!ptrIsNull(tgt)) {
+                objcSetAssocHandle(tgt, actionTargetAssocKey(), gcHandleNew(onTap));
+                objcSetAssocHandle(btn, actionTargetAssocKey(), gcHandleNew(idAdoptOpt(tgt)));
+                msgSendVoid1Ptr1Sel1U64(btn, objcSel("addTarget:action:forControlEvents:"), tgt, objcSel("invoke:"), intToI64(64));
+                objcReleaseRaw(tgt)
+            } else ()
+        } else ();
+        ViewHandle { vhRaw: btn }
+    }
+}
+
+pub def vhAddControlTap(ctrl: ViewHandle, onTap: () -> Void): Void =
+    if (!ptrIsNull(ctrl.vhRaw)) {
+        let tgt = objcAllocInit("JuxuHostedActionTarget");
+        if (!ptrIsNull(tgt)) {
+            objcSetAssocHandle(tgt, actionTargetAssocKey(), gcHandleNew(onTap));
+            objcSetAssocHandle(ctrl.vhRaw, actionTargetAssocKey(), gcHandleNew(idAdoptOpt(tgt)));
+            msgSendVoid1Ptr1Sel1U64(ctrl.vhRaw, objcSel("addTarget:action:forControlEvents:"), tgt, objcSel("invoke:"), intToI64(64));
+            objcReleaseRaw(tgt)
+        } else ()
+    } else ()
+
+pub def vhAddTapGesture(v: ViewHandle, onTap: () -> Void): Void =
+    if (!ptrIsNull(v.vhRaw)) {
+        let grCls = objcClass("UITapGestureRecognizer");
+        let tgt = objcAllocInit("JuxuHostedActionTarget");
+        if (!ptrIsNull(grCls) && !ptrIsNull(tgt)) {
+            objcSetAssocHandle(tgt, actionTargetAssocKey(), gcHandleNew(onTap));
+            let gr = msgSendVoid1Ptr1SelInit(msgSend0(grCls, objcSel("alloc")), objcSel("initWithTarget:action:"), tgt, objcSel("invoke:"));
+            if (!ptrIsNull(gr)) {
+                objcSetAssocHandle(gr, actionTargetAssocKey(), gcHandleNew(idAdoptOpt(tgt)));
+                msgSendVoid1Ptr(v.vhRaw, objcSel("addGestureRecognizer:"), gr);
+                objcReleaseRaw(gr)
+            } else ();
+            objcReleaseRaw(tgt)
+        } else ()
+    } else ()
+
+pub def vhAddPanGesture(v: ViewHandle, shouldBegin: CGPoint -> Bool, onPan: (Int, CGPoint, CGPoint) -> Void): Void =
+    if (!ptrIsNull(v.vhRaw)) {
+        let grCls = objcClass("UIPanGestureRecognizer");
+        let del = objcAllocInit("JuxuHostedPanDelegate");
+        if (!ptrIsNull(grCls) && !ptrIsNull(del)) {
+            objcSetAssocHandle(del, actionTargetAssocKey(), gcHandleNew(PanHandler { phShouldBegin: shouldBegin, phOnPan: onPan }));
+            let gr = msgSendVoid1Ptr1SelInit(msgSend0(grCls, objcSel("alloc")), objcSel("initWithTarget:action:"), del, objcSel("handlePan:"));
+            if (!ptrIsNull(gr)) {
+                objcSetAssocHandle(gr, actionTargetAssocKey(), gcHandleNew(idAdoptOpt(del)));
+                msgSendVoid1Ptr(gr, objcSel("setDelegate:"), del);
+                msgSendVoid1Ptr(v.vhRaw, objcSel("addGestureRecognizer:"), gr);
+                objcReleaseRaw(gr)
+            } else ();
+            objcReleaseRaw(del)
+        } else ()
+    } else ()
+
+extern "objc_msgSend" def msgSendVoid1Ptr1SelInit(obj: Ptr, sel: Ptr, tgt: Ptr, act: Ptr): Ptr
+
+// --- Hosted UIInputViewController Trampoline ---
+pub data InputVCHandle { vcRaw: Ptr }
+
+pub def ivcView(vc: InputVCHandle): ViewHandle =
+    if (ptrIsNull(vc.vcRaw)) viewHandleNull()
+    else ViewHandle { vhRaw: msgSend0(vc.vcRaw, objcSel("view")) }
+
+pub def ivcInputView(vc: InputVCHandle): ViewHandle =
+    if (ptrIsNull(vc.vcRaw)) viewHandleNull()
+    else ViewHandle { vhRaw: msgSend0(vc.vcRaw, objcSel("inputView")) }
+
+pub def ivcTextProxy(vc: InputVCHandle): TextProxyHandle =
+    if (ptrIsNull(vc.vcRaw)) TextProxyHandle { tpRaw: ptrNull() }
+    else TextProxyHandle { tpRaw: msgSend0(vc.vcRaw, objcSel("textDocumentProxy")) }
+
+pub def ivcNeedsInputModeSwitchKey(vc: InputVCHandle): Bool =
+    !ptrIsNull(vc.vcRaw) && msgSendBool0(vc.vcRaw, objcSel("needsInputModeSwitchKey"))
+
+pub def ivcHasFullAccess(vc: InputVCHandle): Bool =
+    !ptrIsNull(vc.vcRaw) && msgSendBool0(vc.vcRaw, objcSel("hasFullAccess"))
+
+pub def ivcAdvanceToNextInputMode(vc: InputVCHandle): Void =
+    if (!ptrIsNull(vc.vcRaw)) msgSendVoid0(vc.vcRaw, objcSel("advanceToNextInputMode")) else ()
+
+pub def ivcHandleInputModeList(vc: InputVCHandle, fromView: ViewHandle, ev: UIEventHandle): Void =
+    if (!ptrIsNull(vc.vcRaw) && !ptrIsNull(fromView.vhRaw) && !ptrIsNull(ev.evRaw)) {
+        msgSendVoid2Ptr(vc.vcRaw, objcSel("handleInputModeListFromView:withEvent:"), fromView.vhRaw, ev.evRaw)
+    } else ()
+
+pub def ivcIsDarkAppearance(vc: InputVCHandle, tp: TextProxyHandle): Bool =
+    vcIsDarkAppearance(vc.vcRaw, tp.tpRaw)
+
+pub def ivcDisableContainerTouchDelays(vc: InputVCHandle): Void =
+    disableContainerTouchDelays(msgSend0(vc.vcRaw, objcSel("inputView")))
+
+pub def ivcOpenHostSettingsURL(vc: InputVCHandle): Void =
+    openHostSettingsURL(vc.vcRaw)
+
+pub def ivcRegisterTraitObserver(vc: InputVCHandle, cb: () -> Void): Void =
+    registerUserInterfaceStyleObserver(vc.vcRaw, cb)
+
+pub def vhSetAllowsSelfSizing(v: ViewHandle, b: Bool): Void =
+    if (!ptrIsNull(v.vhRaw) && msgSendBool1Ptr(v.vhRaw, objcSel("respondsToSelector:"), objcSel("setAllowsSelfSizing:"))) {
+        msgSendVoid1Bool(v.vhRaw, objcSel("setAllowsSelfSizing:"), b)
+    } else ()
+
+pub def svSuppressIOS26EdgeEffects(sv: ViewHandle): Void =
+    suppressIOS26ScrollEdgeEffects(sv.vhRaw)
+
+pub def textProxyReturnKeyType(tp: TextProxyHandle): Int64 =
+    if (!ptrIsNull(tp.tpRaw) && msgSendBool1Ptr(tp.tpRaw, objcSel("respondsToSelector:"), objcSel("returnKeyType"))) {
+        msgSendI64_0(tp.tpRaw, objcSel("returnKeyType"))
+    } else intToI64(0)
+
+pub def textProxyIsAutoSpaceAllowed(tp: TextProxyHandle): Bool =
+    proxyIsAutoSpaceAllowed(tp.tpRaw)
+
+pub def textProxyIsOneTimeCode(tp: TextProxyHandle): Bool =
+    proxyIsOneTimeCode(tp.tpRaw)
+
+pub def textProxyIsSensitiveEval(tp: TextProxyHandle): Bool =
+    proxyIsSensitiveEval(tp.tpRaw)
+
+def generalPasteboard(): Ptr = {
+    let cls = objcClass("UIPasteboard");
+    if (ptrIsNull(cls)) ptrNull() else msgSend0(cls, objcSel("generalPasteboard"))
+}
+
+pub def pbChangeCount(): Int = {
+    let pb = generalPasteboard();
+    if (ptrIsNull(pb)) 0 else i64ToInt(msgSendI64_0(pb, objcSel("changeCount")))
+}
+
+pub def pbHasStrings(): Bool = {
+    let pb = generalPasteboard();
+    !ptrIsNull(pb) && msgSendBool0(pb, objcSel("hasStrings"))
+}
+
+pub def pbReadString(): Option String = {
+    let pb = generalPasteboard();
+    if (ptrIsNull(pb)) None else nsStrPtrToOpt(msgSend0(pb, objcSel("string")))
+}
+
+pub data KeyboardVCCallbacks {
+    kvcOnViewDidLoad: () -> Void,
+    kvcOnDidReceiveMemoryWarning: () -> Void,
+    kvcOnViewWillAppear: Bool -> Void,
+    kvcOnViewDidAppear: Bool -> Void,
+    kvcOnBeforeUpdateViewConstraints: () -> Void,
+    kvcOnViewWillDisappear: Bool -> Void,
+    kvcOnViewDidLayoutSubviews: () -> Void,
+    kvcOnTraitCollectionDidChange: () -> Void,
+    kvcOnTextWillChange: () -> Void,
+    kvcOnSelectionDidChange: () -> Void,
+    kvcOnTextDidChange: () -> Void,
+    kvcOnPasteboardChanged: () -> Void,
+    kvcOnDealloc: () -> Void,
+}
+
+def kvcFactoryKey(): Ptr = objcSel("__juxuKVCFactoryKey")
+def kvcCallbacksKey(): Ptr = objcSel("__juxuKVCCallbacksKey")
+
+def kvcGetCallbacks(self: Ptr): KeyboardVCCallbacks = {
+    let h = objcGetAssocHandle(self, kvcCallbacksKey());
+    if (h != intToI64(0)) gcHandleGet(h)
+    else {
+        let cls = msgSend0(self, objcSel("class"));
+        let fh = objcGetAssocHandle(cls, kvcFactoryKey());
+        let factory: InputVCHandle -> KeyboardVCCallbacks = gcHandleGet(fh);
+        let cbs = factory(InputVCHandle { vcRaw: self });
+        objcSetAssocHandle(self, kvcCallbacksKey(), gcHandleNew(cbs));
+        cbs
+    }
+}
+
+def kvcViewDidLoad(self: Ptr, cmd: Ptr): Void = {
+    objcSendSuperVoid0(self, "UIInputViewController", cmd);
+    let cbs = kvcGetCallbacks(self);
+    cbs.kvcOnViewDidLoad();
+    let ncCls = objcClass("NSNotificationCenter");
+    let notifName = uiPasteboardChangedNotificationName();
+    if (!ptrIsNull(ncCls) && !ptrIsNull(notifName)) {
+        let nc = msgSend0(ncCls, objcSel("defaultCenter"));
+        if (!ptrIsNull(nc)) {
+            msgSendVoid1Ptr1Sel2Ptr(nc, objcSel("addObserver:selector:name:object:"), self, objcSel("handlePasteboardChanged:"), notifName, ptrNull())
+        } else ()
+    } else ()
+}
+
+def kvcPreferredEdges(_self: Ptr, _cmd: Ptr): Int64 = intToI64(15)
+
+def kvcDidReceiveMemoryWarning(self: Ptr, cmd: Ptr): Void = {
+    objcSendSuperVoid0(self, "UIInputViewController", cmd);
+    let cbs = kvcGetCallbacks(self);
+    cbs.kvcOnDidReceiveMemoryWarning()
+}
+
+def kvcViewWillAppear(self: Ptr, cmd: Ptr, animated: Bool): Void = {
+    objcSendSuperVoid1Bool(self, "UIInputViewController", cmd, animated);
+    let cbs = kvcGetCallbacks(self);
+    cbs.kvcOnViewWillAppear(animated)
+}
+
+def kvcViewDidAppear(self: Ptr, cmd: Ptr, animated: Bool): Void = {
+    objcSendSuperVoid1Bool(self, "UIInputViewController", cmd, animated);
+    let cbs = kvcGetCallbacks(self);
+    cbs.kvcOnViewDidAppear(animated)
+}
+
+def kvcUpdateViewConstraints(self: Ptr, cmd: Ptr): Void = {
+    let cbs = kvcGetCallbacks(self);
+    cbs.kvcOnBeforeUpdateViewConstraints();
+    objcSendSuperVoid0(self, "UIInputViewController", cmd)
+}
+
+def kvcViewWillDisappear(self: Ptr, cmd: Ptr, animated: Bool): Void = {
+    objcSendSuperVoid1Bool(self, "UIInputViewController", cmd, animated);
+    let cbs = kvcGetCallbacks(self);
+    cbs.kvcOnViewWillDisappear(animated)
+}
+
+def kvcViewDidLayoutSubviews(self: Ptr, cmd: Ptr): Void = {
+    objcSendSuperVoid0(self, "UIInputViewController", cmd);
+    let cbs = kvcGetCallbacks(self);
+    cbs.kvcOnViewDidLayoutSubviews()
+}
+
+def kvcTraitCollectionDidChange(self: Ptr, cmd: Ptr, prevTraits: Ptr): Void = {
+    objcSendSuperVoid1Ptr(self, "UIInputViewController", cmd, prevTraits);
+    let cbs = kvcGetCallbacks(self);
+    cbs.kvcOnTraitCollectionDidChange()
+}
+
+def kvcTextWillChange(self: Ptr, cmd: Ptr, textInput: Ptr): Void = {
+    objcSendSuperVoid1Ptr(self, "UIInputViewController", cmd, textInput);
+    let cbs = kvcGetCallbacks(self);
+    cbs.kvcOnTextWillChange()
+}
+
+def kvcSelectionDidChange(self: Ptr, cmd: Ptr, textInput: Ptr): Void = {
+    objcSendSuperVoid1Ptr(self, "UIInputViewController", cmd, textInput);
+    let cbs = kvcGetCallbacks(self);
+    cbs.kvcOnSelectionDidChange()
+}
+
+def kvcTextDidChange(self: Ptr, cmd: Ptr, textInput: Ptr): Void = {
+    objcSendSuperVoid1Ptr(self, "UIInputViewController", cmd, textInput);
+    let cbs = kvcGetCallbacks(self);
+    cbs.kvcOnTextDidChange()
+}
+
+def kvcHandlePasteboardChanged(self: Ptr, _cmd: Ptr, _notif: Ptr): Void = {
+    let cbs = kvcGetCallbacks(self);
+    cbs.kvcOnPasteboardChanged()
+}
+
+def kvcDealloc(self: Ptr, cmd: Ptr): Void = {
+    let ncCls = objcClass("NSNotificationCenter");
+    if (!ptrIsNull(ncCls)) {
+        let nc = msgSend0(ncCls, objcSel("defaultCenter"));
+        if (!ptrIsNull(nc)) msgSendVoid1Ptr(nc, objcSel("removeObserver:"), self) else ()
+    } else ();
+    let h = objcGetAssocHandle(self, kvcCallbacksKey());
+    if (h != intToI64(0)) {
+        let cbs: KeyboardVCCallbacks = gcHandleGet(h);
+        cbs.kvcOnDealloc()
+    } else ();
+    objcSendSuperVoid0(self, "UIInputViewController", cmd)
+}
+
+pub def registerKeyboardVCClass(className: String, factory: InputVCHandle -> KeyboardVCCallbacks): Void = {
+    let cls = objcAllocateClass("UIInputViewController", className);
+    if (!ptrIsNull(cls)) {
+        objcSetAssocHandle(cls, kvcFactoryKey(), gcHandleNew(factory));
+        let _ = objcAddMethod(cls, "viewDidLoad", cFnPtr(kvcViewDidLoad), "v@:");
+        let _ = objcAddMethod(cls, "preferredScreenEdgesDeferringSystemGestures", cFnPtr(kvcPreferredEdges), "Q@:");
+        let _ = objcAddMethod(cls, "didReceiveMemoryWarning", cFnPtr(kvcDidReceiveMemoryWarning), "v@:");
+        let _ = objcAddMethod(cls, "viewWillAppear:", cFnPtr(kvcViewWillAppear), "v@:B");
+        let _ = objcAddMethod(cls, "viewDidAppear:", cFnPtr(kvcViewDidAppear), "v@:B");
+        let _ = objcAddMethod(cls, "updateViewConstraints", cFnPtr(kvcUpdateViewConstraints), "v@:");
+        let _ = objcAddMethod(cls, "viewWillDisappear:", cFnPtr(kvcViewWillDisappear), "v@:B");
+        let _ = objcAddMethod(cls, "viewDidLayoutSubviews", cFnPtr(kvcViewDidLayoutSubviews), "v@:");
+        let _ = objcAddMethod(cls, "traitCollectionDidChange:", cFnPtr(kvcTraitCollectionDidChange), "v@:@");
+        let _ = objcAddMethod(cls, "textWillChange:", cFnPtr(kvcTextWillChange), "v@:@");
+        let _ = objcAddMethod(cls, "selectionDidChange:", cFnPtr(kvcSelectionDidChange), "v@:@");
+        let _ = objcAddMethod(cls, "textDidChange:", cFnPtr(kvcTextDidChange), "v@:@");
+        let _ = objcAddMethod(cls, "handlePasteboardChanged:", cFnPtr(kvcHandlePasteboardChanged), "v@:@");
+        let _ = objcAddMethod(cls, "dealloc", cFnPtr(kvcDealloc), "v@:");
+        objcRegisterClass(cls)
+    } else ()
 }

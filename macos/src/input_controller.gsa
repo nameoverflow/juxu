@@ -14,14 +14,9 @@
 /// - Full status bar `NSMenu` (all 9 schemas in 3 category submenus, typo, spaceless, orientation, auto-space, voice, reload, preferences).
 
 use std.option.{Option, Some, None}
+use std.vec.{Vec, vecNew, vecLen, vecPush, vecGetOr}
 use std.str.{strTrim}
 use std.math.{abs}
-use objc.{
-    objcClass, objcSel, objcAllocateClass, objcAddMethod, objcRegisterClass,
-    objcSetAssocHandle, objcGetAssocHandle, objcReleaseRaw,
-    msgSend0, msgSend1Ptr, msgSendInt0, msgSendI64_0, msgSendFloat0,
-    msgSendVoid1Ptr, msgSendVoid1I64,
-}
 use juxu_core.{schemaId}
 use juxu_shared.{
     CandidateOrientation, Horizontal, Vertical,
@@ -41,17 +36,21 @@ use juxu_shared.{
     AutoSpaceContextTracker, autoSpaceTrackerNew, autoSpaceTrackerInvalidate,
     autoSpaceTrackerCurrentShadowBefore, autoSpaceTrackerEffectiveBefore,
     autoSpaceTrackerPrepareCommit, autoSpaceTrackerRecordPassthrough, autoSpaceTrackerWillDeleteBackward,
-    CGRect, NSRange, cgRect, nsRange, nsNotFound, readCGRectFromBuf, writeCGRectToBuf,
-    ptrToI64, nsStr, nsStrPtrToString, nsStrPtrToOpt, strUtf16Len, systemUptimeSeconds,
+    CGRect, NSRange, cgRect, nsRange, nsNotFound,
+    strUtf16Len, systemUptimeSeconds,
     utf8FirstScalar, utf8ScalarCount, lastCharStr, tailScalars,
-    msgSendRange0, msgSend1Range, msgSend1I64_1PtrOut,
-    msgSendVoid1Range, msgSendVoid1Ptr1Range, msgSendVoid1Ptr2Range, msgSendBool1Ptr,
-    objcSendSuperVoid1Ptr, dispatchMainAfterMs,
+    dispatchMainAfterMs,
 }
 use macos_ffi.{
+    IMKClientHandle, NSEventInfo, NSMenuHandle, MacMenuItemSpec, MacMenuAction, MacMenuSubmenu, MacMenuSeparator,
+    IMKControllerCallbacks,
+    imkNull, imkIsNull, imkEq,
+    imkWindowLevel, imkLineHeightRectAtIndex, imkSelectedRange, imkMarkedRange,
+    imkSupportsSelectedRange, imkSetSelectedRange, imkFirstRectForRange,
+    imkLength, imkAttrSubstringOpt, imkInsertText, imkSetMarkedText,
+    buildMacMenu, registerIMKInputControllerClass,
     wallNowMs, isSecureEventInputEnabled, cgPreflightPostEventAccess,
-    postVirtualKey, hasInterveningHidInput, nsBeep, objcSendSuperInit3Ptr,
-    msgSendRect1Range1Ptr, makeUnderlinedAttrString, mouseScreenLocation,
+    postVirtualKey, hasInterveningHidInput, nsBeep, mouseScreenLocation,
 }
 use shift_tap.{
     ShiftTapDetector, shiftTapDetectorNew, shiftTapReset,
@@ -70,15 +69,12 @@ use voice_facade.{
 }
 use settings_window.{settingsWindowShow}
 
-extern "objc_msgSend" def msgSendMenuInitTitle(obj: Ptr, sel: Ptr, title: Ptr): Ptr
-extern "objc_msgSend" def msgSendMenuItemInit(obj: Ptr, sel: Ptr, title: Ptr, action: Ptr, keyEq: Ptr): Ptr
-
 // ============================================================================
 // Per-Instance Controller State & Session Binding
 // ============================================================================
 
 data ControllerState {
-    csActiveClient: Cell Ptr,
+    csActiveClient: Cell IMKClientHandle,
     csShiftTap: ShiftTapDetector,
     csAutoSpaceTracker: AutoSpaceContextTracker,
     csPairingTracker: PunctuationPairingTracker,
@@ -89,8 +85,6 @@ data ControllerState {
 }
 
 def gOverrideSession: Cell (Option JuxuSession) = cellNew(None)
-def gControllerKey: Cell Ptr = cellNew(ptrNull())
-def gCaretRectBuf: Cell Ptr = cellNew(ptrNull())
 
 pub def inputControllerSetSession(s: JuxuSession): Void =
     cellSet(gOverrideSession, Some(s))
@@ -101,34 +95,15 @@ def activeSession(): JuxuSession =
         None -> bridgeShared(),
     }
 
-def controllerAssocKey(): Ptr = {
-    let k = cellGet(gControllerKey);
-    if (!ptrIsNull(k)) k
-    else {
-        let nk = ptrAllocBytes(8);
-        cellSet(gControllerKey, nk);
-        nk
-    }
-}
-
-def getOrCreateControllerState(self: Ptr): ControllerState = {
-    let h = objcGetAssocHandle(self, controllerAssocKey());
-    if (h != intToI64(0)) {
-        gcHandleGet(h)
-    } else {
-        let st = ControllerState {
-            csActiveClient: cellNew(ptrNull()),
-            csShiftTap: shiftTapDetectorNew(),
-            csAutoSpaceTracker: autoSpaceTrackerNew(),
-            csPairingTracker: punctuationTrackerNew(),
-            csLastExpectedAnchor: cellNew(None),
-            csSawClientSupportForRanges: cellNew(false),
-            csNeedsEngineContextSync: cellNew(true),
-            csSaveTimerGen: cellNew(intToI64(0)),
-        };
-        objcSetAssocHandle(self, controllerAssocKey(), gcHandleNew(st));
-        st
-    }
+def newControllerState(initialClient: IMKClientHandle): ControllerState = ControllerState {
+    csActiveClient: cellNew(initialClient),
+    csShiftTap: shiftTapDetectorNew(),
+    csAutoSpaceTracker: autoSpaceTrackerNew(),
+    csPairingTracker: punctuationTrackerNew(),
+    csLastExpectedAnchor: cellNew(None),
+    csSawClientSupportForRanges: cellNew(false),
+    csNeedsEngineContextSync: cellNew(true),
+    csSaveTimerGen: cellNew(intToI64(0)),
 }
 
 def cancelSaveTimer(cs: ControllerState): Void =
@@ -162,79 +137,52 @@ def invalidateContextAndQuoteState(cs: ControllerState, s: JuxuSession): Void = 
 // Client Inspection, Window Level & Caret Geometry (`queryCaretRect`)
 // ============================================================================
 
-def clientRespondsTo(client: Ptr, sel: Ptr): Bool =
-    if (ptrIsNull(client)) false
-    else msgSendBool1Ptr(client, objcSel("respondsToSelector:"), sel)
-
-def queryClientWindowLevel(client: Ptr): Option Int64 =
-    if (ptrIsNull(client)) None
-    else {
-        let sel = objcSel("windowLevel");
-        if (!clientRespondsTo(client, sel)) None
-        else Some(intToI64(msgSendInt0(client, sel)))
-    }
+def queryClientWindowLevel(client: IMKClientHandle): Option Int64 =
+    imkWindowLevel(client)
 
 def isZeroOrigin(r: CGRect): Bool =
     r.origin.x == 0.0 && r.origin.y == 0.0
 
-def tryLineHeightRectAtIndex(client: Ptr, buf: Ptr, charIdx: Int64): CGRect = {
-    writeCGRectToBuf(buf, cgRect(0.0, 0.0, 0.0, 0.0));
-    let _ = msgSend1I64_1PtrOut(
-        client,
-        objcSel("attributesForCharacterIndex:lineHeightRectangle:"),
-        charIdx,
-        buf
-    );
-    readCGRectFromBuf(buf)
-}
-
-/// Multi-fallback caret rect query (`InputController.queryCaretRect`, lines 275-303):
-/// 1. `attributesForCharacterIndex:lineHeightRectangle:` (`0`, `sel.location`, `sel.location - 1`)
-/// 2. `markedRange` -> `firstRectForCharacterRange:actualRange:`
-/// 3. `selectedRange` (`sel.location`, `sel.location - 1`) -> `firstRectForCharacterRange:actualRange:`
-/// 4. `NSEvent.mouseLocation` fallback `(mouse.x, mouse.y, 1, 20)`.
-def queryCaretRect(client: Ptr): CGRect = {
+def queryCaretRect(client: IMKClientHandle): CGRect = {
     let lineRect = cellNew(cgRect(0.0, 0.0, 0.0, 0.0));
-    if (!ptrIsNull(client)) {
-        let buf =
-            if (!ptrIsNull(cellGet(gCaretRectBuf))) cellGet(gCaretRectBuf)
-            else {
-                let b = ptrAllocBytes(32);
-                cellSet(gCaretRectBuf, b);
-                b
-            };
-        let r0 = tryLineHeightRectAtIndex(client, buf, intToI64(0));
-        cellSet(lineRect, r0);
+    if (!imkIsNull(client)) {
+        match imkLineHeightRectAtIndex(client, intToI64(0)) {
+            Some(r0) -> cellSet(lineRect, r0),
+            None -> (),
+        };
 
-        let sel = msgSendRange0(client, objcSel("selectedRange"));
+        let sel = imkSelectedRange(client);
         if (isZeroOrigin(cellGet(lineRect)) && sel.location != nsNotFound() && sel.location >= intToI64(0)) {
             if (sel.location > intToI64(0)) {
-                let rSel = tryLineHeightRectAtIndex(client, buf, sel.location);
-                if (!isZeroOrigin(rSel)) {
-                    cellSet(lineRect, rSel)
-                } else {
-                    let rPrev = tryLineHeightRectAtIndex(client, buf, sel.location - intToI64(1));
-                    if (!isZeroOrigin(rPrev)) cellSet(lineRect, rPrev) else ()
+                match imkLineHeightRectAtIndex(client, sel.location) {
+                    Some(rSel) -> if (!isZeroOrigin(rSel)) cellSet(lineRect, rSel) else (),
+                    None -> match imkLineHeightRectAtIndex(client, sel.location - intToI64(1)) {
+                        Some(rPrev) -> if (!isZeroOrigin(rPrev)) cellSet(lineRect, rPrev) else (),
+                        None -> (),
+                    },
                 }
             } else ()
         } else ();
 
-        let firstRectSel = objcSel("firstRectForCharacterRange:actualRange:");
-        if (isZeroOrigin(cellGet(lineRect)) && clientRespondsTo(client, firstRectSel)) {
-            let marked = msgSendRange0(client, objcSel("markedRange"));
+        if (isZeroOrigin(cellGet(lineRect))) {
+            let marked = imkMarkedRange(client);
             if (marked.location != nsNotFound()) {
-                let rm = msgSendRect1Range1Ptr(client, firstRectSel, marked, ptrNull());
-                if (!isZeroOrigin(rm)) cellSet(lineRect, rm) else ()
+                match imkFirstRectForRange(client, marked) {
+                    Some(rm) -> if (!isZeroOrigin(rm)) cellSet(lineRect, rm) else (),
+                    None -> (),
+                }
             } else ();
 
             if (isZeroOrigin(cellGet(lineRect)) && sel.location != nsNotFound() && sel.location >= intToI64(0)) {
-                let rs = msgSendRect1Range1Ptr(client, firstRectSel, nsRange(sel.location, intToI64(0)), ptrNull());
-                if (!isZeroOrigin(rs)) {
-                    cellSet(lineRect, rs)
-                } else if (sel.location > intToI64(0)) {
-                    let rsp = msgSendRect1Range1Ptr(client, firstRectSel, nsRange(sel.location - intToI64(1), intToI64(0)), ptrNull());
-                    if (!isZeroOrigin(rsp)) cellSet(lineRect, rsp) else ()
-                } else ()
+                match imkFirstRectForRange(client, nsRange(sel.location, intToI64(0))) {
+                    Some(rs) -> if (!isZeroOrigin(rs)) cellSet(lineRect, rs) else (),
+                    None -> if (sel.location > intToI64(0)) {
+                        match imkFirstRectForRange(client, nsRange(sel.location - intToI64(1), intToI64(0))) {
+                            Some(rsp) -> if (!isZeroOrigin(rsp)) cellSet(lineRect, rsp) else (),
+                            None -> (),
+                        }
+                    } else (),
+                }
             } else ()
         } else ()
     } else ();
@@ -250,11 +198,8 @@ def queryCaretRect(client: Ptr): CGRect = {
 // Surrounding Host Context Sync & Stubbed-Range Guards (`InputController.swift` lines 478-588, 715-775)
 // ============================================================================
 
-def clientAttrSubstringOpt(client: Ptr, r: NSRange): Option String = {
-    let attrStr = msgSend1Range(client, objcSel("attributedSubstringFromRange:"), r);
-    if (ptrIsNull(attrStr)) None
-    else nsStrPtrToOpt(msgSend0(attrStr, objcSel("string")))
-}
+def clientAttrSubstringOpt(client: IMKClientHandle, r: NSRange): Option String =
+    imkAttrSubstringOpt(client, r)
 
 def minI64(a: Int64, b: Int64): Int64 =
     if (a <= b) a else b
@@ -262,17 +207,17 @@ def minI64(a: Int64, b: Int64): Int64 =
 def maxI64(a: Int64, b: Int64): Int64 =
     if (a >= b) a else b
 
-def readHostContextBefore(cs: ControllerState, s: JuxuSession, client: Ptr): Option String =
-    if (ptrIsNull(client)) None
+def readHostContextBefore(cs: ControllerState, s: JuxuSession, client: IMKClientHandle): Option String =
+    if (imkIsNull(client)) None
     else {
-        let marked = msgSendRange0(client, objcSel("markedRange"));
-        let sel = msgSendRange0(client, objcSel("selectedRange"));
+        let marked = imkMarkedRange(client);
+        let sel = imkSelectedRange(client);
         let anchor = if (marked.location != nsNotFound()) marked.location else sel.location;
         if (anchor == nsNotFound() || anchor < intToI64(0)) {
             cellSet(cs.csLastExpectedAnchor, None);
             None
         } else {
-            let docLen = msgSendI64_0(client, objcSel("length"));
+            let docLen = imkLength(client);
             let safeAnchor =
                 if (docLen != nsNotFound() && docLen >= intToI64(0)) minI64(anchor, docLen)
                 else anchor;
@@ -324,18 +269,18 @@ def readHostContextBefore(cs: ControllerState, s: JuxuSession, client: Ptr): Opt
         }
     }
 
-def readHostContextAfter(client: Ptr): String =
-    if (ptrIsNull(client)) ""
+def readHostContextAfter(client: IMKClientHandle): String =
+    if (imkIsNull(client)) ""
     else {
-        let marked = msgSendRange0(client, objcSel("markedRange"));
-        let sel = msgSendRange0(client, objcSel("selectedRange"));
+        let marked = imkMarkedRange(client);
+        let sel = imkSelectedRange(client);
         let anchor =
             if (marked.location != nsNotFound()) marked.location + marked.length
             else if (sel.location != nsNotFound()) sel.location + sel.length
             else nsNotFound();
         if (anchor == nsNotFound() || anchor < intToI64(0)) ""
         else {
-            let docLen = msgSendI64_0(client, objcSel("length"));
+            let docLen = imkLength(client);
             if (docLen == nsNotFound() || docLen < anchor) ""
             else {
                 let remaining = docLen - anchor;
@@ -357,22 +302,22 @@ def readHostContextAfter(client: Ptr): String =
         }
     }
 
-def syncEngineContextFromClient(cs: ControllerState, s: JuxuSession, client: Ptr): Void = {
+def syncEngineContextFromClient(cs: ControllerState, s: JuxuSession, client: IMKClientHandle): Void = {
     cellSet(cs.csNeedsEngineContextSync, false);
     if (strLen(cellGet(s.jsState).asPreedit) == 0) {
-        if (isSecureEventInputEnabled() || ptrIsNull(client)) {
+        if (isSecureEventInputEnabled() || imkIsNull(client)) {
             bridgeSetContext(s, "")
         } else {
-            let marked = msgSendRange0(client, objcSel("markedRange"));
+            let marked = imkMarkedRange(client);
             if (marked.location != nsNotFound() && marked.length > intToI64(0)) {
                 ()
             } else {
-                let sel = msgSendRange0(client, objcSel("selectedRange"));
+                let sel = imkSelectedRange(client);
                 if (sel.location == nsNotFound() || sel.location < intToI64(0)) {
                     cellSet(cs.csLastExpectedAnchor, None);
                     bridgeSetContext(s, "")
                 } else {
-                    let docLen = msgSendI64_0(client, objcSel("length"));
+                    let docLen = imkLength(client);
                     let safeAnchor =
                         if (docLen != nsNotFound() && docLen >= intToI64(0)) minI64(sel.location, docLen)
                         else sel.location;
@@ -415,26 +360,26 @@ def syncEngineContextFromClient(cs: ControllerState, s: JuxuSession, client: Ptr
     } else ()
 }
 
-def syncEngineContextBeforeFreshCompositionIfNeeded(cs: ControllerState, s: JuxuSession, client: Ptr): Void =
+def syncEngineContextBeforeFreshCompositionIfNeeded(cs: ControllerState, s: JuxuSession, client: IMKClientHandle): Void =
     if (strLen(cellGet(s.jsState).asPreedit) == 0) {
-        if (isSecureEventInputEnabled() || ptrIsNull(client)) {
+        if (isSecureEventInputEnabled() || imkIsNull(client)) {
             if (cellGet(cs.csNeedsEngineContextSync)) {
                 bridgeSetContext(s, "");
                 cellSet(cs.csNeedsEngineContextSync, false)
             } else ()
         } else {
-            let marked = msgSendRange0(client, objcSel("markedRange"));
+            let marked = imkMarkedRange(client);
             if (marked.location != nsNotFound() && marked.length > intToI64(0)) {
                 ()
             } else {
-                let sel = msgSendRange0(client, objcSel("selectedRange"));
+                let sel = imkSelectedRange(client);
                 if (sel.location == nsNotFound() || sel.location < intToI64(0)) {
                     if (cellGet(cs.csNeedsEngineContextSync)) {
                         bridgeSetContext(s, "");
                         cellSet(cs.csNeedsEngineContextSync, false)
                     } else ()
                 } else {
-                    let docLen = msgSendI64_0(client, objcSel("length"));
+                    let docLen = imkLength(client);
                     let safeAnchor =
                         if (docLen != nsNotFound() && docLen >= intToI64(0)) minI64(sel.location, docLen)
                         else sel.location;
@@ -472,32 +417,32 @@ def syncEngineContextBeforeFreshCompositionIfNeeded(cs: ControllerState, s: Juxu
 // Auto-Spacing, Punctuation Pairing & Client Text Commit Helpers
 // ============================================================================
 
-pub def freshReplacementRange(client: Ptr): NSRange =
-    if (ptrIsNull(client)) nsRange(nsNotFound(), intToI64(0))
+pub def freshReplacementRange(client: IMKClientHandle): NSRange =
+    if (imkIsNull(client)) nsRange(nsNotFound(), intToI64(0))
     else {
-        let marked = msgSendRange0(client, objcSel("markedRange"));
+        let marked = imkMarkedRange(client);
         if (marked.location != nsNotFound() && marked.length > intToI64(0)) {
             nsRange(nsNotFound(), intToI64(0))
         } else {
-            let sel = msgSendRange0(client, objcSel("selectedRange"));
+            let sel = imkSelectedRange(client);
             if (sel.location != nsNotFound() && sel.length > intToI64(0)) sel
             else nsRange(nsNotFound(), intToI64(0))
         }
     }
 
-def insertTextToClient(client: Ptr, text: String, replRange: NSRange): Void =
-    if (!ptrIsNull(client) && strLen(text) > 0) {
-        msgSendVoid1Ptr1Range(client, objcSel("insertText:replacementRange:"), nsStr(text), replRange)
+def insertTextToClient(client: IMKClientHandle, text: String, replRange: NSRange): Void =
+    if (!imkIsNull(client) && strLen(text) > 0) {
+        imkInsertText(client, text, replRange)
     } else ()
 
-def setMarkedTextPlainEmpty(client: Ptr): Void =
-    if (!ptrIsNull(client)) {
-        msgSendVoid1Ptr2Range(
+def setMarkedTextPlainEmpty(client: IMKClientHandle): Void =
+    if (!imkIsNull(client)) {
+        imkSetMarkedText(
             client,
-            objcSel("setMarkedText:selectionRange:replacementRange:"),
-            nsStr(""),
+            "",
             nsRange(intToI64(0), intToI64(0)),
-            nsRange(nsNotFound(), intToI64(0))
+            nsRange(nsNotFound(), intToI64(0)),
+            false
         )
     } else ()
 
@@ -506,7 +451,7 @@ def formatTextForCommit(
     s: JuxuSession,
     text: String,
     splitInternal: Bool,
-    client: Ptr
+    client: IMKClientHandle
 ): String =
     if (isSecureEventInputEnabled()) text
     else {
@@ -523,18 +468,15 @@ def formatTextForCommit(
         )
     }
 
-def canAdjustClientCursor(client: Ptr): Bool = {
-    let setSel = objcSel("setSelectedRange:");
-    clientRespondsTo(client, setSel) || cgPreflightPostEventAccess()
-}
+def canAdjustClientCursor(client: IMKClientHandle): Bool =
+    imkSupportsSelectedRange(client) || cgPreflightPostEventAccess()
 
-def moveClientCursorRelative(client: Ptr, deltaUtf16: Int64): Void = {
-    let setSel = objcSel("setSelectedRange:");
+def moveClientCursorRelative(client: IMKClientHandle, deltaUtf16: Int64): Void = {
     let movedViaRange =
-        if (clientRespondsTo(client, setSel)) {
-            let sel = msgSendRange0(client, objcSel("selectedRange"));
+        if (imkSupportsSelectedRange(client)) {
+            let sel = imkSelectedRange(client);
             if (sel.location != nsNotFound() && sel.location + deltaUtf16 >= intToI64(0)) {
-                msgSendVoid1Range(client, setSel, nsRange(sel.location + deltaUtf16, intToI64(0)));
+                imkSetSelectedRange(client, nsRange(sel.location + deltaUtf16, intToI64(0)));
                 true
             } else false
         } else false;
@@ -550,7 +492,7 @@ def commitWithOptionalPairing(
     cs: ControllerState,
     s: JuxuSession,
     out: JuxuActionState,
-    client: Ptr,
+    client: IMKClientHandle,
     replRange: NSRange
 ): Bool = {
     let cfg = cellGet(s.jsConfig);
@@ -595,7 +537,7 @@ pub def applyEngineOutput(
     cs: ControllerState,
     s: JuxuSession,
     out: JuxuActionState,
-    client: Ptr
+    client: IMKClientHandle
 ): Void = {
     if (out.asBell) nsBeep() else ();
 
@@ -618,19 +560,17 @@ pub def applyEngineOutput(
         } else ();
         candidatePanelHide()
     } else {
-        if (!ptrIsNull(client)) {
+        if (!imkIsNull(client)) {
             let markedReplRange =
                 if (cellGet(usedReplForCommit)) nsRange(nsNotFound(), intToI64(0))
                 else replRange;
-            let attr = makeUnderlinedAttrString(markedText);
-            msgSendVoid1Ptr2Range(
+            imkSetMarkedText(
                 client,
-                objcSel("setMarkedText:selectionRange:replacementRange:"),
-                attr,
+                markedText,
                 nsRange(strUtf16Len(markedText), intToI64(0)),
-                markedReplRange
-            );
-            objcReleaseRaw(attr)
+                markedReplRange,
+                true
+            )
         } else ();
         let caret = queryCaretRect(client);
         modeIndicatorHide();
@@ -638,8 +578,8 @@ pub def applyEngineOutput(
     }
 }
 
-def commitPendingAndHide(cs: ControllerState, s: JuxuSession, sender: Ptr): Void = {
-    let clientObj = if (!ptrIsNull(sender)) sender else cellGet(cs.csActiveClient);
+def commitPendingAndHide(cs: ControllerState, s: JuxuSession, sender: IMKClientHandle): Void = {
+    let clientObj = if (!imkIsNull(sender)) sender else cellGet(cs.csActiveClient);
     if (strLen(cellGet(s.jsState).asPreedit) > 0) {
         let out = bridgeCommitPending(s, wallNowMs());
         if (strLen(out.asCommitText) > 0) {
@@ -660,14 +600,14 @@ def commitVoiceText(
     s: JuxuSession,
     text: String,
     replaceSelection: Bool,
-    client: Ptr
+    client: IMKClientHandle
 ): Void = {
     let trimmed = strTrim(text);
     if (strLen(trimmed) > 0) {
-        let targetClient = if (!ptrIsNull(client)) client else cellGet(cs.csActiveClient);
+        let targetClient = if (!imkIsNull(client)) client else cellGet(cs.csActiveClient);
         let replaced =
-            if (replaceSelection && !ptrIsNull(targetClient)) {
-                let sel = msgSendRange0(targetClient, objcSel("selectedRange"));
+            if (replaceSelection && !imkIsNull(targetClient)) {
+                let sel = imkSelectedRange(targetClient);
                 if (sel.location != nsNotFound() && sel.length > intToI64(0)) {
                     insertTextToClient(targetClient, trimmed, sel);
                     invalidateContextAndQuoteState(cs, s);
@@ -691,7 +631,7 @@ def handlePassthroughAutoSpace(
     chars: String,
     firstScalar: Int,
     hasCtrl: Bool,
-    client: Ptr
+    client: IMKClientHandle
 ): Bool =
     if (hasCtrl) {
         invalidateContextAndQuoteState(cs, s);
@@ -709,15 +649,10 @@ def handlePassthroughAutoSpace(
             if (punctuationTrackerConsumeBackspacePair(cs.csPairingTracker, beforeStr, afterStr)) {
                 if (cgPreflightPostEventAccess()) {
                     postVirtualKey(0x75) // ForwardDelete removes closer on the right
-                } else if (!ptrIsNull(client)) {
-                    let sel = msgSendRange0(client, objcSel("selectedRange"));
+                } else if (!imkIsNull(client)) {
+                    let sel = imkSelectedRange(client);
                     if (sel.location != nsNotFound()) {
-                        msgSendVoid1Ptr1Range(
-                            client,
-                            objcSel("insertText:replacementRange:"),
-                            nsStr(""),
-                            nsRange(sel.location, intToI64(1))
-                        )
+                        imkInsertText(client, "", nsRange(sel.location, intToI64(1)))
                     } else ()
                 } else ();
                 autoSpaceTrackerInvalidate(cs.csAutoSpaceTracker)
@@ -812,31 +747,22 @@ def configurePanelCallbacks(cs: ControllerState, s: JuxuSession): Void = {
 }
 
 // ============================================================================
-// IMKInputController Objective-C Method Implementations
+// IMKInputController Callbacks & Status Bar Menu
 // ============================================================================
 
-def imkInitWithServerDelegateClient(
-    self: Ptr,
-    cmd: Ptr,
-    server: Ptr,
-    delegate: Ptr,
-    inputClient: Ptr
-): Ptr = {
-    let obj = objcSendSuperInit3Ptr(self, "IMKInputController", cmd, server, delegate, inputClient);
-    if (!ptrIsNull(obj)) {
-        let cs = getOrCreateControllerState(obj);
-        cellSet(cs.csActiveClient, inputClient)
-    } else ();
-    obj
+def gCtrlStateHandles: Cell (Vec ControllerState) = cellNew(vecNew())
+
+def imkInitState(inputClient: IMKClientHandle): Int64 = {
+    let cs = newControllerState(inputClient);
+    gcHandleNew(cs)
 }
 
-def imkRecognizedEvents(_self: Ptr, _cmd: Ptr, _sender: Ptr): Int64 =
+def imkRecognizedEvents(_stId: Int64, _sender: IMKClientHandle): Int64 =
     // NSEventMaskKeyDown (1 << 10) | NSEventMaskFlagsChanged (1 << 12) = 5120
     intToI64(5120)
 
-def imkActivateServer(self: Ptr, cmd: Ptr, sender: Ptr): Void = {
-    objcSendSuperVoid1Ptr(self, "IMKInputController", cmd, sender);
-    let cs = getOrCreateControllerState(self);
+def imkActivateServer(stId: Int64, sender: IMKClientHandle): Void = {
+    let cs: ControllerState = gcHandleGet(stId);
     let s = activeSession();
     cellSet(cs.csActiveClient, sender);
     shiftTapReset(cs.csShiftTap);
@@ -844,9 +770,9 @@ def imkActivateServer(self: Ptr, cmd: Ptr, sender: Ptr): Void = {
     cellSet(cs.csSawClientSupportForRanges, false);
     configurePanelCallbacks(cs, s);
     syncEngineContextFromClient(cs, s, sender);
-    voiceSetInputMethodSink(self, (text: String, replaceSel: Bool) -> {
+    voiceSetInputMethodSink(sender, (text: String, replaceSel: Bool) -> {
         let cl = cellGet(cs.csActiveClient);
-        if (ptrIsNull(cl)) false
+        if (imkIsNull(cl)) false
         else {
             commitVoiceText(cs, s, text, replaceSel, cl);
             true
@@ -854,10 +780,10 @@ def imkActivateServer(self: Ptr, cmd: Ptr, sender: Ptr): Void = {
     })
 }
 
-def imkDeactivateServer(self: Ptr, cmd: Ptr, sender: Ptr): Void = {
-    let cs = getOrCreateControllerState(self);
+def imkDeactivateServer(stId: Int64, sender: IMKClientHandle): Void = {
+    let cs: ControllerState = gcHandleGet(stId);
     let s = activeSession();
-    voiceClearInputMethodSink(self);
+    voiceClearInputMethodSink(sender);
     voiceHandleDeactivate();
     cancelSaveTimer(cs);
     commitPendingAndHide(cs, s, sender);
@@ -865,25 +791,24 @@ def imkDeactivateServer(self: Ptr, cmd: Ptr, sender: Ptr): Void = {
     bridgeFlushPendingPersistence(s);
     shiftTapReset(cs.csShiftTap);
     invalidateContextAndQuoteState(cs, s);
-    cellSet(cs.csSawClientSupportForRanges, false);
-    objcSendSuperVoid1Ptr(self, "IMKInputController", cmd, sender)
+    cellSet(cs.csSawClientSupportForRanges, false)
 }
 
-def imkCommitComposition(self: Ptr, _cmd: Ptr, sender: Ptr): Void = {
-    let cs = getOrCreateControllerState(self);
+def imkCommitComposition(stId: Int64, sender: IMKClientHandle): Void = {
+    let cs: ControllerState = gcHandleGet(stId);
     let s = activeSession();
     cancelSaveTimer(cs);
     commitPendingAndHide(cs, s, sender)
 }
 
-def imkHandleEvent(self: Ptr, _cmd: Ptr, event: Ptr, sender: Ptr): Bool =
-    if (ptrIsNull(event)) false
+def imkHandleEvent(stId: Int64, ev: NSEventInfo, sender: IMKClientHandle): Bool =
+    if (ev.evType == 0) false
     else {
-        let cs = getOrCreateControllerState(self);
+        let cs: ControllerState = gcHandleGet(stId);
         let s = activeSession();
         let prevClient = cellGet(cs.csActiveClient);
-        let clientObj = if (!ptrIsNull(sender)) sender else prevClient;
-        if (!ptrIsNull(clientObj) && !ptrIsNull(prevClient) && ptrToI64(clientObj) != ptrToI64(prevClient)) {
+        let clientObj = if (!imkIsNull(sender)) sender else prevClient;
+        if (!imkIsNull(clientObj) && !imkIsNull(prevClient) && !imkEq(clientObj, prevClient)) {
             cellSet(cs.csSawClientSupportForRanges, false);
             invalidateContextAndQuoteState(cs, s)
         } else ();
@@ -896,7 +821,7 @@ def imkHandleEvent(self: Ptr, _cmd: Ptr, event: Ptr, sender: Ptr): Bool =
             None -> intToI64(-1),
         };
         let consumedByVoice = voiceHandleImkEvent(
-            event,
+            ev,
             clientObj,
             () -> queryCaretRect(clientObj),
             winLvlRaw,
@@ -910,14 +835,14 @@ def imkHandleEvent(self: Ptr, _cmd: Ptr, event: Ptr, sender: Ptr): Bool =
             shiftTapCancelPendingTap(cs.csShiftTap);
             true
         } else {
-            let evType = msgSendI64_0(event, objcSel("type"));
+            let evType = ev.evType;
             // NSEventTypeFlagsChanged == 12
-            if (evType == intToI64(12)) {
+            if (evType == 12) {
                 let now = systemUptimeSeconds();
-                let rawTs = msgSendFloat0(event, objcSel("timestamp"));
+                let rawTs = ev.evTimestamp;
                 let eventTs = if (rawTs > 0.0 && abs(now - rawTs) < 5.0) rawTs else now;
-                let kc = msgSendInt0(event, objcSel("keyCode"));
-                let mods = nsEventModifiersToShiftMask(msgSendI64_0(event, objcSel("modifierFlags")));
+                let kc = ev.evKeyCode;
+                let mods = nsEventModifiersToShiftMask(ev.evMods);
                 let triggered = shiftTapHandleFlagsChangedWithHid(
                     cs.csShiftTap,
                     kc,
@@ -934,14 +859,14 @@ def imkHandleEvent(self: Ptr, _cmd: Ptr, event: Ptr, sender: Ptr): Bool =
                     true
                 } else false
                 // NSEventTypeKeyDown == 10
-            } else if (evType == intToI64(10)) {
+            } else if (evType == 10) {
                 shiftTapHandleKeyDown(cs.csShiftTap);
-                let flags = msgSendI64_0(event, objcSel("modifierFlags")) & intToI64(0xFFFF0000);
+                let flags = ev.evMods;
                 let hasCmd = (flags & intToI64(0x100000)) != intToI64(0);
                 let hasOption = (flags & intToI64(0x80000)) != intToI64(0);
                 let hasCtrl = (flags & intToI64(0x40000)) != intToI64(0);
                 let hasShift = (flags & intToI64(0x20000)) != intToI64(0);
-                let kc = msgSendInt0(event, objcSel("keyCode"));
+                let kc = ev.evKeyCode;
                 let isCmdBackspaceWhileComposing =
                     kc == 0x33
                     && hasCmd
@@ -953,7 +878,7 @@ def imkHandleEvent(self: Ptr, _cmd: Ptr, event: Ptr, sender: Ptr): Bool =
                     invalidateContextAndQuoteState(cs, s);
                     false
                 } else {
-                    let chars = nsStrPtrToString(msgSend0(event, objcSel("characters")));
+                    let chars = ev.evChars;
                     let (scalar, _) = utf8FirstScalar(chars);
                     if (!hasCtrl && !isCmdBackspaceWhileComposing && strLen(cellGet(s.jsState).asPreedit) == 0) {
                         syncEngineContextBeforeFreshCompositionIfNeeded(cs, s, clientObj)
@@ -977,112 +902,19 @@ def imkHandleEvent(self: Ptr, _cmd: Ptr, event: Ptr, sender: Ptr): Bool =
         }
     }
 
-// ============================================================================
-// Status Bar NSMenu & Actions (`InputController.swift` lines 307-423, 472-474)
-// ============================================================================
-
-def makeMenuItem(title: String, target: Ptr, actionOpt: Option Ptr, checked: Bool, tag: Int): Ptr = {
-    let act = match actionOpt {
-        Some(sel) -> sel,
-        None -> ptrNull(),
-    };
-    let item = msgSendMenuItemInit(
-        msgSend0(objcClass("NSMenuItem"), objcSel("alloc")),
-        objcSel("initWithTitle:action:keyEquivalent:"),
-        nsStr(title),
-        act,
-        nsStr("")
-    );
-    if (!ptrIsNull(target)) {
-        msgSendVoid1Ptr(item, objcSel("setTarget:"), target)
-    } else ();
-    msgSendVoid1I64(item, objcSel("setState:"), if (checked) intToI64(1) else intToI64(0));
-    if (tag != 0) {
-        msgSendVoid1I64(item, objcSel("setTag:"), intToI64(tag))
-    } else ();
-    item
-}
-
-def extractMenuSenderTag(sender: Ptr): Int =
-    if (ptrIsNull(sender)) 0
-    else if (clientRespondsTo(sender, objcSel("tag"))) {
-        i64ToInt(msgSendI64_0(sender, objcSel("tag")))
-    } else if (clientRespondsTo(sender, objcSel("objectForKey:"))) {
-        // IMK `doCommandBySelector:commandDictionary:` passes `infoDictionary` with `"IMKCommandMenuItem"`
-        let mi = msgSend1Ptr(sender, objcSel("objectForKey:"), nsStr("IMKCommandMenuItem"));
-        if (!ptrIsNull(mi) && clientRespondsTo(mi, objcSel("tag"))) {
-            i64ToInt(msgSendI64_0(mi, objcSel("tag")))
-        } else 0
-    } else 0
-
-def imkSelectSchemaFromMenu(_self: Ptr, _cmd: Ptr, sender: Ptr): Void = {
-    let sid = extractMenuSenderTag(sender);
-    if (sid > 0) {
-        bridgeSwitchSchema(activeSession(), sid, true)
-    } else ()
-}
-
-def imkToggleTypoCorrection(_self: Ptr, _cmd: Ptr, _sender: Ptr): Void = {
-    let s = activeSession();
-    let cur = cellGet(s.jsConfig);
-    bridgePatchConfig(s, PatchTypo(SetTypoEnabled(!cur.typo.enabled)), true)
-}
-
-def imkToggleSpaceless(_self: Ptr, _cmd: Ptr, _sender: Ptr): Void = {
-    let s = activeSession();
-    let cur = cellGet(s.jsConfig);
-    bridgePatchConfig(s, SetSpaceless(!cur.spaceless), true)
-}
-
-def imkToggleOrientation(_self: Ptr, _cmd: Ptr, _sender: Ptr): Void = {
-    let s = activeSession();
-    let cur = cellGet(s.jsConfig);
-    let nextOrient = if (cur.orientation == Vertical) Horizontal else Vertical;
-    bridgePatchConfig(s, SetOrientation(nextOrient), true)
-}
-
-def imkToggleAutoSpace(_self: Ptr, _cmd: Ptr, _sender: Ptr): Void = {
-    let s = activeSession();
-    let cur = cellGet(s.jsConfig);
-    bridgePatchConfig(s, SetAutoSpaceZhEn(!cur.autoSpaceZhEn), true)
-}
-
-def imkToggleVoiceProviderMode(_self: Ptr, _cmd: Ptr, _sender: Ptr): Void =
-    voiceToggleProviderMode()
-
-def imkToggleVoiceSmartPolish(_self: Ptr, _cmd: Ptr, _sender: Ptr): Void =
-    voiceToggleSmartPolish()
-
-def imkReloadConfigAndLexicon(_self: Ptr, _cmd: Ptr, _sender: Ptr): Void =
-    bridgeLoadConfigAndUser(activeSession(), true)
-
-def imkShowPreferences(_self: Ptr, _cmd: Ptr, _sender: Ptr): Void =
-    settingsWindowShow(activeSession())
-
-def imkMenu(self: Ptr, _cmd: Ptr): Ptr = {
+def imkMenu(_stId: Int64): NSMenuHandle = {
     let s = activeSession();
     let cfg = cellGet(s.jsConfig);
     let curSchema = schemaId(cfg.schema);
     let curCategory = categoryForSchemaId(curSchema);
 
-    let m = msgSendMenuInitTitle(
-        msgSend0(objcClass("NSMenu"), objcSel("alloc")),
-        objcSel("initWithTitle:"),
-        nsStr("句序")
-    );
-
+    let items: Vec MacMenuItemSpec = vecNew();
     let cats = allSchemaCategories();
     let dummyCat = curCategory;
     let cIdx = cellNew(0);
-    while (cellGet(cIdx) < std.vec.vecLen(cats)) {
-        let cat: InputSchemaCategory = std.vec.vecGetOr(cats, cellGet(cIdx), dummyCat);
+    while (cellGet(cIdx) < vecLen(cats)) {
+        let cat: InputSchemaCategory = vecGetOr(cats, cellGet(cIdx), dummyCat);
         let catTitle = categoryRawValue(cat);
-        let catItem = makeMenuItem(catTitle, ptrNull(), None, curCategory == cat, 0);
-        let sub = msgSendMenuInitTitle(
-            msgSend0(objcClass("NSMenu"), objcSel("alloc")),
-            objcSel("initWithTitle:"),
-            nsStr(catTitle)
-        );
         let opts = schemaOptionsForCategory(cat);
         let dummyOpt = InputSchemaOption {
             isoId: 86,
@@ -1092,93 +924,106 @@ def imkMenu(self: Ptr, _cmd: Ptr): Ptr = {
             isoTag: "",
             isoDesc: "",
         };
+        let subItems: Vec MacMenuItemSpec = vecNew();
         let oIdx = cellNew(0);
-        while (cellGet(oIdx) < std.vec.vecLen(opts)) {
-            let opt: InputSchemaOption = std.vec.vecGetOr(opts, cellGet(oIdx), dummyOpt);
-            let optItem = makeMenuItem(
-                opt.isoTitle,
-                self,
-                Some(objcSel("selectSchemaFromMenu:")),
-                curSchema == opt.isoId,
-                opt.isoId
-            );
-            msgSendVoid1Ptr(sub, objcSel("addItem:"), optItem);
-            objcReleaseRaw(optItem);
+        while (cellGet(oIdx) < vecLen(opts)) {
+            let opt: InputSchemaOption = vecGetOr(opts, cellGet(oIdx), dummyOpt);
+            let sid = opt.isoId;
+            vecPush(subItems, MacMenuAction {
+                mmaTitle: opt.isoTitle,
+                mmaChecked: curSchema == sid,
+                mmaOnSelect: () -> bridgeSwitchSchema(activeSession(), sid, true),
+            });
             cellSet(oIdx, cellGet(oIdx) + 1)
         };
-        msgSendVoid1Ptr(catItem, objcSel("setSubmenu:"), sub);
-        objcReleaseRaw(sub);
-        msgSendVoid1Ptr(m, objcSel("addItem:"), catItem);
-        objcReleaseRaw(catItem);
+        vecPush(items, MacMenuSubmenu {
+            mmsTitle: catTitle,
+            mmsChecked: curCategory == cat,
+            mmsItems: subItems,
+        });
         cellSet(cIdx, cellGet(cIdx) + 1)
     };
 
-    msgSendVoid1Ptr(m, objcSel("addItem:"), msgSend0(objcClass("NSMenuItem"), objcSel("separatorItem")));
-
-    let typoItem = makeMenuItem("误触与热区置信度纠正", self, Some(objcSel("toggleTypoCorrection:")), cfg.typo.enabled, 0);
-    msgSendVoid1Ptr(m, objcSel("addItem:"), typoItem);
-    objcReleaseRaw(typoItem);
-
+    vecPush(items, MacMenuSeparator);
+    vecPush(items, MacMenuAction {
+        mmaTitle: "误触与热区置信度纠正",
+        mmaChecked: cfg.typo.enabled,
+        mmaOnSelect: () -> {
+            let ss = activeSession();
+            let cur = cellGet(ss.jsConfig);
+            bridgePatchConfig(ss, PatchTypo(SetTypoEnabled(!cur.typo.enabled)), true)
+        },
+    });
     if (!configIsPinyinFamily(cfg)) {
-        let slItem = makeMenuItem("流式无空格连打", self, Some(objcSel("toggleSpaceless:")), cfg.spaceless, 0);
-        msgSendVoid1Ptr(m, objcSel("addItem:"), slItem);
-        objcReleaseRaw(slItem)
+        vecPush(items, MacMenuAction {
+            mmaTitle: "流式无空格连打",
+            mmaChecked: cfg.spaceless,
+            mmaOnSelect: () -> {
+                let ss = activeSession();
+                let cur = cellGet(ss.jsConfig);
+                bridgePatchConfig(ss, SetSpaceless(!cur.spaceless), true)
+            },
+        })
     } else ();
 
     let orientTitle = if (cfg.orientation == Vertical) "切换为横排候选栏" else "切换为竖排候选栏";
-    let orientItem = makeMenuItem(orientTitle, self, Some(objcSel("toggleOrientation:")), false, 0);
-    msgSendVoid1Ptr(m, objcSel("addItem:"), orientItem);
-    objcReleaseRaw(orientItem);
-
-    let asItem = makeMenuItem("中英文之间自动加空格", self, Some(objcSel("toggleAutoSpace:")), cfg.autoSpaceZhEn, 0);
-    msgSendVoid1Ptr(m, objcSel("addItem:"), asItem);
-    objcReleaseRaw(asItem);
+    vecPush(items, MacMenuAction {
+        mmaTitle: orientTitle,
+        mmaChecked: false,
+        mmaOnSelect: () -> {
+            let ss = activeSession();
+            let cur = cellGet(ss.jsConfig);
+            let nextOrient = if (cur.orientation == Vertical) Horizontal else Vertical;
+            bridgePatchConfig(ss, SetOrientation(nextOrient), true)
+        },
+    });
+    vecPush(items, MacMenuAction {
+        mmaTitle: "中英文之间自动加空格",
+        mmaChecked: cfg.autoSpaceZhEn,
+        mmaOnSelect: () -> {
+            let ss = activeSession();
+            let cur = cellGet(ss.jsConfig);
+            bridgePatchConfig(ss, SetAutoSpaceZhEn(!cur.autoSpaceZhEn), true)
+        },
+    });
 
     if (voiceIsEnabled()) {
-        msgSendVoid1Ptr(m, objcSel("addItem:"), msgSend0(objcClass("NSMenuItem"), objcSel("separatorItem")));
-        let provTitle = "语音方案：" + voiceProviderDisplayName() + "（点击切换）";
-        let provItem = makeMenuItem(provTitle, self, Some(objcSel("toggleVoiceProviderMode:")), false, 0);
-        msgSendVoid1Ptr(m, objcSel("addItem:"), provItem);
-        objcReleaseRaw(provItem);
-
-        let polItem = makeMenuItem("语音智能整理", self, Some(objcSel("toggleVoiceSmartPolish:")), voiceIsSmartPolishEnabled(), 0);
-        msgSendVoid1Ptr(m, objcSel("addItem:"), polItem);
-        objcReleaseRaw(polItem)
+        vecPush(items, MacMenuSeparator);
+        vecPush(items, MacMenuAction {
+            mmaTitle: "语音方案：" + voiceProviderDisplayName() + "（点击切换）",
+            mmaChecked: false,
+            mmaOnSelect: () -> voiceToggleProviderMode(),
+        });
+        vecPush(items, MacMenuAction {
+            mmaTitle: "语音智能整理",
+            mmaChecked: voiceIsSmartPolishEnabled(),
+            mmaOnSelect: () -> voiceToggleSmartPolish(),
+        })
     } else ();
 
-    msgSendVoid1Ptr(m, objcSel("addItem:"), msgSend0(objcClass("NSMenuItem"), objcSel("separatorItem")));
+    vecPush(items, MacMenuSeparator);
+    vecPush(items, MacMenuAction {
+        mmaTitle: "重载配置与词库",
+        mmaChecked: false,
+        mmaOnSelect: () -> bridgeLoadConfigAndUser(activeSession(), true),
+    });
+    vecPush(items, MacMenuAction {
+        mmaTitle: "句序偏好设置…",
+        mmaChecked: false,
+        mmaOnSelect: () -> settingsWindowShow(activeSession()),
+    });
 
-    let reloadItem = makeMenuItem("重载配置与词库", self, Some(objcSel("reloadConfigAndLexicon:")), false, 0);
-    msgSendVoid1Ptr(m, objcSel("addItem:"), reloadItem);
-    objcReleaseRaw(reloadItem);
-
-    let prefsItem = makeMenuItem("句序偏好设置…", self, Some(objcSel("showPreferences:")), false, 0);
-    msgSendVoid1Ptr(m, objcSel("addItem:"), prefsItem);
-    objcReleaseRaw(prefsItem);
-
-    m
+    buildMacMenu("句序", items)
 }
 
-extern init(102) def registerInputControllerClass(): Void = {
-    let cls = objcAllocateClass("IMKInputController", "JuxuInputController");
-    if (!ptrIsNull(cls)) {
-        let _ = objcAddMethod(cls, "initWithServer:delegate:client:", cFnPtr(imkInitWithServerDelegateClient), "@@:@@@");
-        let _ = objcAddMethod(cls, "recognizedEvents:", cFnPtr(imkRecognizedEvents), "Q@:@");
-        let _ = objcAddMethod(cls, "activateServer:", cFnPtr(imkActivateServer), "v@:@");
-        let _ = objcAddMethod(cls, "deactivateServer:", cFnPtr(imkDeactivateServer), "v@:@");
-        let _ = objcAddMethod(cls, "commitComposition:", cFnPtr(imkCommitComposition), "v@:@");
-        let _ = objcAddMethod(cls, "handleEvent:client:", cFnPtr(imkHandleEvent), "B@:@@");
-        let _ = objcAddMethod(cls, "menu", cFnPtr(imkMenu), "@@:");
-        let _ = objcAddMethod(cls, "selectSchemaFromMenu:", cFnPtr(imkSelectSchemaFromMenu), "v@:@");
-        let _ = objcAddMethod(cls, "toggleTypoCorrection:", cFnPtr(imkToggleTypoCorrection), "v@:@");
-        let _ = objcAddMethod(cls, "toggleSpaceless:", cFnPtr(imkToggleSpaceless), "v@:@");
-        let _ = objcAddMethod(cls, "toggleOrientation:", cFnPtr(imkToggleOrientation), "v@:@");
-        let _ = objcAddMethod(cls, "toggleAutoSpace:", cFnPtr(imkToggleAutoSpace), "v@:@");
-        let _ = objcAddMethod(cls, "toggleVoiceProviderMode:", cFnPtr(imkToggleVoiceProviderMode), "v@:@");
-        let _ = objcAddMethod(cls, "toggleVoiceSmartPolish:", cFnPtr(imkToggleVoiceSmartPolish), "v@:@");
-        let _ = objcAddMethod(cls, "reloadConfigAndLexicon:", cFnPtr(imkReloadConfigAndLexicon), "v@:@");
-        let _ = objcAddMethod(cls, "showPreferences:", cFnPtr(imkShowPreferences), "v@:@");
-        let _ = objcAddMethod(cls, "openSettings:", cFnPtr(imkShowPreferences), "v@:@");
-        objcRegisterClass(cls)
-    } else ()
-}
+pub def registerInputControllerClass(): Void =
+    registerIMKInputControllerClass(IMKControllerCallbacks {
+        imkOnInit: imkInitState,
+        imkOnRecognizedEvents: imkRecognizedEvents,
+        imkOnActivate: imkActivateServer,
+        imkOnDeactivate: imkDeactivateServer,
+        imkOnCommitComposition: imkCommitComposition,
+        imkOnHandleEvent: imkHandleEvent,
+        imkOnMenu: imkMenu,
+        imkOnOpenSettings: () -> settingsWindowShow(activeSession()),
+    })

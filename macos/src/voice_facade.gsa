@@ -3,6 +3,7 @@
 /// and `voice_settings_view`.
 
 use juxu_shared.{CGRect, JuxuSession}
+use macos_ffi.{IMKClientHandle, NSViewHandle, NSEventInfo}
 use voice_common.{
     VoiceProviderMode, VpmCloudBYOK, VpmLocal, vpmDisplayName,
     VoiceOutputMode, VomSmartPolish, VomRawDictation,
@@ -37,24 +38,24 @@ pub def voiceInitOnLaunch(): Void = {
 pub def voiceShutdownOnTerminate(): Void =
     vscUnloadAll()
 
-pub def voiceSetInputMethodSink(owner: Ptr, sink: (String, Bool) -> Bool): Void =
+pub def voiceSetInputMethodSink(owner: IMKClientHandle, sink: (String, Bool) -> Bool): Void =
     vscSetImSink(owner, sink)
 
-pub def voiceClearInputMethodSink(owner: Ptr): Void =
+pub def voiceClearInputMethodSink(owner: IMKClientHandle): Void =
     vscClearImSink(owner)
 
 pub def voiceHandleDeactivate(): Void =
     vscHandleDeactivate()
 
 pub def voiceHandleImkEvent(
-    nsEvent: Ptr,
-    client: Ptr,
+    ev: NSEventInfo,
+    client: IMKClientHandle,
     caretRectFn: () -> CGRect,
     windowLevel: Int64,
     beforeContextFn: () -> String,
     onCommitFn: (String, Bool) -> Void
 ): Bool =
-    vscHandleImkEvent(nsEvent, client, caretRectFn, windowLevel, beforeContextFn, onCommitFn)
+    vscHandleImkEvent(ev, client, caretRectFn, windowLevel, beforeContextFn, onCommitFn)
 
 pub def voiceIsEnabled(): Bool =
     (voicePrefsGet()).vpEnabled
@@ -83,7 +84,7 @@ pub def voiceToggleSmartPolish(): Void = {
     voicePrefsPatch(VpOutputMode(nextOut), true)
 }
 
-pub def voiceBuildSettingsPageView(session: JuxuSession, width: Float): Ptr = {
+pub def voiceBuildSettingsPageView(session: JuxuSession, width: Float): NSViewHandle = {
     ensureVoiceHooksWired();
     buildVoicePageViewImpl(session, width)
 }

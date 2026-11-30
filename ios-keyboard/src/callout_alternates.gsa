@@ -6,33 +6,34 @@
 
 use std.option.{Option, Some, None}
 use std.vec.{Vec, vecNew, vecLen, vecPush, vecGet, vecClear}
-use objc.{
-    Id, NSObject, idAdoptOpt,
-    objcClass, objcSel, msgSend0,
-    msgSendVoid0, msgSendVoid1Ptr, msgSendVoid1Bool, msgSendVoid1Float,
-}
 use juxu_shared.{
     CGPoint, CGRect, CGAffineTransform,
     cgPoint, cgSize, cgRect, cgAffineIdentity,
     rectInset, rectMidX, rectMaxX, rectMaxY,
-    msgSend1Rect1F, msgSendVoid1Rect, msgSendVoid1Point,
-    objcAllocInit, objcAllocInitFrame, dispatchMainAfterMs,
+    dispatchMainAfterMs,
 }
 use layout_engine.{keyCornerRadius}
 use gestures_editing.{
     keyAlternatesStripFrame, keyAlternatesIndexAtX,
 }
 use ios_ui_kit.{
-    setContinuousCorner, caTransactionBeginNoActions, caTransactionCommit,
-    uiColorRgba, uiColorWhite, uiColorSystemBlue, uiColorPureWhite, uiColorBlack, uiCGColor,
-    uiSystemFont, uiPerformWithoutAnimation, uiAnimateWithCompletion, uiAnimateSpring,
+    ViewHandle, OwnedView, LayerHandle, BezierPathHandle,
+    viewHandleIsNull,
+    chRgba, chWhite, chSystemBlue, chPureWhite, chBlack,
+    fhSystem,
+    vhAllocInitFrame, vhLabelAllocInitFrame, vhAddSubview, vhAddOwnedSubviewAndRelease,
+    vhRemoveFromSuperview, vhSuperview, vhSetHidden, vhIsHidden, vhBounds, vhFrame, vhSetFrame,
+    vhSetAlpha, vhAlpha, vhSetTransform, vhSetBgColor,
+    vhSetUserInteraction, vhSetOpaque, vhSetClipsToBounds, vhLayer, vhRemoveAllAnimations,
+    lhShapeNew, lhAddSublayer, lhSetFrame, lhSetContinuousCorner,
+    lhSetShadowColor, lhSetShadowOffset, lhSetShadowRadius, lhSetShadowOpacity,
+    lhSetShadowPath, lhClearShadowPath, lhShapeSetPath, lhShapeSetFillColor,
+    lhShapeSetStrokeColor, lhShapeSetLineWidth,
+    lblSetText, lblSetTextColor, lblSetFont, lblSetAlignment, lblSetAdjustsFontSize,
+    bpNew, bpRoundedRect, bpMoveTo, bpLineTo, bpQuadCurveTo, bpCurveTo, bpClose,
+    caTransactionBeginNoActions, caTransactionCommit,
+    uiPerformWithoutAnimation, uiAnimateWithCompletion, uiAnimateSpring,
     uiAnimOptAllowUserInteraction, uiAnimOptBeginFromCurrentState, uiAnimOptCurveEaseIn,
-    viewLayer, setLayerShadowOpacity, setLayerShadowOffset, setLayerShadowRadius,
-    setLayerShadowColor, setLayerShadowPath,
-    setViewHidden, isViewHidden, viewBounds, viewFrame, setViewFrame,
-    setViewAlpha, viewAlpha, setViewTransform, setViewBgColor,
-    setLabelText, setLabelTextColor, setLabelFont, setLabelAlignment,
-    removeAllLayerAnimations, msgSendVoid2Point, msgSendVoid3Point,
 }
 
 pub use gestures_editing.{
@@ -51,40 +52,42 @@ def scaleAndTranslateTransform(sx: Float, sy: Float, tx: Float, ty: Float): CGAf
 // ============================================================================
 
 pub data IOSKeyAlternatesView {
-    avView: Ptr,
-    avOwner: Option (Id NSObject),
-    avHighlight: Ptr,
-    avHighlightOwner: Option (Id NSObject),
-    avLabels: Vec Ptr,
+    avView: ViewHandle,
+    avOwner: OwnedView,
+    avHighlight: ViewHandle,
+    avHighlightOwner: OwnedView,
+    avLabels: Vec ViewHandle,
     avItems: Vec String,
     avSelectedIndex: Cell Int,
     avIsDarkStyle: Cell Bool,
 }
 
 pub def alternatesViewNew(): IOSKeyAlternatesView = {
-    let v = objcAllocInitFrame("UIView", cgRect(0.0, 0.0, 0.0, 0.0));
-    let hl = objcAllocInitFrame("UIView", cgRect(0.0, 0.0, 0.0, 0.0));
-    if (!ptrIsNull(v)) {
-        msgSendVoid1Bool(v, objcSel("setUserInteractionEnabled:"), false);
-        setViewHidden(v, true);
-        let layer = viewLayer(v);
-        setContinuousCorner(layer, 13.0);
-        setLayerShadowColor(layer, uiCGColor(uiColorBlack()));
-        setLayerShadowOffset(layer, cgSize(0.0, 3.5));
-        setLayerShadowRadius(layer, 11.0);
+    let ownedV = vhAllocInitFrame(cgRect(0.0, 0.0, 0.0, 0.0));
+    let v = ownedV.ovView;
+    let ownedHl = vhAllocInitFrame(cgRect(0.0, 0.0, 0.0, 0.0));
+    let hl = ownedHl.ovView;
+    if (!viewHandleIsNull(v)) {
+        vhSetUserInteraction(v, false);
+        vhSetHidden(v, true);
+        let layer = vhLayer(v);
+        lhSetContinuousCorner(layer, 13.0);
+        lhSetShadowColor(layer, chBlack());
+        lhSetShadowOffset(layer, cgSize(0.0, 3.5));
+        lhSetShadowRadius(layer, 11.0);
 
-        if (!ptrIsNull(hl)) {
-            setViewBgColor(hl, uiColorSystemBlue(1.0));
-            setContinuousCorner(viewLayer(hl), 9.0);
-            msgSendVoid1Ptr(v, objcSel("addSubview:"), hl)
+        if (!viewHandleIsNull(hl)) {
+            vhSetBgColor(hl, chSystemBlue(1.0));
+            lhSetContinuousCorner(vhLayer(hl), 9.0);
+            vhAddSubview(v, hl)
         } else ()
     } else ();
 
     IOSKeyAlternatesView {
         avView: v,
-        avOwner: idAdoptOpt(v),
+        avOwner: ownedV,
         avHighlight: hl,
-        avHighlightOwner: idAdoptOpt(hl),
+        avHighlightOwner: ownedHl,
         avLabels: vecNew(),
         avItems: vecNew(),
         avSelectedIndex: cellNew(0),
@@ -100,7 +103,7 @@ def removeAndClearLabels(av: IOSKeyAlternatesView): Void = {
     let i = cellNew(0);
     while (cellGet(i) < n) {
         match vecGet(av.avLabels, cellGet(i)) {
-            Some(lbl) -> if (!ptrIsNull(lbl)) msgSendVoid0(lbl, objcSel("removeFromSuperview")) else (),
+            Some(lbl) -> vhRemoveFromSuperview(lbl),
             None -> (),
         };
         cellSet(i, cellGet(i) + 1)
@@ -112,7 +115,7 @@ def alternatesSelect(av: IOSKeyAlternatesView, idx: Int): Void = {
     cellSet(av.avSelectedIndex, idx);
     let dark = cellGet(av.avIsDarkStyle);
     match vecGet(av.avLabels, idx) {
-        Some(selLbl) -> setViewFrame(av.avHighlight, rectInset(viewFrame(selLbl), 2.0, 4.0)),
+        Some(selLbl) -> vhSetFrame(av.avHighlight, rectInset(vhFrame(selLbl), 2.0, 4.0)),
         None -> (),
     };
     let n = vecLen(av.avLabels);
@@ -122,10 +125,10 @@ def alternatesSelect(av: IOSKeyAlternatesView, idx: Int): Void = {
         match vecGet(av.avLabels, cur) {
             Some(lbl) -> {
                 let col =
-                    if (cur == idx) uiColorPureWhite()
-                    else if (dark) uiColorPureWhite()
-                    else uiColorBlack();
-                setLabelTextColor(lbl, col)
+                    if (cur == idx) chPureWhite()
+                    else if (dark) chPureWhite()
+                    else chBlack();
+                lblSetTextColor(lbl, col)
             },
             None -> (),
         };
@@ -141,7 +144,7 @@ pub def alternatesPresent(
     containerWidth: Float,
     dark: Bool
 ): Void =
-    if (!ptrIsNull(av.avView)) {
+    if (!viewHandleIsNull(av.avView)) {
         removeAndClearLabels(av);
         vecClear(av.avItems);
         let n = vecLen(items);
@@ -155,46 +158,40 @@ pub def alternatesPresent(
         };
 
         let f = keyAlternatesStripFrame(keyFrame, n, defaultIndex, containerWidth);
-        setViewFrame(av.avView, f);
-        setViewBgColor(av.avView, if (dark) uiColorRgba(0.29, 0.29, 0.30, 1.0) else uiColorPureWhite());
-        let layer = viewLayer(av.avView);
-        setLayerShadowOpacity(layer, if (dark) 0.34 else 0.16);
+        vhSetFrame(av.avView, f);
+        vhSetBgColor(av.avView, if (dark) chRgba(0.29, 0.29, 0.30, 1.0) else chPureWhite());
+        let layer = vhLayer(av.avView);
+        lhSetShadowOpacity(layer, if (dark) 0.34 else 0.16);
         let localBounds = cgRect(0.0, 0.0, f.size.width, f.size.height);
-        let bz = msgSend1Rect1F(objcClass("UIBezierPath"), objcSel("bezierPathWithRoundedRect:cornerRadius:"), localBounds, 13.0);
-        if (!ptrIsNull(bz)) {
-            setLayerShadowPath(layer, msgSend0(bz, objcSel("CGPath")))
-        } else ();
+        lhSetShadowPath(layer, bpRoundedRect(localBounds, 13.0));
 
         let denom = if (n > 1) n else 1;
         let cellW = f.size.width / intToFloat(denom);
-        let font = uiSystemFont(23.0, 0);
+        let font = fhSystem(23.0, 0);
         let idx = cellNew(0);
         while (cellGet(idx) < n) {
             let i = cellGet(idx);
             let txt = match vecGet(av.avItems, i) { Some(s) -> s, None -> "" };
-            let lbl = objcAllocInitFrame("UILabel", cgRect(intToFloat(i) * cellW, 0.0, cellW, f.size.height));
-            if (!ptrIsNull(lbl)) {
-                setLabelText(lbl, txt);
-                setLabelAlignment(lbl, 1); // NSTextAlignmentCenter
-                setLabelFont(lbl, font);
-                msgSendVoid1Bool(lbl, objcSel("setAdjustsFontSizeToFitWidth:"), true);
-                msgSendVoid1Float(lbl, objcSel("setMinimumScaleFactor:"), 0.5);
-                msgSendVoid1Ptr(av.avView, objcSel("addSubview:"), lbl);
-                // `addSubview:` retains `lbl`; release +1 alloc/init ownership
-                msgSendVoid0(lbl, objcSel("release"))
+            let lbl = vhLabelAllocInitFrame(cgRect(intToFloat(i) * cellW, 0.0, cellW, f.size.height));
+            if (!viewHandleIsNull(lbl)) {
+                lblSetText(lbl, txt);
+                lblSetAlignment(lbl, 1);
+                lblSetFont(lbl, font);
+                lblSetAdjustsFontSize(lbl, true, 0.5);
+                vhAddOwnedSubviewAndRelease(av.avView, lbl)
             } else ();
             vecPush(av.avLabels, lbl);
             cellSet(idx, i + 1)
         };
 
-        setViewHidden(av.avView, false);
+        vhSetHidden(av.avView, false);
         cellSet(av.avIsDarkStyle, dark);
         alternatesSelect(av, defaultIndex)
     } else ()
 
 /// Updates highlighted cell from superview X; returns `true` when selection changed.
 pub def alternatesUpdate(av: IOSKeyAlternatesView, xInSuperview: Float): Bool = {
-    let idx = keyAlternatesIndexAtX(xInSuperview, viewFrame(av.avView), vecLen(av.avItems));
+    let idx = keyAlternatesIndexAtX(xInSuperview, vhFrame(av.avView), vecLen(av.avItems));
     if (idx == cellGet(av.avSelectedIndex)) false
     else {
         alternatesSelect(av, idx);
@@ -203,11 +200,11 @@ pub def alternatesUpdate(av: IOSKeyAlternatesView, xInSuperview: Float): Bool = 
 }
 
 pub def alternatesHide(av: IOSKeyAlternatesView): Void =
-    if (!ptrIsNull(av.avView)) {
-        setViewHidden(av.avView, true);
+    if (!viewHandleIsNull(av.avView)) {
+        vhSetHidden(av.avView, true);
         vecClear(av.avItems);
         removeAndClearLabels(av);
-        setLayerShadowPath(viewLayer(av.avView), ptrNull())
+        lhClearShadowPath(vhLayer(av.avView))
     } else ()
 
 // ============================================================================
@@ -215,46 +212,42 @@ pub def alternatesHide(av: IOSKeyAlternatesView): Void =
 // ============================================================================
 
 pub data IOSKeyCalloutView {
-    cvView: Ptr,
-    cvOwner: Option (Id NSObject),
-    cvShapeLayer: Ptr,
-    cvGlyphLabel: Ptr,
+    cvView: ViewHandle,
+    cvOwner: OwnedView,
+    cvShapeLayer: LayerHandle,
+    cvGlyphLabel: ViewHandle,
     cvDismissGen: Cell Int64,
     cvCoveredKeyId: Cell (Option String),
 }
 
 pub def calloutViewNew(): IOSKeyCalloutView = {
-    let v = objcAllocInitFrame("UIView", cgRect(0.0, 0.0, 61.33, 65.0));
-    let shapeCls = objcClass("CAShapeLayer");
-    let shape = if (ptrIsNull(shapeCls)) ptrNull() else msgSend0(shapeCls, objcSel("layer"));
-    let lbl = objcAllocInitFrame("UILabel", cgRect(0.0, 0.0, 61.33, 65.0));
+    let ownedV = vhAllocInitFrame(cgRect(0.0, 0.0, 61.33, 65.0));
+    let v = ownedV.ovView;
+    let shape = lhShapeNew();
+    let lbl = vhLabelAllocInitFrame(cgRect(0.0, 0.0, 61.33, 65.0));
 
-    if (!ptrIsNull(v)) {
-        msgSendVoid1Bool(v, objcSel("setOpaque:"), false);
-        msgSendVoid1Bool(v, objcSel("setUserInteractionEnabled:"), false);
-        msgSendVoid1Bool(v, objcSel("setClipsToBounds:"), false);
-        setViewHidden(v, true);
+    if (!viewHandleIsNull(v)) {
+        vhSetOpaque(v, false);
+        vhSetUserInteraction(v, false);
+        vhSetClipsToBounds(v, false);
+        vhSetHidden(v, true);
 
-        if (!ptrIsNull(shape)) {
-            setLayerShadowColor(shape, uiCGColor(uiColorBlack()));
-            setLayerShadowOffset(shape, cgSize(0.0, 3.5));
-            setLayerShadowRadius(shape, 11.0);
-            msgSendVoid1Ptr(viewLayer(v), objcSel("addSublayer:"), shape)
-        } else ();
+        lhSetShadowColor(shape, chBlack());
+        lhSetShadowOffset(shape, cgSize(0.0, 3.5));
+        lhSetShadowRadius(shape, 11.0);
+        lhAddSublayer(vhLayer(v), shape);
 
-        if (!ptrIsNull(lbl)) {
-            setLabelFont(lbl, uiSystemFont(36.5, 0));
-            setLabelAlignment(lbl, 1); // NSTextAlignmentCenter
-            msgSendVoid1Bool(lbl, objcSel("setAdjustsFontSizeToFitWidth:"), true);
-            msgSendVoid1Float(lbl, objcSel("setMinimumScaleFactor:"), 0.45);
-            msgSendVoid1Ptr(v, objcSel("addSubview:"), lbl);
-            msgSendVoid0(lbl, objcSel("release"))
+        if (!viewHandleIsNull(lbl)) {
+            lblSetFont(lbl, fhSystem(36.5, 0));
+            lblSetAlignment(lbl, 1);
+            lblSetAdjustsFontSize(lbl, true, 0.45);
+            vhAddOwnedSubviewAndRelease(v, lbl)
         } else ()
     } else ();
 
     IOSKeyCalloutView {
         cvView: v,
-        cvOwner: idAdoptOpt(v),
+        cvOwner: ownedV,
         cvShapeLayer: shape,
         cvGlyphLabel: lbl,
         cvDismissGen: cellNew(intToI64(0)),
@@ -267,19 +260,19 @@ pub def calloutCoveredKeyId(cv: IOSKeyCalloutView): Option String =
 
 pub def calloutHideImmediately(cv: IOSKeyCalloutView): Void = {
     cellSet(cv.cvDismissGen, cellGet(cv.cvDismissGen) + intToI64(1));
-    if (!ptrIsNull(cv.cvView)) {
-        removeAllLayerAnimations(cv.cvView);
+    if (!viewHandleIsNull(cv.cvView)) {
+        vhRemoveAllAnimations(cv.cvView);
         cellSet(cv.cvCoveredKeyId, None);
-        setViewAlpha(cv.cvView, 1.0);
-        setViewTransform(cv.cvView, cgAffineIdentity());
-        setViewHidden(cv.cvView, true)
+        vhSetAlpha(cv.cvView, 1.0);
+        vhSetTransform(cv.cvView, cgAffineIdentity());
+        vhSetHidden(cv.cvView, true)
     } else ()
 }
 
 pub def calloutReleasePreview(cv: IOSKeyCalloutView, onCleared: () -> Void): Void = {
     let gen = cellGet(cv.cvDismissGen) + intToI64(1);
     cellSet(cv.cvDismissGen, gen);
-    if (!ptrIsNull(cv.cvView)) {
+    if (!viewHandleIsNull(cv.cvView)) {
         dispatchMainAfterMs(38, () -> {
             if (cellGet(cv.cvDismissGen) == gen) {
                 let opts = uiAnimOptCurveEaseIn() | uiAnimOptBeginFromCurrentState() | uiAnimOptAllowUserInteraction();
@@ -287,15 +280,15 @@ pub def calloutReleasePreview(cv: IOSKeyCalloutView, onCleared: () -> Void): Voi
                     0.052,
                     opts,
                     () -> {
-                        setViewAlpha(cv.cvView, 0.0);
-                        setViewTransform(cv.cvView, scaleAndTranslateTransform(0.94, 0.94, 0.0, 2.0))
+                        vhSetAlpha(cv.cvView, 0.0);
+                        vhSetTransform(cv.cvView, scaleAndTranslateTransform(0.94, 0.94, 0.0, 2.0))
                     },
                     (finished: Bool) ->
                         if (finished && cellGet(cv.cvDismissGen) == gen) {
                             cellSet(cv.cvCoveredKeyId, None);
-                            setViewHidden(cv.cvView, true);
-                            setViewAlpha(cv.cvView, 1.0);
-                            setViewTransform(cv.cvView, cgAffineIdentity());
+                            vhSetHidden(cv.cvView, true);
+                            vhSetAlpha(cv.cvView, 1.0);
+                            vhSetTransform(cv.cvView, cgAffineIdentity());
                             onCleared()
                         } else ()
                 )
@@ -304,7 +297,7 @@ pub def calloutReleasePreview(cv: IOSKeyCalloutView, onCleared: () -> Void): Voi
     } else ()
 }
 
-def makeDockedBalloonCGPath(
+def makeDockedBalloonPath(
     headLeft: Float,
     headRight: Float,
     keyLeft: Float,
@@ -314,66 +307,24 @@ def makeDockedBalloonCGPath(
     totalHeight: Float,
     rT: Float,
     rB: Float
-): Ptr = {
-    let bz = objcAllocInit("UIBezierPath");
-    if (ptrIsNull(bz)) ptrNull()
-    else {
-        let midY = (waistTop + waistBot) * 0.5;
-        msgSendVoid1Point(bz, objcSel("moveToPoint:"), cgPoint(headLeft + rT, 0.0));
-        msgSendVoid1Point(bz, objcSel("addLineToPoint:"), cgPoint(headRight - rT, 0.0));
-        msgSendVoid2Point(
-            bz,
-            objcSel("addQuadCurveToPoint:controlPoint:"),
-            cgPoint(headRight, rT),
-            cgPoint(headRight, 0.0)
-        );
-        msgSendVoid1Point(bz, objcSel("addLineToPoint:"), cgPoint(headRight, waistTop));
-
-        // Right waist curve into keycap right edge
-        msgSendVoid3Point(
-            bz,
-            objcSel("addCurveToPoint:controlPoint1:controlPoint2:"),
-            cgPoint(keyRight, waistBot),
-            cgPoint(headRight, midY),
-            cgPoint(keyRight, midY)
-        );
-        msgSendVoid1Point(bz, objcSel("addLineToPoint:"), cgPoint(keyRight, totalHeight - rB));
-        msgSendVoid2Point(
-            bz,
-            objcSel("addQuadCurveToPoint:controlPoint:"),
-            cgPoint(keyRight - rB, totalHeight),
-            cgPoint(keyRight, totalHeight)
-        );
-        msgSendVoid1Point(bz, objcSel("addLineToPoint:"), cgPoint(keyLeft + rB, totalHeight));
-        msgSendVoid2Point(
-            bz,
-            objcSel("addQuadCurveToPoint:controlPoint:"),
-            cgPoint(keyLeft, totalHeight - rB),
-            cgPoint(keyLeft, totalHeight)
-        );
-        msgSendVoid1Point(bz, objcSel("addLineToPoint:"), cgPoint(keyLeft, waistBot));
-
-        // Left waist curve back up into head left edge
-        msgSendVoid3Point(
-            bz,
-            objcSel("addCurveToPoint:controlPoint1:controlPoint2:"),
-            cgPoint(headLeft, waistTop),
-            cgPoint(keyLeft, midY),
-            cgPoint(headLeft, midY)
-        );
-        msgSendVoid1Point(bz, objcSel("addLineToPoint:"), cgPoint(headLeft, rT));
-        msgSendVoid2Point(
-            bz,
-            objcSel("addQuadCurveToPoint:controlPoint:"),
-            cgPoint(headLeft + rT, 0.0),
-            cgPoint(headLeft, 0.0)
-        );
-        msgSendVoid0(bz, objcSel("closePath"));
-        let cgP = msgSend0(bz, objcSel("CGPath"));
-        // Autorelease `UIBezierPath` so `cgP` stays valid through current CATransaction
-        let _ = msgSend0(bz, objcSel("autorelease"));
-        cgP
-    }
+): BezierPathHandle = {
+    let bz = bpNew();
+    let midY = (waistTop + waistBot) * 0.5;
+    bpMoveTo(bz, cgPoint(headLeft + rT, 0.0));
+    bpLineTo(bz, cgPoint(headRight - rT, 0.0));
+    bpQuadCurveTo(bz, cgPoint(headRight, rT), cgPoint(headRight, 0.0));
+    bpLineTo(bz, cgPoint(headRight, waistTop));
+    bpCurveTo(bz, cgPoint(keyRight, waistBot), cgPoint(headRight, midY), cgPoint(keyRight, midY));
+    bpLineTo(bz, cgPoint(keyRight, totalHeight - rB));
+    bpQuadCurveTo(bz, cgPoint(keyRight - rB, totalHeight), cgPoint(keyRight, totalHeight));
+    bpLineTo(bz, cgPoint(keyLeft + rB, totalHeight));
+    bpQuadCurveTo(bz, cgPoint(keyLeft, totalHeight - rB), cgPoint(keyLeft, totalHeight));
+    bpLineTo(bz, cgPoint(keyLeft, waistBot));
+    bpCurveTo(bz, cgPoint(headLeft, waistTop), cgPoint(keyLeft, midY), cgPoint(headLeft, midY));
+    bpLineTo(bz, cgPoint(headLeft, rT));
+    bpQuadCurveTo(bz, cgPoint(headLeft + rT, 0.0), cgPoint(headLeft, 0.0));
+    bpClose(bz);
+    bz
 }
 
 /// Presents the full-size callout and returns `true` when Row 0's docked skirt covers the underlying keycap glyph.
@@ -385,19 +336,19 @@ pub def calloutPresent(
     dark: Bool
 ): Bool = {
     cellSet(cv.cvDismissGen, cellGet(cv.cvDismissGen) + intToI64(1));
-    if (ptrIsNull(cv.cvView)) false
+    if (viewHandleIsNull(cv.cvView)) false
     else {
-        let wasHidden = isViewHidden(cv.cvView) || viewAlpha(cv.cvView) < 0.2;
-        removeAllLayerAnimations(cv.cvView);
+        let wasHidden = vhIsHidden(cv.cvView) || vhAlpha(cv.cvView) < 0.2;
+        vhRemoveAllAnimations(cv.cvView);
 
         let headW = maxFloat(61.33, keyFrameInSuperview.size.width * 1.66);
         let headH = 65.0;
         let hoverGap = 4.0;
-        let superView = msgSend0(cv.cvView, objcSel("superview"));
+        let superView = vhSuperview(cv.cvView);
         let superW =
-            if (ptrIsNull(superView)) 440.0
+            if (viewHandleIsNull(superView)) 440.0
             else {
-                let sw = viewBounds(superView).size.width;
+                let sw = vhBounds(superView).size.width;
                 if (sw > 0.0) sw else 440.0
             };
 
@@ -407,8 +358,8 @@ pub def calloutPresent(
         );
         let rawFloatingY = keyFrameInSuperview.origin.y - hoverGap - headH;
 
-        let fillCol = if (dark) uiColorRgba(0.29, 0.29, 0.30, 1.0) else uiColorPureWhite();
-        let strokeCol = if (dark) uiColorWhite(1.0, 0.14) else uiColorWhite(0.0, 0.06);
+        let fillCol = if (dark) chRgba(0.29, 0.29, 0.30, 1.0) else chPureWhite();
+        let strokeCol = if (dark) chWhite(1.0, 0.14) else chWhite(0.0, 0.06);
 
         caTransactionBeginNoActions();
         let isDockedRow0 = rawFloatingY < 4.0;
@@ -417,16 +368,15 @@ pub def calloutPresent(
             cellSet(cv.cvCoveredKeyId, None);
             let targetFrame = cgRect(headMinX, rawFloatingY, headW, headH);
             uiPerformWithoutAnimation(() -> {
-                setViewTransform(cv.cvView, cgAffineIdentity());
-                setViewFrame(cv.cvView, targetFrame);
+                vhSetTransform(cv.cvView, cgAffineIdentity());
+                vhSetFrame(cv.cvView, targetFrame);
                 let localBounds = cgRect(0.0, 0.0, headW, headH);
-                let bz = msgSend1Rect1F(objcClass("UIBezierPath"), objcSel("bezierPathWithRoundedRect:cornerRadius:"), localBounds, 13.5);
-                let cgP = if (ptrIsNull(bz)) ptrNull() else msgSend0(bz, objcSel("CGPath"));
-                msgSendVoid1Rect(cv.cvShapeLayer, objcSel("setFrame:"), localBounds);
-                msgSendVoid1Ptr(cv.cvShapeLayer, objcSel("setPath:"), cgP);
-                setLayerShadowPath(cv.cvShapeLayer, cgP);
-                setLabelFont(cv.cvGlyphLabel, uiSystemFont(36.5, 0));
-                setViewFrame(cv.cvGlyphLabel, cgRect(0.0, -1.0, headW, headH))
+                let bz = bpRoundedRect(localBounds, 13.5);
+                lhSetFrame(cv.cvShapeLayer, localBounds);
+                lhShapeSetPath(cv.cvShapeLayer, bz);
+                lhSetShadowPath(cv.cvShapeLayer, bz);
+                lblSetFont(cv.cvGlyphLabel, fhSystem(36.5, 0));
+                vhSetFrame(cv.cvGlyphLabel, cgRect(0.0, -1.0, headW, headH))
             })
         } else {
             cellSet(cv.cvCoveredKeyId, Some(keyId));
@@ -451,35 +401,35 @@ pub def calloutPresent(
             let kL = keyFrameInSuperview.origin.x - unionMinX;
             let kR = rectMaxX(keyFrameInSuperview) - unionMinX;
 
-            let path = makeDockedBalloonCGPath(hL, hR, kL, kR, 49.0, 62.0, totalH, 13.0, keyCornerRadius());
+            let path = makeDockedBalloonPath(hL, hR, kL, kR, 49.0, 62.0, totalH, 13.0, keyCornerRadius());
             uiPerformWithoutAnimation(() -> {
-                setViewTransform(cv.cvView, cgAffineIdentity());
-                setViewFrame(cv.cvView, cgRect(unionMinX, topY, totalW, totalH));
+                vhSetTransform(cv.cvView, cgAffineIdentity());
+                vhSetFrame(cv.cvView, cgRect(unionMinX, topY, totalW, totalH));
                 let localBounds = cgRect(0.0, 0.0, totalW, totalH);
-                msgSendVoid1Rect(cv.cvShapeLayer, objcSel("setFrame:"), localBounds);
-                msgSendVoid1Ptr(cv.cvShapeLayer, objcSel("setPath:"), path);
-                setLayerShadowPath(cv.cvShapeLayer, path);
-                setLabelFont(cv.cvGlyphLabel, uiSystemFont(35.5, 0));
-                setViewFrame(cv.cvGlyphLabel, cgRect(hL, -1.5, row0HeadW, 51.0))
+                lhSetFrame(cv.cvShapeLayer, localBounds);
+                lhShapeSetPath(cv.cvShapeLayer, path);
+                lhSetShadowPath(cv.cvShapeLayer, path);
+                lblSetFont(cv.cvGlyphLabel, fhSystem(35.5, 0));
+                vhSetFrame(cv.cvGlyphLabel, cgRect(hL, -1.5, row0HeadW, 51.0))
             })
         };
 
-        msgSendVoid1Ptr(cv.cvShapeLayer, objcSel("setFillColor:"), uiCGColor(fillCol));
-        msgSendVoid1Ptr(cv.cvShapeLayer, objcSel("setStrokeColor:"), uiCGColor(strokeCol));
-        msgSendVoid1Float(cv.cvShapeLayer, objcSel("setLineWidth:"), 0.5);
-        setLayerShadowOpacity(cv.cvShapeLayer, if (dark) 0.34 else 0.14);
+        lhShapeSetFillColor(cv.cvShapeLayer, fillCol);
+        lhShapeSetStrokeColor(cv.cvShapeLayer, strokeCol);
+        lhShapeSetLineWidth(cv.cvShapeLayer, 0.5);
+        lhSetShadowOpacity(cv.cvShapeLayer, if (dark) 0.34 else 0.14);
         caTransactionCommit();
 
-        setLabelText(cv.cvGlyphLabel, label);
-        setLabelTextColor(cv.cvGlyphLabel, if (dark) uiColorPureWhite() else uiColorBlack());
-        setViewAlpha(cv.cvView, 1.0);
-        setViewHidden(cv.cvView, false);
+        lblSetText(cv.cvGlyphLabel, label);
+        lblSetTextColor(cv.cvGlyphLabel, if (dark) chPureWhite() else chBlack());
+        vhSetAlpha(cv.cvView, 1.0);
+        vhSetHidden(cv.cvView, false);
 
         if (wasHidden) {
-            setViewTransform(cv.cvView, scaleAndTranslateTransform(0.91, 0.91, 0.0, 3.5));
+            vhSetTransform(cv.cvView, scaleAndTranslateTransform(0.91, 0.91, 0.0, 3.5));
             let opts = uiAnimOptBeginFromCurrentState() | uiAnimOptAllowUserInteraction();
             uiAnimateSpring(0.072, 0.84, 0.5, opts, () -> {
-                setViewTransform(cv.cvView, cgAffineIdentity())
+                vhSetTransform(cv.cvView, cgAffineIdentity())
             })
         } else ();
 

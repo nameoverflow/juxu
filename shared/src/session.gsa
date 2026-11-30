@@ -14,7 +14,13 @@ use sys.fs.{
     fileExists, isDir, mkdirAll, readFile, writeFileAtomic, writeFileAtomicMode,
     removeFile, renameFile, fileMtimeMs,
 }
-use objc.{objcClass, objcSel, msgSend0, msgSend1Ptr, msgSendI64_0}
+use apple_geom.{
+    SerialQueue, serialQueueNew, serialQueueAsync, serialQueueSync,
+    isIosPlatform, iosDocumentsDir, iosAppGroupDir,
+    mainBundleResourcePath, mainBundlePath,
+    appleHomeDirectory, appleTemporaryDirectory, systemUptimeSeconds, utf8ScalarCount,
+    dispatchMainAsync, dispatchMainAfterMs,
+}
 use juxu_core.{
     JuxuEngine,
     InputSchema, Wubi86, Wubi98, Wubi06, Xiaohe, Pinyin, XiaoheShuangpin,
@@ -36,12 +42,6 @@ use juxu_core.{
     allCandidates, setContext, acceptPrediction, predictNext, drainEvalLogJsonl,
     touchProfileToJson,
 }
-use apple_geom.{
-    nsStr, nsStrPtrToString, mainBundleResourcePath, mainBundlePath,
-    appleHomeDirectory, appleTemporaryDirectory, systemUptimeSeconds, utf8ScalarCount,
-    msgSend1I64_1Ptr,
-    dispatchQueueCreateSerial, dispatchAsync, dispatchSync, dispatchMainAsync, dispatchMainAfterMs,
-}
 use models.{
     appGroupIdentifier,
     EvalLogSummary, emptyEvalLogSummary, parseEvalLogSummary,
@@ -62,8 +62,6 @@ use keychain.{
     keychainDecodeEvalRingLines, keychainWriteEvalRingLines,
     splitNonEmptyLines, joinLines,
 }
-
-extern "objc_msgSend" def msgSend2U64(obj: Ptr, sel: Ptr, a0: Int64, a1: Int64): Ptr
 
 pub data JuxuSession {
     engine: JuxuEngine,
@@ -94,7 +92,7 @@ pub data JuxuSession {
     lastSharedTouchJson: Cell String,
     lastSharedUserDataSeq: Cell Int64,
     lastAppearanceCheckUptime: Cell Float,
-    persistenceQueue: Ptr,
+    persistenceQueue: SerialQueue,
     iosEvalRingLoaded: Cell Bool,
     iosEvalRingLines: Vec String,
     iosEvalRingDirty: Cell Bool,
@@ -106,7 +104,7 @@ pub data JuxuSession {
 def gSharedSession: Cell (Option JuxuSession) = cellNew(None)
 
 def detectIsIosPlatform(): Bool =
-    !ptrIsNull(objcClass("UIApplication"))
+    isIosPlatform()
 
 def detectIsAppExtension(): Bool =
     strEndsWith(mainBundlePath(), ".appex")
@@ -135,35 +133,11 @@ def schemaDictFilename(schema: InputSchema): String =
         _ -> "wubi86.wbdict",
     }
 
-def resolveIosDocumentsDir(): String = {
-    let fmCls = objcClass("NSFileManager");
-    if (ptrIsNull(fmCls)) appleTemporaryDirectory()
-    else {
-        let fm = msgSend0(fmCls, objcSel("defaultManager"));
-        // NSDocumentDirectory = 9, NSUserDomainMask = 1
-        let urls = msgSend2U64(fm, objcSel("URLsForDirectory:inDomains:"), intToI64(9), intToI64(1));
-        if (ptrIsNull(urls) || msgSendI64_0(urls, objcSel("count")) == intToI64(0)) appleTemporaryDirectory()
-        else {
-            let firstUrl = msgSend1I64_1Ptr(urls, objcSel("objectAtIndex:"), intToI64(0), ptrNull());
-            let p = nsStrPtrToString(msgSend0(firstUrl, objcSel("path")));
-            if (strLen(p) > 0) p else appleTemporaryDirectory()
-        }
-    }
-}
+def resolveIosDocumentsDir(): String =
+    iosDocumentsDir()
 
-def resolveIosAppGroupDir(): Option String = {
-    let fmCls = objcClass("NSFileManager");
-    if (ptrIsNull(fmCls)) None
-    else {
-        let fm = msgSend0(fmCls, objcSel("defaultManager"));
-        let url = msgSend1Ptr(fm, objcSel("containerURLForSecurityApplicationGroupIdentifier:"), nsStr(appGroupIdentifier()));
-        if (ptrIsNull(url)) None
-        else {
-            let p = nsStrPtrToString(msgSend0(url, objcSel("path")));
-            if (strLen(p) > 0) Some(p) else None
-        }
-    }
-}
+def resolveIosAppGroupDir(): Option String =
+    iosAppGroupDir(appGroupIdentifier())
 
 def copyFileIfMissing(src: String, dst: String): Void =
     if (fileExists(src) && !fileExists(dst)) {
@@ -318,7 +292,7 @@ def appendEvalLogOnQueue(s: JuxuSession, batch: String): Void = {
             if (!cellGet(s.pendingRingFlushArmed)) {
                 cellSet(s.pendingRingFlushArmed, true);
                 dispatchMainAfterMs(1200, () -> {
-                    dispatchAsync(s.persistenceQueue, () -> {
+                    serialQueueAsync(s.persistenceQueue, () -> {
                         cellSet(s.pendingRingFlushArmed, false);
                         flushIosEvalRingDirect(s)
                     })
@@ -331,7 +305,7 @@ def appendEvalLogOnQueue(s: JuxuSession, batch: String): Void = {
 def drainEvalLogIfNeeded(s: JuxuSession): Void = {
     let batch = drainEvalLogJsonl(s.engine);
     if (!cellGet(s.inMemoryOnly) && !cellGet(s.suppressEvalLogging) && strLen(batch) > 0) {
-        dispatchAsync(s.persistenceQueue, () -> {
+        serialQueueAsync(s.persistenceQueue, () -> {
             appendEvalLogOnQueue(s, batch)
         })
     } else ()
@@ -624,7 +598,7 @@ pub def bridgeLoadConfigAndUser(s: JuxuSession, refreshPublishedLists: Bool): Vo
             cellSet(s.lastSharedUserDataSeq, localSeq)
         } else {
             let sharedCell: Cell (Option (Int64, String)) = cellNew(None);
-            dispatchSync(s.persistenceQueue, () -> {
+            serialQueueSync(s.persistenceQueue, () -> {
                 cellSet(sharedCell, keychainDecodeSharedUserData())
             });
             match cellGet(sharedCell) {
@@ -634,7 +608,7 @@ pub def bridgeLoadConfigAndUser(s: JuxuSession, refreshPublishedLists: Bool): Vo
                         cellSet(s.lastSharedUserDataSeq, sSeq);
                         let exported = exportUserDataTsv(s.engine);
                         let savedMtime = cellNew(intToI64(0));
-                        dispatchSync(s.persistenceQueue, () -> {
+                        serialQueueSync(s.persistenceQueue, () -> {
                             cellSet(savedMtime, writeUserDataFileDirect(usrPath, exported))
                         });
                         cellSet(s.lastLoadedUserDataMtimeMs, cellGet(savedMtime))
@@ -642,7 +616,7 @@ pub def bridgeLoadConfigAndUser(s: JuxuSession, refreshPublishedLists: Bool): Vo
                         cellSet(s.lastSharedUserDataSeq, if (localSeq > sSeq) localSeq else sSeq);
                         if (localSeq > sSeq && localSeq > intToI64(1)) {
                             let tsv = exportUserDataTsv(s.engine);
-                            dispatchAsync(s.persistenceQueue, () -> {
+                            serialQueueAsync(s.persistenceQueue, () -> {
                                 let _ = keychainWriteSharedUserData(tsv);
                                 ()
                             })
@@ -652,7 +626,7 @@ pub def bridgeLoadConfigAndUser(s: JuxuSession, refreshPublishedLists: Bool): Vo
                     if (localSeq > intToI64(1)) {
                         cellSet(s.lastSharedUserDataSeq, localSeq);
                         let tsv = exportUserDataTsv(s.engine);
-                        dispatchAsync(s.persistenceQueue, () -> {
+                        serialQueueAsync(s.persistenceQueue, () -> {
                             let _ = keychainWriteSharedUserData(tsv);
                             ()
                         })
@@ -704,7 +678,7 @@ pub def bridgeNew(customDictsDirOpt: Option String, inMemoryOnly: Bool): JuxuSes
         lastSharedTouchJson: cellNew(""),
         lastSharedUserDataSeq: cellNew(intToI64(0)),
         lastAppearanceCheckUptime: cellNew(0.0),
-        persistenceQueue: dispatchQueueCreateSerial("im.juxu.persistence"),
+        persistenceQueue: serialQueueNew("im.juxu.persistence"),
         iosEvalRingLoaded: cellNew(false),
         iosEvalRingLines: vecNew(),
         iosEvalRingDirty: cellNew(false),
@@ -775,7 +749,7 @@ pub def bridgeSwitchSchema(s: JuxuSession, sid: Int, persist: Bool): Void =
 
 pub def bridgeFlushPendingPersistence(s: JuxuSession): Void =
     if (!cellGet(s.inMemoryOnly) && cellGet(s.isIosPlatform)) {
-        dispatchAsync(s.persistenceQueue, () -> {
+        serialQueueAsync(s.persistenceQueue, () -> {
             cellSet(s.pendingRingFlushArmed, false);
             flushIosEvalRingDirect(s);
             cellSet(s.pendingUserDataFlushArmed, false);
@@ -794,7 +768,7 @@ pub def bridgeFlushUserDataIfNeeded(s: JuxuSession, refreshPublishedLists: Bool)
         let usrP = cellGet(s.userDataPath);
         if (!inMem) {
             let savedMtime = cellNew(intToI64(0));
-            dispatchSync(s.persistenceQueue, () -> {
+            serialQueueSync(s.persistenceQueue, () -> {
                 cellSet(savedMtime, writeUserDataFileDirect(usrP, tsv));
                 if (isIos && !cellGet(s.hasSharedContainerAccess) && strLen(tsv) > 0) {
                     cellSet(s.pendingUserDataFlushArmed, false);
@@ -815,7 +789,7 @@ pub def bridgeFlushUserDataIfNeeded(s: JuxuSession, refreshPublishedLists: Bool)
         } else ()
     } else ();
     if (!cellGet(s.inMemoryOnly)) {
-        dispatchSync(s.persistenceQueue, () -> {
+        serialQueueSync(s.persistenceQueue, () -> {
             if (cellGet(s.isIosPlatform)) {
                 cellSet(s.pendingRingFlushArmed, false);
                 flushIosEvalRingDirect(s);
@@ -844,7 +818,7 @@ pub def bridgeFlushUserDataAsync(s: JuxuSession): Void =
             let profJson = touchProfileToJson(prof);
             let knownJson = cellGet(s.lastSharedTouchJson);
             if (vecLen(prof) == 26 && profJson != knownJson && hasAnyTouchSamples(prof)) {
-                dispatchAsync(s.persistenceQueue, () -> {
+                serialQueueAsync(s.persistenceQueue, () -> {
                     match keychainReadTouchProfile() {
                         Some(remote) -> {
                             let rJson = touchProfileToJson(remote);
@@ -863,7 +837,7 @@ pub def bridgeFlushUserDataAsync(s: JuxuSession): Void =
             } else ()
         } else ();
 
-        dispatchAsync(s.persistenceQueue, () -> {
+        serialQueueAsync(s.persistenceQueue, () -> {
             let mtime = writeUserDataFileDirect(usrP, tsv);
             if (isIos && !cellGet(s.hasSharedContainerAccess)) {
                 cellSet(s.pendingUserDataTsv, tsv);
@@ -871,7 +845,7 @@ pub def bridgeFlushUserDataAsync(s: JuxuSession): Void =
                     cellSet(s.pendingUserDataFlushArmed, true);
                     let delayMs = if (isExt) 4000 else 1500;
                     dispatchMainAfterMs(delayMs, () -> {
-                        dispatchAsync(s.persistenceQueue, () -> {
+                        serialQueueAsync(s.persistenceQueue, () -> {
                             cellSet(s.pendingUserDataFlushArmed, false);
                             flushIosUserDataDirect(s)
                         })
@@ -901,7 +875,7 @@ pub def bridgeReloadConfigAndUserOnAppear(s: JuxuSession, onApplied: () -> Void)
             let localSeq = userDataSeq(s.engine);
             let knownSeq = if (cellGet(s.lastSharedUserDataSeq) > localSeq) cellGet(s.lastSharedUserDataSeq) else localSeq;
             let usrP = cellGet(s.userDataPath);
-            dispatchAsync(s.persistenceQueue, () -> {
+            serialQueueAsync(s.persistenceQueue, () -> {
                 let prefsOpt = keychainReadString(kcAccountSettings());
                 let touchOpt = keychainReadTouchProfile();
                 let mtime = safeMtimeMs(usrP);
@@ -961,7 +935,7 @@ pub def bridgeReloadConfigAndUserOnAppear(s: JuxuSession, onApplied: () -> Void)
                                 let gen = cellGet(s.userDataSaveGen) + intToI64(1);
                                 cellSet(s.userDataSaveGen, gen);
                                 let exported = exportUserDataTsv(s.engine);
-                                dispatchAsync(s.persistenceQueue, () -> {
+                                serialQueueAsync(s.persistenceQueue, () -> {
                                     let savedM = writeUserDataFileDirect(usrP, exported);
                                     dispatchMainAsync(() -> {
                                         if (cellGet(s.userDataSaveGen) == gen) {
@@ -1188,7 +1162,7 @@ pub def bridgeAddUserPhrase(s: JuxuSession, text: String, persist: Bool): String
     else {
         if (persist && cellGet(s.isIosPlatform) && !cellGet(s.inMemoryOnly) && !cellGet(s.hasSharedContainerAccess)) {
             let sharedCell: Cell (Option (Int64, String)) = cellNew(None);
-            dispatchSync(s.persistenceQueue, () -> {
+            serialQueueSync(s.persistenceQueue, () -> {
                 cellSet(sharedCell, keychainDecodeSharedUserData())
             });
             match cellGet(sharedCell) {
@@ -1212,7 +1186,7 @@ pub def bridgeAddUserPhrase(s: JuxuSession, text: String, persist: Bool): String
 pub def bridgeRemoveUserPhrase(s: JuxuSession, text: String, persist: Bool): Void = {
     if (persist && cellGet(s.isIosPlatform) && !cellGet(s.inMemoryOnly) && !cellGet(s.hasSharedContainerAccess)) {
         let sharedCell: Cell (Option (Int64, String)) = cellNew(None);
-        dispatchSync(s.persistenceQueue, () -> {
+        serialQueueSync(s.persistenceQueue, () -> {
             cellSet(sharedCell, keychainDecodeSharedUserData())
         });
         match cellGet(sharedCell) {
@@ -1259,7 +1233,7 @@ pub def bridgeReadEvalLogText(s: JuxuSession): String =
     else {
         drainEvalLogIfNeeded(s);
         let outCell = cellNew("");
-        dispatchSync(s.persistenceQueue, () -> {
+        serialQueueSync(s.persistenceQueue, () -> {
             if (cellGet(s.isIosPlatform)) {
                 cellSet(s.pendingRingFlushArmed, false);
                 flushIosEvalRingDirect(s);
@@ -1304,14 +1278,14 @@ pub def bridgeExportEvalLogFilePath(s: JuxuSession): Option String =
             }
         }
     } else {
-        dispatchSync(s.persistenceQueue, () -> ());
+        serialQueueSync(s.persistenceQueue, () -> ());
         let p = cellGet(s.evalLogPath);
         if (strLen(p) > 0 && fileExists(p)) Some(p) else None
     }
 
 pub def bridgeClearEvalLog(s: JuxuSession): Void = {
     if (!cellGet(s.inMemoryOnly)) {
-        dispatchSync(s.persistenceQueue, () -> {
+        serialQueueSync(s.persistenceQueue, () -> {
             if (cellGet(s.isIosPlatform)) {
                 cellSet(s.pendingRingFlushArmed, false);
                 vecClear(s.iosEvalRingLines);

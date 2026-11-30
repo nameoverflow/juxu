@@ -14,23 +14,17 @@ use std.path.{pathDirname}
 use std.codec.{Value, VBool, VStr, VObj}
 use json.{parse, stringifyPretty}
 use sys.fs.{fileExists, mkdirAll, readFile, writeFileAtomic}
-use objc.{objcClass, objcSel, msgSend0, msgSend1I64, msgSend1Bool, objcReleaseRaw}
 use juxu_shared.{
-    CGRect, nsStr, nsStrPtrToString, appleHomeDirectory,
-    msgSend2Ptr, msgSend1Ptr1I64,
+    CGRect, appleHomeDirectory,
     utf8ToScalars, bufPushScalar, scalarsToUtf8,
 }
+use macos_ffi.{
+    cfAbsoluteTimeNow, axIsProcessTrusted,
+    voiceSecReadOne, voiceSecDeleteService, voiceSecWriteRaw,
+}
 
-extern "SecItemCopyMatching" def c_secItemCopyMatching(query: Ptr, resultOut: Ptr): Int
-extern "SecItemAdd" def c_secItemAdd(attrs: Ptr, resultOut: Ptr): Int
-extern "SecItemUpdate" def c_secItemUpdate(query: Ptr, attrsToUpdate: Ptr): Int
-extern "SecItemDelete" def c_secItemDelete(query: Ptr): Int
-extern "CFRelease" def c_cfRelease(cf: Ptr): Void
-extern "CFAbsoluteTimeGetCurrent" def c_cfAbsoluteTimeGetCurrent(): Float
-extern "AXIsProcessTrusted" def c_axIsProcessTrusted(): Bool
-
-pub def voiceCfAbsoluteTime(): Float = c_cfAbsoluteTimeGetCurrent()
-pub def voiceAxIsTrusted(): Bool = c_axIsProcessTrusted()
+pub def voiceCfAbsoluteTime(): Float = cfAbsoluteTimeNow()
+pub def voiceAxIsTrusted(): Bool = axIsProcessTrusted()
 
 // ---------------------------------------------------------------------------
 // 1. Enums & Presets (`VoicePreferences.swift` + `VoiceASREngine.swift`)
@@ -484,76 +478,22 @@ pub def vpParsedCustomVocabulary(p: VoicePreferences): Vec String = {
     out
 }
 
-def makeVoiceKcQuery(service: String, acc: String): Ptr = {
-    let q = msgSend0(objcClass("NSMutableDictionary"), objcSel("dictionary"));
-    let _ = msgSend2Ptr(q, objcSel("setObject:forKey:"), nsStr("genp"), nsStr("class"));
-    let _ = msgSend2Ptr(q, objcSel("setObject:forKey:"), nsStr(service), nsStr("svce"));
-    let _ = msgSend2Ptr(q, objcSel("setObject:forKey:"), nsStr(acc), nsStr("acct"));
-    q
-}
-
-def kcReadOne(service: String, acc: String): String = {
-    let q = makeVoiceKcQuery(service, acc);
-    let numTrue = msgSend1Bool(objcClass("NSNumber"), objcSel("numberWithBool:"), true);
-    let _ = msgSend2Ptr(q, objcSel("setObject:forKey:"), numTrue, nsStr("r_Data"));
-    let _ = msgSend2Ptr(q, objcSel("setObject:forKey:"), nsStr("m_LimitOne"), nsStr("m_Limit"));
-    let outSlot = ptrAllocBytes(8);
-    ptrWriteI64Le(outSlot, 0, intToI64(0));
-    let st = c_secItemCopyMatching(q, outSlot) & 0xFFFFFFFF;
-    let resData = ptrOffset64(ptrNull(), ptrReadI64Le(outSlot, 0));
-    if (st != 0 || ptrIsNull(resData)) ""
-    else {
-        let alloc = msgSend0(objcClass("NSString"), objcSel("alloc"));
-        let nss = msgSend1Ptr1I64(alloc, objcSel("initWithData:encoding:"), resData, intToI64(4));
-        let txt = if (ptrIsNull(nss)) "" else {
-            let s = nsStrPtrToString(nss);
-            objcReleaseRaw(nss);
-            s
-        };
-        c_cfRelease(resData);
-        txt
-    }
-}
-
-def kcDeleteService(service: String, acc: String): Bool = {
-    let q = makeVoiceKcQuery(service, acc);
-    let st = c_secItemDelete(q) & 0xFFFFFFFF;
-    let notFound = (-25300) & 0xFFFFFFFF;
-    st == 0 || st == notFound
-}
-
 def kcDeleteRaw(acc: String): Bool = {
-    let ok0 = kcDeleteService("im.juxu.voice", acc);
-    let ok1 = kcDeleteService("com.hcyue.juxu.voice", acc);
+    let ok0 = voiceSecDeleteService("im.juxu.voice", acc);
+    let ok1 = voiceSecDeleteService("com.hcyue.juxu.voice", acc);
     ok0 && ok1
 }
 
 def kcWriteRaw(acc: String, value: String): Bool =
     if (strLen(value) == 0) kcDeleteRaw(acc)
-    else {
-        let nsData = msgSend1I64(nsStr(value), objcSel("dataUsingEncoding:"), intToI64(4));
-        if (ptrIsNull(nsData)) false
-        else {
-            let q = makeVoiceKcQuery("im.juxu.voice", acc);
-            let upd = msgSend0(objcClass("NSMutableDictionary"), objcSel("dictionary"));
-            let _ = msgSend2Ptr(upd, objcSel("setObject:forKey:"), nsData, nsStr("v_Data"));
-            let st0 = c_secItemUpdate(q, upd) & 0xFFFFFFFF;
-            let notFound = (-25300) & 0xFFFFFFFF;
-            let st = if (st0 == notFound) {
-                let _ = msgSend2Ptr(q, objcSel("setObject:forKey:"), nsData, nsStr("v_Data"));
-                let _ = msgSend2Ptr(q, objcSel("setObject:forKey:"), nsStr("dku"), nsStr("pdmn"));
-                c_secItemAdd(q, ptrNull()) & 0xFFFFFFFF
-            } else st0;
-            st == 0
-        }
-    }
+    else voiceSecWriteRaw("im.juxu.voice", acc, value)
 
 pub def voiceKeychainRead(acc: VoiceKeychainAccount): String = {
     let raw = vkaToRaw(acc);
-    let v0 = kcReadOne("im.juxu.voice", raw);
+    let v0 = voiceSecReadOne("im.juxu.voice", raw);
     if (strLen(v0) > 0) v0
     else {
-        let v1 = kcReadOne("com.hcyue.juxu.voice", raw);
+        let v1 = voiceSecReadOne("com.hcyue.juxu.voice", raw);
         if (strLen(v1) > 0) {
             let _ = kcWriteRaw(raw, v1);
             v1

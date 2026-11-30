@@ -11,22 +11,13 @@
 use std.option.{Option, Some, None}
 use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGet, vecGetOr}
 use std.str.{strStartsWith, strEndsWith}
-use objc.{
-    objcClass, objcSel, objcAllocateClass, objcAddMethod, objcRegisterClass,
-    objcSetAssocHandle, objcGetAssocHandle,
-    msgSend0, msgSend1Float, msgSendBool0, msgSendI64_0, msgSendFloat0,
-    msgSendVoid0, msgSendVoid1Ptr, msgSendVoid2Ptr, msgSendVoid1Bool, msgSendVoid1I64, msgSendVoid1Float,
-}
 use juxu_core.{
     Candidate, MkCandidate,
 }
 use juxu_shared.{
     CGPoint, CGSize, cgSize, cgRect,
-    msgSendBool1Ptr, msgSendVoid1F32, msgSendVoid1Ptr1Sel2Ptr,
-    objcSendSuperVoid0, objcSendSuperVoid1Ptr, objcSendSuperVoid1Bool,
-    nsStr, nsStrPtrToOpt, objcAllocInitFrame,
+    serialQueueNew, serialQueueAsync,
     systemUptimeSeconds, dispatchMainAsync, dispatchMainAfterMs,
-    dispatchQueueCreateSerial, dispatchAsync,
     utf8ScalarCount, tailScalars, dropLastScalars, optEq,
     JuxuActionState, activeInlinePreedit, configIsCangjieFamily,
     PunctuationAction, Plain, InsertPair, SkipClose,
@@ -113,17 +104,25 @@ use candidate_views.{
     expandedCandidateTrimPool, expandedCandidateClearAndTrim,
 }
 use ios_ui_kit.{
-    setContinuousCorner, setTopMaskedCorners, uiColorClear,
-    registerUserInterfaceStyleObserver, uiPasteboardChangedNotificationName,
-    proxyIsOneTimeCode, proxyIsSensitiveEval,
+    ViewHandle, UIEventHandle, TextProxyHandle, InputVCHandle,
+    KeyboardVCCallbacks, registerKeyboardVCClass,
+    viewHandleIsNull, constraintHandleNull,
+    ivcView, ivcAdvanceToNextInputMode, ivcHandleInputModeList,
+    ivcDisableContainerTouchDelays, ivcOpenHostSettingsURL, ivcRegisterTraitObserver,
+    textProxyContextBefore, textProxyContextAfter, textProxyInsertText,
+    textProxyDeleteBackward, textProxyAdjustPosition,
+    textProxyIsOneTimeCode, textProxyIsSensitiveEval,
+    pbChangeCount, pbHasStrings, pbReadString,
+    vhAllocInitFrame, vhAddSubview, vhAddOwnedSubviewAndRelease,
+    vhSetAllowsSelfSizing, vhSetClipsToBounds, vhSetTranslatesAutoresizingMask,
+    vhSetUserInteraction, vhLayer, vhIsHidden, vhSetHidden, vhBounds,
+    vhSetBgColor, vhSetAccessibilityId, vhConvertRect, vhConvertPoint,
+    lhSetContinuousCorner, lhSetTopMaskedCorners, chClear,
+    chPinHeight, chPinEdges, chPinTopLeadingTrailing, chPinBelow,
     nowSeconds1970,
-    disableContainerTouchDelays, openHostSettingsURL,
-    viewLayer, isViewHidden, setViewHidden, viewBounds,
-    setViewBgColor, setAccessibilityId, pinAnchorEqual,
-    convertRectToView, convertPointToView,
 }
 use vc_state.{
-    VisualLayoutSignature, KeyboardVCState, vcAssocKey, nowMs,
+    VisualLayoutSignature, KeyboardVCState, nowMs,
     vcProxy, vcInputView, vcHasFullAccess, vcProxySink, vcIsDark,
     noteKeyboardProxyMutation, currentAutoSpaceOpts,
     scheduleTurnBoundaryFlushIfNeeded, scheduleUserDataFlush, stopBackspaceRepeat,
@@ -169,7 +168,7 @@ def abandonCompositionForExternalFocusOrEdit(
     if (strLen(cellGet(st.vcBridge.jsState).asPreedit) > 0) {
         bridgeAbandonComposition(st.vcBridge, nowMs())
     } else ();
-    if (!isViewHidden(st.vcExpandedGrid.egView)) {
+    if (!vhIsHidden(st.vcExpandedGrid.egView)) {
         setExpandedGridVisible(st, false)
     } else ();
     calloutHideImmediately(st.vcCalloutView);
@@ -283,19 +282,17 @@ def refreshClipboardSuggestionAsync(st: KeyboardVCState): Void = {
         let seenCC = clipboardStoreSeenChangeCount(st.vcClipboardStore);
         let handledCC = clipboardStoreHandledChangeCount(st.vcClipboardStore);
 
-        dispatchAsync(st.vcClipboardQueue, () -> {
-            let pbCls = objcClass("UIPasteboard");
-            let pb = if (ptrIsNull(pbCls)) ptrNull() else msgSend0(pbCls, objcSel("generalPasteboard"));
-            let cc = if (ptrIsNull(pb)) 0 else i64ToInt(msgSendI64_0(pb, objcSel("changeCount")));
+        serialQueueAsync(st.vcClipboardQueue, () -> {
+            let cc = pbChangeCount();
             let allowed = clipboardGateShouldAllowDisplay(gateSnapshot, cc) && !optIntSame(handledCC, cc);
             let isUnseen = !optIntSame(seenCC, cc);
 
             let (hasStrings, fetchedOpt) =
-                if (!allowed || ptrIsNull(pb)) (false, None)
+                if (!allowed) (false, None)
                 else if (!isUnseen) (true, None)
                 else {
-                    let hs = msgSendBool0(pb, objcSel("hasStrings"));
-                    let strOpt = if (hs) nsStrPtrToOpt(msgSend0(pb, objcSel("string"))) else None;
+                    let hs = pbHasStrings();
+                    let strOpt = if (hs) pbReadString() else None;
                     (hs, strOpt)
                 };
 
@@ -318,7 +315,7 @@ def refreshClipboardSuggestionAsync(st: KeyboardVCState): Void = {
                     }
                 } else {
                     let now = nowSeconds1970();
-                    let currentOTP = proxyIsOneTimeCode(vcProxy(st));
+                    let currentOTP = textProxyIsOneTimeCode(vcProxy(st));
                     let canShow = clipboardGateShouldAllowDisplay(st.vcClipboardGate, cc);
                     let resolvedOpt: Option IOSClipboardSuggestion =
                         if (!canShow) None
@@ -402,7 +399,7 @@ def applyEngineState(st: KeyboardVCState, out: JuxuActionState): Void = {
     if (didCommit) {
         scheduleUserDataFlush(st)
     } else ();
-    if (strLen(out.asPreedit) == 0 && !isViewHidden(st.vcExpandedGrid.egView)) {
+    if (strLen(out.asPreedit) == 0 && !vhIsHidden(st.vcExpandedGrid.egView)) {
         setExpandedGridVisible(st, false)
     } else ();
     syncEngineToUI(st)
@@ -423,7 +420,7 @@ def commitPendingFirstIfComposing(st: KeyboardVCState): Void =
         if (strLen(out.asCommitText) > 0) {
             bridgeFlushUserDataAsync(st.vcBridge)
         } else ();
-        if (!isViewHidden(st.vcExpandedGrid.egView)) {
+        if (!vhIsHidden(st.vcExpandedGrid.egView)) {
             setExpandedGridVisible(st, false)
         } else ()
     } else ()
@@ -431,16 +428,14 @@ def commitPendingFirstIfComposing(st: KeyboardVCState): Void =
 def isPunctuationPairingActive(st: KeyboardVCState): Bool =
     cellGet(st.vcBridge.jsConfig).smartPunctuation && !cellGet(st.vcLayoutEngine.leAsciiMode)
 
-def proxyAfterString(proxy: Ptr): String =
-    if (ptrIsNull(proxy)) ""
-    else match nsStrPtrToOpt(msgSend0(proxy, objcSel("documentContextAfterInput"))) {
+def proxyAfterString(proxy: TextProxyHandle): String =
+    match textProxyContextAfter(proxy) {
         Some(a) -> a,
         None -> "",
     }
 
-def proxyBeforeString(proxy: Ptr): String =
-    if (ptrIsNull(proxy)) ""
-    else match nsStrPtrToOpt(msgSend0(proxy, objcSel("documentContextBeforeInput"))) {
+def proxyBeforeString(proxy: TextProxyHandle): String =
+    match textProxyContextBefore(proxy) {
         Some(b) -> b,
         None -> "",
     }
@@ -456,9 +451,7 @@ def insertSymbol(st: KeyboardVCState, sym: String): Void = {
         let after = proxyAfterString(proxy);
         match punctuationTrackerHandleSymbol(st.vcPairingTracker, sym, after) {
             SkipClose -> {
-                if (!ptrIsNull(proxy)) {
-                    msgSendVoid1I64(proxy, objcSel("adjustTextPositionByCharacterOffset:"), intToI64(1))
-                } else ();
+                textProxyAdjustPosition(proxy, 1);
                 autoSpaceTrackerInvalidate(st.vcInlineSession.msAutoSpaceTracker);
                 bridgeSetContext(st.vcBridge, "");
                 cellSet(skipTriggered, true)
@@ -480,10 +473,8 @@ def insertSymbol(st: KeyboardVCState, sym: String): Void = {
         };
         match cellGet(pairCloserOpt) {
             Some(closer) -> {
-                if (!ptrIsNull(proxy)) {
-                    msgSendVoid1Ptr(proxy, objcSel("insertText:"), nsStr(closer));
-                    msgSendVoid1I64(proxy, objcSel("adjustTextPositionByCharacterOffset:"), intToI64(-1))
-                } else ();
+                textProxyInsertText(proxy, closer);
+                textProxyAdjustPosition(proxy, -1);
                 autoSpaceTrackerInvalidate(st.vcInlineSession.msAutoSpaceTracker);
                 bridgeSetContext(st.vcBridge, "")
             },
@@ -513,11 +504,9 @@ def performBackspace(st: KeyboardVCState, acceleratedChunk: Bool): Void = {
             let closer = vecGetOr(st.vcPairingTracker.openClosers, nClosers - 1, "");
             if (punctuationTrackerConsumeBackspacePair(st.vcPairingTracker, hostBefore, hostAfter)) {
                 noteBackspaceDeleted(st, tailScalars(hostBefore, 1) + closer);
-                if (!ptrIsNull(proxy)) {
-                    msgSendVoid1I64(proxy, objcSel("adjustTextPositionByCharacterOffset:"), intToI64(1));
-                    msgSendVoid0(proxy, objcSel("deleteBackward"));
-                    msgSendVoid0(proxy, objcSel("deleteBackward"))
-                } else ();
+                textProxyAdjustPosition(proxy, 1);
+                textProxyDeleteBackward(proxy);
+                textProxyDeleteBackward(proxy);
                 autoSpaceTrackerInvalidate(st.vcInlineSession.msAutoSpaceTracker);
                 bridgeSetContext(st.vcBridge, tailScalars(dropLastScalars(hostBefore, 1), 16));
                 syncEngineToUI(st);
@@ -533,9 +522,7 @@ def performBackspace(st: KeyboardVCState, acceleratedChunk: Bool): Void = {
                 } else ();
                 autoSpaceTrackerWillDeleteBackward(st.vcInlineSession.msAutoSpaceTracker, Some(before), false);
                 noteBackspaceDeleted(st, tailScalars(before, 1));
-                if (!ptrIsNull(proxy)) {
-                    msgSendVoid0(proxy, objcSel("deleteBackward"))
-                } else ();
+                textProxyDeleteBackward(proxy);
                 let afterDel = if (strLen(before) == 0) "" else dropLastScalars(before, 1);
                 bridgeSetContext(st.vcBridge, tailScalars(afterDel, 32));
                 syncEngineToUI(st)
@@ -545,7 +532,7 @@ def performBackspace(st: KeyboardVCState, acceleratedChunk: Bool): Void = {
                 noteBackspaceDeleted(st, tailScalars(before, nDel));
                 let i = cellNew(0);
                 while (cellGet(i) < nDel) {
-                    if (!ptrIsNull(proxy)) msgSendVoid0(proxy, objcSel("deleteBackward")) else ();
+                    textProxyDeleteBackward(proxy);
                     cellSet(i, cellGet(i) + 1)
                 };
                 let afterDel = dropLastScalars(before, nDel);
@@ -622,7 +609,7 @@ def clearLineStep(
                 let nowRemaining = dropLastScalars(before, plan.lcpDeleteCount);
                 let i = cellNew(0);
                 while (cellGet(i) < plan.lcpDeleteCount) {
-                    if (!ptrIsNull(proxy)) msgSendVoid0(proxy, objcSel("deleteBackward")) else ();
+                    textProxyDeleteBackward(proxy);
                     cellSet(i, cellGet(i) + 1)
                 };
                 if (plan.lcpReachesLineStart) {
@@ -661,9 +648,7 @@ def clearCurrentLineBeforeCursor(st: KeyboardVCState): Void = {
         let proxy = vcProxy(st);
         let sessDel = cellGet(st.vcBackspaceSessionDeleted);
         if (isSingleNewlineString(sessDel)) {
-            if (!ptrIsNull(proxy)) {
-                msgSendVoid1Ptr(proxy, objcSel("insertText:"), nsStr(sessDel))
-            } else ();
+            textProxyInsertText(proxy, sessDel);
             cellSet(st.vcBackspaceSessionDeleted, "");
             bridgeSetContext(st.vcBridge, "");
             syncEngineToUI(st)
@@ -689,9 +674,7 @@ def restoreClearedLine(st: KeyboardVCState): Void =
                 punctuationTrackerReset(st.vcPairingTracker);
                 bridgeResetQuoteState(st.vcBridge);
                 autoSpaceTrackerInvalidate(st.vcInlineSession.msAutoSpaceTracker);
-                if (!ptrIsNull(proxy)) {
-                    msgSendVoid1Ptr(proxy, objcSel("insertText:"), nsStr(text))
-                } else ();
+                textProxyInsertText(proxy, text);
                 bridgeSetContext(st.vcBridge, tailScalars(text, 16));
                 syncEngineToUI(st)
             },
@@ -706,9 +689,7 @@ def moveCursorVertically(st: KeyboardVCState, lines: Int): Bool = {
         None -> false,
         Some(delta) -> {
             noteKeyboardProxyMutation(st);
-            if (!ptrIsNull(proxy)) {
-                msgSendVoid1I64(proxy, objcSel("adjustTextPositionByCharacterOffset:"), intToI64(delta))
-            } else ();
+            textProxyAdjustPosition(proxy, delta);
             true
         },
     }
@@ -729,7 +710,7 @@ def presentCalloutIfAppropriate(st: KeyboardVCState, spec: IOSKeySpec): Void =
             _ -> false,
         };
         if (show) {
-            let frameInRoot = convertRectToView(st.vcKeyCanvas.kcView, spec.ksFrame, vcInputView(st));
+            let frameInRoot = vhConvertRect(st.vcKeyCanvas.kcView, spec.ksFrame, vcInputView(st));
             let isDocked = calloutPresent(
                 st.vcCalloutView,
                 spec.ksPrimaryLabel,
@@ -825,9 +806,7 @@ def handleKeyRelease(st: KeyboardVCState, spec: IOSKeySpec, pointInCanvas: CGPoi
         },
         KeyGlobe -> {
             commitPendingFirstIfComposing(st);
-            if (!ptrIsNull(st.vcSelf)) {
-                msgSendVoid0(st.vcSelf, objcSel("advanceToNextInputMode"))
-            } else ()
+            ivcAdvanceToNextInputMode(st.vcSelf)
         },
         KeyModeToggle -> {
             if (!cellGet(st.vcBridge.jsConfig).spaceCommaKey && cellGet(le.lePlane) != PlaneLetters) {
@@ -917,10 +896,8 @@ def wireKeyCanvasCallbacks(st: KeyboardVCState): Void = {
         }
     }));
 
-    cellSet(kc.kcOnGlobeTouchEvent, Some((fromView: Ptr, event: Ptr) -> {
-        if (!ptrIsNull(st.vcSelf) && !ptrIsNull(fromView) && !ptrIsNull(event)) {
-            msgSendVoid2Ptr(st.vcSelf, objcSel("handleInputModeListFromView:withEvent:"), fromView, event)
-        } else ()
+    cellSet(kc.kcOnGlobeTouchEvent, Some((fromView: ViewHandle, event: UIEventHandle) -> {
+        ivcHandleInputModeList(st.vcSelf, fromView, event)
     }));
 
     cellSet(kc.kcOnKeySlidePreview, Some((specOpt: Option IOSKeySpec) -> {
@@ -972,7 +949,7 @@ def wireKeyCanvasCallbacks(st: KeyboardVCState): Void = {
         if (armed) {
             stopBackspaceRepeat(st);
             feedbackFireSoftStep(st.vcFeedback, false);
-            let frameInRoot = convertRectToView(kc.kcView, spec.ksFrame, vcInputView(st));
+            let frameInRoot = vhConvertRect(kc.kcView, spec.ksFrame, vcInputView(st));
             let isDocked = calloutPresent(st.vcCalloutView, "清空", spec.ksId, frameInRoot, vcIsDark(st));
             keyCanvasSetCoveredCalloutKeyId(kc, if (isDocked) Some(spec.ksId) else None)
         } else {
@@ -994,7 +971,7 @@ def wireKeyCanvasCallbacks(st: KeyboardVCState): Void = {
         if (armed) {
             stopBackspaceRepeat(st);
             feedbackFireSoftStep(st.vcFeedback, false);
-            let frameInRoot = convertRectToView(kc.kcView, spec.ksFrame, vcInputView(st));
+            let frameInRoot = vhConvertRect(kc.kcView, spec.ksFrame, vcInputView(st));
             let isDocked = calloutPresent(st.vcCalloutView, "撤回", spec.ksId, frameInRoot, vcIsDark(st));
             keyCanvasSetCoveredCalloutKeyId(kc, if (isDocked) Some(spec.ksId) else None)
         } else {
@@ -1025,17 +1002,17 @@ def wireKeyCanvasCallbacks(st: KeyboardVCState): Void = {
                 keyCanvasSetCoveredCalloutKeyId(kc, None);
                 feedbackFireSoftStep(st.vcFeedback, false);
                 let iv = vcInputView(st);
-                let frameInRoot = convertRectToView(kc.kcView, spec.ksFrame, iv);
+                let frameInRoot = vhConvertRect(kc.kcView, spec.ksFrame, iv);
                 let contW =
-                    if (!ptrIsNull(iv) && viewBounds(iv).size.width > 0.0) viewBounds(iv).size.width
-                    else viewBounds(kc.kcView).size.width;
+                    if (!viewHandleIsNull(iv) && vhBounds(iv).size.width > 0.0) vhBounds(iv).size.width
+                    else vhBounds(kc.kcView).size.width;
                 alternatesPresent(st.vcAlternatesView, items, defIdx, frameInRoot, contW, vcIsDark(st))
             },
         }
     }));
 
     cellSet(kc.kcOnAlternatesMove, Some((pt: CGPoint) -> {
-        let x = convertPointToView(kc.kcView, pt, vcInputView(st)).x;
+        let x = vhConvertPoint(kc.kcView, pt, vcInputView(st)).x;
         if (alternatesUpdate(st.vcAlternatesView, x)) {
             feedbackFireSoftStep(st.vcFeedback, false)
         } else ()
@@ -1079,9 +1056,7 @@ def wireKeyCanvasCallbacks(st: KeyboardVCState): Void = {
             let proxy = vcProxy(st);
             if (dxSteps != 0) {
                 noteKeyboardProxyMutation(st);
-                if (!ptrIsNull(proxy)) {
-                    msgSendVoid1I64(proxy, objcSel("adjustTextPositionByCharacterOffset:"), intToI64(dxSteps))
-                } else ();
+                textProxyAdjustPosition(proxy, dxSteps);
                 cellSet(moved, true)
             } else ();
             if (dySteps != 0) {
@@ -1141,7 +1116,7 @@ def wireRibbonCallbacks(st: KeyboardVCState): Void = {
     cellSet(st.vcRibbonView.rvOnTapChevron, Some(() -> {
         keyCanvasFlushPendingTouches(kc);
         feedbackFireSoftStep(st.vcFeedback, true);
-        setExpandedGridVisible(st, isViewHidden(st.vcExpandedGrid.egView))
+        setExpandedGridVisible(st, vhIsHidden(st.vcExpandedGrid.egView))
     }))
 }
 
@@ -1197,7 +1172,7 @@ def wireExpandedGridCallbacks(st: KeyboardVCState): Void = {
         let wasComposing = strLen(cellGet(st.vcBridge.jsState).asPreedit) > 0;
         feedbackFireKeyDown(st.vcFeedback);
         performBackspace(st, false);
-        if (!isViewHidden(st.vcExpandedGrid.egView)) {
+        if (!vhIsHidden(st.vcExpandedGrid.egView)) {
             if (wasComposing && strLen(cellGet(st.vcBridge.jsState).asPreedit) == 0) {
                 setExpandedGridVisible(st, false)
             } else {
@@ -1217,7 +1192,7 @@ def wireExpandedGridCallbacks(st: KeyboardVCState): Void = {
     cellSet(st.vcExpandedGrid.egOnOpenSettings, Some(() -> {
         feedbackFireSoftStep(st.vcFeedback, true);
         setExpandedGridVisible(st, false);
-        openHostSettingsURL(st.vcSelf)
+        ivcOpenHostSettingsURL(st.vcSelf)
     }))
 }
 
@@ -1229,89 +1204,80 @@ def wireControllerCallbacks(st: KeyboardVCState): Void = {
 }
 
 // ============================================================================
-// Setup Views & `KeyboardViewController` ObjC Methods
+// Setup Views & `KeyboardViewController` Hosted Lifecycle
 // ============================================================================
 
-def getOrInitVCState(self: Ptr): KeyboardVCState = {
-    let existing = objcGetAssocHandle(self, vcAssocKey());
-    if (existing != intToI64(0)) {
-        gcHandleGet(existing)
-    } else {
-        let bridge = bridgeShared();
-        let backdrop = objcAllocInitFrame("UIView", cgRect(0.0, 0.0, 0.0, 0.0));
-        let ribbon = candidateRibbonViewNew();
-        let canvas = keyCanvasViewNew();
-        let t9Side = t9SidebarViewNew();
-        let expanded = expandedCandidateViewNew();
-        let callout = calloutViewNew();
-        let alts = alternatesViewNew();
-        let fb = feedbackControllerNew(canvas.kcView);
+def createVCState(vc: InputVCHandle): KeyboardVCState = {
+    let bridge = bridgeShared();
+    let backdrop = vhAllocInitFrame(cgRect(0.0, 0.0, 0.0, 0.0)).ovView;
+    let ribbon = candidateRibbonViewNew();
+    let canvas = keyCanvasViewNew();
+    let t9Side = t9SidebarViewNew();
+    let expanded = expandedCandidateViewNew();
+    let callout = calloutViewNew();
+    let alts = alternatesViewNew();
+    let fb = feedbackControllerNew(canvas.kcView);
 
-        let st = KeyboardVCState {
-            vcSelf: self,
-            vcBridge: bridge,
-            vcLayoutEngine: layoutEngineNew(),
-            vcGlassBackdrop: backdrop,
-            vcRibbonView: ribbon,
-            vcKeyCanvas: canvas,
-            vcT9Sidebar: t9Side,
-            vcExpandedGrid: expanded,
-            vcCalloutView: callout,
-            vcAlternatesView: alts,
-            vcFeedback: fb,
-            vcHeightConstraint: cellNew(ptrNull()),
-            vcRibbonHeightConstraint: cellNew(ptrNull()),
-            vcSaveUserDataGen: cellNew(intToI64(0)),
-            vcBackspaceRepeatGen: cellNew(intToI64(0)),
-            vcBackspaceHoldStart: cellNew(0.0),
-            vcLastVisualSig: cellNew(None),
-            vcPlaneBeforePress: cellNew(PlaneLetters),
-            vcInlineSession: markedSessionNew(),
-            vcPairingTracker: punctuationTrackerNew(),
-            vcTurnFlushScheduled: cellNew(false),
-            vcComposingDocId: cellNew(None),
-            vcLastKnownDocId: cellNew(None),
-            vcLastKeyboardEditUptime: cellNew(0.0),
-            vcNilDocSweepGen: cellNew(intToI64(0)),
-            vcAppearanceSweepGen: cellNew(intToI64(0)),
-            vcAppearanceSweepArmed: cellNew(false),
-            vcIsPresentingOrVisible: cellNew(false),
-            vcClipboardStore: clipboardStoreDefault(),
-            vcClipboardGate: clipboardGateNew(),
-            vcClipboardQueue: dispatchQueueCreateSerial("im.juxu.clipboard"),
-            vcActiveClipboard: cellNew(None),
-            vcClipboardProbeInFlight: cellNew(false),
-            vcClipboardProbeNeedsRerun: cellNew(false),
-            vcLastClipboardPrefersOTP: cellNew(false),
-            vcExpandedIdleWords: cellNew(None),
-            vcHasAppeared: cellNew(false),
-            vcLineClearUndo: lineClearUndoNew(),
-            vcBackspaceSessionDeleted: cellNew(""),
-            vcBackspaceTapDeferred: cellNew(false),
-            vcClearLineGen: cellNew(intToI64(0)),
-        };
-        objcSetAssocHandle(self, vcAssocKey(), gcHandleNew(st));
-        st
+    KeyboardVCState {
+        vcSelf: vc,
+        vcBridge: bridge,
+        vcLayoutEngine: layoutEngineNew(),
+        vcGlassBackdrop: backdrop,
+        vcRibbonView: ribbon,
+        vcKeyCanvas: canvas,
+        vcT9Sidebar: t9Side,
+        vcExpandedGrid: expanded,
+        vcCalloutView: callout,
+        vcAlternatesView: alts,
+        vcFeedback: fb,
+        vcHeightConstraint: cellNew(constraintHandleNull()),
+        vcRibbonHeightConstraint: cellNew(constraintHandleNull()),
+        vcSaveUserDataGen: cellNew(intToI64(0)),
+        vcBackspaceRepeatGen: cellNew(intToI64(0)),
+        vcBackspaceHoldStart: cellNew(0.0),
+        vcLastVisualSig: cellNew(None),
+        vcPlaneBeforePress: cellNew(PlaneLetters),
+        vcInlineSession: markedSessionNew(),
+        vcPairingTracker: punctuationTrackerNew(),
+        vcTurnFlushScheduled: cellNew(false),
+        vcComposingDocId: cellNew(None),
+        vcLastKnownDocId: cellNew(None),
+        vcLastKeyboardEditUptime: cellNew(0.0),
+        vcNilDocSweepGen: cellNew(intToI64(0)),
+        vcAppearanceSweepGen: cellNew(intToI64(0)),
+        vcAppearanceSweepArmed: cellNew(false),
+        vcIsPresentingOrVisible: cellNew(false),
+        vcClipboardStore: clipboardStoreDefault(),
+        vcClipboardGate: clipboardGateNew(),
+        vcClipboardQueue: serialQueueNew("im.juxu.clipboard"),
+        vcActiveClipboard: cellNew(None),
+        vcClipboardProbeInFlight: cellNew(false),
+        vcClipboardProbeNeedsRerun: cellNew(false),
+        vcLastClipboardPrefersOTP: cellNew(false),
+        vcExpandedIdleWords: cellNew(None),
+        vcHasAppeared: cellNew(false),
+        vcLineClearUndo: lineClearUndoNew(),
+        vcBackspaceSessionDeleted: cellNew(""),
+        vcBackspaceTapDeferred: cellNew(false),
+        vcClearLineGen: cellNew(intToI64(0)),
     }
 }
 
 def setupViews(st: KeyboardVCState): Void = {
     let inputView = vcInputView(st);
-    let rootView = msgSend0(st.vcSelf, objcSel("view"));
-    if (!ptrIsNull(inputView)) {
-        if (msgSendBool1Ptr(inputView, objcSel("respondsToSelector:"), objcSel("setAllowsSelfSizing:"))) {
-            msgSendVoid1Bool(inputView, objcSel("setAllowsSelfSizing:"), true)
-        } else ();
-        msgSendVoid1Bool(inputView, objcSel("setClipsToBounds:"), false);
-        if (!ptrIsNull(rootView)) {
-            msgSendVoid1Bool(rootView, objcSel("setClipsToBounds:"), false)
+    let rootView = ivcView(st.vcSelf);
+    if (!viewHandleIsNull(inputView)) {
+        vhSetAllowsSelfSizing(inputView, true);
+        vhSetClipsToBounds(inputView, false);
+        if (!viewHandleIsNull(rootView)) {
+            vhSetClipsToBounds(rootView, false)
         } else ();
 
         let gb = st.vcGlassBackdrop;
-        msgSendVoid1Bool(gb, objcSel("setTranslatesAutoresizingMaskIntoConstraints:"), false);
-        setContinuousCorner(viewLayer(gb), trayTopCornerRadius());
-        setTopMaskedCorners(viewLayer(gb));
-        msgSendVoid1Bool(gb, objcSel("setUserInteractionEnabled:"), false);
+        vhSetTranslatesAutoresizingMask(gb, false);
+        lhSetContinuousCorner(vhLayer(gb), trayTopCornerRadius());
+        lhSetTopMaskedCorners(vhLayer(gb));
+        vhSetUserInteraction(gb, false);
 
         let rv = st.vcRibbonView.rvView;
         let kc = st.vcKeyCanvas.kcView;
@@ -1320,340 +1286,235 @@ def setupViews(st: KeyboardVCState): Void = {
         let cv = st.vcCalloutView.cvView;
         let av = st.vcAlternatesView.avView;
 
-        msgSendVoid1Bool(rv, objcSel("setTranslatesAutoresizingMaskIntoConstraints:"), false);
-        setAccessibilityId(rv, "JuxuRibbon");
-        msgSendVoid1Bool(kc, objcSel("setTranslatesAutoresizingMaskIntoConstraints:"), false);
-        setAccessibilityId(kc, "JuxuKeyCanvas");
-        msgSendVoid1Bool(eg, objcSel("setTranslatesAutoresizingMaskIntoConstraints:"), false);
+        vhSetTranslatesAutoresizingMask(rv, false);
+        vhSetAccessibilityId(rv, "JuxuRibbon");
+        vhSetTranslatesAutoresizingMask(kc, false);
+        vhSetAccessibilityId(kc, "JuxuKeyCanvas");
+        vhSetTranslatesAutoresizingMask(eg, false);
 
-        setViewHidden(eg, true);
-        setViewHidden(sb, true);
-        setViewHidden(cv, true);
+        vhSetHidden(eg, true);
+        vhSetHidden(sb, true);
+        vhSetHidden(cv, true);
 
-        msgSendVoid1Ptr(inputView, objcSel("addSubview:"), gb);
-        msgSendVoid1Ptr(inputView, objcSel("addSubview:"), kc);
-        msgSendVoid1Ptr(inputView, objcSel("addSubview:"), sb);
-        msgSendVoid1Ptr(inputView, objcSel("addSubview:"), rv);
-        msgSendVoid1Ptr(inputView, objcSel("addSubview:"), eg);
-        msgSendVoid1Ptr(inputView, objcSel("addSubview:"), cv);
-        msgSendVoid1Ptr(inputView, objcSel("addSubview:"), av);
-        msgSendVoid0(gb, objcSel("release"));
+        vhAddOwnedSubviewAndRelease(inputView, gb);
+        vhAddSubview(inputView, kc);
+        vhAddSubview(inputView, sb);
+        vhAddSubview(inputView, rv);
+        vhAddSubview(inputView, eg);
+        vhAddSubview(inputView, cv);
+        vhAddSubview(inputView, av);
 
-        let hc = msgSend1Float(msgSend0(inputView, objcSel("heightAnchor")), objcSel("constraintEqualToConstant:"), portraitTotalHeight());
-        msgSendVoid1F32(hc, objcSel("setPriority:"), floatToF32(999.0));
-        msgSendVoid1Bool(hc, objcSel("setActive:"), true);
+        let hc = chPinHeight(inputView, portraitTotalHeight(), 999.0);
         cellSet(st.vcHeightConstraint, hc);
 
-        let rhc = msgSend1Float(msgSend0(rv, objcSel("heightAnchor")), objcSel("constraintEqualToConstant:"), candidateBarHeight());
-        msgSendVoid1Bool(rhc, objcSel("setActive:"), true);
+        let rhc = chPinHeight(rv, candidateBarHeight(), 1000.0);
         cellSet(st.vcRibbonHeightConstraint, rhc);
 
-        let _ = pinAnchorEqual(msgSend0(gb, objcSel("topAnchor")), msgSend0(inputView, objcSel("topAnchor")));
-        let _ = pinAnchorEqual(msgSend0(gb, objcSel("leadingAnchor")), msgSend0(inputView, objcSel("leadingAnchor")));
-        let _ = pinAnchorEqual(msgSend0(gb, objcSel("trailingAnchor")), msgSend0(inputView, objcSel("trailingAnchor")));
-        let _ = pinAnchorEqual(msgSend0(gb, objcSel("bottomAnchor")), msgSend0(inputView, objcSel("bottomAnchor")));
-
-        let _ = pinAnchorEqual(msgSend0(rv, objcSel("topAnchor")), msgSend0(inputView, objcSel("topAnchor")));
-        let _ = pinAnchorEqual(msgSend0(rv, objcSel("leadingAnchor")), msgSend0(inputView, objcSel("leadingAnchor")));
-        let _ = pinAnchorEqual(msgSend0(rv, objcSel("trailingAnchor")), msgSend0(inputView, objcSel("trailingAnchor")));
-
-        let _ = pinAnchorEqual(msgSend0(kc, objcSel("topAnchor")), msgSend0(rv, objcSel("bottomAnchor")));
-        let _ = pinAnchorEqual(msgSend0(kc, objcSel("leadingAnchor")), msgSend0(inputView, objcSel("leadingAnchor")));
-        let _ = pinAnchorEqual(msgSend0(kc, objcSel("trailingAnchor")), msgSend0(inputView, objcSel("trailingAnchor")));
-        let _ = pinAnchorEqual(msgSend0(kc, objcSel("bottomAnchor")), msgSend0(inputView, objcSel("bottomAnchor")));
-
-        let _ = pinAnchorEqual(msgSend0(eg, objcSel("topAnchor")), msgSend0(rv, objcSel("bottomAnchor")));
-        let _ = pinAnchorEqual(msgSend0(eg, objcSel("leadingAnchor")), msgSend0(inputView, objcSel("leadingAnchor")));
-        let _ = pinAnchorEqual(msgSend0(eg, objcSel("trailingAnchor")), msgSend0(inputView, objcSel("trailingAnchor")));
-        let _ = pinAnchorEqual(msgSend0(eg, objcSel("bottomAnchor")), msgSend0(inputView, objcSel("bottomAnchor")));
-
+        chPinEdges(gb, inputView);
+        chPinTopLeadingTrailing(rv, inputView);
+        chPinBelow(kc, rv, inputView);
+        chPinBelow(eg, rv, inputView);
         wireControllerCallbacks(st);
         syncProxyTraits(st)
     } else ()
 }
 
 // ============================================================================
-// Objective-C Method Entrypoints (`KeyboardViewController`)
+// Hosted `KeyboardViewController` Lifecycle
 // ============================================================================
 
-def kbViewDidLoad(self: Ptr, cmd: Ptr): Void = {
-    objcSendSuperVoid0(self, "UIInputViewController", cmd);
-    let st = getOrInitVCState(self);
-    setupViews(st);
-
-    let ncCls = objcClass("NSNotificationCenter");
-    let notifName = uiPasteboardChangedNotificationName();
-    if (!ptrIsNull(ncCls) && !ptrIsNull(notifName)) {
-        let nc = msgSend0(ncCls, objcSel("defaultCenter"));
-        if (!ptrIsNull(nc)) {
-            msgSendVoid1Ptr1Sel2Ptr(
-                nc,
-                objcSel("addObserver:selector:name:object:"),
-                self,
-                objcSel("handlePasteboardChanged:"),
-                notifName,
-                ptrNull()
-            )
-        } else ()
-    } else ();
-
-    registerUserInterfaceStyleObserver(self, () -> syncProxyTraits(st));
-    syncEngineToUI(st)
-}
-
-def kbPreferredScreenEdges(_self: Ptr, _cmd: Ptr): Int64 =
-    intToI64(15) // UIRectEdgeAll == 15
-
-def kbDidReceiveMemoryWarning(self: Ptr, cmd: Ptr): Void = {
-    objcSendSuperVoid0(self, "UIInputViewController", cmd);
-    let st = getOrInitVCState(self);
-    lineClearUndoRemoveAll(st.vcLineClearUndo);
-    if (isViewHidden(st.vcExpandedGrid.egView)) {
-        expandedCandidateClearAndTrim(st.vcExpandedGrid, 0)
-    } else {
-        expandedCandidateTrimPool(st.vcExpandedGrid, 48)
-    };
-    keyCanvasClearCaches(st.vcKeyCanvas);
-    bridgeHandleMemoryWarning(st.vcBridge)
-}
-
-def kbViewWillAppear(self: Ptr, cmd: Ptr, animated: Bool): Void = {
-    objcSendSuperVoid1Bool(self, "UIInputViewController", cmd, animated);
-    let st = getOrInitVCState(self);
-    cellSet(st.vcIsPresentingOrVisible, true);
-    feedbackPrepare(st.vcFeedback);
-    let proxy = vcProxy(st);
-    cellSet(st.vcBridge.suppressEvalLogging, proxyIsSensitiveEval(proxy));
-    if (strLen(cellGet(st.vcBridge.jsState).asPreedit) > 0 && strLen(markedSessionMarkedCode(st.vcInlineSession)) == 0) {
-        bridgeAbandonComposition(st.vcBridge, nowMs())
-    } else ();
-    bridgeReloadConfigAndUserOnAppear(st.vcBridge, () -> syncEngineToUI(st));
-    punctuationTrackerReset(st.vcPairingTracker);
-    bridgeResetQuoteState(st.vcBridge);
-    cellSet(st.vcLastKnownDocId, proxyDocumentIdentifier(proxy));
-    cellSet(st.vcLastClipboardPrefersOTP, proxyIsOneTimeCode(proxy));
-    markedSessionResetForAppearance(st.vcInlineSession);
-    scheduleAppearanceOrphanedSweepIfNeeded(st);
-    clipboardGateResetForAppearance(st.vcClipboardGate);
-    cellSet(st.vcActiveClipboard, None);
-    applyDesiredTrayDimensions(st);
-    syncContextFromProxyIfIdle(st);
-    syncEngineToUI(st)
-}
-
-def kbViewDidAppear(self: Ptr, cmd: Ptr, animated: Bool): Void = {
-    objcSendSuperVoid1Bool(self, "UIInputViewController", cmd, animated);
-    let st = getOrInitVCState(self);
-    cellSet(st.vcHasAppeared, true);
-    cellSet(st.vcIsPresentingOrVisible, true);
-    applyDesiredTrayDimensions(st);
-    refreshKeyboardLayout(st);
-    disableContainerTouchDelays(vcInputView(st));
-    if (markedSessionNeedsAppearanceSweep(st.vcInlineSession) && !cellGet(st.vcAppearanceSweepArmed)) {
-        sweepOrphanedMarkedTextNow(st)
-    } else {
-        scheduleNilDocOrphanedSweepIfNeeded(st)
-    };
-    dispatchMainAsync(() -> {
-        if (cellGet(st.vcHasAppeared)) {
-            refreshClipboardSuggestionAsync(st)
-        } else ()
-    })
-}
-
-def kbUpdateViewConstraints(self: Ptr, cmd: Ptr): Void = {
-    let st = getOrInitVCState(self);
-    applyDesiredTrayDimensions(st);
-    objcSendSuperVoid0(self, "UIInputViewController", cmd)
-}
-
-def kbViewWillDisappear(self: Ptr, cmd: Ptr, animated: Bool): Void = {
-    objcSendSuperVoid1Bool(self, "UIInputViewController", cmd, animated);
-    let st = getOrInitVCState(self);
-    cellSet(st.vcClearLineGen, cellGet(st.vcClearLineGen) + intToI64(1));
-    lineClearUndoRemoveAll(st.vcLineClearUndo);
-    cellSet(st.vcBackspaceTapDeferred, false);
-    cellSet(st.vcHasAppeared, false);
-    cellSet(st.vcIsPresentingOrVisible, false);
-    keyCanvasResetAllTouches(st.vcKeyCanvas);
-    cellSet(st.vcSaveUserDataGen, cellGet(st.vcSaveUserDataGen) + intToI64(1));
-    abandonCompositionForExternalFocusOrEdit(st, false, true);
-    bridgeFlushUserDataAsync(st.vcBridge);
-    bridgeFlushPendingPersistence(st.vcBridge);
-    feedbackSuspend(st.vcFeedback)
-}
-
-def kbViewDidLayoutSubviews(self: Ptr, cmd: Ptr): Void = {
-    objcSendSuperVoid0(self, "UIInputViewController", cmd);
-    let st = getOrInitVCState(self);
-    applyDesiredTrayDimensions(st);
-    refreshKeyboardLayout(st)
-}
-
-def kbTraitCollectionDidChange(self: Ptr, cmd: Ptr, prevTraits: Ptr): Void = {
-    objcSendSuperVoid1Ptr(self, "UIInputViewController", cmd, prevTraits);
-    let st = getOrInitVCState(self);
-    syncProxyTraits(st)
-}
-
-def kbTextWillChange(self: Ptr, cmd: Ptr, textInput: Ptr): Void = {
-    objcSendSuperVoid1Ptr(self, "UIInputViewController", cmd, textInput);
-    let st = getOrInitVCState(self);
-    let elapsed = systemUptimeSeconds() - cellGet(st.vcLastKeyboardEditUptime);
-    if (elapsed > 0.08) {
-        punctuationTrackerReset(st.vcPairingTracker);
-        bridgeResetQuoteState(st.vcBridge)
-    } else ()
-}
-
-def kbSelectionDidChange(self: Ptr, cmd: Ptr, textInput: Ptr): Void = {
-    objcSendSuperVoid1Ptr(self, "UIInputViewController", cmd, textInput);
-    let st = getOrInitVCState(self);
-    let isComposing =
-        strLen(cellGet(st.vcBridge.jsState).asPreedit) > 0
-        || strLen(markedSessionMarkedCode(st.vcInlineSession)) > 0;
-    let elapsed = systemUptimeSeconds() - cellGet(st.vcLastKeyboardEditUptime);
-    let proxy = vcProxy(st);
-    if (!isComposing) {
-        punctuationTrackerPrune(st.vcPairingTracker, proxyAfterString(proxy));
-        if (elapsed > 0.08) {
+def makeKeyboardVCCallbacks(vc: InputVCHandle): KeyboardVCCallbacks = {
+    let st = createVCState(vc);
+    KeyboardVCCallbacks {
+        kvcOnViewDidLoad: () -> {
+            setupViews(st);
+            ivcRegisterTraitObserver(vc, () -> syncProxyTraits(st));
+            syncEngineToUI(st)
+        },
+        kvcOnDidReceiveMemoryWarning: () -> {
+            lineClearUndoRemoveAll(st.vcLineClearUndo);
+            if (vhIsHidden(st.vcExpandedGrid.egView)) {
+                expandedCandidateClearAndTrim(st.vcExpandedGrid, 0)
+            } else {
+                expandedCandidateTrimPool(st.vcExpandedGrid, 48)
+            };
+            keyCanvasClearCaches(st.vcKeyCanvas);
+            bridgeHandleMemoryWarning(st.vcBridge)
+        },
+        kvcOnViewWillAppear: (_animated: Bool) -> {
+            cellSet(st.vcIsPresentingOrVisible, true);
+            feedbackPrepare(st.vcFeedback);
+            let proxy = vcProxy(st);
+            cellSet(st.vcBridge.suppressEvalLogging, textProxyIsSensitiveEval(proxy));
+            if (strLen(cellGet(st.vcBridge.jsState).asPreedit) > 0 && strLen(markedSessionMarkedCode(st.vcInlineSession)) == 0) {
+                bridgeAbandonComposition(st.vcBridge, nowMs())
+            } else ();
+            bridgeReloadConfigAndUserOnAppear(st.vcBridge, () -> syncEngineToUI(st));
             punctuationTrackerReset(st.vcPairingTracker);
-            bridgeResetQuoteState(st.vcBridge)
-        } else ();
-        let beforeOpt = if (ptrIsNull(proxy)) None else nsStrPtrToOpt(msgSend0(proxy, objcSel("documentContextBeforeInput")));
-        markedSessionReconcileExternalContext(st.vcInlineSession, beforeOpt);
-        syncContextFromProxyIfIdle(st);
-        syncEngineToUI(st)
-    } else if (elapsed > 0.08) {
-        abandonCompositionForExternalFocusOrEdit(st, true, false);
-        syncContextFromProxyIfIdle(st);
-        syncEngineToUI(st)
-    } else ()
-}
-
-def kbTextDidChange(self: Ptr, cmd: Ptr, textInput: Ptr): Void = {
-    objcSendSuperVoid1Ptr(self, "UIInputViewController", cmd, textInput);
-    let st = getOrInitVCState(self);
-    let proxy = vcProxy(st);
-    let docIdOpt = proxyDocumentIdentifier(proxy);
-    let isComposing =
-        strLen(cellGet(st.vcBridge.jsState).asPreedit) > 0
-        || strLen(markedSessionMarkedCode(st.vcInlineSession)) > 0;
-
-    let docChanged = !optEq(docIdOpt, cellGet(st.vcLastKnownDocId));
-    if (docChanged) {
-        cellSet(st.vcLastKnownDocId, docIdOpt);
-        punctuationTrackerReset(st.vcPairingTracker);
-        bridgeResetQuoteState(st.vcBridge);
-        match docIdOpt {
-            Some(_) -> clipboardGateResetForAppearance(st.vcClipboardGate),
-            None -> (),
-        }
-    } else ();
-
-    if (isComposing) {
-        match docIdOpt {
-            None -> {
-                abandonCompositionForExternalFocusOrEdit(st, false, false);
+            bridgeResetQuoteState(st.vcBridge);
+            cellSet(st.vcLastKnownDocId, proxyDocumentIdentifier(proxy));
+            cellSet(st.vcLastClipboardPrefersOTP, textProxyIsOneTimeCode(proxy));
+            markedSessionResetForAppearance(st.vcInlineSession);
+            scheduleAppearanceOrphanedSweepIfNeeded(st);
+            clipboardGateResetForAppearance(st.vcClipboardGate);
+            cellSet(st.vcActiveClipboard, None);
+            applyDesiredTrayDimensions(st);
+            syncContextFromProxyIfIdle(st);
+            syncEngineToUI(st)
+        },
+        kvcOnViewDidAppear: (_animated: Bool) -> {
+            cellSet(st.vcHasAppeared, true);
+            cellSet(st.vcIsPresentingOrVisible, true);
+            applyDesiredTrayDimensions(st);
+            refreshKeyboardLayout(st);
+            ivcDisableContainerTouchDelays(vc);
+            if (markedSessionNeedsAppearanceSweep(st.vcInlineSession) && !cellGet(st.vcAppearanceSweepArmed)) {
+                sweepOrphanedMarkedTextNow(st)
+            } else {
+                scheduleNilDocOrphanedSweepIfNeeded(st)
+            };
+            dispatchMainAsync(() -> {
+                if (cellGet(st.vcHasAppeared)) {
+                    refreshClipboardSuggestionAsync(st)
+                } else ()
+            })
+        },
+        kvcOnBeforeUpdateViewConstraints: () -> applyDesiredTrayDimensions(st),
+        kvcOnViewWillDisappear: (_animated: Bool) -> {
+            cellSet(st.vcClearLineGen, cellGet(st.vcClearLineGen) + intToI64(1));
+            lineClearUndoRemoveAll(st.vcLineClearUndo);
+            cellSet(st.vcBackspaceTapDeferred, false);
+            cellSet(st.vcHasAppeared, false);
+            cellSet(st.vcIsPresentingOrVisible, false);
+            keyCanvasResetAllTouches(st.vcKeyCanvas);
+            cellSet(st.vcSaveUserDataGen, cellGet(st.vcSaveUserDataGen) + intToI64(1));
+            abandonCompositionForExternalFocusOrEdit(st, false, true);
+            bridgeFlushUserDataAsync(st.vcBridge);
+            bridgeFlushPendingPersistence(st.vcBridge);
+            feedbackSuspend(st.vcFeedback)
+        },
+        kvcOnViewDidLayoutSubviews: () -> {
+            applyDesiredTrayDimensions(st);
+            refreshKeyboardLayout(st)
+        },
+        kvcOnTraitCollectionDidChange: () -> syncProxyTraits(st),
+        kvcOnTextWillChange: () -> {
+            let elapsed = systemUptimeSeconds() - cellGet(st.vcLastKeyboardEditUptime);
+            if (elapsed > 0.08) {
+                punctuationTrackerReset(st.vcPairingTracker);
+                bridgeResetQuoteState(st.vcBridge)
+            } else ()
+        },
+        kvcOnSelectionDidChange: () -> {
+            let isComposing =
+                strLen(cellGet(st.vcBridge.jsState).asPreedit) > 0
+                || strLen(markedSessionMarkedCode(st.vcInlineSession)) > 0;
+            let elapsed = systemUptimeSeconds() - cellGet(st.vcLastKeyboardEditUptime);
+            let proxy = vcProxy(st);
+            if (!isComposing) {
+                punctuationTrackerPrune(st.vcPairingTracker, proxyAfterString(proxy));
+                if (elapsed > 0.08) {
+                    punctuationTrackerReset(st.vcPairingTracker);
+                    bridgeResetQuoteState(st.vcBridge)
+                } else ();
+                markedSessionReconcileExternalContext(st.vcInlineSession, textProxyContextBefore(proxy));
+                syncContextFromProxyIfIdle(st);
                 syncEngineToUI(st)
-            },
-            Some(docId) -> match cellGet(st.vcComposingDocId) {
-                Some(compDoc) if (docId != compDoc) -> {
-                    abandonCompositionForExternalFocusOrEdit(st, false, false);
-                    syncEngineToUI(st)
-                },
-                _ -> {
-                    match cellGet(st.vcComposingDocId) {
-                        None -> cellSet(st.vcComposingDocId, Some(docId)),
-                        Some(_) -> (),
-                    };
-                    let elapsed = systemUptimeSeconds() - cellGet(st.vcLastKeyboardEditUptime);
-                    if (elapsed > 0.12) {
-                        match markedSessionCompositionBaseContext(st.vcInlineSession) {
-                            Some(base) -> {
-                                let currentBefore = proxyBeforeString(proxy);
-                                let mismatch =
-                                    (strLen(base) > 0 && strLen(currentBefore) == 0)
-                                    || (strLen(currentBefore) > 0
-                                        && !strEndsWith(base, currentBefore)
-                                        && !strEndsWith(currentBefore, base));
-                                if (mismatch) {
-                                    abandonCompositionForExternalFocusOrEdit(st, true, false);
-                                    syncEngineToUI(st)
-                                } else ()
-                            },
-                            None -> (),
-                        }
-                    } else ()
-                },
-            },
-        }
-    } else ();
+            } else if (elapsed > 0.08) {
+                abandonCompositionForExternalFocusOrEdit(st, true, false);
+                syncContextFromProxyIfIdle(st);
+                syncEngineToUI(st)
+            } else ()
+        },
+        kvcOnTextDidChange: () -> {
+            let proxy = vcProxy(st);
+            let docIdOpt = proxyDocumentIdentifier(proxy);
+            let isComposing =
+                strLen(cellGet(st.vcBridge.jsState).asPreedit) > 0
+                || strLen(markedSessionMarkedCode(st.vcInlineSession)) > 0;
 
-    match docIdOpt {
-        Some(_) -> cellSet(st.vcNilDocSweepGen, cellGet(st.vcNilDocSweepGen) + intToI64(1)),
-        None -> scheduleNilDocOrphanedSweepIfNeeded(st),
-    };
+            let docChanged = !optEq(docIdOpt, cellGet(st.vcLastKnownDocId));
+            if (docChanged) {
+                cellSet(st.vcLastKnownDocId, docIdOpt);
+                punctuationTrackerReset(st.vcPairingTracker);
+                bridgeResetQuoteState(st.vcBridge);
+                match docIdOpt {
+                    Some(_) -> clipboardGateResetForAppearance(st.vcClipboardGate),
+                    None -> (),
+                }
+            } else ();
 
-    cellSet(st.vcBridge.suppressEvalLogging, proxyIsSensitiveEval(proxy));
-    let beforeOpt = if (ptrIsNull(proxy)) None else nsStrPtrToOpt(msgSend0(proxy, objcSel("documentContextBeforeInput")));
-    markedSessionReconcileExternalContext(st.vcInlineSession, beforeOpt);
-    syncContextFromProxyIfIdle(st);
+            if (isComposing) {
+                match docIdOpt {
+                    None -> {
+                        abandonCompositionForExternalFocusOrEdit(st, false, false);
+                        syncEngineToUI(st)
+                    },
+                    Some(docId) -> match cellGet(st.vcComposingDocId) {
+                        Some(compDoc) if (docId != compDoc) -> {
+                            abandonCompositionForExternalFocusOrEdit(st, false, false);
+                            syncEngineToUI(st)
+                        },
+                        _ -> {
+                            match cellGet(st.vcComposingDocId) {
+                                None -> cellSet(st.vcComposingDocId, Some(docId)),
+                                Some(_) -> (),
+                            };
+                            let elapsed = systemUptimeSeconds() - cellGet(st.vcLastKeyboardEditUptime);
+                            if (elapsed > 0.12) {
+                                match markedSessionCompositionBaseContext(st.vcInlineSession) {
+                                    Some(base) -> {
+                                        let currentBefore = proxyBeforeString(proxy);
+                                        let mismatch =
+                                            (strLen(base) > 0 && strLen(currentBefore) == 0)
+                                            || (strLen(currentBefore) > 0
+                                                && !strEndsWith(base, currentBefore)
+                                                && !strEndsWith(currentBefore, base));
+                                        if (mismatch) {
+                                            abandonCompositionForExternalFocusOrEdit(st, true, false);
+                                            syncEngineToUI(st)
+                                        } else ()
+                                    },
+                                    None -> (),
+                                }
+                            } else ()
+                        },
+                    },
+                }
+            } else ();
 
-    let prefersOTP = proxyIsOneTimeCode(proxy);
-    let otpChanged = prefersOTP != cellGet(st.vcLastClipboardPrefersOTP);
-    cellSet(st.vcLastClipboardPrefersOTP, prefersOTP);
-    if (cellGet(st.vcHasAppeared) && (docChanged || otpChanged)) {
-        refreshClipboardSuggestionAsync(st)
-    } else ();
-    syncProxyTraits(st)
+            match docIdOpt {
+                Some(_) -> cellSet(st.vcNilDocSweepGen, cellGet(st.vcNilDocSweepGen) + intToI64(1)),
+                None -> scheduleNilDocOrphanedSweepIfNeeded(st),
+            };
+
+            cellSet(st.vcBridge.suppressEvalLogging, textProxyIsSensitiveEval(proxy));
+            markedSessionReconcileExternalContext(st.vcInlineSession, textProxyContextBefore(proxy));
+            syncContextFromProxyIfIdle(st);
+
+            let prefersOTP = textProxyIsOneTimeCode(proxy);
+            let otpChanged = prefersOTP != cellGet(st.vcLastClipboardPrefersOTP);
+            cellSet(st.vcLastClipboardPrefersOTP, prefersOTP);
+            if (cellGet(st.vcHasAppeared) && (docChanged || otpChanged)) {
+                refreshClipboardSuggestionAsync(st)
+            } else ();
+            syncProxyTraits(st)
+        },
+        kvcOnPasteboardChanged: () -> {
+            if (cellGet(st.vcHasAppeared)) {
+                refreshClipboardSuggestionAsync(st)
+            } else ()
+        },
+        kvcOnDealloc: () -> {
+            cellSet(st.vcSaveUserDataGen, cellGet(st.vcSaveUserDataGen) + intToI64(1));
+            cellSet(st.vcBackspaceRepeatGen, cellGet(st.vcBackspaceRepeatGen) + intToI64(1));
+            cellSet(st.vcNilDocSweepGen, cellGet(st.vcNilDocSweepGen) + intToI64(1));
+            cellSet(st.vcAppearanceSweepGen, cellGet(st.vcAppearanceSweepGen) + intToI64(1));
+            cellSet(st.vcClearLineGen, cellGet(st.vcClearLineGen) + intToI64(1));
+            feedbackSuspend(st.vcFeedback)
+        },
+    }
 }
 
-def kbHandlePasteboardChanged(self: Ptr, _cmd: Ptr, _notif: Ptr): Void = {
-    let st = getOrInitVCState(self);
-    if (cellGet(st.vcHasAppeared)) {
-        refreshClipboardSuggestionAsync(st)
-    } else ()
-}
-
-def kbDealloc(self: Ptr, cmd: Ptr): Void = {
-    let existing = objcGetAssocHandle(self, vcAssocKey());
-    if (existing != intToI64(0)) {
-        let st: KeyboardVCState = gcHandleGet(existing);
-        cellSet(st.vcSaveUserDataGen, cellGet(st.vcSaveUserDataGen) + intToI64(1));
-        cellSet(st.vcBackspaceRepeatGen, cellGet(st.vcBackspaceRepeatGen) + intToI64(1));
-        cellSet(st.vcNilDocSweepGen, cellGet(st.vcNilDocSweepGen) + intToI64(1));
-        cellSet(st.vcAppearanceSweepGen, cellGet(st.vcAppearanceSweepGen) + intToI64(1));
-        cellSet(st.vcClearLineGen, cellGet(st.vcClearLineGen) + intToI64(1));
-        feedbackSuspend(st.vcFeedback)
-    } else ();
-    let ncCls = objcClass("NSNotificationCenter");
-    if (!ptrIsNull(ncCls)) {
-        let nc = msgSend0(ncCls, objcSel("defaultCenter"));
-        if (!ptrIsNull(nc)) {
-            msgSendVoid1Ptr(nc, objcSel("removeObserver:"), self)
-        } else ()
-    } else ();
-    objcSendSuperVoid0(self, "UIInputViewController", cmd)
-}
-
-extern init(102) def registerKeyboardViewControllerClass(): Void = {
-    let cls = objcAllocateClass("UIInputViewController", "KeyboardViewController");
-    if (!ptrIsNull(cls)) {
-        let _ = objcAddMethod(cls, "viewDidLoad", cFnPtr(kbViewDidLoad), "v@:");
-        let _ = objcAddMethod(cls, "preferredScreenEdgesDeferringSystemGestures", cFnPtr(kbPreferredScreenEdges), "Q@:");
-        let _ = objcAddMethod(cls, "didReceiveMemoryWarning", cFnPtr(kbDidReceiveMemoryWarning), "v@:");
-        let _ = objcAddMethod(cls, "viewWillAppear:", cFnPtr(kbViewWillAppear), "v@:B");
-        let _ = objcAddMethod(cls, "viewDidAppear:", cFnPtr(kbViewDidAppear), "v@:B");
-        let _ = objcAddMethod(cls, "updateViewConstraints", cFnPtr(kbUpdateViewConstraints), "v@:");
-        let _ = objcAddMethod(cls, "viewWillDisappear:", cFnPtr(kbViewWillDisappear), "v@:B");
-        let _ = objcAddMethod(cls, "viewDidLayoutSubviews", cFnPtr(kbViewDidLayoutSubviews), "v@:");
-        let _ = objcAddMethod(cls, "traitCollectionDidChange:", cFnPtr(kbTraitCollectionDidChange), "v@:@");
-        let _ = objcAddMethod(cls, "textWillChange:", cFnPtr(kbTextWillChange), "v@:@");
-        let _ = objcAddMethod(cls, "selectionDidChange:", cFnPtr(kbSelectionDidChange), "v@:@");
-        let _ = objcAddMethod(cls, "textDidChange:", cFnPtr(kbTextDidChange), "v@:@");
-        let _ = objcAddMethod(cls, "handlePasteboardChanged:", cFnPtr(kbHandlePasteboardChanged), "v@:@");
-        let _ = objcAddMethod(cls, "dealloc", cFnPtr(kbDealloc), "v@:");
-        objcRegisterClass(cls)
-    } else ()
-}
+extern init(102) def registerKeyboardViewControllerClass(): Void =
+    registerKeyboardVCClass("KeyboardViewController", makeKeyboardVCCallbacks)

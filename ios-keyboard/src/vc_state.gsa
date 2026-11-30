@@ -4,15 +4,9 @@
 use std.option.{Option, Some, None}
 use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGetOr}
 use std.str.{strStartsWith}
-use objc.{
-    objcSel,
-    msgSend0, msgSendBool0, msgSendI64_0, msgSendFloat0,
-    msgSendVoid0, msgSendVoid1Float,
-}
 use juxu_core.{Candidate, MkCandidate}
 use juxu_shared.{
-    CGSize, cgRect,
-    msgSendBool1Ptr, nsStrPtrToOpt,
+    CGSize, cgRect, SerialQueue,
     systemUptimeSeconds, dispatchMainAsync, dispatchMainAfterMs,
     tailScalars, optEq,
     JuxuActionState, configIsCangjieFamily,
@@ -50,9 +44,14 @@ use candidate_views.{
     IOSExpandedCandidateView, expandedCandidateReload, expandedCandidateClearAndTrim,
 }
 use ios_ui_kit.{
-    uiColorClear, proxyIsAutoSpaceAllowed, vcIsDarkAppearance, mainScreenWidth, nowMs1970,
-    viewLayer, isViewHidden, setViewHidden, viewBounds, viewFrame, setViewFrame,
-    setViewBgColor, convertRectToView,
+    ViewHandle, ConstraintHandle, TextProxyHandle, InputVCHandle,
+    viewHandleIsNull,
+    ivcView, ivcInputView, ivcTextProxy, ivcHasFullAccess, ivcNeedsInputModeSwitchKey, ivcIsDarkAppearance,
+    textProxyContextBefore, textProxyReturnKeyType, textProxyIsAutoSpaceAllowed,
+    chClear, lhSetBorder, chGetConstant, chSetConstant,
+    vhLayer, vhIsHidden, vhSetHidden, vhBounds, vhFrame, vhSetFrame,
+    vhSetBgColor, vhConvertRect,
+    mainScreenWidth, nowMs1970,
 }
 
 pub data VisualLayoutSignature : Eq {
@@ -73,10 +72,10 @@ pub data VisualLayoutSignature : Eq {
 }
 
 pub data KeyboardVCState {
-    vcSelf: Ptr,
+    vcSelf: InputVCHandle,
     vcBridge: JuxuSession,
     vcLayoutEngine: IOSKeyboardLayoutEngine,
-    vcGlassBackdrop: Ptr,
+    vcGlassBackdrop: ViewHandle,
     vcRibbonView: IOSCandidateRibbonView,
     vcKeyCanvas: IOSKeyCanvasView,
     vcT9Sidebar: IOST9SidebarView,
@@ -84,8 +83,8 @@ pub data KeyboardVCState {
     vcCalloutView: IOSKeyCalloutView,
     vcAlternatesView: IOSKeyAlternatesView,
     vcFeedback: IOSKeyboardFeedbackController,
-    vcHeightConstraint: Cell Ptr,
-    vcRibbonHeightConstraint: Cell Ptr,
+    vcHeightConstraint: Cell ConstraintHandle,
+    vcRibbonHeightConstraint: Cell ConstraintHandle,
     vcSaveUserDataGen: Cell Int64,
     vcBackspaceRepeatGen: Cell Int64,
     vcBackspaceHoldStart: Cell Float,
@@ -103,7 +102,7 @@ pub data KeyboardVCState {
     vcIsPresentingOrVisible: Cell Bool,
     vcClipboardStore: IOSClipboardSuggestionStore,
     vcClipboardGate: IOSClipboardVisibilityGate,
-    vcClipboardQueue: Ptr,
+    vcClipboardQueue: SerialQueue,
     vcActiveClipboard: Cell (Option IOSClipboardSuggestion),
     vcClipboardProbeInFlight: Cell Bool,
     vcClipboardProbeNeedsRerun: Cell Bool,
@@ -116,41 +115,34 @@ pub data KeyboardVCState {
     vcClearLineGen: Cell Int64,
 }
 
-pub def vcAssocKey(): Ptr = objcSel("__juxuKeyboardVCAssocKey")
-
 pub def nowMs(): Int64 =
     nowMs1970()
 
-pub def vcProxy(st: KeyboardVCState): Ptr =
-    if (ptrIsNull(st.vcSelf)) ptrNull()
-    else msgSend0(st.vcSelf, objcSel("textDocumentProxy"))
+pub def vcProxy(st: KeyboardVCState): TextProxyHandle =
+    ivcTextProxy(st.vcSelf)
 
-pub def vcInputView(st: KeyboardVCState): Ptr =
-    if (ptrIsNull(st.vcSelf)) ptrNull()
-    else {
-        let iv = msgSend0(st.vcSelf, objcSel("inputView"));
-        if (!ptrIsNull(iv)) iv else msgSend0(st.vcSelf, objcSel("view"))
-    }
+pub def vcInputView(st: KeyboardVCState): ViewHandle = {
+    let iv = ivcInputView(st.vcSelf);
+    if (!viewHandleIsNull(iv)) iv else ivcView(st.vcSelf)
+}
 
 pub def vcHasFullAccess(st: KeyboardVCState): Bool =
-    if (ptrIsNull(st.vcSelf)) false
-    else msgSendBool0(st.vcSelf, objcSel("hasFullAccess"))
+    ivcHasFullAccess(st.vcSelf)
 
 pub def vcNeedsInputModeSwitchKey(st: KeyboardVCState): Bool =
-    if (ptrIsNull(st.vcSelf)) false
-    else msgSendBool0(st.vcSelf, objcSel("needsInputModeSwitchKey"))
+    ivcNeedsInputModeSwitchKey(st.vcSelf)
 
 pub def vcProxySink(st: KeyboardVCState): IOSMarkedTextSink =
     makeProxyDocumentSink(vcProxy(st))
 
 pub def vcIsDark(st: KeyboardVCState): Bool =
-    vcIsDarkAppearance(st.vcSelf, vcProxy(st))
+    ivcIsDarkAppearance(st.vcSelf, vcProxy(st))
 
 pub def noteKeyboardProxyMutation(st: KeyboardVCState): Void =
     cellSet(st.vcLastKeyboardEditUptime, systemUptimeSeconds())
 
 pub def currentAutoSpaceOpts(st: KeyboardVCState): AutoSpaceOptions =
-    if (proxyIsAutoSpaceAllowed(vcProxy(st))) {
+    if (textProxyIsAutoSpaceAllowed(vcProxy(st))) {
         autoSpaceOptionsFromConfig(cellGet(st.vcBridge.jsConfig))
     } else {
         AutoSpaceOptions { asoEnabled: false, asoSpaceDigits: false }
@@ -183,8 +175,7 @@ pub def syncContextFromProxyIfIdle(st: KeyboardVCState): Void =
     if (strLen(cellGet(st.vcBridge.jsState).asPreedit) == 0) {
         let proxy = vcProxy(st);
         let hostBeforeOpt =
-            if (ptrIsNull(proxy)) None
-            else nsStrPtrToOpt(msgSend0(proxy, objcSel("documentContextBeforeInput")));
+            textProxyContextBefore(proxy)
         let before = autoSpaceTrackerEffectiveBefore(st.vcInlineSession.msAutoSpaceTracker, hostBeforeOpt, false);
         bridgeSetContext(st.vcBridge, tailScalars(before, 32))
     } else ()
@@ -202,15 +193,15 @@ pub def updateT9SidebarVisibility(st: KeyboardVCState): Void = {
     let shouldShow =
         isT9Snap
         && !cellGet(st.vcLayoutEngine.leIsTrackpadActive)
-        && isViewHidden(st.vcExpandedGrid.egView)
-        && !isViewHidden(st.vcKeyCanvas.kcView);
-    setViewHidden(st.vcT9Sidebar.sbView, !shouldShow);
+        && vhIsHidden(st.vcExpandedGrid.egView)
+        && !vhIsHidden(st.vcKeyCanvas.kcView);
+    vhSetHidden(st.vcT9Sidebar.sbView, !shouldShow);
     if (shouldShow) {
         match cellGet(st.vcKeyCanvas.kcSnapshot) {
             Some(snap) -> {
-                let f = convertRectToView(st.vcKeyCanvas.kcView, snap.lsT9SidebarFrame, vcInputView(st));
-                if (!rectEq(viewFrame(st.vcT9Sidebar.sbView), f)) {
-                    setViewFrame(st.vcT9Sidebar.sbView, f)
+                let f = vhConvertRect(st.vcKeyCanvas.kcView, snap.lsT9SidebarFrame, vcInputView(st));
+                if (!rectEq(vhFrame(st.vcT9Sidebar.sbView), f)) {
+                    vhSetFrame(st.vcT9Sidebar.sbView, f)
                 } else ()
             },
             None -> (),
@@ -219,7 +210,7 @@ pub def updateT9SidebarVisibility(st: KeyboardVCState): Void = {
 }
 
 pub def refreshKeyboardLayout(st: KeyboardVCState): Void = {
-    let cb = viewBounds(st.vcKeyCanvas.kcView);
+    let cb = vhBounds(st.vcKeyCanvas.kcView);
     if (cb.size.width > 10.0 && cb.size.height > 10.0) {
         let le = st.vcLayoutEngine;
         let sig = VisualLayoutSignature {
@@ -309,8 +300,8 @@ pub def setExpandedGridVisible(st: KeyboardVCState, visible: Bool): Void = {
         cellSet(st.vcExpandedIdleWords, None);
         expandedCandidateClearAndTrim(st.vcExpandedGrid, 32)
     } else ();
-    setViewHidden(st.vcExpandedGrid.egView, !visible);
-    setViewHidden(st.vcKeyCanvas.kcView, visible);
+    vhSetHidden(st.vcExpandedGrid.egView, !visible);
+    vhSetHidden(st.vcKeyCanvas.kcView, visible);
     candidateRibbonSetExpanded(st.vcRibbonView, visible);
     updateT9SidebarVisibility(st);
     if (visible) reloadExpandedGrid(st) else ()
@@ -382,15 +373,12 @@ pub def syncEngineToUI(st: KeyboardVCState): Void = {
 pub def syncProxyTraits(st: KeyboardVCState): Void = {
     let proxy = vcProxy(st);
     cellSet(st.vcLayoutEngine.leShowInlineGlobeKey, vcNeedsInputModeSwitchKey(st));
-    let retType =
-        if (!ptrIsNull(proxy) && msgSendBool1Ptr(proxy, objcSel("respondsToSelector:"), objcSel("returnKeyType"))) {
-            msgSendI64_0(proxy, objcSel("returnKeyType"))
-        } else intToI64(0);
+    let retType = textProxyReturnKeyType(proxy);
     cellSet(st.vcLayoutEngine.leReturnRole, mapUIReturnKeyType(retType));
 
     let dark = vcIsDark(st);
-    setViewBgColor(st.vcGlassBackdrop, uiColorClear());
-    msgSendVoid1Float(viewLayer(st.vcGlassBackdrop), objcSel("setBorderWidth:"), 0.0);
+    vhSetBgColor(st.vcGlassBackdrop, chClear());
+    lhSetBorder(vhLayer(st.vcGlassBackdrop), 0.0, chClear());
 
     keyCanvasApplyTheme(st.vcKeyCanvas, dark);
     let actionSt = cellGet(st.vcBridge.jsState);
@@ -401,27 +389,27 @@ pub def syncProxyTraits(st: KeyboardVCState): Void = {
         cellGet(st.vcActiveClipboard),
         currentIdlePredictions(st, actionSt)
     );
-    if (!isViewHidden(st.vcExpandedGrid.egView)) {
+    if (!vhIsHidden(st.vcExpandedGrid.egView)) {
         reloadExpandedGrid(st)
     } else ();
     refreshKeyboardLayout(st)
 }
 
 pub def applyDesiredTrayDimensions(st: KeyboardVCState): Void = {
-    let rootView = msgSend0(st.vcSelf, objcSel("view"));
-    let vb = if (ptrIsNull(rootView)) cgRect(0.0, 0.0, 0.0, 0.0) else viewBounds(rootView);
+    let rootView = ivcView(st.vcSelf);
+    let vb = if (viewHandleIsNull(rootView)) cgRect(0.0, 0.0, 0.0, 0.0) else vhBounds(rootView);
     let width = if (vb.size.width > 10.0) vb.size.width else mainScreenWidth();
     let isLandscape = width > 540.0;
     let targetH = if (isLandscape) landscapeTotalHeight() else portraitTotalHeight();
     let targetRibbonH = if (isLandscape) landscapeCandidateBarHeight() else candidateBarHeight();
 
     let hc = cellGet(st.vcHeightConstraint);
-    if (!ptrIsNull(hc) && msgSendFloat0(hc, objcSel("constant")) != targetH) {
-        msgSendVoid1Float(hc, objcSel("setConstant:"), targetH)
+    if (chGetConstant(hc) != targetH) {
+        chSetConstant(hc, targetH)
     } else ();
 
     let rhc = cellGet(st.vcRibbonHeightConstraint);
-    if (!ptrIsNull(rhc) && msgSendFloat0(rhc, objcSel("constant")) != targetRibbonH) {
-        msgSendVoid1Float(rhc, objcSel("setConstant:"), targetRibbonH)
+    if (chGetConstant(rhc) != targetRibbonH) {
+        chSetConstant(rhc, targetRibbonH)
     } else ()
 }

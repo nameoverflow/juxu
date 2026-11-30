@@ -5,15 +5,19 @@
 /// - Cross-instance process-wide orphaned `markedText` sweep (preserving `selectedText`) + TextKit 2 caret restoration.
 
 use std.option.{Option, Some, None}
-use objc.{objcSel, msgSend0, msgSendVoid0, msgSendVoid1Ptr}
 use juxu_shared.{
-    NSRange, nsRange, nsStr, nsStrPtrToOpt, strUtf16Len,
-    msgSendVoid1Ptr1Range, msgSendVoid1I64, msgSendBool1Ptr,
+    NSRange, nsRange, strUtf16Len,
     utf8ScalarCount, tailScalars, optEq,
     AutoSpaceOptions, AutoSpaceContextTracker,
     autoSpaceTrackerNew, autoSpaceTrackerInvalidate, autoSpaceTrackerCurrentShadowBefore,
     autoSpaceTrackerEffectiveBefore, autoSpaceTrackerPrepareCommit, autoSpaceTrackerRecordPassthrough,
     autoSpaceTrackerReconcileExternal,
+}
+use ios_ui_kit.{
+    TextProxyHandle,
+    textProxyContextBefore, textProxyContextAfter, textProxySelectedText,
+    textProxySetMarkedText, textProxyUnmarkText, textProxyInsertText,
+    textProxyDeleteBackward, textProxyAdjustPosition, textProxyDocumentId,
 }
 
 // ============================================================================
@@ -31,49 +35,22 @@ pub data IOSMarkedTextSink {
     sinkAdjustTextPosition: (Int) -> Void,
 }
 
-pub def makeProxyDocumentSink(proxy: Ptr): IOSMarkedTextSink =
+pub def makeProxyDocumentSink(proxy: TextProxyHandle): IOSMarkedTextSink =
     IOSMarkedTextSink {
-        sinkGetBefore: () ->
-            if (ptrIsNull(proxy)) None
-            else nsStrPtrToOpt(msgSend0(proxy, objcSel("documentContextBeforeInput"))),
-        sinkGetAfter: () ->
-            if (ptrIsNull(proxy)) None
-            else nsStrPtrToOpt(msgSend0(proxy, objcSel("documentContextAfterInput"))),
-        sinkGetSelected: () ->
-            if (ptrIsNull(proxy)) None
-            else nsStrPtrToOpt(msgSend0(proxy, objcSel("selectedText"))),
-        sinkSetMarkedText: (markedText: String, selRange: NSRange) ->
-            if (!ptrIsNull(proxy)) {
-                msgSendVoid1Ptr1Range(proxy, objcSel("setMarkedText:selectedRange:"), nsStr(markedText), selRange)
-            } else (),
-        sinkUnmarkText: () ->
-            if (!ptrIsNull(proxy)) {
-                msgSendVoid0(proxy, objcSel("unmarkText"))
-            } else (),
-        sinkInsertText: (text: String) ->
-            if (!ptrIsNull(proxy)) {
-                msgSendVoid1Ptr(proxy, objcSel("insertText:"), nsStr(text))
-            } else (),
-        sinkDeleteBackward: () ->
-            if (!ptrIsNull(proxy)) {
-                msgSendVoid0(proxy, objcSel("deleteBackward"))
-            } else (),
-        sinkAdjustTextPosition: (offset: Int) ->
-            if (!ptrIsNull(proxy)) {
-                msgSendVoid1I64(proxy, objcSel("adjustTextPositionByCharacterOffset:"), intToI64(offset))
-            } else (),
+        sinkGetBefore: () -> textProxyContextBefore(proxy),
+        sinkGetAfter: () -> textProxyContextAfter(proxy),
+        sinkGetSelected: () -> textProxySelectedText(proxy),
+        sinkSetMarkedText: (markedText: String, selRange: NSRange) -> textProxySetMarkedText(proxy, markedText, selRange),
+        sinkUnmarkText: () -> textProxyUnmarkText(proxy),
+        sinkInsertText: (text: String) -> textProxyInsertText(proxy, text),
+        sinkDeleteBackward: () -> textProxyDeleteBackward(proxy),
+        sinkAdjustTextPosition: (offset: Int) -> textProxyAdjustPosition(proxy, offset),
     }
 
 /// Safely reads `UITextDocumentProxy.documentIdentifier.UUIDString` without trapping when UIKit's
 /// `_UITextDocumentInterface` returns Objective-C `nil` during focus transitions or orphan `markedTextRange`.
-pub def proxyDocumentIdentifier(proxy: Ptr): Option String =
-    if (ptrIsNull(proxy)) None
-    else if (!msgSendBool1Ptr(proxy, objcSel("respondsToSelector:"), objcSel("documentIdentifier"))) None
-    else {
-        let uuidObj = msgSend0(proxy, objcSel("documentIdentifier"));
-        if (ptrIsNull(uuidObj)) None
-        else nsStrPtrToOpt(msgSend0(uuidObj, objcSel("UUIDString")))
-    }
+pub def proxyDocumentIdentifier(proxy: TextProxyHandle): Option String =
+    textProxyDocumentId(proxy)
 
 // ============================================================================
 // Process-Wide Orphaned MarkedText State

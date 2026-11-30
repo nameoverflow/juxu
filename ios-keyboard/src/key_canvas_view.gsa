@@ -10,21 +10,11 @@ use std.option.{Option, Some, None}
 use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGet, vecGetOr, vecSet, vecClear}
 use std.map.{StrMap, strMapNew, strMapGet, strMapInsert}
 use std.math.{abs, floor, sqrt}
-use objc.{
-    Id, NSObject, idAdoptOpt, idRetain,
-    objcClass, objcSel, objcAllocateClass, objcAddMethod, objcAddProtocol, objcRegisterClass,
-    objcSetAssocHandle, objcGetAssocHandle,
-    msgSend0, msgSend1I64, msgSendI64_0, msgSendFloat0,
-    msgSendVoid0, msgSendVoid1Ptr, msgSendVoid1Bool, msgSendVoid1I64, msgSendVoid1Float,
-}
 use juxu_shared.{
     CGPoint, CGSize, CGRect, cgPoint, cgSize, cgRect,
     cgAffineIdentity, cgAffineTranslate,
     rectContainsPoint, rectInset,
-    ptrToI64, msgSend1I64_1Ptr, msgSendVoid1Size, msgSendVoid1Ptr1I64,
-    msgSendVoid1Ptr1Sel1U64,
-    objcSendSuperVoid0, objcSendSuperVoid1Ptr, objcSendSuperVoid1Bool,
-    nsStr, objcAllocInitFrame, systemUptimeSeconds, dispatchMainAfterMs,
+    systemUptimeSeconds, dispatchMainAfterMs,
     utf8FirstScalar, utf8ScalarCount,
     maxFloat, hypot2, optEq, asciiUpperSingle,
 }
@@ -44,51 +34,61 @@ use gestures_editing.{
     SpaceTrackpadAccumulator, trackpadNew, trackpadIsActive, trackpadBegin, trackpadUpdate, trackpadEnd,
 }
 use ios_ui_kit.{
-    setContinuousCorner,
-    uiColorRgba, uiColorWhite, uiColorSystemBlue, uiColorSystemBgAlpha,
-    uiColorPureWhite, uiColorBlack,
-    uiSystemFont, uiSymbolImage,
-    uiSetDualAttributedLabel, uiSetRadicalAttributedLabel,
+    ViewHandle, OwnedView, ImageHandle, TouchRef, UIEventHandle, TouchSample,
+    HostedViewCallbacks, defaultHostedViewCallbacks,
+    viewHandleNull, viewHandleIsNull, touchRefPhase,
+    vhAllocInitFrame, vhLabelAllocInitFrame, vhImageViewAllocInitFrame,
+    vhAddSubview, vhAddOwnedSubviewAndRelease, vhRemoveFromSuperview,
+    vhSetUserInteraction, vhSetClipsToBounds, vhSetMultipleTouch, vhSetHostedCallbacks,
+    vhCreateHostedInputView, vhCreateHostedView, vhCreateSystemButton,
+    vhLayer, vhSetHidden, vhIsHidden, vhBounds, vhFrame, vhSetFrame,
+    vhSetAlpha, vhSetTransform, vhSetBgColor, vhSetAccessibilityId,
+    vhImageViewSetImage, vhImageViewSetTintColor, vhImageViewSetContentMode,
+    lhSetContinuousCorner,
+    chRgba, chWhite, chSystemBlue, chSystemBgAlpha, chPureWhite, chBlack,
+    fhSystem, ihSymbolImage,
+    lblSetText, lblSetTextColor, lblSetFont, lblSetAlignment,
+    lblSetNumberOfLines, lblSetLineBreakMode, lblClearAttributedText,
+    lblSetDualAttributed, lblSetRadicalAttributed,
+    svAllocInitFrame, svSetScrollDefaults, svSetContentSize, svSetContentOffsetZero,
     uiPerformWithoutAnimation, uiAnimate,
     uiAnimOptCurveEaseOut, uiAnimOptAllowUserInteraction, uiAnimOptBeginFromCurrentState,
-    extractSortedTouches, touchLocationInView, msgSendInitStyle,
-    viewLayer, setViewHidden, isViewHidden, viewBounds, viewFrame, setViewFrame,
-    setViewAlpha, setViewTransform, setViewBgColor, setAccessibilityId,
-    setLabelText, setLabelTextColor, setLabelFont, setLabelAlignment,
-    setScrollContentOffsetZero,
 }
 
 // ============================================================================
 // Symbol Cache & IOSKeycapNodeView (`IOSKeyCanvasView.swift` lines 7–323)
 // ============================================================================
 
-def gKeycapSymbolCache: Cell (StrMap (Ptr, Id NSObject)) = cellNew(strMapNew())
+def gKeycapSymbolCache: Cell (StrMap ImageHandle) = cellNew(strMapNew())
 
 def clearKeycapSymbolCache(): Void =
     cellSet(gKeycapSymbolCache, strMapNew())
 
-def cachedKeycapSymbolImage(symName: String): Ptr = {
+def cachedKeycapSymbolImage(symName: String): Option ImageHandle = {
     let cache = cellGet(gKeycapSymbolCache);
     match strMapGet(cache, symName) {
-        Some((rawPtr, _)) -> rawPtr,
+        Some(img) -> Some(img),
         None -> {
-            let img = uiSymbolImage(symName, 19.5, 0, true);
-            if (!ptrIsNull(img)) {
-                let _ = strMapInsert(cache, symName, (img, idRetain(img)));
-                ()
-            } else ();
-            img
+            let imgOpt = ihSymbolImage(symName, 19.5, 0, true);
+            match imgOpt {
+                Some(img) -> {
+                    let _ = strMapInsert(cache, symName, img);
+                    ()
+                },
+                None -> (),
+            };
+            imgOpt
         },
     }
 }
 
 data IOSKeycapNode {
-    knView: Ptr,
-    knPrimaryLabel: Ptr,
-    knRadicalLabel: Ptr,
-    knSymbolView: Ptr,
-    knSubscriptLabel: Ptr,
-    knSwipeHintLabel: Ptr,
+    knView: ViewHandle,
+    knPrimaryLabel: ViewHandle,
+    knRadicalLabel: ViewHandle,
+    knSymbolView: ViewHandle,
+    knSubscriptLabel: ViewHandle,
+    knSwipeHintLabel: ViewHandle,
     knCurrentSpec: Cell (Option IOSKeySpec),
     knIsDarkTheme: Cell Bool,
     knIsPressedState: Cell Bool,
@@ -98,49 +98,44 @@ data IOSKeycapNode {
 
 def keycapNodeNew(): IOSKeycapNode = {
     let z = cgRect(0.0, 0.0, 0.0, 0.0);
-    let v = objcAllocInitFrame("UIView", z);
-    let primaryLbl = objcAllocInitFrame("UILabel", z);
-    let radicalLbl = objcAllocInitFrame("UILabel", z);
-    let symView = objcAllocInitFrame("UIImageView", z);
-    let subLbl = objcAllocInitFrame("UILabel", z);
-    let swipeLbl = objcAllocInitFrame("UILabel", z);
+    let ownedV = vhAllocInitFrame(z);
+    let v = ownedV.ovView;
+    let primaryLbl = vhLabelAllocInitFrame(z);
+    let radicalLbl = vhLabelAllocInitFrame(z);
+    let symView = vhImageViewAllocInitFrame(z);
+    let subLbl = vhLabelAllocInitFrame(z);
+    let swipeLbl = vhLabelAllocInitFrame(z);
 
-    if (!ptrIsNull(v)) {
-        msgSendVoid1Bool(v, objcSel("setUserInteractionEnabled:"), false);
-        setContinuousCorner(viewLayer(v), keyCornerRadius());
+    if (!viewHandleIsNull(v)) {
+        vhSetUserInteraction(v, false);
+        lhSetContinuousCorner(vhLayer(v), keyCornerRadius());
 
-        setLabelAlignment(primaryLbl, 1); // .center
-        msgSendVoid1Bool(primaryLbl, objcSel("setUserInteractionEnabled:"), false);
+        lblSetAlignment(primaryLbl, 1);
+        vhSetUserInteraction(primaryLbl, false);
 
-        setLabelAlignment(radicalLbl, 1); // .center
-        msgSendVoid1I64(radicalLbl, objcSel("setNumberOfLines:"), intToI64(2));
-        msgSendVoid1I64(radicalLbl, objcSel("setLineBreakMode:"), intToI64(2)); // .byClipping
-        msgSendVoid1Bool(radicalLbl, objcSel("setUserInteractionEnabled:"), false);
-        setViewHidden(radicalLbl, true);
+        lblSetAlignment(radicalLbl, 1);
+        lblSetNumberOfLines(radicalLbl, 2);
+        lblSetLineBreakMode(radicalLbl, 2);
+        vhSetUserInteraction(radicalLbl, false);
+        vhSetHidden(radicalLbl, true);
 
-        msgSendVoid1I64(symView, objcSel("setContentMode:"), intToI64(4)); // .center
-        msgSendVoid1Bool(symView, objcSel("setUserInteractionEnabled:"), false);
+        vhImageViewSetContentMode(symView, 4);
+        vhSetUserInteraction(symView, false);
 
-        setLabelFont(subLbl, uiSystemFont(12.5, 0));
-        setLabelAlignment(subLbl, 2); // .right
-        msgSendVoid1Bool(subLbl, objcSel("setUserInteractionEnabled:"), false);
+        lblSetFont(subLbl, fhSystem(12.5, 0));
+        lblSetAlignment(subLbl, 2);
+        vhSetUserInteraction(subLbl, false);
 
-        setLabelFont(swipeLbl, uiSystemFont(9.5, 0));
-        setLabelAlignment(swipeLbl, 1); // .center
-        msgSendVoid1Bool(swipeLbl, objcSel("setUserInteractionEnabled:"), false);
-        setViewHidden(swipeLbl, true);
+        lblSetFont(swipeLbl, fhSystem(9.5, 0));
+        lblSetAlignment(swipeLbl, 1);
+        vhSetUserInteraction(swipeLbl, false);
+        vhSetHidden(swipeLbl, true);
 
-        msgSendVoid1Ptr(v, objcSel("addSubview:"), primaryLbl);
-        msgSendVoid1Ptr(v, objcSel("addSubview:"), radicalLbl);
-        msgSendVoid1Ptr(v, objcSel("addSubview:"), symView);
-        msgSendVoid1Ptr(v, objcSel("addSubview:"), subLbl);
-        msgSendVoid1Ptr(v, objcSel("addSubview:"), swipeLbl);
-
-        msgSendVoid0(primaryLbl, objcSel("release"));
-        msgSendVoid0(radicalLbl, objcSel("release"));
-        msgSendVoid0(symView, objcSel("release"));
-        msgSendVoid0(subLbl, objcSel("release"));
-        msgSendVoid0(swipeLbl, objcSel("release"))
+        vhAddOwnedSubviewAndRelease(v, primaryLbl);
+        vhAddOwnedSubviewAndRelease(v, radicalLbl);
+        vhAddOwnedSubviewAndRelease(v, symView);
+        vhAddOwnedSubviewAndRelease(v, subLbl);
+        vhAddOwnedSubviewAndRelease(v, swipeLbl)
     } else ();
 
     IOSKeycapNode {
@@ -159,17 +154,17 @@ def keycapNodeNew(): IOSKeycapNode = {
 }
 
 def keycapLayoutSublayers(node: IOSKeycapNode, spec: IOSKeySpec): Void =
-    if (!ptrIsNull(node.knView)) {
-        let b = viewBounds(node.knView);
-        setViewFrame(node.knSwipeHintLabel, cgRect(0.0, 1.5, b.size.width, 11.0));
+    if (!viewHandleIsNull(node.knView)) {
+        let b = vhBounds(node.knView);
+        vhSetFrame(node.knSwipeHintLabel, cgRect(0.0, 1.5, b.size.width, 11.0));
         let hasRadicals = match spec.ksKeycapRadicals {
             Some(rad) -> strLen(rad) > 0,
             None -> false,
         };
         if (hasRadicals) {
             let letterH = maxFloat(13.0, floor(b.size.height * 0.34 + 0.5));
-            setViewFrame(node.knPrimaryLabel, cgRect(0.0, 2.0, b.size.width, letterH));
-            setViewFrame(
+            vhSetFrame(node.knPrimaryLabel, cgRect(0.0, 2.0, b.size.width, letterH));
+            vhSetFrame(
                 node.knRadicalLabel,
                 cgRect(
                     1.0,
@@ -178,8 +173,8 @@ def keycapLayoutSublayers(node: IOSKeycapNode, spec: IOSKeySpec): Void =
                     maxFloat(0.0, b.size.height - letterH - 3.5)
                 )
             );
-            setViewFrame(node.knSymbolView, b);
-            setViewFrame(node.knSubscriptLabel, cgRect(b.size.width - 30.0, b.size.height - 20.0, 24.0, 15.0))
+            vhSetFrame(node.knSymbolView, b);
+            vhSetFrame(node.knSubscriptLabel, cgRect(b.size.width - 30.0, b.size.height - 20.0, 24.0, 15.0))
         } else {
             let (xNudge, yNudge) = match spec.ksKind {
                 KeyLetter(_) -> {
@@ -210,35 +205,35 @@ def keycapLayoutSublayers(node: IOSKeycapNode, spec: IOSKeySpec): Void =
                 },
                 _ -> (0.0, 0.0),
             };
-            setViewFrame(node.knPrimaryLabel, rectOffset(b, xNudge, yNudge));
-            setViewFrame(node.knRadicalLabel, cgRect(0.0, 0.0, 0.0, 0.0));
-            setViewFrame(node.knSymbolView, b);
-            setViewFrame(node.knSubscriptLabel, cgRect(b.size.width - 30.0, b.size.height - 20.0, 24.0, 15.0))
+            vhSetFrame(node.knPrimaryLabel, rectOffset(b, xNudge, yNudge));
+            vhSetFrame(node.knRadicalLabel, cgRect(0.0, 0.0, 0.0, 0.0));
+            vhSetFrame(node.knSymbolView, b);
+            vhSetFrame(node.knSubscriptLabel, cgRect(b.size.width - 30.0, b.size.height - 20.0, 24.0, 15.0))
         }
     } else ()
 
 def keycapUpdateContent(node: IOSKeycapNode, spec: IOSKeySpec, dark: Bool): Void =
-    if (!ptrIsNull(node.knView)) {
+    if (!viewHandleIsNull(node.knView)) {
         let fgColor =
-            if (spec.ksIsBlueAccent) uiColorPureWhite()
-            else if (dark) uiColorPureWhite()
-            else uiColorBlack();
-        let subColor = if (dark) uiColorWhite(1.0, 0.30) else uiColorWhite(0.0, 0.20);
-        let modeSecondaryColor = if (dark) uiColorWhite(1.0, 0.45) else uiColorWhite(0.0, 0.38);
+            if (spec.ksIsBlueAccent) chPureWhite()
+            else if (dark) chPureWhite()
+            else chBlack();
+        let subColor = if (dark) chWhite(1.0, 0.30) else chWhite(0.0, 0.20);
+        let modeSecondaryColor = if (dark) chWhite(1.0, 0.45) else chWhite(0.0, 0.38);
 
         match spec.ksSystemSymbol {
             Some(symName) -> {
-                setViewHidden(node.knPrimaryLabel, true);
-                setViewHidden(node.knRadicalLabel, true);
-                setViewHidden(node.knSymbolView, false);
+                vhSetHidden(node.knPrimaryLabel, true);
+                vhSetHidden(node.knRadicalLabel, true);
+                vhSetHidden(node.knSymbolView, false);
                 let img = cachedKeycapSymbolImage(symName);
-                msgSendVoid1Ptr(node.knSymbolView, objcSel("setImage:"), img);
-                msgSendVoid1Ptr(node.knSymbolView, objcSel("setTintColor:"), fgColor)
+                vhImageViewSetImage(node.knSymbolView, img);
+                vhImageViewSetTintColor(node.knSymbolView, fgColor)
             },
             None ->
                 if (strLen(spec.ksPrimaryLabel) > 0) {
-                    setViewHidden(node.knSymbolView, true);
-                    setViewHidden(node.knPrimaryLabel, false);
+                    vhSetHidden(node.knSymbolView, true);
+                    vhSetHidden(node.knPrimaryLabel, false);
                     let secInline = match spec.ksSecondaryInlineLabel {
                         Some(s) -> s,
                         None -> "",
@@ -248,29 +243,29 @@ def keycapUpdateContent(node: IOSKeycapNode, spec: IOSKeySpec, dark: Bool): Void
                         None -> "",
                     };
                     if (strLen(secInline) > 0) {
-                        setViewHidden(node.knRadicalLabel, true);
-                        let _ = uiSetDualAttributedLabel(
+                        vhSetHidden(node.knRadicalLabel, true);
+                        let _ = lblSetDualAttributed(
                             node.knPrimaryLabel,
                             spec.ksPrimaryLabel,
-                            uiSystemFont(16.5, 1), // medium
+                            fhSystem(16.5, 1), // medium
                             fgColor,
                             secInline,
-                            uiSystemFont(12.0, 0), // regular
+                            fhSystem(12.0, 0), // regular
                             modeSecondaryColor
                         );
                         ()
                     } else if (strLen(radTxt) > 0) {
-                        msgSendVoid1Ptr(node.knPrimaryLabel, objcSel("setAttributedText:"), ptrNull());
-                        setLabelFont(node.knPrimaryLabel, uiSystemFont(12.5, 2)); // semibold
-                        setLabelTextColor(node.knPrimaryLabel, fgColor);
-                        setLabelText(node.knPrimaryLabel, asciiUpperSingle(spec.ksPrimaryLabel));
+                        lblClearAttributedText(node.knPrimaryLabel);
+                        lblSetFont(node.knPrimaryLabel, fhSystem(12.5, 2)); // semibold
+                        lblSetTextColor(node.knPrimaryLabel, fgColor);
+                        lblSetText(node.knPrimaryLabel, asciiUpperSingle(spec.ksPrimaryLabel));
 
-                        let radColor = if (dark) uiColorWhite(1.0, 0.74) else uiColorWhite(0.0, 0.64);
-                        uiSetRadicalAttributedLabel(node.knRadicalLabel, radTxt, 9.0, radColor, 1.02, 0.5);
-                        setViewHidden(node.knRadicalLabel, false)
+                        let radColor = if (dark) chWhite(1.0, 0.74) else chWhite(0.0, 0.64);
+                        lblSetRadicalAttributed(node.knRadicalLabel, radTxt, 9.0, radColor, 1.02, 0.5);
+                        vhSetHidden(node.knRadicalLabel, false)
                     } else {
-                        setViewHidden(node.knRadicalLabel, true);
-                        msgSendVoid1Ptr(node.knPrimaryLabel, objcSel("setAttributedText:"), ptrNull());
+                        vhSetHidden(node.knRadicalLabel, true);
+                        lblClearAttributedText(node.knPrimaryLabel);
                         let (fontSize, weightCode) = match spec.ksKind {
                             KeyLetter(_) -> {
                                 let (cp, len) = utf8FirstScalar(spec.ksPrimaryLabel);
@@ -289,14 +284,14 @@ def keycapUpdateContent(node: IOSKeycapNode, spec: IOSKeySpec, dark: Bool): Void
                                 (16.0, if (spec.ksIsBlueAccent) 2 else 0),
                             _ -> (17.5, 0),
                         };
-                        setLabelFont(node.knPrimaryLabel, uiSystemFont(fontSize, weightCode));
-                        setLabelTextColor(node.knPrimaryLabel, fgColor);
-                        setLabelText(node.knPrimaryLabel, spec.ksPrimaryLabel)
+                        lblSetFont(node.knPrimaryLabel, fhSystem(fontSize, weightCode));
+                        lblSetTextColor(node.knPrimaryLabel, fgColor);
+                        lblSetText(node.knPrimaryLabel, spec.ksPrimaryLabel)
                     }
                 } else {
-                    setViewHidden(node.knPrimaryLabel, true);
-                    setViewHidden(node.knRadicalLabel, true);
-                    setViewHidden(node.knSymbolView, true)
+                    vhSetHidden(node.knPrimaryLabel, true);
+                    vhSetHidden(node.knRadicalLabel, true);
+                    vhSetHidden(node.knSymbolView, true)
                 },
         };
 
@@ -306,26 +301,26 @@ def keycapUpdateContent(node: IOSKeycapNode, spec: IOSKeySpec, dark: Bool): Void
         };
         match spec.ksSwipeUpSymbol {
             Some(hint) if (radEmpty) -> {
-                setViewHidden(node.knSwipeHintLabel, false);
-                setLabelText(node.knSwipeHintLabel, hint);
-                setLabelTextColor(
+                vhSetHidden(node.knSwipeHintLabel, false);
+                lblSetText(node.knSwipeHintLabel, hint);
+                lblSetTextColor(
                     node.knSwipeHintLabel,
-                    if (dark) uiColorWhite(1.0, 0.48) else uiColorWhite(0.0, 0.42)
+                    if (dark) chWhite(1.0, 0.48) else chWhite(0.0, 0.42)
                 )
             },
-            _ -> setViewHidden(node.knSwipeHintLabel, true),
+            _ -> vhSetHidden(node.knSwipeHintLabel, true),
         };
 
         match spec.ksCornerSubscript {
             Some(sub) if (strLen(sub) > 0) -> {
-                setViewHidden(node.knSubscriptLabel, false);
-                setLabelText(node.knSubscriptLabel, sub);
-                setLabelTextColor(
+                vhSetHidden(node.knSubscriptLabel, false);
+                lblSetText(node.knSubscriptLabel, sub);
+                lblSetTextColor(
                     node.knSubscriptLabel,
                     if (spec.ksKind == KeyModeToggle) modeSecondaryColor else subColor
                 )
             },
-            _ -> setViewHidden(node.knSubscriptLabel, true),
+            _ -> vhSetHidden(node.knSubscriptLabel, true),
         }
     } else ()
 
@@ -337,34 +332,34 @@ def keycapApplyPressVisuals(
     dark: Bool,
     animatedRelease: Bool
 ): Void =
-    if (!ptrIsNull(node.knView)) {
+    if (!viewHandleIsNull(node.knView)) {
         let normalBg =
-            if (spec.ksIsBlueAccent) uiColorSystemBlue(1.0)
+            if (spec.ksIsBlueAccent) chSystemBlue(1.0)
             else if (spec.ksUsesFunctionFill) {
-                if (dark) uiColorWhite(1.0, 0.09)
-                else uiColorRgba(184.0 / 255.0, 188.0 / 255.0, 198.0 / 255.0, 1.0)
+                if (dark) chWhite(1.0, 0.09)
+                else chRgba(184.0 / 255.0, 188.0 / 255.0, 198.0 / 255.0, 1.0)
             } else {
-                if (dark) uiColorWhite(1.0, 0.175)
-                else uiColorPureWhite()
+                if (dark) chWhite(1.0, 0.175)
+                else chPureWhite()
             };
         let pressedBg =
-            if (spec.ksIsBlueAccent) uiColorSystemBlue(0.80)
-            else if (dark) uiColorWhite(1.0, 0.30)
-            else uiColorRgba(214.0 / 255.0, 216.0 / 255.0, 222.0 / 255.0, 1.0);
+            if (spec.ksIsBlueAccent) chSystemBlue(0.80)
+            else if (dark) chWhite(1.0, 0.30)
+            else chRgba(214.0 / 255.0, 216.0 / 255.0, 222.0 / 255.0, 1.0);
 
         let targetBg = if (pressed) pressedBg else normalBg;
         let targetTransform = if (pressed) cgAffineTranslate(0.0, 0.45) else cgAffineIdentity();
         let contentAlpha = if (glyphCovered) 0.0 else 1.0;
 
         let applyFn = () -> {
-            setViewBgColor(node.knView, targetBg);
-            setViewTransform(node.knView, targetTransform);
-            setViewAlpha(node.knPrimaryLabel, contentAlpha);
-            if (!isViewHidden(node.knRadicalLabel)) {
-                setViewAlpha(node.knRadicalLabel, contentAlpha)
+            vhSetBgColor(node.knView, targetBg);
+            vhSetTransform(node.knView, targetTransform);
+            vhSetAlpha(node.knPrimaryLabel, contentAlpha);
+            if (!vhIsHidden(node.knRadicalLabel)) {
+                vhSetAlpha(node.knRadicalLabel, contentAlpha)
             } else ();
-            if (!isViewHidden(node.knSwipeHintLabel)) {
-                setViewAlpha(node.knSwipeHintLabel, contentAlpha)
+            if (!vhIsHidden(node.knSwipeHintLabel)) {
+                vhSetAlpha(node.knSwipeHintLabel, contentAlpha)
             } else ()
         };
 
@@ -383,10 +378,10 @@ def keycapConfigure(
     pressed: Bool,
     glyphCovered: Bool
 ): Void =
-    if (!ptrIsNull(node.knView)) {
-        if (viewFrame(node.knView) != spec.ksFrame) {
+    if (!viewHandleIsNull(node.knView)) {
+        if (vhFrame(node.knView) != spec.ksFrame) {
             uiPerformWithoutAnimation(() -> {
-                setViewFrame(node.knView, spec.ksFrame);
+                vhSetFrame(node.knView, spec.ksFrame);
                 keycapLayoutSublayers(node, spec)
             })
         } else ();
@@ -439,8 +434,7 @@ def keycapUpdatePressState(node: IOSKeycapNode, pressed: Bool, glyphCovered: Boo
 
 data TrackedTouch {
     ttId: Int64,
-    ttTouchPtr: Ptr,
-    ttTouchObj: Id NSObject,
+    ttTouch: TouchRef,
     ttBeganTimestamp: Float,
     ttInitialPoint: CGPoint,
     ttCurrentPoint: Cell CGPoint,
@@ -463,8 +457,8 @@ data TrackedTouch {
 }
 
 pub data IOSKeyCanvasView {
-    kcView: Ptr,
-    kcOwner: Option (Id NSObject),
+    kcView: ViewHandle,
+    kcOwner: OwnedView,
     kcOnKeyTouchDown: Cell (Option ((IOSKeySpec) -> Void)),
     kcOnKeySlidePreview: Cell (Option ((Option IOSKeySpec) -> Void)),
     kcOnKeyTouchUp: Cell (Option ((IOSKeySpec, CGPoint) -> Void)),
@@ -480,7 +474,7 @@ pub data IOSKeyCanvasView {
     kcOnAlternatesBegin: Cell (Option ((IOSKeySpec) -> Void)),
     kcOnAlternatesMove: Cell (Option ((CGPoint) -> Void)),
     kcOnAlternatesEnd: Cell (Option ((Bool) -> Void)),
-    kcOnGlobeTouchEvent: Cell (Option ((Ptr, Ptr) -> Void)),
+    kcOnGlobeTouchEvent: Cell (Option ((ViewHandle, UIEventHandle) -> Void)),
     kcCanUndoLineClear: Cell Bool,
     kcBackspaceSwipeClearEnabled: Cell Bool,
     kcKeyboardHoldCursorEnabled: Cell Bool,
@@ -503,14 +497,6 @@ pub data IOSKeyCanvasView {
     kcLongPressTouchId: Cell Int64,
     kcTrackpad: SpaceTrackpadAccumulator,
     kcIsDark: Cell Bool,
-}
-
-def canvasAssocKey(): Ptr = objcSel("__juxuKeyCanvasAssocKey")
-
-def getCanvasFromSelf(self: Ptr): Option IOSKeyCanvasView = {
-    let h = objcGetAssocHandle(self, canvasAssocKey());
-    if (h == intToI64(0)) None
-    else Some(gcHandleGet(h))
 }
 
 def findTrackedIndex(kc: IOSKeyCanvasView, id: Int64): Option Int = {
@@ -609,9 +595,8 @@ def rebuildOrSyncKeycapNodes(kc: IOSKeyCanvasView): Void =
             let needed = vecLen(snap.lsKeys);
             while (vecLen(kc.kcKeycapNodes) < needed) {
                 let node = keycapNodeNew();
-                if (!ptrIsNull(kc.kcView) && !ptrIsNull(node.knView)) {
-                    msgSendVoid1Ptr(kc.kcView, objcSel("addSubview:"), node.knView);
-                    msgSendVoid0(node.knView, objcSel("release"))
+                if (!viewHandleIsNull(kc.kcView) && !viewHandleIsNull(node.knView)) {
+                    vhAddOwnedSubviewAndRelease(kc.kcView, node.knView)
                 } else ();
                 vecPush(kc.kcKeycapNodes, node)
             };
@@ -620,7 +605,7 @@ def rebuildOrSyncKeycapNodes(kc: IOSKeyCanvasView): Void =
                 let hi = cellNew(needed);
                 while (cellGet(hi) < totalNodes) {
                     match vecGet(kc.kcKeycapNodes, cellGet(hi)) {
-                        Some(node) -> setViewHidden(node.knView, true),
+                        Some(node) -> vhSetHidden(node.knView, true),
                         None -> (),
                     };
                     cellSet(hi, cellGet(hi) + 1)
@@ -632,7 +617,7 @@ def rebuildOrSyncKeycapNodes(kc: IOSKeyCanvasView): Void =
                 let idx = cellGet(i);
                 match (vecGet(snap.lsKeys, idx), vecGet(kc.kcKeycapNodes, idx)) {
                     (Some(spec), Some(node)) -> {
-                        setViewHidden(node.knView, false);
+                        vhSetHidden(node.knView, false);
                         let isPressed = isKeyIdPressed(kc, spec.ksId);
                         let isCovered = isPressed && isCoveredKeyMatch(kc, spec.ksId);
                         keycapConfigure(node, spec, dark, isPressed, isCovered)
@@ -854,7 +839,7 @@ def purgeEndedOrOrphanTouches(kc: IOSKeyCanvasView, refTimestampOpt: Option Floa
         match vecGet(kc.kcTrackedTouches, cellGet(i)) {
             Some(st) -> {
                 // UITouchPhase: ended == 3, cancelled == 4
-                let phase = i64ToInt(msgSendI64_0(st.ttTouchPtr, objcSel("phase")));
+                let phase = touchRefPhase(st.ttTouch);
                 let committed = cellGet(st.ttCommittedByRollover);
                 if (committed && (phase == 3 || phase == 4)) {
                     vecPush(staleIds, st.ttId)
@@ -989,102 +974,84 @@ def swipePreviewSpec(key: IOSKeySpec, symbol: String): IOSKeySpec =
     keySpecSimple(key.ksId, KeySymbol(symbol), key.ksFrame, symbol)
 
 // ============================================================================
-// Objective-C Subclass Method Implementations (`JuxuIOSKeyCanvasView`)
+// Hosted InputView Event Handlers (`JuxuHostedInputView`)
 // ============================================================================
 
-def kcEnableInputClicks(_self: Ptr, _cmd: Ptr): Bool = true
-
-def kcPointInside(self: Ptr, _cmd: Ptr, pt: CGPoint, _event: Ptr): Bool = {
-    let b = viewBounds(self);
+def kcPointInside(kc: IOSKeyCanvasView, pt: CGPoint): Bool = {
+    let b = vhBounds(kc.kcView);
     let expanded = cgRect(b.origin.x - 8.0, b.origin.y - 24.0, b.size.width + 16.0, b.size.height + 34.0);
     rectContainsPoint(expanded, pt)
 }
 
-def kcWillMoveToWindow(self: Ptr, cmd: Ptr, newWindow: Ptr): Void = {
-    objcSendSuperVoid1Ptr(self, "UIInputView", cmd, newWindow);
-    if (ptrIsNull(newWindow)) {
-        match getCanvasFromSelf(self) {
-            Some(kc) -> keyCanvasResetAllTouches(kc),
-            None -> (),
-        }
-    } else ()
-}
+def kcWillMoveToWindow(kc: IOSKeyCanvasView, hasWindow: Bool): Void =
+    if (!hasWindow) keyCanvasResetAllTouches(kc) else ()
 
-def kcSetHidden(self: Ptr, cmd: Ptr, hidden: Bool): Void = {
-    objcSendSuperVoid1Bool(self, "UIInputView", cmd, hidden);
-    if (hidden) {
-        match getCanvasFromSelf(self) {
-            Some(kc) -> keyCanvasResetAllTouches(kc),
-            None -> (),
-        }
-    } else ()
-}
+def kcSetHidden(kc: IOSKeyCanvasView, hidden: Bool): Void =
+    if (hidden) keyCanvasResetAllTouches(kc) else ()
 
-def kcTouchesBegan(self: Ptr, _cmd: Ptr, touchesSet: Ptr, event: Ptr): Void =
-    match getCanvasFromSelf(self) {
-        None -> (),
-        Some(kc) -> {
-            let ordered = extractSortedTouches(touchesSet);
-            if (!ptrIsNull(ordered)) {
-                let count = i64ToInt(msgSendI64_0(ordered, objcSel("count")));
-                let newestTsOpt =
-                    if (count > 0) {
-                        let lastT = msgSend1I64_1Ptr(ordered, objcSel("objectAtIndex:"), intToI64(count - 1), ptrNull());
-                        Some(msgSendFloat0(lastT, objcSel("timestamp")))
-                    } else None;
-                purgeEndedOrOrphanTouches(kc, newestTsOpt);
+def kcTouchesBegan(kc: IOSKeyCanvasView, samples: Vec TouchSample, event: UIEventHandle): Void = {
+    let count = vecLen(samples);
+    let newestTsOpt =
+        if (count > 0) {
+            match vecGet(samples, count - 1) {
+                Some(lastS) -> Some(lastS.tsTimestamp),
+                None -> None,
+            }
+        } else None;
+    purgeEndedOrOrphanTouches(kc, newestTsOpt);
 
-                if (!trackpadIsActive(kc.kcTrackpad)) {
-                    let ti = cellNew(0);
-                    while (cellGet(ti) < count) {
-                        let touch = msgSend1I64_1Ptr(ordered, objcSel("objectAtIndex:"), intToI64(cellGet(ti)), ptrNull());
-                        let newId = ptrToI64(touch);
-                        let ts = msgSendFloat0(touch, objcSel("timestamp"));
+    if (!trackpadIsActive(kc.kcTrackpad)) {
+        let ti = cellNew(0);
+        while (cellGet(ti) < count) {
+            match vecGet(samples, cellGet(ti)) {
+                None -> (),
+                Some(sample) -> {
+                    let newId = sample.tsId;
+                    let ts = sample.tsTimestamp;
 
-                        // 1. Unified Multi-Touch Rollover BEFORE hit-testing the new touch!
-                        let pendingIds = collectPendingOrderedIds(kc, newId, ts);
-                        let pi = cellNew(0);
-                        while (cellGet(pi) < vecLen(pendingIds)) {
-                            let oldId = vecGetOr(pendingIds, cellGet(pi), intToI64(0));
-                            match findTrackedIndex(kc, oldId) {
-                                Some(idx) -> match vecGet(kc.kcTrackedTouches, idx) {
-                                    Some(oldSt) -> {
-                                        cancelTrackpadHoldTimer(kc, Some(oldId));
-                                        cellSet(oldSt.ttCommittedByRollover, true);
-                                        commitRolledOver(kc, oldSt)
-                                    },
-                                    None -> (),
+                    // 1. Unified Multi-Touch Rollover BEFORE hit-testing the new touch!
+                    let pendingIds = collectPendingOrderedIds(kc, newId, ts);
+                    let pi = cellNew(0);
+                    while (cellGet(pi) < vecLen(pendingIds)) {
+                        let oldId = vecGetOr(pendingIds, cellGet(pi), intToI64(0));
+                        match findTrackedIndex(kc, oldId) {
+                            Some(idx) -> match vecGet(kc.kcTrackedTouches, idx) {
+                                Some(oldSt) -> {
+                                    cancelTrackpadHoldTimer(kc, Some(oldId));
+                                    cellSet(oldSt.ttCommittedByRollover, true);
+                                    commitRolledOver(kc, oldSt)
                                 },
                                 None -> (),
-                            };
-                            cellSet(pi, cellGet(pi) + 1)
-                        };
-
-                        // 2. Hit-test new touch against freshly updated snapshot & dynamic validNextMask
-                        let point = touchLocationInView(touch, self);
-                        match cellGet(kc.kcSnapshot) {
+                            },
                             None -> (),
-                            Some(snap) -> match canvasHitTestDynamic(kc, point, snap) {
-                                None -> (),
-                                Some(hit) -> {
-                                    let isPlane = match hit.ksKind {
-                                        KeyPlaneSwitch { targetPlane: _, switchLabel: _ } -> true,
-                                        _ -> false,
-                                    };
-                                    let isSpace = hit.ksKind == KeySpace;
-                                    let forwardGlobe =
-                                        if (hit.ksKind == KeyGlobe && !ptrIsNull(event)) {
-                                            match cellGet(kc.kcOnGlobeTouchEvent) {
-                                                Some(_) -> true,
-                                                None -> false,
-                                            }
-                                        } else false;
+                        };
+                        cellSet(pi, cellGet(pi) + 1)
+                    };
 
-                                    let tracked = TrackedTouch {
-                                        ttId: newId,
-                                        ttTouchPtr: touch,
-                                        ttTouchObj: idRetain(touch),
-                                        ttBeganTimestamp: ts,
+                    // 2. Hit-test new touch against freshly updated snapshot & dynamic validNextMask
+                    let point = sample.tsLocation;
+                    match cellGet(kc.kcSnapshot) {
+                        None -> (),
+                        Some(snap) -> match canvasHitTestDynamic(kc, point, snap) {
+                            None -> (),
+                            Some(hit) -> {
+                                let isPlane = match hit.ksKind {
+                                    KeyPlaneSwitch { targetPlane: _, switchLabel: _ } -> true,
+                                    _ -> false,
+                                };
+                                let isSpace = hit.ksKind == KeySpace;
+                                let forwardGlobe =
+                                    if (hit.ksKind == KeyGlobe) {
+                                        match cellGet(kc.kcOnGlobeTouchEvent) {
+                                            Some(_) -> true,
+                                            None -> false,
+                                        }
+                                    } else false;
+
+                                let tracked = TrackedTouch {
+                                    ttId: newId,
+                                    ttTouch: sample.tsTouch,
+                                    ttBeganTimestamp: ts,
                                         ttInitialPoint: point,
                                         ttCurrentPoint: cellNew(point),
                                         ttPrevPoint: cellNew(point),
@@ -1119,7 +1086,7 @@ def kcTouchesBegan(self: Ptr, _cmd: Ptr, touchesSet: Ptr, event: Ptr): Void =
                                     };
                                     if (forwardGlobe) {
                                         match cellGet(kc.kcOnGlobeTouchEvent) {
-                                            Some(gcb) -> gcb(self, event),
+                                            Some(gcb) -> gcb(kc.kcView, event),
                                             None -> (),
                                         }
                                     } else ();
@@ -1138,42 +1105,40 @@ def kcTouchesBegan(self: Ptr, _cmd: Ptr, touchesSet: Ptr, event: Ptr): Void =
                                     }
                                 },
                             },
-                        };
-                        cellSet(ti, cellGet(ti) + 1)
-                    }
-                } else ()
-            } else ()
-        },
-    }
+                        }
+                    },
+                };
+                cellSet(ti, cellGet(ti) + 1)
+            }
+        } else ()
+}
 
-def kcTouchesMoved(self: Ptr, _cmd: Ptr, touchesSet: Ptr, event: Ptr): Void =
-    match getCanvasFromSelf(self) {
+def kcTouchesMoved(kc: IOSKeyCanvasView, samples: Vec TouchSample, event: UIEventHandle): Void =
+    match cellGet(kc.kcSnapshot) {
         None -> (),
-        Some(kc) -> match cellGet(kc.kcSnapshot) {
-            None -> (),
-            Some(snap) -> {
-                let ordered = extractSortedTouches(touchesSet);
-                if (!ptrIsNull(ordered)) {
-                    let count = i64ToInt(msgSendI64_0(ordered, objcSel("count")));
-                    let ti = cellNew(0);
-                    while (cellGet(ti) < count) {
-                        let touch = msgSend1I64_1Ptr(ordered, objcSel("objectAtIndex:"), intToI64(cellGet(ti)), ptrNull());
-                        let id = ptrToI64(touch);
+        Some(snap) -> {
+            let count = vecLen(samples);
+            let ti = cellNew(0);
+            while (cellGet(ti) < count) {
+                match vecGet(samples, cellGet(ti)) {
+                    None -> (),
+                    Some(sample) -> {
+                        let id = sample.tsId;
                         match findTrackedIndex(kc, id) {
                             None -> (),
                             Some(idx) -> match vecGet(kc.kcTrackedTouches, idx) {
                                 None -> (),
                                 Some(st) ->
                                     if (!cellGet(st.ttCommittedByRollover)) {
-                                        if (st.ttForwardedGlobe && !ptrIsNull(event)) {
+                                        if (st.ttForwardedGlobe) {
                                             match cellGet(kc.kcOnGlobeTouchEvent) {
-                                                Some(gcb) -> gcb(self, event),
+                                                Some(gcb) -> gcb(kc.kcView, event),
                                                 None -> (),
                                             }
                                         } else ();
 
-                                        let pt = touchLocationInView(touch, self);
-                                        let ts = msgSendFloat0(touch, objcSel("timestamp"));
+                                        let pt = sample.tsLocation;
+                                        let ts = sample.tsTimestamp;
                                         let prevTs = cellGet(st.ttPrevTimestamp);
                                         let prevPt = cellGet(st.ttPrevPoint);
                                         let stepDt = ts - prevTs;
@@ -1355,9 +1320,9 @@ def kcTouchesMoved(self: Ptr, _cmd: Ptr, touchesSet: Ptr, event: Ptr): Void =
                             },
                         };
                         cellSet(ti, cellGet(ti) + 1)
-                    }
-                } else ()
-            },
+                    },
+                }
+            }
         },
     }
 
@@ -1375,50 +1340,47 @@ def snapshotHasKeyId(snap: LayoutSnapshot, targetId: String): Bool = {
     cellGet(found)
 }
 
-def kcTouchesEnded(self: Ptr, _cmd: Ptr, touchesSet: Ptr, event: Ptr): Void =
-    match getCanvasFromSelf(self) {
-        None -> (),
-        Some(kc) -> {
-            let ordered = extractSortedTouches(touchesSet);
-            if (!ptrIsNull(ordered)) {
-                let count = i64ToInt(msgSendI64_0(ordered, objcSel("count")));
-                let ti = cellNew(0);
-                while (cellGet(ti) < count) {
-                    let touch = msgSend1I64_1Ptr(ordered, objcSel("objectAtIndex:"), intToI64(cellGet(ti)), ptrNull());
-                    let id = ptrToI64(touch);
-                    match removeTrackedById(kc, id) {
-                        None -> (),
-                        Some(st) -> {
-                            let pt = touchLocationInView(touch, self);
-                            let ts = msgSendFloat0(touch, objcSel("timestamp"));
-                            cancelLongPressTimer(kc, Some(id));
-                            cancelTrackpadHoldTimer(kc, Some(id));
+def kcTouchesEnded(kc: IOSKeyCanvasView, samples: Vec TouchSample, event: UIEventHandle): Void = {
+    let count = vecLen(samples);
+    let ti = cellNew(0);
+    while (cellGet(ti) < count) {
+        match vecGet(samples, cellGet(ti)) {
+            None -> (),
+            Some(sample) -> {
+                let id = sample.tsId;
+                match removeTrackedById(kc, id) {
+                    None -> (),
+                    Some(st) -> {
+                        let pt = sample.tsLocation;
+                        let ts = sample.tsTimestamp;
+                        cancelLongPressTimer(kc, Some(id));
+                        cancelTrackpadHoldTimer(kc, Some(id));
 
-                            if (cellGet(st.ttCommittedByRollover)) {
-                                syncKeycapPressStates(kc)
-                            } else if (cellGet(st.ttAlternatesActive)) {
-                                match cellGet(kc.kcOnAlternatesMove) {
-                                    Some(cb) -> cb(pt),
-                                    None -> (),
-                                };
-                                syncKeycapPressStates(kc);
-                                match cellGet(kc.kcOnAlternatesEnd) {
-                                    Some(cb) -> cb(true),
-                                    None -> (),
-                                }
-                            } else if (cellGet(st.ttTrackpadActive)) {
-                                trackpadEnd(kc.kcTrackpad);
-                                match cellGet(kc.kcOnTrackpadStateChanged) {
-                                    Some(cb) -> cb(false),
-                                    None -> (),
-                                };
-                                syncKeycapPressStates(kc)
-                            } else if (st.ttForwardedGlobe && !ptrIsNull(event)) {
-                                syncKeycapPressStates(kc);
-                                match cellGet(kc.kcOnGlobeTouchEvent) {
-                                    Some(gcb) -> gcb(self, event),
-                                    None -> (),
-                                }
+                        if (cellGet(st.ttCommittedByRollover)) {
+                            syncKeycapPressStates(kc)
+                        } else if (cellGet(st.ttAlternatesActive)) {
+                            match cellGet(kc.kcOnAlternatesMove) {
+                                Some(cb) -> cb(pt),
+                                None -> (),
+                            };
+                            syncKeycapPressStates(kc);
+                            match cellGet(kc.kcOnAlternatesEnd) {
+                                Some(cb) -> cb(true),
+                                None -> (),
+                            }
+                        } else if (cellGet(st.ttTrackpadActive)) {
+                            trackpadEnd(kc.kcTrackpad);
+                            match cellGet(kc.kcOnTrackpadStateChanged) {
+                                Some(cb) -> cb(false),
+                                None -> (),
+                            };
+                            syncKeycapPressStates(kc)
+                        } else if (st.ttForwardedGlobe) {
+                            syncKeycapPressStates(kc);
+                            match cellGet(kc.kcOnGlobeTouchEvent) {
+                                Some(gcb) -> gcb(kc.kcView, event),
+                                None -> (),
+                            }
                             } else if (st.ttIsPlaneSlide) {
                                 syncKeycapPressStates(kc);
                                 if (!cellGet(st.ttDidSlideToSymbol)) {
@@ -1521,72 +1483,67 @@ def kcTouchesEnded(self: Ptr, _cmd: Ptr, touchesSet: Ptr, event: Ptr): Void =
                         },
                     };
                     cellSet(ti, cellGet(ti) + 1)
-                }
-            } else ()
-        },
+                },
+            }
+        }
     }
 
-def kcTouchesCancelled(self: Ptr, _cmd: Ptr, touchesSet: Ptr, event: Ptr): Void =
-    match getCanvasFromSelf(self) {
-        None -> (),
-        Some(kc) -> {
-            let ordered = extractSortedTouches(touchesSet);
-            let rescuedAny = cellNew(false);
-            if (!ptrIsNull(ordered)) {
-                let count = i64ToInt(msgSendI64_0(ordered, objcSel("count")));
-                let canvasHidden = isViewHidden(self);
-                let b = viewBounds(self);
-                let ti = cellNew(0);
-                while (cellGet(ti) < count) {
-                    let touch = msgSend1I64_1Ptr(ordered, objcSel("objectAtIndex:"), intToI64(cellGet(ti)), ptrNull());
-                    let id = ptrToI64(touch);
-                    match removeTrackedById(kc, id) {
-                        None -> (),
-                        Some(st) -> {
-                            cancelLongPressTimer(kc, Some(id));
-                            cancelTrackpadHoldTimer(kc, Some(id));
+def kcTouchesCancelled(kc: IOSKeyCanvasView, samples: Vec TouchSample, event: UIEventHandle): Void = {
+    let rescuedAny = cellNew(false);
+    let count = vecLen(samples);
+    let canvasHidden = vhIsHidden(kc.kcView);
+    let b = vhBounds(kc.kcView);
+    let ti = cellNew(0);
+    while (cellGet(ti) < count) {
+        match vecGet(samples, cellGet(ti)) {
+            None -> (),
+            Some(sample) -> {
+                let id = sample.tsId;
+                match removeTrackedById(kc, id) {
+                    None -> (),
+                    Some(st) -> {
+                        cancelLongPressTimer(kc, Some(id));
+                        cancelTrackpadHoldTimer(kc, Some(id));
 
-                            if (cellGet(st.ttAlternatesActive) && !cellGet(st.ttCommittedByRollover)) {
-                                match cellGet(kc.kcOnAlternatesEnd) {
-                                    Some(cb) -> cb(false),
-                                    None -> (),
-                                };
-                                cellSet(rescuedAny, true)
-                            } else if (st.ttIsPlaneSlide) {
-                                if (cellGet(st.ttDidSlideToSymbol)) {
-                                    match cellGet(kc.kcOnRestorePlane) { Some(cb) -> cb(), None -> () }
-                                } else ()
-                            } else if (cellGet(st.ttTrackpadActive)) {
-                                trackpadEnd(kc.kcTrackpad);
-                                match cellGet(kc.kcOnTrackpadStateChanged) {
-                                    Some(cb) -> cb(false),
-                                    None -> (),
-                                }
-                            } else if (st.ttForwardedGlobe) {
-                                if (!ptrIsNull(event)) {
-                                    match cellGet(kc.kcOnGlobeTouchEvent) {
-                                        Some(gcb) -> gcb(self, event),
-                                        None -> (),
+                        if (cellGet(st.ttAlternatesActive) && !cellGet(st.ttCommittedByRollover)) {
+                            match cellGet(kc.kcOnAlternatesEnd) {
+                                Some(cb) -> cb(false),
+                                None -> (),
+                            };
+                            cellSet(rescuedAny, true)
+                        } else if (st.ttIsPlaneSlide) {
+                            if (cellGet(st.ttDidSlideToSymbol)) {
+                                match cellGet(kc.kcOnRestorePlane) { Some(cb) -> cb(), None -> () }
+                            } else ()
+                        } else if (cellGet(st.ttTrackpadActive)) {
+                            trackpadEnd(kc.kcTrackpad);
+                            match cellGet(kc.kcOnTrackpadStateChanged) {
+                                Some(cb) -> cb(false),
+                                None -> (),
+                            }
+                        } else if (st.ttForwardedGlobe) {
+                            match cellGet(kc.kcOnGlobeTouchEvent) {
+                                Some(gcb) -> gcb(kc.kcView, event),
+                                None -> (),
+                            }
+                        } else if (cellGet(st.ttCommittedByRollover) || st.ttInitialKey.ksKind == KeyBackspace) {
+                            ()
+                        } else {
+                            let rescuedSwipe =
+                                if (cellGet(st.ttSwipeUpActive) && !canvasHidden) {
+                                    match st.ttInitialKey.ksSwipeUpSymbol {
+                                        Some(sym) -> {
+                                            cellSet(rescuedAny, true);
+                                            match cellGet(kc.kcOnKeySwipeUp) { Some(cb) -> cb(sym), None -> () };
+                                            true
+                                        },
+                                        None -> false,
                                     }
-                                } else ()
-                            } else if (cellGet(st.ttCommittedByRollover) || st.ttInitialKey.ksKind == KeyBackspace) {
-                                ()
-                            } else {
-                                let rescuedSwipe =
-                                    if (cellGet(st.ttSwipeUpActive) && !canvasHidden) {
-                                        match st.ttInitialKey.ksSwipeUpSymbol {
-                                            Some(sym) -> {
-                                                cellSet(rescuedAny, true);
-                                                match cellGet(kc.kcOnKeySwipeUp) { Some(cb) -> cb(sym), None -> () };
-                                                true
-                                            },
-                                            None -> false,
-                                        }
-                                    } else false;
+                                } else false;
 
-                                if (!rescuedSwipe) {
-                                    let rawEndPt = touchLocationInView(touch, self);
-                                    let ts = msgSendFloat0(touch, objcSel("timestamp"));
+                            if (!rescuedSwipe) {
+                                let rawEndPt = sample.tsLocation;
+                                let ts = sample.tsTimestamp;
                                     let saneCancelPt = rectContainsPoint(rectInset(b, -48.0, -64.0), rawEndPt);
                                     let maxMoved = cellGet(st.ttMaxMovedDistance);
                                     let maxDy = cellGet(st.ttMaxAbsDeltaY);
@@ -1617,8 +1574,9 @@ def kcTouchesCancelled(self: Ptr, _cmd: Ptr, touchesSet: Ptr, event: Ptr): Void 
                         },
                     };
                     cellSet(ti, cellGet(ti) + 1)
-                }
-            } else ();
+                },
+            }
+        };
 
             syncKeycapPressStates(kc);
             let allRemainingCommitted = cellNew(true);
@@ -1636,23 +1594,17 @@ def kcTouchesCancelled(self: Ptr, _cmd: Ptr, touchesSet: Ptr, event: Ptr): Void 
                     None -> (),
                 }
             } else ()
-        },
-    }
+}
 
 pub def keyCanvasViewNew(): IOSKeyCanvasView = {
-    let cls = objcClass("JuxuIOSKeyCanvasView");
-    let v =
-        if (ptrIsNull(cls)) ptrNull()
-        else {
-            let allocObj = msgSend0(cls, objcSel("alloc"));
-            // UIInputViewStyleKeyboard == 1
-            msgSendInitStyle(allocObj, objcSel("initWithFrame:inputViewStyle:"), cgRect(0.0, 0.0, 0.0, 0.0), intToI64(1))
-        };
-    if (!ptrIsNull(v)) {
-        msgSendVoid1Bool(v, objcSel("setMultipleTouchEnabled:"), true);
-        setViewBgColor(v, uiColorSystemBgAlpha(0.02));
-        msgSendVoid1Bool(v, objcSel("setClipsToBounds:"), false);
-        setAccessibilityId(v, "JuxuKeyCanvas")
+    let baseCb = defaultHostedViewCallbacks();
+    let ownedV = vhCreateHostedInputView(cgRect(0.0, 0.0, 0.0, 0.0), 1, baseCb);
+    let v = ownedV.ovView;
+    if (!viewHandleIsNull(v)) {
+        vhSetMultipleTouch(v, true);
+        vhSetBgColor(v, chSystemBgAlpha(0.02));
+        vhSetClipsToBounds(v, false);
+        vhSetAccessibilityId(v, "JuxuKeyCanvas")
     } else ();
 
     let defaultPriors: Vec Int = vecWithCap(26);
@@ -1670,7 +1622,7 @@ pub def keyCanvasViewNew(): IOSKeyCanvasView = {
 
     let kc = IOSKeyCanvasView {
         kcView: v,
-        kcOwner: idAdoptOpt(v),
+        kcOwner: ownedV,
         kcOnKeyTouchDown: cellNew(None),
         kcOnKeySlidePreview: cellNew(None),
         kcOnKeyTouchUp: cellNew(None),
@@ -1710,9 +1662,22 @@ pub def keyCanvasViewNew(): IOSKeyCanvasView = {
         kcTrackpad: trackpadNew(),
         kcIsDark: cellNew(false),
     };
-    if (!ptrIsNull(v)) {
-        objcSetAssocHandle(v, canvasAssocKey(), gcHandleNew(kc))
-    } else ();
+    let d = defaultHostedViewCallbacks();
+    vhSetHostedCallbacks(v, HostedViewCallbacks {
+        hvcOnLayout: d.hvcOnLayout,
+        hvcOnPointInside: Some((pt: CGPoint) -> kcPointInside(kc, pt)),
+        hvcOnHitTest: d.hvcOnHitTest,
+        hvcOnSetHighlighted: d.hvcOnSetHighlighted,
+        hvcOnTintColorDidChange: d.hvcOnTintColorDidChange,
+        hvcOnWillMoveToWindow: Some((hasWin: Bool) -> kcWillMoveToWindow(kc, hasWin)),
+        hvcOnSetHidden: Some((hidden: Bool) -> kcSetHidden(kc, hidden)),
+        hvcOnTouchesBegan: Some((samples: Vec TouchSample, ev: UIEventHandle) -> kcTouchesBegan(kc, samples, ev)),
+        hvcOnTouchesMoved: Some((samples: Vec TouchSample, ev: UIEventHandle) -> kcTouchesMoved(kc, samples, ev)),
+        hvcOnTouchesEnded: Some((samples: Vec TouchSample, ev: UIEventHandle) -> kcTouchesEnded(kc, samples, ev)),
+        hvcOnTouchesCancelled: Some((samples: Vec TouchSample, ev: UIEventHandle) -> kcTouchesCancelled(kc, samples, ev)),
+        hvcOnTouchesShouldCancelInContentView: d.hvcOnTouchesShouldCancelInContentView,
+        hvcEnableInputClicks: true,
+    });
     kc
 }
 
@@ -1721,19 +1686,17 @@ pub def keyCanvasViewNew(): IOSKeyCanvasView = {
 // ============================================================================
 
 pub data IOST9SidebarView {
-    sbView: Ptr,
-    sbOwner: Option (Id NSObject),
-    sbScrollView: Ptr,
-    sbButtons: Vec Ptr,
-    sbSeparators: Vec Ptr,
+    sbView: ViewHandle,
+    sbOwner: OwnedView,
+    sbScrollView: ViewHandle,
+    sbButtons: Vec ViewHandle,
+    sbSeparators: Vec ViewHandle,
     sbCurrentItems: Vec String,
     sbIsSyllableMode: Cell Bool,
     sbIsDark: Cell Bool,
     sbOnSelectPunctuation: Cell (Option ((String) -> Void)),
     sbOnSelectSyllable: Cell (Option ((String) -> Void)),
 }
-
-def t9SidebarAssocKey(): Ptr = objcSel("__juxuT9SidebarAssocKey")
 
 def idleT9Punctuations(): Vec String = {
     let v: Vec String = vecWithCap(8);
@@ -1759,9 +1722,9 @@ def vecStrEq(a: Vec String, b: Vec String): Bool = {
 }
 
 def t9SidebarLayoutRows(sb: IOST9SidebarView): Void =
-    if (!ptrIsNull(sb.sbView) && !ptrIsNull(sb.sbScrollView)) {
-        let b = viewBounds(sb.sbView);
-        setViewFrame(sb.sbScrollView, b);
+    if (!viewHandleIsNull(sb.sbView) && !viewHandleIsNull(sb.sbScrollView)) {
+        let b = vhBounds(sb.sbView);
+        vhSetFrame(sb.sbScrollView, b);
         let w = b.size.width;
         let h = b.size.height;
         if (w > 4.0 && h > 4.0) {
@@ -1773,67 +1736,38 @@ def t9SidebarLayoutRows(sb: IOST9SidebarView): Void =
             while (cellGet(i) < n) {
                 let idx = cellGet(i);
                 match vecGet(sb.sbButtons, idx) {
-                    Some(btn) -> setViewFrame(btn, cgRect(0.0, intToFloat(idx) * rowH, w, rowH)),
+                    Some(btn) -> vhSetFrame(btn, cgRect(0.0, intToFloat(idx) * rowH, w, rowH)),
                     None -> (),
                 };
                 if (idx > 0) {
                     match vecGet(sb.sbSeparators, idx - 1) {
-                        Some(sep) -> setViewFrame(sep, cgRect(8.0, 0.0, sepW, 0.5)),
+                        Some(sep) -> vhSetFrame(sep, cgRect(8.0, 0.0, sepW, 0.5)),
                         None -> (),
                     }
                 } else ();
                 cellSet(i, idx + 1)
             };
-            msgSendVoid1Size(sb.sbScrollView, objcSel("setContentSize:"), cgSize(w, totalH))
+            svSetContentSize(sb.sbScrollView, cgSize(w, totalH))
         } else ()
     } else ()
 
-def sbLayoutSubviews(self: Ptr, cmd: Ptr): Void = {
-    objcSendSuperVoid0(self, "UIView", cmd);
-    let h = objcGetAssocHandle(self, t9SidebarAssocKey());
-    if (h != intToI64(0)) {
-        let sb: IOST9SidebarView = gcHandleGet(h);
-        t9SidebarLayoutRows(sb)
-    } else ()
-}
-
-def sbHandleRowTap(self: Ptr, _cmd: Ptr, sender: Ptr): Void = {
-    let h = objcGetAssocHandle(self, t9SidebarAssocKey());
-    if (h != intToI64(0) && !ptrIsNull(sender)) {
-        let sb: IOST9SidebarView = gcHandleGet(h);
-        let idx = i64ToInt(msgSendI64_0(sender, objcSel("tag")));
-        match vecGet(sb.sbCurrentItems, idx) {
-            Some(item) ->
-                if (cellGet(sb.sbIsSyllableMode)) {
-                    match cellGet(sb.sbOnSelectSyllable) { Some(cb) -> cb(item), None -> () }
-                } else {
-                    match cellGet(sb.sbOnSelectPunctuation) { Some(cb) -> cb(item), None -> () }
-                },
-            None -> (),
-        }
-    } else ()
-}
-
 pub def t9SidebarViewNew(): IOST9SidebarView = {
     let z = cgRect(0.0, 0.0, 0.0, 0.0);
-    let v = objcAllocInitFrame("JuxuIOST9SidebarView", z);
-    let sv = objcAllocInitFrame("UIScrollView", z);
-    if (!ptrIsNull(v)) {
-        setContinuousCorner(viewLayer(v), keyCornerRadius());
-        msgSendVoid1Bool(v, objcSel("setClipsToBounds:"), true);
-        if (!ptrIsNull(sv)) {
-            msgSendVoid1Bool(sv, objcSel("setShowsVerticalScrollIndicator:"), false);
-            msgSendVoid1Bool(sv, objcSel("setShowsHorizontalScrollIndicator:"), false);
-            msgSendVoid1Bool(sv, objcSel("setAlwaysBounceVertical:"), true);
-            msgSendVoid1Bool(sv, objcSel("setDelaysContentTouches:"), false);
-            msgSendVoid1Ptr(v, objcSel("addSubview:"), sv);
-            msgSendVoid0(sv, objcSel("release"))
+    let ownedV = vhCreateHostedView(z, defaultHostedViewCallbacks());
+    let v = ownedV.ovView;
+    let sv = svAllocInitFrame(z);
+    if (!viewHandleIsNull(v)) {
+        lhSetContinuousCorner(vhLayer(v), keyCornerRadius());
+        vhSetClipsToBounds(v, true);
+        if (!viewHandleIsNull(sv)) {
+            svSetScrollDefaults(sv, true);
+            vhAddOwnedSubviewAndRelease(v, sv)
         } else ()
     } else ();
 
     let sb = IOST9SidebarView {
         sbView: v,
-        sbOwner: idAdoptOpt(v),
+        sbOwner: ownedV,
         sbScrollView: sv,
         sbButtons: vecNew(),
         sbSeparators: vecNew(),
@@ -1843,9 +1777,22 @@ pub def t9SidebarViewNew(): IOST9SidebarView = {
         sbOnSelectPunctuation: cellNew(None),
         sbOnSelectSyllable: cellNew(None),
     };
-    if (!ptrIsNull(v)) {
-        objcSetAssocHandle(v, t9SidebarAssocKey(), gcHandleNew(sb))
-    } else ();
+    let d = defaultHostedViewCallbacks();
+    vhSetHostedCallbacks(v, HostedViewCallbacks {
+        hvcOnLayout: Some(() -> t9SidebarLayoutRows(sb)),
+        hvcOnPointInside: d.hvcOnPointInside,
+        hvcOnHitTest: d.hvcOnHitTest,
+        hvcOnSetHighlighted: d.hvcOnSetHighlighted,
+        hvcOnTintColorDidChange: d.hvcOnTintColorDidChange,
+        hvcOnWillMoveToWindow: d.hvcOnWillMoveToWindow,
+        hvcOnSetHidden: d.hvcOnSetHidden,
+        hvcOnTouchesBegan: d.hvcOnTouchesBegan,
+        hvcOnTouchesMoved: d.hvcOnTouchesMoved,
+        hvcOnTouchesEnded: d.hvcOnTouchesEnded,
+        hvcOnTouchesCancelled: d.hvcOnTouchesCancelled,
+        hvcOnTouchesShouldCancelInContentView: d.hvcOnTouchesShouldCancelInContentView,
+        hvcEnableInputClicks: false,
+    });
     sb
 }
 
@@ -1855,7 +1802,7 @@ pub def t9SidebarUpdate(
     composing: Bool,
     dark: Bool
 ): Void =
-    if (!ptrIsNull(sb.sbView)) {
+    if (!viewHandleIsNull(sb.sbView)) {
         let nextMode = composing && vecLen(syllables) > 0;
         let nextItems = if (nextMode) syllables else idleT9Punctuations();
         let needsRebuild =
@@ -1865,17 +1812,17 @@ pub def t9SidebarUpdate(
         cellSet(sb.sbIsSyllableMode, nextMode);
         cellSet(sb.sbIsDark, dark);
 
-        setViewBgColor(
+        vhSetBgColor(
             sb.sbView,
-            if (dark) uiColorWhite(1.0, 0.13)
-            else uiColorRgba(229.0 / 255.0, 231.0 / 255.0, 236.0 / 255.0, 1.0)
+            if (dark) chWhite(1.0, 0.13)
+            else chRgba(229.0 / 255.0, 231.0 / 255.0, 236.0 / 255.0, 1.0)
         );
 
         if (needsRebuild) {
             let bi = cellNew(0);
             while (cellGet(bi) < vecLen(sb.sbButtons)) {
                 match vecGet(sb.sbButtons, cellGet(bi)) {
-                    Some(btn) -> if (!ptrIsNull(btn)) msgSendVoid0(btn, objcSel("removeFromSuperview")) else (),
+                    Some(btn) -> vhRemoveFromSuperview(btn),
                     None -> (),
                 };
                 cellSet(bi, cellGet(bi) + 1)
@@ -1884,10 +1831,9 @@ pub def t9SidebarUpdate(
             vecClear(sb.sbSeparators);
             vecClear(sb.sbCurrentItems);
 
-            let fg = if (dark) uiColorPureWhite() else uiColorBlack();
-            let sepColor = if (dark) uiColorWhite(1.0, 0.12) else uiColorWhite(0.0, 0.09);
-            let font = if (nextMode) uiSystemFont(15.0, 1) else uiSystemFont(18.0, 0);
-            let btnCls = objcClass("UIButton");
+            let fg = if (dark) chPureWhite() else chBlack();
+            let sepColor = if (dark) chWhite(1.0, 0.12) else chWhite(0.0, 0.09);
+            let font = if (nextMode) fhSystem(15.0, 1) else fhSystem(18.0, 0);
 
             let count = vecLen(nextItems);
             let idx = cellNew(0);
@@ -1896,62 +1842,31 @@ pub def t9SidebarUpdate(
                 let item = vecGetOr(nextItems, i, "");
                 vecPush(sb.sbCurrentItems, item);
 
-                // UIButtonTypeSystem == 1
-                let btn = if (ptrIsNull(btnCls)) ptrNull() else msgSend1I64(btnCls, objcSel("buttonWithType:"), intToI64(1));
-                if (!ptrIsNull(btn)) {
-                    msgSendVoid1Ptr1I64(btn, objcSel("setTitle:forState:"), nsStr(item), intToI64(0));
-                    msgSendVoid1Ptr1I64(btn, objcSel("setTitleColor:forState:"), fg, intToI64(0));
-                    let titleLbl = msgSend0(btn, objcSel("titleLabel"));
-                    if (!ptrIsNull(titleLbl)) {
-                        setLabelFont(titleLbl, font);
-                        msgSendVoid1Bool(titleLbl, objcSel("setAdjustsFontSizeToFitWidth:"), true);
-                        msgSendVoid1Float(titleLbl, objcSel("setMinimumScaleFactor:"), 0.72)
-                    } else ();
-                    msgSendVoid1I64(btn, objcSel("setTag:"), intToI64(i));
-                    // UIControlEventTouchUpInside == 1 << 6 == 64
-                    msgSendVoid1Ptr1Sel1U64(btn, objcSel("addTarget:action:forControlEvents:"), sb.sbView, objcSel("handleT9SidebarRowTap:"), intToI64(64));
-
+                let btn = vhCreateSystemButton(item, font, fg, () -> {
+                    if (cellGet(sb.sbIsSyllableMode)) {
+                        match cellGet(sb.sbOnSelectSyllable) { Some(cb) -> cb(item), None -> () }
+                    } else {
+                        match cellGet(sb.sbOnSelectPunctuation) { Some(cb) -> cb(item), None -> () }
+                    }
+                });
+                if (!viewHandleIsNull(btn)) {
                     if (i > 0) {
-                        let sep = objcAllocInitFrame("UIView", cgRect(8.0, 0.0, 40.0, 0.5));
-                        if (!ptrIsNull(sep)) {
-                            setViewBgColor(sep, sepColor);
-                            msgSendVoid1Bool(sep, objcSel("setUserInteractionEnabled:"), false);
-                            msgSendVoid1Ptr(btn, objcSel("addSubview:"), sep);
-                            msgSendVoid0(sep, objcSel("release"))
+                        let ownedSep = vhAllocInitFrame(cgRect(8.0, 0.0, 40.0, 0.5));
+                        let sep = ownedSep.ovView;
+                        if (!viewHandleIsNull(sep)) {
+                            vhSetBgColor(sep, sepColor);
+                            vhSetUserInteraction(sep, false);
+                            vhAddOwnedSubviewAndRelease(btn, sep)
                         } else ();
                         vecPush(sb.sbSeparators, sep)
                     } else ();
-
-                    msgSendVoid1Ptr(sb.sbScrollView, objcSel("addSubview:"), btn)
+                    vhAddSubview(sb.sbScrollView, btn)
                 } else ();
                 vecPush(sb.sbButtons, btn);
                 cellSet(idx, i + 1)
             };
 
-            setScrollContentOffsetZero(sb.sbScrollView);
+            svSetContentOffsetZero(sb.sbScrollView);
             t9SidebarLayoutRows(sb)
         } else ()
     } else ()
-
-extern init(101) def registerKeyCanvasObjCClasses(): Void = {
-    let kcCls = objcAllocateClass("UIInputView", "JuxuIOSKeyCanvasView");
-    if (!ptrIsNull(kcCls)) {
-        let _ = objcAddProtocol(kcCls, "UIInputViewAudioFeedback");
-        let _ = objcAddMethod(kcCls, "enableInputClicksWhenVisible", cFnPtr(kcEnableInputClicks), "B@:");
-        let _ = objcAddMethod(kcCls, "pointInside:withEvent:", cFnPtr(kcPointInside), "B@:{CGPoint=dd}@");
-        let _ = objcAddMethod(kcCls, "willMoveToWindow:", cFnPtr(kcWillMoveToWindow), "v@:@");
-        let _ = objcAddMethod(kcCls, "setHidden:", cFnPtr(kcSetHidden), "v@:B");
-        let _ = objcAddMethod(kcCls, "touchesBegan:withEvent:", cFnPtr(kcTouchesBegan), "v@:@@");
-        let _ = objcAddMethod(kcCls, "touchesMoved:withEvent:", cFnPtr(kcTouchesMoved), "v@:@@");
-        let _ = objcAddMethod(kcCls, "touchesEnded:withEvent:", cFnPtr(kcTouchesEnded), "v@:@@");
-        let _ = objcAddMethod(kcCls, "touchesCancelled:withEvent:", cFnPtr(kcTouchesCancelled), "v@:@@");
-        objcRegisterClass(kcCls)
-    } else ();
-
-    let sbCls = objcAllocateClass("UIView", "JuxuIOST9SidebarView");
-    if (!ptrIsNull(sbCls)) {
-        let _ = objcAddMethod(sbCls, "layoutSubviews", cFnPtr(sbLayoutSubviews), "v@:");
-        let _ = objcAddMethod(sbCls, "handleT9SidebarRowTap:", cFnPtr(sbHandleRowTap), "v@:@");
-        objcRegisterClass(sbCls)
-    } else ()
-}

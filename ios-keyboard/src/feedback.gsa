@@ -4,85 +4,26 @@
 /// - Per-controller 3-slot `UIImpactFeedbackGenerator` (`.rigid = 4`, `initWithStyle:view:` on iOS 17.5+)
 ///   fallback ring (`intensity = 0.42`) + `UISelectionFeedbackGenerator` + `UIDevice.currentDevice.playInputClick`.
 
-use std.option.{Option, Some, None}
-use std.vec.{Vec, vecWithCap, vecLen, vecPush, vecGet}
-use objc.{
-    Id, NSObject, idAdoptOpt,
-    objcClass, objcSel, msgSend0, msgSend1I64,
-    msgSendVoid0, msgSendVoid1Float,
-}
-use juxu_shared.{msgSend1I64_1Ptr, msgSendBool1Ptr, objcAllocInit}
 use ios_ui_kit.{
+    ViewHandle, HapticDriver,
+    playSystemInputClick, hapticDriverNew, hapticDriverPrepare,
+    hapticDriverFireRigid, hapticDriverFireSelection,
     coreHapticsAcquire, coreHapticsRelease, coreHapticsPlayKeyTap, coreHapticsPlaySoftTick,
 }
 
 pub data IOSKeyboardFeedbackController {
-    fcRigidRing: Vec (Ptr, Id NSObject),
-    fcRingIndex: Cell Int,
-    fcSelectionGen: Option (Ptr, Id NSObject),
+    fcDriver: HapticDriver,
     fcIsPrepared: Cell Bool,
 }
 
-def playSystemInputClick(): Void = {
-    let cls = objcClass("UIDevice");
-    if (!ptrIsNull(cls)) {
-        let dev = msgSend0(cls, objcSel("currentDevice"));
-        if (!ptrIsNull(dev)) {
-            msgSendVoid0(dev, objcSel("playInputClick"))
-        } else ()
-    } else ()
-}
-
-pub def feedbackControllerNew(attachingToView: Ptr): IOSKeyboardFeedbackController = {
-    let ring: Vec (Ptr, Id NSObject) = vecWithCap(3);
-    let impCls = objcClass("UIImpactFeedbackGenerator");
-    if (!ptrIsNull(impCls)) {
-        let initViewSel = objcSel("initWithStyle:view:");
-        let i = cellNew(0);
-        while (cellGet(i) < 3) {
-            let allocObj = msgSend0(impCls, objcSel("alloc"));
-            let rawGen =
-                if (!ptrIsNull(attachingToView) && msgSendBool1Ptr(allocObj, objcSel("respondsToSelector:"), initViewSel)) {
-                    // UIImpactFeedbackStyleRigid == 4
-                    msgSend1I64_1Ptr(allocObj, initViewSel, intToI64(4), attachingToView)
-                } else {
-                    msgSend1I64(allocObj, objcSel("initWithStyle:"), intToI64(4))
-                };
-            match idAdoptOpt(rawGen) {
-                Some(adopted) -> vecPush(ring, (rawGen, adopted)),
-                None -> (),
-            };
-            cellSet(i, cellGet(i) + 1)
-        }
-    } else ();
-
-    let rawSel = objcAllocInit("UISelectionFeedbackGenerator");
-    let selGenOpt = match idAdoptOpt(rawSel) {
-        Some(adopted) -> Some((rawSel, adopted)),
-        None -> None,
-    };
+pub def feedbackControllerNew(attachingToView: ViewHandle): IOSKeyboardFeedbackController =
     IOSKeyboardFeedbackController {
-        fcRigidRing: ring,
-        fcRingIndex: cellNew(0),
-        fcSelectionGen: selGenOpt,
+        fcDriver: hapticDriverNew(attachingToView),
         fcIsPrepared: cellNew(false),
     }
-}
 
 pub def feedbackPrepare(ctrl: IOSKeyboardFeedbackController): Void = {
-    let n = vecLen(ctrl.fcRigidRing);
-    let i = cellNew(0);
-    while (cellGet(i) < n) {
-        match vecGet(ctrl.fcRigidRing, cellGet(i)) {
-            Some((rawPtr, _)) -> msgSendVoid0(rawPtr, objcSel("prepare")),
-            None -> (),
-        };
-        cellSet(i, cellGet(i) + 1)
-    };
-    match ctrl.fcSelectionGen {
-        Some((rawSel, _)) -> msgSendVoid0(rawSel, objcSel("prepare")),
-        None -> (),
-    };
+    hapticDriverPrepare(ctrl.fcDriver);
     if (!cellGet(ctrl.fcIsPrepared)) {
         cellSet(ctrl.fcIsPrepared, true);
         coreHapticsAcquire()
@@ -97,35 +38,12 @@ pub def feedbackSuspend(ctrl: IOSKeyboardFeedbackController): Void =
 
 pub def feedbackFireKeyDown(ctrl: IOSKeyboardFeedbackController): Void = {
     playSystemInputClick();
-    if (coreHapticsPlayKeyTap()) {
-        ()
-    } else {
-        let n = vecLen(ctrl.fcRigidRing);
-        if (n > 0) {
-            let idx = cellGet(ctrl.fcRingIndex) % n;
-            cellSet(ctrl.fcRingIndex, idx + 1);
-            match vecGet(ctrl.fcRigidRing, idx) {
-                Some((rawGen, _)) -> {
-                    msgSendVoid1Float(rawGen, objcSel("impactOccurredWithIntensity:"), 0.42);
-                    msgSendVoid0(rawGen, objcSel("prepare"))
-                },
-                None -> (),
-            }
-        } else ()
-    }
+    if (coreHapticsPlayKeyTap()) ()
+    else hapticDriverFireRigid(ctrl.fcDriver, 0.42)
 }
 
 pub def feedbackFireSoftStep(ctrl: IOSKeyboardFeedbackController, playClick: Bool): Void = {
     if (playClick) playSystemInputClick() else ();
-    if (coreHapticsPlaySoftTick()) {
-        ()
-    } else {
-        match ctrl.fcSelectionGen {
-            Some((rawSel, _)) -> {
-                msgSendVoid0(rawSel, objcSel("selectionChanged"));
-                msgSendVoid0(rawSel, objcSel("prepare"))
-            },
-            None -> (),
-        }
-    }
+    if (coreHapticsPlaySoftTick()) ()
+    else hapticDriverFireSelection(ctrl.fcDriver)
 }

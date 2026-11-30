@@ -8,11 +8,22 @@ use std.option.{Option, Some, None}
 use std.result.{Ok, Err}
 use std.vec.{Vec, vecNew, vecLen, vecPush, vecGet}
 use std.str.{intToStr, parseFloat, strContains, strStartsWith, strTrim}
-use objc.{objcClass, objcSel, msgSendInt0, msgSendI64_0, msgSendVoid0}
 use juxu_shared.{
-    CGRect, cgRect, nsStr, nsStrPtrToString, nsStrPtrToOpt,
+    CGRect, cgRect,
     systemUptimeSeconds, dispatchMainAfterMs, bridgeShared,
-    ptrToI64, asciiLower,
+    asciiLower,
+}
+use macos_ffi.{IMKClientHandle, NSEventInfo, imkNull, imkEq}
+use voice_ffi.{
+    VoiceLevelHandle, voiceLevelHandleNull, voiceLevelHandleNew, voiceLevelHandleFree,
+    voiceSimplifiedFfi, voicePlayCueFfi, voiceProbeAsrStatusFfi, voiceProbeLlmStatusFfi,
+    voiceDeleteModelFileFfi, voiceCheckAppleSpeechFfi, voiceCancelInstallFfi,
+    voiceInstallComponentFfi, voiceReqMicSpeechFfi, voiceRecCancelFfi, voiceRecMuteFfi,
+    voiceRecStartFfi, voiceStopAndTranscribeFfi, voicePolishAsyncFfi,
+    voicePermInputMonFfi, voicePermRequestAllFfi, voiceIsSecureInputFfi,
+    voiceFrontmostInfoFfi, voiceCaptureCtxAsyncFfi, voiceTapStartFfi, voiceTapStopFfi,
+    voiceTapIsListeningFfi, voiceCommitterCaptureRectFfi, voiceCommitterSelectedFfi,
+    voiceCommitterCommitFfi,
 }
 use juxu_core.{UserPhraseInfo}
 use voice_common.{
@@ -59,107 +70,8 @@ use voice_prompt.{
 // C / ObjC Bridge Imports
 // ---------------------------------------------------------------------------
 
-extern "juxu_voice_simplified_ns" def c_voiceSimplifiedNs(nsText: Ptr, nsLang: Ptr): Ptr
-extern "juxu_voice_play_cue" def c_voicePlayCue(kind: Int64): Void
-extern "juxu_voice_test_speech_gate" def c_voiceTestSpeechGate(samples: Ptr, count: Int64): Float
-extern "juxu_voice_request_mic_speech" def c_voiceReqMicSpeech(needSpeech: Bool, fnPtr: Ptr, h: Int64): Void
-extern "juxu_voice_probe_asr_status" def c_voiceProbeAsr(nsRaw: Ptr, outDep: Ptr, outMod: Ptr, outBytes: Ptr): Ptr
-extern "juxu_voice_probe_llm_status" def c_voiceProbeLlm(nsRaw: Ptr, outDep: Ptr, outMod: Ptr, outBytes: Ptr): Ptr
-extern "juxu_voice_delete_model_file" def c_voiceDeleteModel(nsFile: Ptr): Void
-extern "juxu_voice_check_apple_speech" def c_voiceCheckAppleSpeech(nsLoc: Ptr, reqOnDev: Bool): Int64
-extern "juxu_voice_recorder_cancel" def c_voiceRecCancel(): Void
-extern "juxu_voice_recorder_mute" def c_voiceRecMute(sec: Float): Void
-extern "juxu_voice_recorder_start" def c_voiceRecStart(
-    useApple: Bool, nsLoc: Ptr, reqOnDev: Bool, nsCtx: Ptr,
-    startFn: Ptr, startH: Int64, levelFn: Ptr, levelH: Int64
-): Void
-extern "juxu_voice_stop_and_transcribe" def c_voiceStopAndTranscribe(
-    isShort: Bool, useApple: Bool, usesLocalEng: Bool,
-    nsPreset: Ptr, nsBase: Ptr, nsKey: Ptr, nsModel: Ptr, nsLang: Ptr, nsPrompt: Ptr,
-    fnPtr: Ptr, cbH: Int64, outVoiced: Ptr
-): Void
-extern "juxu_voice_polish_async" def c_voicePolishAsync(
-    useLlama: Bool, nsBaseOrBin: Ptr, nsKeyOrPath: Ptr, nsModel: Ptr,
-    nsSys: Ptr, nsUsr: Ptr, fnPtr: Ptr, cbH: Int64
-): Void
-extern "juxu_voice_cancel_install" def c_voiceCancelInstall(): Void
-extern "juxu_voice_install_component" def c_voiceInstallComp(
-    isLlm: Bool, nsRaw: Ptr, nsDisp: Ptr, fnPtr: Ptr, h: Int64
-): Void
-
-extern "juxu_voice_perm_input_monitoring" def c_voicePermInputMon(): Bool
-extern "juxu_voice_perm_request_all" def c_voicePermRequestAll(): Void
-extern "juxu_voice_is_secure_event_input" def c_voiceIsSecureInput(): Bool
-extern "juxu_voice_frontmost_bundle_and_name" def c_voiceFrontmostInfo(): Ptr
-extern "juxu_voice_capture_context_async" def c_voiceCaptureCtxAsync(respectBl: Bool, fnPtr: Ptr, h: Int64): Void
-extern "juxu_voice_global_tap_start" def c_voiceTapStart(fnPtr: Ptr): Bool
-extern "juxu_voice_global_tap_stop" def c_voiceTapStop(): Void
-extern "juxu_voice_global_tap_is_listening" def c_voiceTapIsListening(): Bool
-extern "juxu_voice_committer_capture_target" def c_voiceCommitterCapture(outX: Ptr, outY: Ptr): Void
-extern "juxu_voice_committer_selected_text" def c_voiceCommitterSelected(): Ptr
-extern "juxu_voice_committer_commit" def c_voiceCommitterCommit(nsText: Ptr, fnPtr: Ptr, h: Int64): Void
-
-// Callback trampolines
-def __trampOkStr(h: Int64, ok: Bool, nsMsg: Ptr): Void = {
-    let f: (Bool, String) -> Void = gcHandleGet(h);
-    f(ok, nsStrPtrToString(nsMsg))
-}
-
-def __trampLevel(h: Int64, lvl: Float, nsPart: Ptr): Void = {
-    let f: (Float, Option String) -> Void = gcHandleGet(h);
-    f(lvl, nsStrPtrToOpt(nsPart))
-}
-
-def __trampProg(h: Int64, kind: Int, prog: Float, nsName: Ptr, nsDet: Ptr): Void = {
-    let f: (Int, Float, String, String) -> Void = gcHandleGet(h);
-    f(kind, prog, nsStrPtrToString(nsName), nsStrPtrToString(nsDet))
-}
-
-def __trampAx(
-    h: Int64,
-    nsAppName: Ptr, nsAppId: Ptr, nsAppType: Ptr,
-    nsWinTitle: Ptr, nsWebUrl: Ptr,
-    enhancedUI: Bool, nsRole: Ptr, isEditable: Bool,
-    isBlacklisted: Bool, nsBlacklistReason: Ptr, isSecureInput: Bool,
-    nsSelected: Ptr, nsBeforeCur: Ptr, nsAfterCur: Ptr,
-    nsBeforeArea: Ptr, nsAfterArea: Ptr, nsVisible: Ptr,
-    elapsedMs: Int64, nsPrettyJson: Ptr
-): Void = {
-    let f: VoiceContextSummary -> Void = gcHandleGet(h);
-    f(VoiceContextSummary {
-        vcsAppName: nsStrPtrToString(nsAppName),
-        vcsAppIdentifier: nsStrPtrToString(nsAppId),
-        vcsAppType: nsStrPtrToString(nsAppType),
-        vcsWindowTitle: nsStrPtrToString(nsWinTitle),
-        vcsWebURL: nsStrPtrToOpt(nsWebUrl),
-        vcsEnhancedUI: enhancedUI,
-        vcsRole: nsStrPtrToString(nsRole),
-        vcsIsEditable: isEditable,
-        vcsIsBlacklisted: isBlacklisted,
-        vcsBlacklistReason: nsStrPtrToOpt(nsBlacklistReason),
-        vcsIsSecureInput: isSecureInput,
-        vcsSelectedText: nsStrPtrToString(nsSelected),
-        vcsTextBeforeCursor: nsStrPtrToString(nsBeforeCur),
-        vcsTextAfterCursor: nsStrPtrToString(nsAfterCur),
-        vcsTextBeforeArea: nsStrPtrToString(nsBeforeArea),
-        vcsTextAfterArea: nsStrPtrToString(nsAfterArea),
-        vcsVisibleScreenContent: nsStrPtrToOpt(nsVisible),
-        vcsElapsedMs: i64ToInt(elapsedMs),
-        vcsPrettyJSON: nsStrPtrToString(nsPrettyJson),
-        vcsAsrTargetLabel: "",
-        vcsAsrContext: "",
-        vcsPolishBudgetLabel: "",
-        vcsPolishContext: "",
-    })
-}
-
-def __trampCommit(h: Int64, nsNotice: Ptr): Void = {
-    let f: (Option String) -> Void = gcHandleGet(h);
-    f(nsStrPtrToOpt(nsNotice))
-}
-
 pub def voiceSimplified(text: String, lang: String): String =
-    nsStrPtrToString(c_voiceSimplifiedNs(nsStr(text), nsStr(lang)))
+    voiceSimplifiedFfi(text, lang)
 
 // ---------------------------------------------------------------------------
 // 1. VoiceGlobalKeyRouter & VoiceGlobalCommitPolicy (`VoiceGlobalHotkey.swift`)
@@ -266,63 +178,11 @@ pub def vgcpRoute(
 // 2. Local Installer Status & Actions (`VoiceLocalInstaller`)
 // ---------------------------------------------------------------------------
 
-def splitPipePair(s: String): (Option String, Option String) = {
-    let bar = cellNew(-1);
-    let i = cellNew(0);
-    while (cellGet(bar) < 0 && cellGet(i) < strLen(s)) {
-        if ((strByteAt(s, cellGet(i)) & 0xFF) == 124) cellSet(bar, cellGet(i)) else ();
-        cellSet(i, cellGet(i) + 1)
-    };
-    let idx = cellGet(bar);
-    if (idx < 0) (None, None)
-    else {
-        let a = strSlice(s, 0, idx);
-        let b = strSlice(s, idx + 1, strLen(s));
-        (if (strLen(a) > 0) Some(a) else None, if (strLen(b) > 0) Some(b) else None)
-    }
-}
+pub def voiceProbeAsrStatus(preset: VoiceLocalASRModelPreset): VoiceLocalComponentStatus =
+    voiceProbeAsrStatusFfi(vlaToRaw(preset))
 
-pub def voiceProbeAsrStatus(preset: VoiceLocalASRModelPreset): VoiceLocalComponentStatus = {
-    let buf = ptrAllocBytes(24);
-    let pairNs = c_voiceProbeAsr(
-        nsStr(vlaToRaw(preset)),
-        buf,
-        ptrOffset64(buf, intToI64(8)),
-        ptrOffset64(buf, intToI64(16))
-    );
-    let depOk = ptrReadI64Le(buf, 0) != intToI64(0);
-    let modOk = ptrReadI64Le(buf, 8) != intToI64(0);
-    let bytes = ptrReadI64Le(buf, 16);
-    let (depOpt, modOpt) = splitPipePair(nsStrPtrToString(pairNs));
-    VoiceLocalComponentStatus {
-        vlcsDependencyInstalled: depOk,
-        vlcsDependencyPath: depOpt,
-        vlcsModelInstalled: modOk,
-        vlcsModelPath: modOpt,
-        vlcsModelSizeBytes: bytes,
-    }
-}
-
-pub def voiceProbeLlmStatus(preset: VoiceLocalLLMPreset): VoiceLocalComponentStatus = {
-    let buf = ptrAllocBytes(24);
-    let pairNs = c_voiceProbeLlm(
-        nsStr(vllToRaw(preset)),
-        buf,
-        ptrOffset64(buf, intToI64(8)),
-        ptrOffset64(buf, intToI64(16))
-    );
-    let depOk = ptrReadI64Le(buf, 0) != intToI64(0);
-    let modOk = ptrReadI64Le(buf, 8) != intToI64(0);
-    let bytes = ptrReadI64Le(buf, 16);
-    let (depOpt, modOpt) = splitPipePair(nsStrPtrToString(pairNs));
-    VoiceLocalComponentStatus {
-        vlcsDependencyInstalled: depOk,
-        vlcsDependencyPath: depOpt,
-        vlcsModelInstalled: modOk,
-        vlcsModelPath: modOpt,
-        vlcsModelSizeBytes: bytes,
-    }
-}
+pub def voiceProbeLlmStatus(preset: VoiceLocalLLMPreset): VoiceLocalComponentStatus =
+    voiceProbeLlmStatusFfi(vllToRaw(preset))
 
 data VoiceInstallKind {
     VikDep,
@@ -353,24 +213,12 @@ def handleInstallerProgress(kind: Int, prog: Float, name: String, detail: String
 
 pub def voiceStartInstallASR(preset: VoiceLocalASRModelPreset): Void =
     if (!vipIsBusy(cellGet(gVoiceInstallPhaseCell))) {
-        c_voiceInstallComp(
-            false,
-            nsStr(vlaToRaw(preset)),
-            nsStr(vlaDisplayName(preset)),
-            cFnPtr(__trampProg),
-            gcHandleNew(handleInstallerProgress)
-        )
+        voiceInstallComponentFfi(false, vlaToRaw(preset), vlaDisplayName(preset), handleInstallerProgress)
     } else ()
 
 pub def voiceStartInstallLLM(preset: VoiceLocalLLMPreset): Void =
     if (!vipIsBusy(cellGet(gVoiceInstallPhaseCell))) {
-        c_voiceInstallComp(
-            true,
-            nsStr(vllToRaw(preset)),
-            nsStr(vllDisplayName(preset)),
-            cFnPtr(__trampProg),
-            gcHandleNew(handleInstallerProgress)
-        )
+        voiceInstallComponentFfi(true, vllToRaw(preset), vllDisplayName(preset), handleInstallerProgress)
     } else ()
 
 // ---------------------------------------------------------------------------
@@ -384,7 +232,7 @@ pub data VoicePhase : Eq {
 }
 
 data VoiceSessionRuntime {
-    vsrImSinkOwner: Cell Ptr,
+    vsrImSinkOwner: Cell IMKClientHandle,
     vsrImSinkFn: Cell (Option ((String, Bool) -> Bool)),
     vsrPhase: Cell VoicePhase,
     vsrIsStarting: Cell Bool,
@@ -407,7 +255,7 @@ data VoiceSessionRuntime {
     vsrLatestLevel: Cell Float,
     vsrPeakLevel: Cell Float,
     vsrLatestPartial: Cell String,
-    vsrLevelCbHandle: Cell Int64,
+    vsrLevelCbHandle: Cell VoiceLevelHandle,
     vsrHudTickArmed: Cell Bool,
     vsrTimeline: VoiceSessionTimeline,
     vsrInspectorTimerGen: Cell Int,
@@ -415,7 +263,7 @@ data VoiceSessionRuntime {
 
 def vsrNew(): VoiceSessionRuntime =
     VoiceSessionRuntime {
-        vsrImSinkOwner: cellNew(ptrNull()),
+        vsrImSinkOwner: cellNew(imkNull()),
         vsrImSinkFn: cellNew(None),
         vsrPhase: cellNew(VphIdle),
         vsrIsStarting: cellNew(false),
@@ -438,7 +286,7 @@ def vsrNew(): VoiceSessionRuntime =
         vsrLatestLevel: cellNew(0.0),
         vsrPeakLevel: cellNew(0.0),
         vsrLatestPartial: cellNew(""),
-        vsrLevelCbHandle: cellNew(intToI64(0)),
+        vsrLevelCbHandle: cellNew(voiceLevelHandleNull()),
         vsrHudTickArmed: cellNew(false),
         vsrTimeline: vstNew(),
         vsrInspectorTimerGen: cellNew(0),
@@ -448,10 +296,8 @@ def gRt: VoiceSessionRuntime = vsrNew()
 
 def freeLevelHandleIfAny(): Void = {
     let h = cellGet(gRt.vsrLevelCbHandle);
-    if (h != intToI64(0)) {
-        cellSet(gRt.vsrLevelCbHandle, intToI64(0));
-        gcHandleFree(h)
-    } else ()
+    cellSet(gRt.vsrLevelCbHandle, voiceLevelHandleNull());
+    voiceLevelHandleFree(h)
 }
 
 pub def vscIsCapturing(): Bool =
@@ -487,7 +333,7 @@ pub def vscCancelSession(showNotice: Bool): Void = {
     cellSet(gRt.vsrPressTime, None);
     if (cellGet(gRt.vsrIsStarting)) cellSet(gRt.vsrStartAborted, true) else ();
     cellSet(gRt.vsrSessionGen, cellGet(gRt.vsrSessionGen) + 1);
-    c_voiceRecCancel();
+    voiceRecCancelFfi();
     freeLevelHandleIfAny();
     cellSet(gRt.vsrActiveCommit, None);
     cellSet(gRt.vsrActiveContext, emptyVoiceContext());
@@ -503,8 +349,8 @@ pub def vscCancelForChord(): Void =
 
 pub def vscUnloadAll(): Void = {
     vscCancelSession(false);
-    c_voiceTapStop();
-    c_voiceCancelInstall();
+    voiceTapStopFfi();
+    voiceCancelInstallFfi();
     voiceHUDUnload()
 }
 
@@ -516,8 +362,8 @@ def playStartCueIfQuiet(): Void = {
         } else {
             cellSet(gRt.vsrCueSounded, true);
             if (cellGet(gRt.vsrPeakLevel) < 0.08 && cellGet(gRt.vsrLatestLevel) < 0.08) {
-                c_voiceRecMute(0.14);
-                c_voicePlayCue(intToI64(0))
+                voiceRecMuteFfi(0.14);
+                voicePlayCueFfi(0)
             } else ()
         }
     } else ()
@@ -629,21 +475,20 @@ def dispatchPolishAsync(
     finishWithText: String -> Void
 ): Void = {
     let (sysP, usrP) = prompts;
-    c_voicePolishAsync(
+    voicePolishAsyncFfi(
         useLlama,
-        nsStr(baseOrBin),
-        nsStr(keyOrPath),
-        nsStr(model),
-        nsStr(sysP),
-        nsStr(usrP),
-        cFnPtr(__trampOkStr),
-        gcHandleNew((pOk: Bool, pRes: String) -> {
+        baseOrBin,
+        keyOrPath,
+        model,
+        sysP,
+        usrP,
+        (pOk: Bool, pRes: String) -> {
             if (pOk) finishWithText(if (strLen(pRes) > 0) pRes else fallbackRaw)
             else {
                 cellSet(gRt.vsrPhase, VphIdle);
                 showVoiceNotice(pRes, true, 3.2)
             }
-        })
+        }
     )
 }
 
@@ -705,21 +550,19 @@ def finishRecordingAndProcess(): Void =
                 Some(p) -> p,
                 None -> "",
             };
-            let voicedBuf = ptrAllocBytes(8);
-            c_voiceStopAndTranscribe(
+            let _voiced = voiceStopAndTranscribeFfi(
                 isShort,
                 useApple,
                 usesLocalEng,
-                nsStr(vlaToRaw(prefs.vpLocalASRPreset)),
-                nsStr(baseUrl),
-                nsStr(apiKey),
-                nsStr(modelName),
-                nsStr(prefs.vpLanguage),
-                nsStr(promptStr),
-                cFnPtr(__trampOkStr),
-                gcHandleNew((ok: Bool, resStr: String) -> {
+                vlaToRaw(prefs.vpLocalASRPreset),
+                baseUrl,
+                apiKey,
+                modelName,
+                prefs.vpLanguage,
+                promptStr,
+                (ok: Bool, resStr: String) -> {
                     freeLevelHandleIfAny();
-                    if (endCue) c_voicePlayCue(intToI64(1)) else ();
+                    if (endCue) voicePlayCueFfi(1) else ();
                     if (cellGet(gRt.vsrSessionGen) != gen) ()
                     else if (!ok) {
                         cellSet(gRt.vsrPhase, VphIdle);
@@ -822,14 +665,14 @@ def finishRecordingAndProcess(): Void =
                                             finalRaw,
                                             finishWithText
                                         ),
-                                    },
+                                    }
                                 }
                             }
                         }
                     }
-                }),
-                voicedBuf
-            )
+                }
+            );
+            ()
         }
     }
 
@@ -860,12 +703,11 @@ def startVoiceRecording(
     cellSet(gRt.vsrSessionGen, nextGen);
 
     if (vpIsContextCaptureEnabled(prefs)) {
-        c_voiceCaptureCtxAsync(
+        voiceCaptureCtxAsyncFfi(
             respectBl,
-            cFnPtr(__trampAx),
-            gcHandleNew((sum: VoiceContextSummary) -> {
+            (sum: VoiceContextSummary) -> {
                 if (cellGet(gRt.vsrSessionGen) == nextGen) applyCapturedSummary(sum) else ()
-            })
+            }
         )
     } else ();
 
@@ -874,10 +716,9 @@ def startVoiceRecording(
     voiceHUDShow(VhsRecording(0.0, 0.0, "", "", 0), caretRect, winLevelOpt, 0.0);
     vstMark(gRt.vsrTimeline, VtmHudShown);
 
-    c_voiceReqMicSpeech(
+    voiceReqMicSpeechFfi(
         useApple,
-        cFnPtr(__trampOkStr),
-        gcHandleNew((granted: Bool, errMsg: String) -> {
+        (granted: Bool, errMsg: String) -> {
             if (!granted) {
                 cellSet(gRt.vsrIsStarting, false);
                 resetPressState();
@@ -886,7 +727,7 @@ def startVoiceRecording(
                 cellSet(gRt.vsrIsStarting, false)
             } else {
                 freeLevelHandleIfAny();
-                let lvlH = gcHandleNew((lvl: Float, partOpt: Option String) -> {
+                let lvlH = voiceLevelHandleNew((lvl: Float, partOpt: Option String) -> {
                     if (lvl >= 0.0) {
                         if (lvl > cellGet(gRt.vsrPeakLevel)) cellSet(gRt.vsrPeakLevel, lvl) else ()
                     } else ();
@@ -897,20 +738,19 @@ def startVoiceRecording(
                 });
                 cellSet(gRt.vsrLevelCbHandle, lvlH);
                 let phrases = if (useApple) vpJoinStrings(vacbContextualStrings(cellGet(gRt.vsrActiveContext), 100), "\n") else "";
-                c_voiceRecStart(
+                voiceRecStartFfi(
                     useApple,
-                    nsStr(prefs.vpLocalAppleLocale),
+                    prefs.vpLocalAppleLocale,
                     prefs.vpLocalAppleRequireOnDevice,
-                    nsStr(phrases),
-                    cFnPtr(__trampOkStr),
-                    gcHandleNew((started: Bool, sErr: String) -> {
+                    phrases,
+                    (started: Bool, sErr: String) -> {
                         cellSet(gRt.vsrIsStarting, false);
                         if (!started) {
                             freeLevelHandleIfAny();
                             resetPressState();
                             if (!cellGet(gRt.vsrStartAborted)) showVoiceNotice(sErr, true, 3.2) else ()
                         } else if (cellGet(gRt.vsrStartAborted)) {
-                            c_voiceRecCancel();
+                            voiceRecCancelFfi();
                             freeLevelHandleIfAny()
                         } else {
                             vstMark(gRt.vsrTimeline, VtmMicRunning);
@@ -922,17 +762,16 @@ def startVoiceRecording(
                                 playStartCueIfQuiet()
                             } else ()
                         }
-                    }),
-                    cFnPtr(__trampLevel),
+                    },
                     lvlH
                 )
             }
-        })
+        }
     )
 }
 
 pub def vscHandleNSEvent(
-    nsEvent: Ptr,
+    ev: NSEventInfo,
     caretRectFn: () -> CGRect,
     winLevelOpt: Option Int64,
     contextFn: () -> VoiceContext,
@@ -942,12 +781,12 @@ pub def vscHandleNSEvent(
     if (!prefs.vpEnabled) {
         vscUnloadAll();
         false
-    } else if (ptrIsNull(nsEvent)) {
+    } else if (ev.evType == 0) {
         false
     } else {
-        let evType = i64ToInt(msgSendI64_0(nsEvent, objcSel("type")));
-        let keyCode = msgSendInt0(nsEvent, objcSel("keyCode")) & 0xFFFF;
-        let rawFlags = msgSendI64_0(nsEvent, objcSel("modifierFlags")) & intToI64(0xFFFF0000);
+        let evType = ev.evType;
+        let keyCode = ev.evKeyCode;
+        let rawFlags = ev.evMods;
         // NSEventTypeKeyDown = 10, NSEventTypeFlagsChanged = 12
         if (evType == 10 && keyCode == 0x35 && (cellGet(gRt.vsrPhase) != VphIdle || vscIsCapturing())) {
             cellSet(gRt.vsrLastEscCancelUptime, systemUptimeSeconds());
@@ -1093,15 +932,15 @@ def buildMergedUserVocab(prefs: VoicePreferences): Vec String = {
     vocab
 }
 
-def __globalHotkeyCallback(isKeyDown: Bool, keyCode: Int64, modFlags: Int64, nsEvent: Ptr): Void = {
+def globalHotkeyCallback(isKeyDown: Bool, keyCode: Int, modFlags: Int64, ev: NSEventInfo): Void = {
     let prefs = voicePrefsGet();
     if (prefs.vpEnabled && vpIsGlobalHotkeyEnabled(prefs) && vtkIsHoldToTalk(prefs.vpTriggerKey)) {
         let dec = vgkrDecide(
             isKeyDown,
-            i64ToInt(keyCode),
+            keyCode,
             modFlags,
             prefs.vpTriggerKey,
-            c_voiceIsSecureInput(),
+            voiceIsSecureInputFfi(),
             vscIsCapturing()
         );
         match dec {
@@ -1109,16 +948,12 @@ def __globalHotkeyCallback(isKeyDown: Bool, keyCode: Int64, modFlags: Int64, nsE
             VgkdCancelChord -> vscCancelForChord(),
             VgkdForward -> {
                 let _ = vscHandleNSEvent(
-                    nsEvent,
-                    () -> {
-                        let xy = ptrAllocBytes(16);
-                        c_voiceCommitterCapture(xy, ptrOffset64(xy, intToI64(8)));
-                        cgRect(ptrReadF64Le(xy, 0), ptrReadF64Le(xy, 8), 1.0, 20.0)
-                    },
+                    ev,
+                    () -> voiceCommitterCaptureRectFfi(),
                     None,
                     () -> {
-                        let (bid, appNm) = splitTabPair(nsStrPtrToString(c_voiceFrontmostInfo()));
-                        let selOpt = if (prefs.vpSpeakToEditSelection) nsStrPtrToOpt(c_voiceCommitterSelected()) else None;
+                        let (bid, appNm) = splitTabPair(voiceFrontmostInfoFfi());
+                        let selOpt = if (prefs.vpSpeakToEditSelection) voiceCommitterSelectedFfi() else None;
                         VoiceContext {
                             vctxBundleIdentifier: if (strLen(bid) > 0) Some(bid) else None,
                             vctxAppName: if (strLen(appNm) > 0) Some(appNm) else None,
@@ -1138,27 +973,13 @@ def __globalHotkeyCallback(isKeyDown: Bool, keyCode: Int64, modFlags: Int64, nsE
                         }
                     },
                     (text: String, replaceSel: Bool) -> {
+                        let doCommit = () -> voiceCommitterCommitFfi(text, (nOpt: Option String) -> match nOpt {
+                            Some(n) -> showVoiceNotice(n, false, 3.2),
+                            None -> (),
+                        });
                         match cellGet(gRt.vsrImSinkFn) {
-                            Some(sink) -> {
-                                if (!sink(text, replaceSel)) {
-                                    c_voiceCommitterCommit(
-                                        nsStr(text),
-                                        cFnPtr(__trampCommit),
-                                        gcHandleNew((nOpt: Option String) -> match nOpt {
-                                            Some(n) -> showVoiceNotice(n, false, 3.2),
-                                            None -> (),
-                                        })
-                                    )
-                                } else ()
-                            },
-                            None -> c_voiceCommitterCommit(
-                                nsStr(text),
-                                cFnPtr(__trampCommit),
-                                gcHandleNew((nOpt: Option String) -> match nOpt {
-                                    Some(n) -> showVoiceNotice(n, false, 3.2),
-                                    None -> (),
-                                })
-                            ),
+                            Some(sink) -> if (!sink(text, replaceSel)) doCommit() else (),
+                            None -> doCommit(),
                         }
                     }
                 );
@@ -1170,10 +991,10 @@ def __globalHotkeyCallback(isKeyDown: Bool, keyCode: Int64, modFlags: Int64, nsE
 
 pub def voiceSyncGlobalHotkey(prefs: VoicePreferences): Void =
     if (prefs.vpEnabled && vpIsGlobalHotkeyEnabled(prefs) && vtkIsHoldToTalk(prefs.vpTriggerKey)) {
-        let _ = c_voiceTapStart(cFnPtr(__globalHotkeyCallback));
+        let _ = voiceTapStartFfi(globalHotkeyCallback);
         ()
     } else {
-        c_voiceTapStop()
+        voiceTapStopFfi()
     }
 
 pub def voiceRunTestConfiguration(cb: (Bool, String) -> Void): Void = {
@@ -1190,18 +1011,17 @@ pub def voiceRunTestConfiguration(cb: (Bool, String) -> Void): Void = {
                 else {
                     let ctx = voiceContextWithVocab(vpParsedCustomVocabulary(prefs));
                     let (sysP, usrP) = vpbPolishPrompts("嗯，那个，测试一下语音整理功能，明天，不对，后天下午三点开会。", prefs.vpToneMode, ctx, VpcbFull);
-                    c_voicePolishAsync(
+                    voicePolishAsyncFfi(
                         false,
-                        nsStr(vpEffectiveCloudLLMBaseURL(prefs)),
-                        nsStr(llmKey),
-                        nsStr(vpEffectiveCloudLLMModel(prefs)),
-                        nsStr(sysP),
-                        nsStr(usrP),
-                        cFnPtr(__trampOkStr),
-                        gcHandleNew((ok: Bool, res: String) -> {
+                        vpEffectiveCloudLLMBaseURL(prefs),
+                        llmKey,
+                        vpEffectiveCloudLLMModel(prefs),
+                        sysP,
+                        usrP,
+                        (ok: Bool, res: String) -> {
                             if (ok) cb(true, "连通正常（" + vcpDisplayName(prefs.vpCloudPreset) + "）：" + res)
                             else cb(false, res)
-                        })
+                        }
                     )
                 }
             } else {
@@ -1215,7 +1035,7 @@ pub def voiceRunTestConfiguration(cb: (Bool, String) -> Void): Void = {
                     if (!vlcsIsReady(st)) Some("尚未安装 " + vlaDisplayName(prefs.vpLocalASRPreset) + "，请点击上方「一键下载并安装」")
                     else None
                 } else if (prefs.vpLocalASRPreset == VlaAppleSpeech) {
-                    let code = i64ToInt(c_voiceCheckAppleSpeech(nsStr(prefs.vpLocalAppleLocale), prefs.vpLocalAppleRequireOnDevice));
+                    let code = voiceCheckAppleSpeechFfi(prefs.vpLocalAppleLocale, prefs.vpLocalAppleRequireOnDevice);
                     if (code == -1) Some("系统不支持语言 " + prefs.vpLocalAppleLocale)
                     else if (code == -2) Some("未检测到离线语音模型，请在系统设置 → 键盘 → 听写中下载，或取消勾选「仅离线」")
                     else None
@@ -1233,18 +1053,17 @@ pub def voiceRunTestConfiguration(cb: (Bool, String) -> Void): Void = {
                         },
                         VllOllamaHTTP -> {
                             let (sysP, usrP) = vpbPolishPrompts("嗯，那个，测试一下本地整理功能。", prefs.vpToneMode, emptyVoiceContext(), VpcbCompact);
-                            c_voicePolishAsync(
+                            voicePolishAsyncFfi(
                                 false,
-                                nsStr(prefs.vpLocalHTTPLLMBaseURL),
-                                nsStr(""),
-                                nsStr(prefs.vpLocalHTTPLLMModel),
-                                nsStr(sysP),
-                                nsStr(usrP),
-                                cFnPtr(__trampOkStr),
-                                gcHandleNew((ok: Bool, res: String) -> {
+                                prefs.vpLocalHTTPLLMBaseURL,
+                                "",
+                                prefs.vpLocalHTTPLLMModel,
+                                sysP,
+                                usrP,
+                                (ok: Bool, res: String) -> {
                                     if (ok) cb(true, "本地模型就绪，LLM 整理正常：" + res)
                                     else cb(false, "本地 LLM 服务不可达：" + res)
-                                })
+                                }
                             )
                         },
                         VllNone -> cb(true, "本地语音识别（" + vlaDisplayName(prefs.vpLocalASRPreset) + "）已就绪"),
@@ -1264,10 +1083,9 @@ def runInspectorCountdownStep(gen: Int, rem: Int, respectBl: Bool): Void =
     } else {
         cellSet(gVoiceInspectorCountdown, 0);
         voiceNotifyInspectorChanged();
-        c_voiceCaptureCtxAsync(
+        voiceCaptureCtxAsyncFfi(
             respectBl,
-            cFnPtr(__trampAx),
-            gcHandleNew((sum: VoiceContextSummary) -> {
+            (sum: VoiceContextSummary) -> {
                 if (cellGet(gRt.vsrInspectorTimerGen) == gen) {
                     cellSet(gVoiceInspectorCapturing, false);
                     let prefs = voicePrefsGet();
@@ -1276,7 +1094,7 @@ def runInspectorCountdownStep(gen: Int, rem: Int, respectBl: Bool): Void =
                     cellSet(gVoiceInspectorLastSummary, Some(summaryWithPreview(sum, pv)));
                     voiceNotifyInspectorChanged()
                 } else ()
-            })
+            }
         )
     }
 
@@ -1288,20 +1106,20 @@ pub def voiceInstallBackendHooks(): Void = {
     cellSet(gVoiceInstallASRHook, voiceStartInstallASR);
     cellSet(gVoiceInstallLLMHook, voiceStartInstallLLM);
     cellSet(gVoiceDeleteModelHook, (f) -> {
-        c_voiceDeleteModel(nsStr(f));
+        voiceDeleteModelFileFfi(f);
         cellSet(gVoiceInstallPhaseCell, VipIdle);
         voiceNotifyInstallerChanged()
     });
     cellSet(gVoiceCancelInstallHook, () -> {
-        c_voiceCancelInstall();
+        voiceCancelInstallFfi();
         cellSet(gVoiceInstallPhaseCell, VipIdle);
         voiceNotifyInstallerChanged()
     });
     cellSet(gVoiceGlobalPermCurrentHook, () -> VoiceGlobalPermStatus {
-        vgpInputMonitoring: c_voicePermInputMon(),
+        vgpInputMonitoring: voicePermInputMonFfi(),
         vgpAccessibility: voiceAxIsTrusted(),
     });
-    cellSet(gVoiceGlobalPermRequestHook, c_voicePermRequestAll);
+    cellSet(gVoiceGlobalPermRequestHook, voicePermRequestAllFfi);
     cellSet(gVoiceTestConfigHook, voiceRunTestConfiguration);
     cellSet(gVoiceInspectorTriggerHook, (sec, bl) -> {
         let gen = cellGet(gRt.vsrInspectorTimerGen) + 1;
@@ -1317,25 +1135,25 @@ pub def voiceInstallBackendHooks(): Void = {
     })
 }
 
-pub def vscSetImSink(owner: Ptr, sink: (String, Bool) -> Bool): Void = {
+pub def vscSetImSink(owner: IMKClientHandle, sink: (String, Bool) -> Bool): Void = {
     cellSet(gRt.vsrImSinkOwner, owner);
     cellSet(gRt.vsrImSinkFn, Some(sink))
 }
 
-pub def vscClearImSink(owner: Ptr): Void =
-    if (ptrToI64(cellGet(gRt.vsrImSinkOwner)) == ptrToI64(owner)) {
-        cellSet(gRt.vsrImSinkOwner, ptrNull());
+pub def vscClearImSink(owner: IMKClientHandle): Void =
+    if (imkEq(cellGet(gRt.vsrImSinkOwner), owner)) {
+        cellSet(gRt.vsrImSinkOwner, imkNull());
         cellSet(gRt.vsrImSinkFn, None)
     } else ()
 
 pub def vscHandleDeactivate(): Void =
-    if (!c_voiceTapIsListening()) {
+    if (!voiceTapIsListeningFfi()) {
         if (vscIsCapturing()) vscCancelSession(false) else ()
     } else ()
 
 pub def vscHandleImkEvent(
-    nsEvent: Ptr,
-    _client: Ptr,
+    ev: NSEventInfo,
+    _client: IMKClientHandle,
     caretRectFn: () -> CGRect,
     windowLevel: Int64,
     beforeContextFn: () -> String,
@@ -1343,18 +1161,16 @@ pub def vscHandleImkEvent(
 ): Bool = {
     let prefs = voicePrefsGet();
     if (!prefs.vpEnabled) false
-    else if (c_voiceTapIsListening()) {
+    else if (voiceTapIsListeningFfi()) {
         // When global listener is active, swallow Esc if it just cancelled a dictation
-        let evType = if (ptrIsNull(nsEvent)) 0 else i64ToInt(msgSendI64_0(nsEvent, objcSel("type")));
-        let kc = if (ptrIsNull(nsEvent)) 0 else (msgSendInt0(nsEvent, objcSel("keyCode")) & 0xFFFF);
-        evType == 10 && kc == 0x35 && vscConsumeRecentEscapeCancel(0.25)
+        ev.evType == 10 && ev.evKeyCode == 0x35 && vscConsumeRecentEscapeCancel(0.25)
     } else {
         vscHandleNSEvent(
-            nsEvent,
+            ev,
             caretRectFn,
             Some(windowLevel),
             () -> {
-                let (bid, appNm) = splitTabPair(nsStrPtrToString(c_voiceFrontmostInfo()));
+                let (bid, appNm) = splitTabPair(voiceFrontmostInfoFfi());
                 let bef = beforeContextFn();
                 VoiceContext {
                     vctxBundleIdentifier: if (strLen(bid) > 0) Some(bid) else None,

@@ -26,8 +26,11 @@ use juxu_shared.{
     nsStr, nsStrPtrToString, strUtf16Len, objcAllocInit,
     msgSendVoid1Rect, msgSendBool1Ptr, msgSendBool2Ptr,
 }
-use input_controller.{freshReplacementRange, inputControllerSetSession}
-use macos_ffi.{msgSendKeyEvent}
+use input_controller.{freshReplacementRange, inputControllerSetSession, registerInputControllerClass}
+use macos_ffi.{
+    msgSendKeyEvent, isCloseWindowShortcut,
+    IMKClientHandle, NSWindowHandle, nwhNull, nwhClose, nwhCreateSettingsWindow,
+}
 use shift_tap.{
     leftShiftKeyCode, rightShiftKeyCode,
     modNone, modShift, modControl, modOption, modCommand, modFunction,
@@ -41,7 +44,7 @@ use candidate_panel.{
     candidateViewSetState, candidateViewComputeFittingSize,
 }
 use settings_window.{
-    SecSchema, isCloseWindowShortcut, settingsWindowCreate, buildSettingsRootView,
+    SecSchema, buildSettingsRootView,
 }
 
 def assertTrue(cond: Bool, msg: String): Void =
@@ -308,12 +311,11 @@ def testCandidateViewAndPanelPositioning(): Void = {
     let liveSt = cellGet(bridge.jsState);
     candidateViewSetState(candView, liveSt);
     let liveSz = candidateViewComputeFittingSize(candView);
-    msgSendVoid1Rect(candView, objcSel("setFrame:"), cgRect(0.0, 0.0, liveSz.width, liveSz.height));
-    msgSendVoid0(candView, objcSel("layout"));
+    msgSendVoid1Rect(candView.raw, objcSel("setFrame:"), cgRect(0.0, 0.0, liveSz.width, liveSz.height));
+    msgSendVoid0(candView.raw, objcSel("layout"));
     assertTrue(liveSt.asPreedit == "我感觉" && macOSPreedit(liveSt) == "q·dgip", "qdgip preedit & macOSPreedit");
-    let subviews = msgSend0(candView, objcSel("subviews"));
+    let subviews = msgSend0(candView.raw, objcSel("subviews"));
     assertTrue(liveSz.height == candidateBarHeight() && msgSendI64_0(subviews, objcSel("count")) == intToI64(0), "NativeCandidateContentView subviews empty");
-    objcReleaseRaw(candView)
 }
 
 def testSettingsWindowCloseShortcutAll9Cases(): Void = {
@@ -348,30 +350,29 @@ def testSettingsWindowCloseShortcutAll9Cases(): Void = {
     // Live SettingsWindow `performKeyEquivalent:` + `CloseSpy` delegate verification
     let _ = msgSend0(objcClass("NSApplication"), objcSel("sharedApplication"));
     cellSet(gCloseSpyCount, 0);
-    let spy = objcAllocInit("JuxuCloseSpyDelegate");
     let bridge = bridgeNew(Some("../resources/dicts"), true);
-    // [.titled (1), .closable (2), .miniaturizable (4), .resizable (8)] = 15
-    let settingsWin = settingsWindowCreate(cgRect(0.0, 0.0, 720.0, 580.0), intToI64(15), true);
-    msgSendVoid1Bool(settingsWin, objcSel("setReleasedWhenClosed:"), false);
     let (rootView, _) = buildSettingsRootView(bridge, cgRect(0.0, 0.0, 720.0, 580.0), SecSchema, false);
-    msgSendVoid1Ptr(settingsWin, objcSel("setContentView:"), rootView);
-    objcReleaseRaw(rootView);
-    msgSendVoid1Ptr(settingsWin, objcSel("setDelegate:"), spy);
+    let winCell: Cell NSWindowHandle = cellNew(nwhNull());
+    let settingsWin = nwhCreateSettingsWindow(
+        cgRect(0.0, 0.0, 720.0, 580.0),
+        "Test",
+        "TestToolbar",
+        rootView,
+        () -> nwhClose(cellGet(winCell)),
+        () -> cellSet(gCloseSpyCount, cellGet(gCloseSpyCount) + 1)
+    );
+    cellSet(winCell, settingsWin);
 
     let pkeSel = objcSel("performKeyEquivalent:");
-    let handledShiftW = msgSendBool1Ptr(settingsWin, pkeSel, cmdShiftW);
-    let handledPlainW = msgSendBool1Ptr(settingsWin, pkeSel, plainW);
-    let handledCmdA = msgSendBool1Ptr(settingsWin, pkeSel, cmdA);
+    let handledShiftW = msgSendBool1Ptr(settingsWin.raw, pkeSel, cmdShiftW);
+    let handledPlainW = msgSendBool1Ptr(settingsWin.raw, pkeSel, plainW);
+    let handledCmdA = msgSendBool1Ptr(settingsWin.raw, pkeSel, cmdA);
     assertTrue(!handledShiftW && !handledPlainW && !handledCmdA, "non-close equivalents rejected");
     assertTrue(cellGet(gCloseSpyCount) == 0, "closeCount == 0 before Cmd+W");
 
-    let handledCmdW = msgSendBool1Ptr(settingsWin, pkeSel, cmdW);
+    let handledCmdW = msgSendBool1Ptr(settingsWin.raw, pkeSel, cmdW);
     assertTrue(handledCmdW, "Cmd+W handled by SettingsWindow.performKeyEquivalent:");
-    assertTrue(cellGet(gCloseSpyCount) == 1, "Expected Cmd+W to close SettingsWindow (closeCount == 1)");
-
-    msgSendVoid1Ptr(settingsWin, objcSel("setDelegate:"), ptrNull());
-    objcReleaseRaw(settingsWin);
-    objcReleaseRaw(spy)
+    assertTrue(cellGet(gCloseSpyCount) == 1, "Expected Cmd+W to close SettingsWindow (closeCount == 1)")
 }
 
 extern "objc_msgSend" def testMsgSendInit3Ptr(
@@ -466,6 +467,7 @@ extern init(111) def registerMockIMKClientClass(): Void = {
 }
 
 def testSelectionReplacementOnMockIMKClient(): Void = {
+    registerInputControllerClass();
     let bridge = bridgeNew(Some("../resources/dicts"), true);
     inputControllerSetSession(bridge);
     let client = objcAllocInit("JuxuMockIMKClient");
@@ -485,7 +487,7 @@ def testSelectionReplacementOnMockIMKClient(): Void = {
     cellSet(gMockMarkedCalls, 0);
     cellSet(gMockInsertCalls, 0);
 
-    let r0 = freshReplacementRange(client);
+    let r0 = freshReplacementRange(IMKClientHandle { raw: client });
     assertTrue(r0.location == intToI64(6) && r0.length == intToI64(5), "freshReplacementRange returns active selection {6, 5}");
 
     let evKeyDown = intToI64(10);
@@ -499,7 +501,7 @@ def testSelectionReplacementOnMockIMKClient(): Void = {
     );
     assertTrue(cellGet(gMockSelLen) == intToI64(0) && cellGet(gMockMarkedLoc) == intToI64(6), "mock host tracks marked text at 6");
 
-    let rActive = freshReplacementRange(client);
+    let rActive = freshReplacementRange(IMKClientHandle { raw: client });
     assertTrue(rActive.location == nsNotFound() && rActive.length == intToI64(0), "freshReplacementRange ignores selection while markedRange is active");
 
     let evQ = makeKeyEvent(evKeyDown, "q", "q", intToI64(0), 12);

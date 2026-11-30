@@ -13,22 +13,17 @@ use std.buf.{bufWithCap, bufPushStr, bufPushByte, bufToString}
 use std.str.{i64ToStr, parseInt64, strStartsWith, strTrim}
 use std.codec.{Value, VInt, VFloat, VStr, VArr, VObj}
 use json.{parse}
-use objc.{
-    objcClass, objcSel, msgSend0, msgSend1Ptr, msgSend1I64, msgSend1Bool,
+use apple_geom.{
+    KeychainBlob, bundleInfoString,
+    keychainBlobFromString, keychainBlobToString,
+    appleKeychainReadBlob, appleKeychainWriteBlob,
 }
-use apple_geom.{nsStr, nsStrPtrToString, msgSend2Ptr, msgSend1Ptr1I64}
 use juxu_core.{
     JuxuEngine, ConfigFormat, Toml,
     KeyTouchSample, TouchKeyOffset, MkTouchKeyOffset, touchKeyOffsetZero,
     applyConfig, exportConfig, importUserDataTsv, exportUserDataTsv, userDataSeq, isUserDirty,
     touchProfileToJson,
 }
-
-extern "SecItemCopyMatching" def c_SecItemCopyMatching(query: Ptr, resultOut: Ptr): Int
-extern "SecItemAdd" def c_SecItemAdd(attrs: Ptr, resultOut: Ptr): Int
-extern "SecItemUpdate" def c_SecItemUpdate(query: Ptr, attrsToUpdate: Ptr): Int
-extern "SecItemDelete" def c_SecItemDelete(query: Ptr): Int
-extern "objc_msgSend" def msgSendCompress(nsData: Ptr, sel: Ptr, algo: Int64, errOut: Ptr): Ptr
 
 pub def kcAccountSettings(): String = "input-settings"
 pub def kcAccountTouchProfile(): String = "touch-profile"
@@ -45,144 +40,72 @@ def normalizeAccessGroup(raw: String): Option String = {
     } else Some(trimmed)
 }
 
-def bundleAccessGroupForKey(groupKey: String): Option String = {
-    let cls = objcClass("NSBundle");
-    if (ptrIsNull(cls)) None
-    else {
-        let bundle = msgSend0(cls, objcSel("mainBundle"));
-        if (ptrIsNull(bundle)) None
-        else {
-            let v = msgSend1Ptr(bundle, objcSel("objectForInfoDictionaryKey:"), nsStr(groupKey));
-            if (ptrIsNull(v)) None
-            else normalizeAccessGroup(nsStrPtrToString(v))
-        }
-    }
-}
-
-def makeKeychainQueryWithGroup(account: String, groupOpt: Option String, service: String): Ptr = {
-    let q = msgSend0(objcClass("NSMutableDictionary"), objcSel("dictionary"));
-    let _ = msgSend2Ptr(q, objcSel("setObject:forKey:"), nsStr("genp"), nsStr("class"));
-    let _ = msgSend2Ptr(q, objcSel("setObject:forKey:"), nsStr(service), nsStr("svce"));
-    let _ = msgSend2Ptr(q, objcSel("setObject:forKey:"), nsStr(account), nsStr("acct"));
-    match groupOpt {
-        Some(grp) -> {
-            let _ = msgSend2Ptr(q, objcSel("setObject:forKey:"), nsStr(grp), nsStr("agrp"));
-            ()
-        },
-        None -> (),
-    };
-    q
-}
-
-def makePrimaryKeychainQuery(account: String): Option Ptr =
-    match bundleAccessGroupForKey("JuxuSettingsGroup") {
-        Some(grp) -> Some(makeKeychainQueryWithGroup(account, Some(grp), "Juxu")),
+def bundleAccessGroupForKey(groupKey: String): Option String =
+    match bundleInfoString(groupKey) {
+        Some(v) -> normalizeAccessGroup(v),
         None -> None,
     }
 
-def stringToNsData(s: String): Ptr = {
-    let nss = nsStr(s);
-    // NSUTF8StringEncoding == 4
-    msgSend1I64(nss, objcSel("dataUsingEncoding:"), intToI64(4))
-}
+/// Write `KeychainBlob` into Keychain under `account` (`JuxuSettingsGroup` / `"Juxu"`).
+pub def keychainWriteData(account: String, blob: KeychainBlob): Bool =
+    appleKeychainWriteBlob(account, bundleAccessGroupForKey("JuxuSettingsGroup"), "Juxu", blob)
 
-def nsDataToString(nsData: Ptr): Option String =
-    if (ptrIsNull(nsData)) None
-    else {
-        let alloc = msgSend0(objcClass("NSString"), objcSel("alloc"));
-        let nss = msgSend1Ptr1I64(alloc, objcSel("initWithData:encoding:"), nsData, intToI64(4));
-        if (ptrIsNull(nss)) None else Some(nsStrPtrToString(nss))
-    }
-
-def tryReadQuery(q: Ptr): Ptr = {
-    let numTrue = msgSend1Bool(objcClass("NSNumber"), objcSel("numberWithBool:"), true);
-    let _ = msgSend2Ptr(q, objcSel("setObject:forKey:"), numTrue, nsStr("r_Data"));
-    let outSlot = ptrAllocBytes(8);
-    ptrWriteI64Le(outSlot, 0, intToI64(0));
-    let status = c_SecItemCopyMatching(q, outSlot);
-    if (status == 0) ptrOffset64(ptrNull(), ptrReadI64Le(outSlot, 0)) else ptrNull()
-}
-
-/// Write raw `NSData*` into Keychain under `account` (`JuxuSettingsGroup` / `"Juxu"`).
-pub def keychainWriteData(account: String, nsData: Ptr): Bool =
-    if (ptrIsNull(nsData)) false
-    else {
-        let q = match makePrimaryKeychainQuery(account) {
-            Some(pq) -> pq,
-            None -> makeKeychainQueryWithGroup(account, None, "Juxu"),
-        };
-        let upd = msgSend0(objcClass("NSMutableDictionary"), objcSel("dictionary"));
-        let _ = msgSend2Ptr(upd, objcSel("setObject:forKey:"), nsData, nsStr("v_Data"));
-        let status = c_SecItemUpdate(q, upd);
-        if (status == 0) true
-        else {
-            let _ = msgSend2Ptr(q, objcSel("setObject:forKey:"), nsData, nsStr("v_Data"));
-            // kSecAttrAccessibleWhenUnlockedThisDeviceOnly == "dku"
-            let _ = msgSend2Ptr(q, objcSel("setObject:forKey:"), nsStr("dku"), nsStr("pdmn"));
-            c_SecItemAdd(q, ptrNull()) == 0
-        }
-    }
-
-/// Read raw `NSData*` from Keychain under `account`, migrating from legacy groups if found.
-pub def keychainReadData(account: String): Ptr = {
+/// Read `KeychainBlob` from Keychain under `account`, migrating from legacy groups if found.
+pub def keychainReadData(account: String): Option KeychainBlob = {
     let tryGroup = (groupKey: String, service: String) -> {
         match bundleAccessGroupForKey(groupKey) {
-            Some(grp) -> tryReadQuery(makeKeychainQueryWithGroup(account, Some(grp), service)),
-            None -> ptrNull(),
+            Some(grp) -> appleKeychainReadBlob(account, Some(grp), service),
+            None -> None,
         }
     };
-    let d0 = tryGroup("JuxuSettingsGroup", "Juxu");
-    if (!ptrIsNull(d0)) d0
-    else {
-        let d1 = tryGroup("LegacyJuxuSettingsGroup", "Juxu");
-        if (!ptrIsNull(d1)) {
-            let _ = keychainWriteData(account, d1);
-            d1
-        } else {
-            let d2 = tryGroup("PrisWubiSettingsGroup", "PrisWubi");
-            if (!ptrIsNull(d2)) {
-                let _ = keychainWriteData(account, d2);
-                d2
-            } else {
-                // Fallback for ungrouped simulator / ad-hoc testing when Info.plist has no group key
-                match bundleAccessGroupForKey("JuxuSettingsGroup") {
-                    Some(_) -> ptrNull(),
-                    None -> tryReadQuery(makeKeychainQueryWithGroup(account, None, "Juxu")),
-                }
-            }
-        }
+    match tryGroup("JuxuSettingsGroup", "Juxu") {
+        Some(b0) -> Some(b0),
+        None -> match tryGroup("LegacyJuxuSettingsGroup", "Juxu") {
+            Some(b1) -> {
+                let _ = keychainWriteData(account, b1);
+                Some(b1)
+            },
+            None -> match tryGroup("PrisWubiSettingsGroup", "PrisWubi") {
+                Some(b2) -> {
+                    let _ = keychainWriteData(account, b2);
+                    Some(b2)
+                },
+                None -> match bundleAccessGroupForKey("JuxuSettingsGroup") {
+                    Some(_) -> None,
+                    None -> appleKeychainReadBlob(account, None, "Juxu"),
+                },
+            },
+        },
     }
 }
 
 /// Write a UTF-8 string to Keychain (`account`).
 pub def keychainWriteString(account: String, text: String): Bool =
-    keychainWriteData(account, stringToNsData(text))
+    match keychainBlobFromString(text, false) {
+        Some(b) -> keychainWriteData(account, b),
+        None -> false,
+    }
 
 /// Read a UTF-8 string from Keychain (`account`).
 pub def keychainReadString(account: String): Option String =
-    nsDataToString(keychainReadData(account))
+    match keychainReadData(account) {
+        Some(b) -> keychainBlobToString(b, false),
+        None -> None,
+    }
 
 /// Compress UTF-8 `text` with zlib (`NSDataCompressionAlgorithmZlib = 3`) and store in Keychain.
-pub def keychainWriteZlibString(account: String, text: String): Bool = {
-    let raw = stringToNsData(text);
-    if (ptrIsNull(raw)) false
-    else {
-        let comp = msgSendCompress(raw, objcSel("compressedDataUsingAlgorithm:error:"), intToI64(3), ptrNull());
-        if (ptrIsNull(comp)) keychainWriteData(account, raw)
-        else keychainWriteData(account, comp)
+pub def keychainWriteZlibString(account: String, text: String): Bool =
+    match keychainBlobFromString(text, true) {
+        Some(b) -> keychainWriteData(account, b),
+        None -> false,
     }
-}
 
 /// Read and zlib-decompress a UTF-8 string from Keychain (falls back to plain UTF-8 if uncompressed).
-pub def keychainReadZlibString(account: String): Option String = {
-    let nsData = keychainReadData(account);
-    if (ptrIsNull(nsData)) None
-    else {
-        let decomp = msgSendCompress(nsData, objcSel("decompressedDataUsingAlgorithm:error:"), intToI64(3), ptrNull());
-        if (!ptrIsNull(decomp)) nsDataToString(decomp)
-        else nsDataToString(nsData)
+pub def keychainReadZlibString(account: String): Option String =
+    match keychainReadData(account) {
+        Some(b) -> keychainBlobToString(b, true),
+        None -> None,
     }
-}
 
 // ============================================================================
 // User Data Sequence & Zlib TSV Sync (`IOSSharedSettings.parseUserDataSeq`)

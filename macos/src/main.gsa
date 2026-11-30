@@ -13,26 +13,17 @@ use std.option.{Option, Some, None}
 use std.str.{strStartsWith}
 use sys.env.{argCount, argAt}
 use sys.proc.{exit}
-use objc.{
-    objcClass, objcSel, objcAllocateClass, objcAddMethod, objcRegisterClass,
-    withAutoreleasePool,
-    msgSend0, msgSend1Ptr, msgSendI64_0, msgSendVoid0, msgSendVoid1Ptr,
+use juxu_shared.{bridgeShared, bridgeFlushUserDataSync}
+use macos_ffi.{
+    registerTisSystemCacheFromMainBundle, registerAndEnableMainBundleTis,
+    withMacAutoreleasePool, runMacosApp,
 }
-use juxu_shared.{
-    bridgeShared, bridgeFlushUserDataSync,
-    mainBundleIdentifier, nsStr, nsStrPtrToString,
-    msgSend2Ptr, msgSend1I64_1Ptr, msgSendBool1Ptr, objcAllocInit,
-}
-use macos_ffi.{tisRegisterSystemCache, tisRegisterAndEnable}
-use input_controller.{inputControllerSetSession}
+use input_controller.{inputControllerSetSession, registerInputControllerClass}
 use settings_window.{
     SettingsSection, SecSchema, parseSettingsSection,
     settingsWindowShowSection, renderAllMacosPreviews,
 }
 use voice_facade.{voiceInitOnLaunch, voiceShutdownOnTerminate}
-
-def gImkServer: Cell Ptr = cellNew(ptrNull())
-def gAppDelegate: Cell Ptr = cellNew(ptrNull())
 
 // ============================================================================
 // CLI Flag Parsing Helpers
@@ -68,70 +59,7 @@ def cliFlagValue(flag: String): Option String = {
     cellGet(res)
 }
 
-// ============================================================================
-// Bundle Info.plist & IMKServer Connection Name Resolution (`main.swift` lines 40-43, 120-131)
-// ============================================================================
-
-def resolvePrimaryInputModeId(bundle: Ptr, bundleId: String): String = {
-    let fallback = bundleId + ".Hans";
-    if (ptrIsNull(bundle)) fallback
-    else {
-        let info = msgSend0(bundle, objcSel("infoDictionary"));
-        if (ptrIsNull(info)) fallback
-        else {
-            let modeDict = msgSend1Ptr(info, objcSel("objectForKey:"), nsStr("ComponentInputModeDict"));
-            if (ptrIsNull(modeDict)) fallback
-            else {
-                let ordered = msgSend1Ptr(modeDict, objcSel("objectForKey:"), nsStr("tsVisibleInputModeOrderedArrayKey"));
-                if (ptrIsNull(ordered) || msgSendI64_0(ordered, objcSel("count")) == intToI64(0)) fallback
-                else {
-                    let firstObj = msgSend1I64_1Ptr(ordered, objcSel("objectAtIndex:"), intToI64(0), ptrNull());
-                    let s = nsStrPtrToString(firstObj);
-                    if (strLen(s) > 0) s else fallback
-                }
-            }
-        }
-    }
-}
-
-def resolveImkConnectionName(bundle: Ptr, bundleId: String): String = {
-    let fallback = bundleId + ".Connection";
-    let imkCls = objcClass("IMKServer");
-    let connSel = objcSel("connectionNameFor:");
-    let modernName =
-        if (!ptrIsNull(imkCls) && !ptrIsNull(bundle) && msgSendBool1Ptr(imkCls, objcSel("respondsToSelector:"), connSel)) {
-            nsStrPtrToString(msgSend1Ptr(imkCls, connSel, bundle))
-        } else "";
-    if (strLen(modernName) > 0) modernName
-    else if (ptrIsNull(bundle)) fallback
-    else {
-        let info = msgSend0(bundle, objcSel("infoDictionary"));
-        if (ptrIsNull(info)) fallback
-        else {
-            let plistConn = nsStrPtrToString(msgSend1Ptr(info, objcSel("objectForKey:"), nsStr("InputMethodConnectionName")));
-            if (strLen(plistConn) > 0) plistConn else fallback
-        }
-    }
-}
-
-// ============================================================================
-// JuxuAppDelegate (`main.swift` lines 113-159)
-// ============================================================================
-
-def appDidFinishLaunching(_self: Ptr, _cmd: Ptr, _notif: Ptr): Void = {
-    let bundle = msgSend0(objcClass("NSBundle"), objcSel("mainBundle"));
-    let bundleId = mainBundleIdentifier("im.juxu.inputmethod.Juxu");
-    let connName = resolveImkConnectionName(bundle, bundleId);
-
-    let serverAlloc = msgSend0(objcClass("IMKServer"), objcSel("alloc"));
-    let server = msgSend2Ptr(
-        serverAlloc,
-        objcSel("initWithName:bundleIdentifier:"),
-        nsStr(connName),
-        nsStr(bundleId)
-    );
-    cellSet(gImkServer, server);
-
+def onDidFinishLaunching(): Void = {
     // Initialize shared engine eagerly (< 1ms) so first keystroke has 0ms cold latency
     let session = bridgeShared();
     inputControllerSetSession(session);
@@ -154,40 +82,24 @@ def appDidFinishLaunching(_self: Ptr, _cmd: Ptr, _notif: Ptr): Void = {
     } else ()
 }
 
-def appWillTerminate(_self: Ptr, _cmd: Ptr, _notif: Ptr): Void = {
+def onWillTerminate(): Void = {
     voiceShutdownOnTerminate();
     bridgeFlushUserDataSync(bridgeShared())
-}
-
-extern init(104) def registerAppDelegateClass(): Void = {
-    let cls = objcAllocateClass("NSObject", "JuxuAppDelegate");
-    if (!ptrIsNull(cls)) {
-        let _ = objcAddMethod(cls, "applicationDidFinishLaunching:", cFnPtr(appDidFinishLaunching), "v@:@");
-        let _ = objcAddMethod(cls, "applicationWillTerminate:", cFnPtr(appWillTerminate), "v@:@");
-        objcRegisterClass(cls)
-    } else ()
 }
 
 // ============================================================================
 // Entry Point (`main.swift` lines 23-164)
 // ============================================================================
 
-def main(): Void = withAutoreleasePool(() -> {
+def main(): Void = withMacAutoreleasePool(() -> {
     if (hasCliFlag("--register-system-cache")) {
-        let bundle = msgSend0(objcClass("NSBundle"), objcSel("mainBundle"));
-        let bundleUrl = if (ptrIsNull(bundle)) ptrNull() else msgSend0(bundle, objcSel("bundleURL"));
-        tisRegisterSystemCache(bundleUrl);
+        registerTisSystemCacheFromMainBundle();
         exit(0)
     } else ();
 
     if (hasCliFlag("--register-and-enable")) {
-        let _ = msgSend0(objcClass("NSApplication"), objcSel("sharedApplication"));
-        let bundle = msgSend0(objcClass("NSBundle"), objcSel("mainBundle"));
-        let bundleUrl = if (ptrIsNull(bundle)) ptrNull() else msgSend0(bundle, objcSel("bundleURL"));
-        let bundleId = mainBundleIdentifier("im.juxu.inputmethod.Juxu");
-        let modeId = resolvePrimaryInputModeId(bundle, bundleId);
         let shouldSelect = hasCliFlag("--select");
-        tisRegisterAndEnable(bundleUrl, bundleId, modeId, shouldSelect);
+        registerAndEnableMainBundleTis("im.juxu.inputmethod.Juxu", shouldSelect);
         exit(0)
     } else ();
 
@@ -200,9 +112,6 @@ def main(): Void = withAutoreleasePool(() -> {
         None -> (),
     };
 
-    let app = msgSend0(objcClass("NSApplication"), objcSel("sharedApplication"));
-    let delegate = objcAllocInit("JuxuAppDelegate");
-    cellSet(gAppDelegate, delegate);
-    msgSendVoid1Ptr(app, objcSel("setDelegate:"), delegate);
-    msgSendVoid0(app, objcSel("run"))
+    registerInputControllerClass();
+    runMacosApp(onDidFinishLaunching, onWillTerminate)
 })

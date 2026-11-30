@@ -35,6 +35,7 @@ use voice_common.{
     VoiceInstallPhase, VipIdle, VipDownloadingModel, gVoiceInstallPhaseCell,
     VoiceContextSummary, gVoiceInspectorPresented, gVoiceInspectorLastSummary,
 }
+use macos_ffi.{nvhNull, nvhIsNull, nwhIsVisible, nfhSystem, nchNull}
 use voice_ui_root.{
     voiceHUDMetrics,
     vhmCanvasWidth, vhmCanvasHeight, vhmListeningWidth, vhmProcessingWidth,
@@ -170,8 +171,8 @@ def testVoiceHUDMetricsAndTextFit(): Void = {
     assertTrue(approxEq(m.vhmCaptionFadeDuration, 0.11, 1.0e-6), "captionFadeDuration == 0.11");
     assertTrue(approxEq(m.vhmCaptionMaxStagger, 0.05, 1.0e-6), "captionMaxStagger == 0.05");
 
-    let font = msgSend2Float(objcClass("NSFont"), objcSel("systemFontOfSize:weight:"), 14.0, 0.0);
-    let attrs = voiceHUDTextFitAttributes(font, vhmCardLineHeight(), ptrNull());
+    let font = nfhSystem(14.0, 0.0);
+    let attrs = voiceHUDTextFitAttributes(font, vhmCardLineHeight(), nchNull());
     let shortText = "句序语音输入";
     assertTrue(voiceHUDTextFitLineCount(shortText, attrs, 240.0, 20.0) == 1, "short text fits in 1 line");
     assertTrue(voiceHUDTextFitTailFitting(shortText, attrs, 240.0, 20.0, 2) == shortText, "short text not truncated");
@@ -313,14 +314,14 @@ def testVoiceSpectrumAnalyzer(): Void = {
 
 def testVoiceHUDViewAndPanelController(): Void = {
     // 4a. Verify `JuxuGeishaVoiceHUDContentView` does NOT self-retain via `CADisplayLink` (`SwiftBridgeTests` section 11)
-    let weakSlot = cellNew(ptrNull());
+    let weakSlot = cellNew(voiceHUDWeakBoxNew(nvhNull()));
     withAutoreleasePool(() -> {
         let (hudView, hudSt) = voiceHUDViewCreate(cgRect(0.0, 0.0, 200.0, 80.0));
         cellSet(weakSlot, voiceHUDWeakBoxNew(hudView));
         assertTrue(voiceHUDWeakBoxIsAlive(cellGet(weakSlot)), "hudView alive inside pool");
         voiceHUDViewStartAnimating(hudView, hudSt);
         assertTrue(voiceHUDViewIsAnimating(hudSt), "hudView isAnimating == true");
-        objcReleaseRaw(hudView)
+        objcReleaseRaw(hudView.raw)
     });
     assertTrue(!voiceHUDWeakBoxIsAlive(cellGet(weakSlot)), "JuxuGeishaVoiceHUDContentView deallocated cleanly while CADisplayLink was active");
     voiceHUDWeakBoxFree(cellGet(weakSlot));
@@ -352,16 +353,16 @@ def testVoiceHUDViewAndPanelController(): Void = {
         // Exercise offscreen rendering across Recording (with partial + tentative tail), Processing, and Error Notice
         voiceHUDViewApply(hudView, hudSt, VhsRecording(0.75, 1.2, "实时语音字幕预览测试", "智能整理", 4), false);
         voiceHUDViewAdvance(hudView, hudSt, 0.03);
-        renderViewOffscreen(hudView);
+        renderViewOffscreen(hudView.raw);
 
         voiceHUDViewApply(hudView, hudSt, VhsTranscribing("Whisper"), false);
         voiceHUDViewAdvance(hudView, hudSt, 0.05);
-        renderViewOffscreen(hudView);
+        renderViewOffscreen(hudView.raw);
 
         voiceHUDViewApply(hudView, hudSt, VhsNotice("麦克风权限未开启", true), false);
-        renderViewOffscreen(hudView);
+        renderViewOffscreen(hudView.raw);
 
-        objcReleaseRaw(hudView)
+        objcReleaseRaw(hudView.raw)
     });
 
     // 4c. Clamping & Lazy On-Demand `VoiceHUDPanelController` + `voiceHUDInitHooks()`
@@ -380,7 +381,7 @@ def testVoiceHUDViewAndPanelController(): Void = {
     voiceHUDShow(VhsRecording(0.5, 0.4, "你好句序", "智能整理", 2), cgRect(300.0, 300.0, 2.0, 18.0), None, 0.0);
     assertTrue(voiceHUDControllerIsLoaded(), "controller loaded on active show");
     let ctrl = voiceHUDControllerShared();
-    assertTrue(msgSendBool0(ctrl.vhpcPanel, objcSel("isVisible")), "HUD NSPanel visible after show");
+    assertTrue(nwhIsVisible(ctrl.vhpcPanel), "HUD NSPanel visible after show");
 
     let specFrame = vecWithCap(11);
     let si = cellNew(0);
@@ -410,15 +411,15 @@ def testVoiceSettingsPageAllModes(): Void = withAutoreleasePool(() -> {
     let d0 = defaultVoicePreferences();
     voicePrefsUpdate(d0, false);
     let pageDisabled = voiceBuildSettingsPageView(session, 500.0);
-    assertTrue(!ptrIsNull(pageDisabled), "pageDisabled non-null");
+    assertTrue(!nvhIsNull(pageDisabled), "pageDisabled non-null");
     let strsDisabled: Vec String = vecNew();
-    collectStringsRecursive(pageDisabled, strsDisabled);
+    collectStringsRecursive(pageDisabled.raw, strsDisabled);
     assertTrue(vecHasSubstring(strsDisabled, "语音识别与智能整理"), "disabled header title");
     assertTrue(vecHasSubstring(strsDisabled, "开启句序语音输入入口"), "disabled master switch title");
     assertTrue(vecHasSubstring(strsDisabled, "默认关闭。未开启时不加载音频引擎"), "disabled off subtitle");
     assertTrue(vecHasSubstring(strsDisabled, "按需加载：开启后才加载语音模块与配置"), "disabled bolt.shield note");
     assertTrue(!vecHasSubstring(strsDisabled, "运行方案"), "disabled hides provider section");
-    renderViewOffscreen(pageDisabled);
+    renderViewOffscreen(pageDisabled.raw);
 
     // ---- 5b. Enabled + Cloud BYOK (Groq preset + Inspector summary) ----
     let sampleSummary = VoiceContextSummary {
@@ -481,11 +482,11 @@ def testVoiceSettingsPageAllModes(): Void = withAutoreleasePool(() -> {
     };
     voicePrefsUpdate(cloudGroq, false);
     let pageCloud = voiceBuildSettingsPageView(session, 500.0);
-    assertTrue(msgSendRect0(pageCloud, objcSel("frame")).size.height > 700.0, "enabled Cloud page height > 700");
+    assertTrue(msgSendRect0(pageCloud.raw, objcSel("frame")).size.height > 700.0, "enabled Cloud page height > 700");
     assertTrue(cellGet(gVoiceInspectorPresented), "inspector marked presented when enabled + captureOn");
 
     let strsCloud: Vec String = vecNew();
-    collectStringsRecursive(pageCloud, strsCloud);
+    collectStringsRecursive(pageCloud.raw, strsCloud);
     assertTrue(vecHasSubstring(strsCloud, "运行方案"), "cloud has 运行方案");
     assertTrue(vecHasSubstring(strsCloud, "云端服务商"), "cloud has 云端服务商");
     assertTrue(vecHasSubstring(strsCloud, "API Key"), "cloud has API Key");
@@ -505,7 +506,7 @@ def testVoiceSettingsPageAllModes(): Void = withAutoreleasePool(() -> {
     assertTrue(vecHasSubstring(strsCloud, "联动句序个人词库"), "lexicon sync row");
     assertTrue(vecHasSubstring(strsCloud, "检测当前配置"), "connectivity test button");
     assertTrue(vecHasSubstring(strsCloud, "配置：voice.json"), "voice.json path badge");
-    renderViewOffscreen(pageCloud);
+    renderViewOffscreen(pageCloud.raw);
 
     // ---- 5c. Enabled + Cloud Custom Split LLM ----
     let cloudCustom = VoicePreferences {
@@ -542,7 +543,7 @@ def testVoiceSettingsPageAllModes(): Void = withAutoreleasePool(() -> {
     voicePrefsUpdate(cloudCustom, false);
     let pageCustom = voiceBuildSettingsPageView(session, 500.0);
     let strsCustom: Vec String = vecNew();
-    collectStringsRecursive(pageCustom, strsCustom);
+    collectStringsRecursive(pageCustom.raw, strsCustom);
     assertTrue(vecHasSubstring(strsCustom, "Base URL"), "custom has Base URL");
     assertTrue(vecHasSubstring(strsCustom, "语音识别模型"), "custom has 语音识别模型");
     assertTrue(vecHasSubstring(strsCustom, "口语整理模型"), "custom has 口语整理模型");
@@ -551,7 +552,7 @@ def testVoiceSettingsPageAllModes(): Void = withAutoreleasePool(() -> {
     assertTrue(vecHasSubstring(strsCustom, "整理 API Key"), "custom split has 整理 API Key");
     assertTrue(!vecHasSubstring(strsCustom, "上下文抓取实测（AXUIElement）"), "inspector hidden when capture == false");
     assertTrue(!cellGet(gVoiceInspectorPresented), "gVoiceInspectorPresented == false when capture off");
-    renderViewOffscreen(pageCustom);
+    renderViewOffscreen(pageCustom.raw);
 
     // ---- 5d. Enabled + Local Mode (Engine + Downloading Banner, plus Apple Speech & Custom HTTP) ----
     cellSet(gVoiceInstallPhaseCell, VipDownloadingModel("ggml-large-v3-turbo-q5_0.bin", 0.42, "241 / 574 MB"));
@@ -589,13 +590,13 @@ def testVoiceSettingsPageAllModes(): Void = withAutoreleasePool(() -> {
     voicePrefsUpdate(localEngine, false);
     let pageLocal = voiceBuildSettingsPageView(session, 500.0);
     let strsLocal: Vec String = vecNew();
-    collectStringsRecursive(pageLocal, strsLocal);
+    collectStringsRecursive(pageLocal.raw, strsLocal);
     assertTrue(vecHasSubstring(strsLocal, "本地语音识别模型"), "local has 本地语音识别模型");
     assertTrue(vecHasSubstring(strsLocal, "一键下载并安装"), "local has 一键下载并安装");
     assertTrue(vecHasSubstring(strsLocal, "本地 LLM 整理引擎"), "local has 本地 LLM 整理引擎");
     assertTrue(vecHasSubstring(strsLocal, "正在下载 ggml-large-v3-turbo-q5_0.bin"), "local shows live download progress");
     assertTrue(vecHasSubstring(strsLocal, "241 / 574 MB"), "local shows monospaced progress detail");
-    renderViewOffscreen(pageLocal);
+    renderViewOffscreen(pageLocal.raw);
 
     // Apple Speech + Ollama HTTP sub-branches
     cellSet(gVoiceInstallPhaseCell, VipIdle);
@@ -633,11 +634,11 @@ def testVoiceSettingsPageAllModes(): Void = withAutoreleasePool(() -> {
     voicePrefsUpdate(localApple, false);
     let pageApple = voiceBuildSettingsPageView(session, 500.0);
     let strsApple: Vec String = vecNew();
-    collectStringsRecursive(pageApple, strsApple);
+    collectStringsRecursive(pageApple.raw, strsApple);
     assertTrue(vecHasSubstring(strsApple, "识别语言"), "Apple Speech shows 识别语言");
     assertTrue(vecHasSubstring(strsApple, "仅离线"), "Apple Speech shows 仅离线");
     assertTrue(vecHasSubstring(strsApple, "http://127.0.0.1:11434/v1"), "Ollama HTTP shows base URL");
-    renderViewOffscreen(pageApple);
+    renderViewOffscreen(pageApple.raw);
 
     // Custom HTTP ASR sub-branch
     let localHttp = VoicePreferences {
@@ -674,7 +675,7 @@ def testVoiceSettingsPageAllModes(): Void = withAutoreleasePool(() -> {
     voicePrefsUpdate(localHttp, false);
     let pageHttp = voiceBuildSettingsPageView(session, 500.0);
     let strsHttp: Vec String = vecNew();
-    collectStringsRecursive(pageHttp, strsHttp);
+    collectStringsRecursive(pageHttp.raw, strsHttp);
     assertTrue(vecHasSubstring(strsHttp, "http://127.0.0.1:8080/v1"), "Custom HTTP ASR shows base URL");
 
     voiceOnSettingsWindowClosed();

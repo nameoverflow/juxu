@@ -11,18 +11,13 @@ use std.map.{StrMap, strMapNew, strMapGet, strMapInsert, strMapRemove}
 use std.buf.{bufWithCap, bufPushByte, bufToString}
 use std.str.{strContains, strStartsWith, strEndsWith}
 use std.generic
-use objc.{
-    objcClass, objcSel, msgSend0, msgSend1Ptr, msgSendVoid1Ptr, msgSendVoid2Ptr,
-}
 use juxu_shared.{
-    nsStr, nsStrPtrToOpt, optEq, asciiLower,
+    optEq, asciiLower,
     isUnicodeWhitespaceScalar, utf8ToScalars, scalarsToUtf8, headScalars,
 }
-
-extern "objc_msgSend" def msgSendI64_1Ptr(obj: Ptr, sel: Ptr, k: Ptr): Int64
-extern "objc_msgSend" def msgSendF64_1Ptr(obj: Ptr, sel: Ptr, k: Ptr): Float
-extern "objc_msgSend" def msgSendVoid1I64_1Ptr(obj: Ptr, sel: Ptr, v: Int64, k: Ptr): Void
-extern "objc_msgSend" def msgSendVoid1F64_1Ptr(obj: Ptr, sel: Ptr, v: Float, k: Ptr): Void
+use ios_ui_kit.{
+    udGetInt, udGetFloat, udGetString, udSetInt, udSetFloat, udSetString, udRemove,
+}
 
 // ============================================================================
 // IOSClipboardSuggestion
@@ -468,58 +463,16 @@ pub data IOSClipboardKVStore {
 }
 
 /// Production `NSUserDefaults.standardUserDefaults` backing store.
-pub def userDefaultsClipboardKVStore(): IOSClipboardKVStore = {
-    let getDefaults = () -> {
-        let cls = objcClass("NSUserDefaults");
-        if (ptrIsNull(cls)) ptrNull() else msgSend0(cls, objcSel("standardUserDefaults"))
-    };
+pub def userDefaultsClipboardKVStore(): IOSClipboardKVStore =
     IOSClipboardKVStore {
-        kvGetIntOpt: (key: String) -> {
-            let ud = getDefaults();
-            if (ptrIsNull(ud)) None
-            else {
-                let kObj = nsStr(key);
-                let rawObj = msgSend1Ptr(ud, objcSel("objectForKey:"), kObj);
-                if (ptrIsNull(rawObj)) None
-                else Some(i64ToInt(msgSendI64_1Ptr(ud, objcSel("integerForKey:"), kObj)))
-            }
-        },
-        kvGetFloat: (key: String) -> {
-            let ud = getDefaults();
-            if (ptrIsNull(ud)) 0.0
-            else msgSendF64_1Ptr(ud, objcSel("doubleForKey:"), nsStr(key))
-        },
-        kvGetStringOpt: (key: String) -> {
-            let ud = getDefaults();
-            if (ptrIsNull(ud)) None
-            else nsStrPtrToOpt(msgSend1Ptr(ud, objcSel("stringForKey:"), nsStr(key)))
-        },
-        kvSetInt: (key: String, val: Int) -> {
-            let ud = getDefaults();
-            if (!ptrIsNull(ud)) {
-                msgSendVoid1I64_1Ptr(ud, objcSel("setInteger:forKey:"), intToI64(val), nsStr(key))
-            } else ()
-        },
-        kvSetFloat: (key: String, val: Float) -> {
-            let ud = getDefaults();
-            if (!ptrIsNull(ud)) {
-                msgSendVoid1F64_1Ptr(ud, objcSel("setDouble:forKey:"), val, nsStr(key))
-            } else ()
-        },
-        kvSetString: (key: String, val: String) -> {
-            let ud = getDefaults();
-            if (!ptrIsNull(ud)) {
-                msgSendVoid2Ptr(ud, objcSel("setObject:forKey:"), nsStr(val), nsStr(key))
-            } else ()
-        },
-        kvRemove: (key: String) -> {
-            let ud = getDefaults();
-            if (!ptrIsNull(ud)) {
-                msgSendVoid1Ptr(ud, objcSel("removeObjectForKey:"), nsStr(key))
-            } else ()
-        },
+        kvGetIntOpt: udGetInt,
+        kvGetFloat: udGetFloat,
+        kvGetStringOpt: udGetString,
+        kvSetInt: udSetInt,
+        kvSetFloat: udSetFloat,
+        kvSetString: udSetString,
+        kvRemove: udRemove,
     }
-}
 
 /// In-memory `IOSClipboardKVStore` for deterministic unit tests.
 pub def inMemoryClipboardKVStore(): IOSClipboardKVStore = {

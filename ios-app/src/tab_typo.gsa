@@ -6,70 +6,65 @@ use std.vec.{Vec, vecWithCap, vecLen, vecPush, vecGetOr}
 use std.str.{intToStr}
 use std.math.{abs}
 use sys.fs.{removeFile}
-use objc.{
-    objcClass, objcSel, objcAllocateClass, objcAddMethod, objcRegisterClass,
-    msgSend0, msgSend1Ptr, msgSend2Ptr, msgSendBool0, msgSendI64_0,
-    msgSendVoid1Ptr, msgSendVoid1I64, msgSendVoid1Bool,
-}
 use juxu_shared.{
     cgSize, cgRect, clampFloat,
     ConfigPatch, PatchTypo, SetEvalLogging,
     SetTypoEnabled, SetTypoTouchHitboxAdapt, SetTypoPromoteThreshold,
     SetTypoSuggestThreshold, SetTypoSuppressAutoCommit, SetTypoMissedSpace,
-    msgSendRect0,
-    msgSendVoid1Rect, msgSendVoid1Size,
-    msgSendVoid1F32, msgSendF32_0,
-    msgSendVoid1Ptr1I64, msgSendVoid1Ptr1Bool1Ptr, msgSendVoid1Ptr1Sel1U64,
-    objcSendSuperVoid0, objcSendSuperVoid1Bool,
-    nsStr, objcAllocInitFrame,
     EvalLogMetricItem, evalLogMetrics,
     bridgeShared, bridgePatchConfig,
     bridgeReloadTouchCalibration, bridgeResetTouchCalibration,
     bridgeReloadEvalLogSummary, bridgeExportEvalLogFilePath, bridgeClearEvalLog,
 }
 use uikit_kit.{
-    colorSystemBackground, colorLabel, colorSecondaryLabel, colorTertiaryLabel,
-    colorAccent, colorRed, colorWhite,
-    colorPrimary08,
+    ViewHandle, VCHandle,
+    vhCreateSettingsCard, vhCreateDivider, vhCreateLabel, vhCreateSymbolImageView,
+    vhCreatePlainButton, vhCreateSwitch, vhCreateSlider, vhCreateScrollContainer,
+    vhAddSubview, vhSetFrame, vhBounds, vhSetBackgroundColor, vhApplyContinuousCorner,
+    vhSetHidden, vhMeasureSize, vhSetLabelText, vhSetTextAlignment,
+    vhSetButtonDisabledColor, vhSetButtonEnabled, vhSetButtonTitle,
+    vhSetUserInteractionEnabled, vhSetAccessibility,
+    vhSetSwitchOn, vhSetSliderValue, vhSetScrollContentSize, vhLayoutToggleRow,
+    vcView, vcPresentShareFile,
+    HostedVCCallbacks, registerHostedVCClass,
+    chSystemBackground, chLabel, chSecondaryLabel, chTertiaryLabel,
+    chAccent, chRed, chWhite, chPrimary08,
     fontWeightRegular, fontWeightMedium, fontWeightSemibold,
-    sysFont, sysFontMonospaced, hairlineHeight,
-    applyContinuousCorner, makeSettingsCard, makeDivider,
-    makeLabel, measureViewSize, makeSymbolImageView, makeSwitch, makeSlider, makeScrollContainer,
-    layoutToggleRow, setButtonPlainTitle, roundPx,
+    fhSystem, fhMonospaced, hairlineHeight, roundPx,
 }
 use custom_views.{
     HitboxMapCard, buildHitboxMapCard, updateHitboxMapCard, layoutHitboxMapCard,
-    EvalMetricCell, buildEvalMetricCell, updateEvalMetricCell, layoutEvalMetricCell,
+    EvalMetricCell, emptyEvalMetricCell, buildEvalMetricCell, updateEvalMetricCell, layoutEvalMetricCell,
 }
 
 data TypoTabUi {
-    tyuVc: Ptr,
-    tyuScroll: Ptr,
+    tyuVc: VCHandle,
+    tyuScroll: ViewHandle,
     // Card 1: 26-Key Hitbox Map
     tyuHitboxCard: HitboxMapCard,
     // Card 2: Bayesian Typo Controls
-    tyuDecoderCard: Ptr,
-    tyuSw1Title: Ptr, tyuSw1Sub: Ptr, tyuSw1: Ptr,
-    tyuDiv1: Ptr,
-    tyuSw2Title: Ptr, tyuSw2Sub: Ptr, tyuSw2: Ptr,
-    tyuDiv2: Ptr,
-    tyuSw3Title: Ptr, tyuSw3Sub: Ptr, tyuSw3: Ptr,
-    tyuDiv3: Ptr,
-    tyuSw4Title: Ptr, tyuSw4Sub: Ptr, tyuSw4: Ptr,
-    tyuDiv4: Ptr,
-    tyuPromTitle: Ptr, tyuPromValLbl: Ptr, tyuPromSlider: Ptr,
-    tyuDiv5: Ptr,
-    tyuSuggTitle: Ptr, tyuSuggValLbl: Ptr, tyuSuggSlider: Ptr,
+    tyuDecoderCard: ViewHandle,
+    tyuSw1Title: ViewHandle, tyuSw1Sub: ViewHandle, tyuSw1: ViewHandle,
+    tyuDiv1: ViewHandle,
+    tyuSw2Title: ViewHandle, tyuSw2Sub: ViewHandle, tyuSw2: ViewHandle,
+    tyuDiv2: ViewHandle,
+    tyuSw3Title: ViewHandle, tyuSw3Sub: ViewHandle, tyuSw3: ViewHandle,
+    tyuDiv3: ViewHandle,
+    tyuSw4Title: ViewHandle, tyuSw4Sub: ViewHandle, tyuSw4: ViewHandle,
+    tyuDiv4: ViewHandle,
+    tyuPromTitle: ViewHandle, tyuPromValLbl: ViewHandle, tyuPromSlider: ViewHandle,
+    tyuDiv5: ViewHandle,
+    tyuSuggTitle: ViewHandle, tyuSuggValLbl: ViewHandle, tyuSuggSlider: ViewHandle,
     // Card 3: Eval Log Card
-    tyuEvalCard: Ptr,
-    tyuEvalTitle: Ptr, tyuEvalSub: Ptr, tyuEvalSw: Ptr,
-    tyuEvalDiv: Ptr,
+    tyuEvalCard: ViewHandle,
+    tyuEvalTitle: ViewHandle, tyuEvalSub: ViewHandle, tyuEvalSw: ViewHandle,
+    tyuEvalDiv: ViewHandle,
     tyuMetricCells: Vec EvalMetricCell,
-    tyuRefreshBtn: Ptr,
-    tyuExportBtn: Ptr,
-    tyuExportSym: Ptr,
-    tyuExportLbl: Ptr,
-    tyuClearBtn: Ptr,
+    tyuRefreshBtn: ViewHandle,
+    tyuExportBtn: ViewHandle,
+    tyuExportSym: ViewHandle,
+    tyuExportLbl: ViewHandle,
+    tyuClearBtn: ViewHandle,
     tyuExportedPath: Cell (Option String),
 }
 
@@ -99,23 +94,23 @@ def syncTypoControlsFromSession(ui: TypoTabUi): Void = {
 
     updateHitboxMapCard(ui.tyuHitboxCard, cellGet(s.touchCalibrations));
 
-    msgSendVoid1Bool(ui.tyuSw1, objcSel("setOn:"), t.enabled);
-    msgSendVoid1Bool(ui.tyuSw2, objcSel("setOn:"), t.suppressAutoCommitOnCorrection);
-    msgSendVoid1Bool(ui.tyuSw3, objcSel("setOn:"), t.missedSpaceCorrection);
-    msgSendVoid1Bool(ui.tyuSw4, objcSel("setOn:"), t.touchHitboxAdapt);
+    vhSetSwitchOn(ui.tyuSw1, t.enabled);
+    vhSetSwitchOn(ui.tyuSw2, t.suppressAutoCommitOnCorrection);
+    vhSetSwitchOn(ui.tyuSw3, t.missedSpaceCorrection);
+    vhSetSwitchOn(ui.tyuSw4, t.touchHitboxAdapt);
 
-    msgSendVoid1Ptr(ui.tyuPromValLbl, objcSel("setText:"), nsStr(pctLabelText(t.promoteThreshold)));
-    msgSendVoid1F32(ui.tyuPromSlider, objcSel("setValue:"), floatToF32(t.promoteThreshold));
+    vhSetLabelText(ui.tyuPromValLbl, pctLabelText(t.promoteThreshold));
+    vhSetSliderValue(ui.tyuPromSlider, t.promoteThreshold);
 
-    msgSendVoid1Ptr(ui.tyuSuggValLbl, objcSel("setText:"), nsStr(pctLabelText(t.suggestThreshold)));
-    msgSendVoid1F32(ui.tyuSuggSlider, objcSel("setValue:"), floatToF32(t.suggestThreshold));
+    vhSetLabelText(ui.tyuSuggValLbl, pctLabelText(t.suggestThreshold));
+    vhSetSliderValue(ui.tyuSuggSlider, t.suggestThreshold);
 
-    msgSendVoid1Bool(ui.tyuEvalSw, objcSel("setOn:"), cfg.evalLogging);
+    vhSetSwitchOn(ui.tyuEvalSw, cfg.evalLogging);
 
     let summary = cellGet(s.evalLogSummary);
     let metrics = evalLogMetrics(summary, true);
     let dummyMetric = EvalLogMetricItem { elmId: "", elmTitle: "", elmValue: "0" };
-    let dummyCell = EvalMetricCell { emcBox: ptrNull(), emcTitleLbl: ptrNull(), emcValueLbl: ptrNull() };
+    let dummyCell = emptyEvalMetricCell();
     let i = cellNew(0);
     while (cellGet(i) < 6 && cellGet(i) < vecLen(ui.tyuMetricCells)) {
         let idx = cellGet(i);
@@ -127,8 +122,8 @@ def syncTypoControlsFromSession(ui: TypoTabUi): Void = {
     };
 
     let hasExport = match cellGet(ui.tyuExportedPath) { Some(_) -> true, None -> false };
-    msgSendVoid1Bool(ui.tyuExportBtn, objcSel("setHidden:"), !hasExport);
-    msgSendVoid1Bool(ui.tyuClearBtn, objcSel("setEnabled:"), summary.elsTotalEvents > 0);
+    vhSetHidden(ui.tyuExportBtn, !hasExport);
+    vhSetButtonEnabled(ui.tyuClearBtn, summary.elsTotalEvents > 0);
     layoutTypoTab(ui)
 }
 
@@ -153,119 +148,116 @@ pub def refreshTypoTab(): Void =
     }
 
 def layoutSliderBlock(
-    titleLbl: Ptr,
-    valLbl: Ptr,
-    slider: Ptr,
+    titleLbl: ViewHandle,
+    valLbl: ViewHandle,
+    slider: ViewHandle,
     x: Float,
     y: Float,
     innerW: Float
 ): Float = {
-    let vSz = measureViewSize(valLbl, 70.0);
+    let vSz = vhMeasureSize(valLbl, 70.0);
     let vW = if (vSz.width > 36.0) vSz.width else 36.0;
     let tW = innerW - vW - 8.0;
-    let tSz = measureViewSize(titleLbl, tW);
+    let tSz = vhMeasureSize(titleLbl, tW);
     let hdrH = if (tSz.height > vSz.height) tSz.height else vSz.height;
-    msgSendVoid1Rect(titleLbl, objcSel("setFrame:"), cgRect(x, y, tW, hdrH));
-    msgSendVoid1Rect(valLbl, objcSel("setFrame:"), cgRect(x + innerW - vW, y, vW, hdrH));
+    vhSetFrame(titleLbl, cgRect(x, y, tW, hdrH));
+    vhSetFrame(valLbl, cgRect(x + innerW - vW, y, vW, hdrH));
     let slY = y + hdrH + 4.0;
     let slH = 30.0;
-    msgSendVoid1Rect(slider, objcSel("setFrame:"), cgRect(x, slY, innerW, slH));
+    vhSetFrame(slider, cgRect(x, slY, innerW, slH));
     slY + slH
 }
 
 def layoutTypoTab(ui: TypoTabUi): Void = {
-    let view = msgSend0(ui.tyuVc, objcSel("view"));
-    if (!ptrIsNull(view)) {
-        let bounds = msgSendRect0(view, objcSel("bounds"));
-        let viewW = bounds.size.width;
-        if (viewW > 40.0) {
-            let outerPad = 16.0;
-            let contentW = viewW - outerPad * 2.0;
-            let cardPad = 14.0;
-            let innerW = contentW - cardPad * 2.0;
-            let hh = hairlineHeight();
+    let view = vcView(ui.tyuVc);
+    let bounds = vhBounds(view);
+    let viewW = bounds.size.width;
+    if (viewW > 40.0) {
+        let outerPad = 16.0;
+        let contentW = viewW - outerPad * 2.0;
+        let cardPad = 14.0;
+        let innerW = contentW - cardPad * 2.0;
+        let hh = hairlineHeight();
 
-            // Card 1: 26-Key Hitbox Map
-            let c1H = layoutHitboxMapCard(ui.tyuHitboxCard, outerPad, outerPad, contentW);
+        // Card 1: 26-Key Hitbox Map
+        let c1H = layoutHitboxMapCard(ui.tyuHitboxCard, outerPad, outerPad, contentW);
 
-            // Card 2: Bayesian Typo Controls (`spacing: 12`)
-            let c2Y = outerPad + c1H + 14.0;
-            let y1 = layoutToggleRow(ui.tyuSw1Title, ui.tyuSw1Sub, ui.tyuSw1, cardPad, cardPad, innerW);
-            let d1Y = y1 + 12.0;
-            msgSendVoid1Rect(ui.tyuDiv1, objcSel("setFrame:"), cgRect(cardPad, d1Y, innerW, hh));
+        // Card 2: Bayesian Typo Controls (`spacing: 12`)
+        let c2Y = outerPad + c1H + 14.0;
+        let y1 = vhLayoutToggleRow(ui.tyuSw1Title, ui.tyuSw1Sub, ui.tyuSw1, cardPad, cardPad, innerW);
+        let d1Y = y1 + 12.0;
+        vhSetFrame(ui.tyuDiv1, cgRect(cardPad, d1Y, innerW, hh));
 
-            let y2 = layoutToggleRow(ui.tyuSw2Title, ui.tyuSw2Sub, ui.tyuSw2, cardPad, d1Y + hh + 12.0, innerW);
-            let d2Y = y2 + 12.0;
-            msgSendVoid1Rect(ui.tyuDiv2, objcSel("setFrame:"), cgRect(cardPad, d2Y, innerW, hh));
+        let y2 = vhLayoutToggleRow(ui.tyuSw2Title, ui.tyuSw2Sub, ui.tyuSw2, cardPad, d1Y + hh + 12.0, innerW);
+        let d2Y = y2 + 12.0;
+        vhSetFrame(ui.tyuDiv2, cgRect(cardPad, d2Y, innerW, hh));
 
-            let y3 = layoutToggleRow(ui.tyuSw3Title, ui.tyuSw3Sub, ui.tyuSw3, cardPad, d2Y + hh + 12.0, innerW);
-            let d3Y = y3 + 12.0;
-            msgSendVoid1Rect(ui.tyuDiv3, objcSel("setFrame:"), cgRect(cardPad, d3Y, innerW, hh));
+        let y3 = vhLayoutToggleRow(ui.tyuSw3Title, ui.tyuSw3Sub, ui.tyuSw3, cardPad, d2Y + hh + 12.0, innerW);
+        let d3Y = y3 + 12.0;
+        vhSetFrame(ui.tyuDiv3, cgRect(cardPad, d3Y, innerW, hh));
 
-            let y4 = layoutToggleRow(ui.tyuSw4Title, ui.tyuSw4Sub, ui.tyuSw4, cardPad, d3Y + hh + 12.0, innerW);
-            let d4Y = y4 + 12.0;
-            msgSendVoid1Rect(ui.tyuDiv4, objcSel("setFrame:"), cgRect(cardPad, d4Y, innerW, hh));
+        let y4 = vhLayoutToggleRow(ui.tyuSw4Title, ui.tyuSw4Sub, ui.tyuSw4, cardPad, d3Y + hh + 12.0, innerW);
+        let d4Y = y4 + 12.0;
+        vhSetFrame(ui.tyuDiv4, cgRect(cardPad, d4Y, innerW, hh));
 
-            let y5 = layoutSliderBlock(ui.tyuPromTitle, ui.tyuPromValLbl, ui.tyuPromSlider, cardPad, d4Y + hh + 12.0, innerW);
-            let d5Y = y5 + 12.0;
-            msgSendVoid1Rect(ui.tyuDiv5, objcSel("setFrame:"), cgRect(cardPad, d5Y, innerW, hh));
+        let y5 = layoutSliderBlock(ui.tyuPromTitle, ui.tyuPromValLbl, ui.tyuPromSlider, cardPad, d4Y + hh + 12.0, innerW);
+        let d5Y = y5 + 12.0;
+        vhSetFrame(ui.tyuDiv5, cgRect(cardPad, d5Y, innerW, hh));
 
-            let y6 = layoutSliderBlock(ui.tyuSuggTitle, ui.tyuSuggValLbl, ui.tyuSuggSlider, cardPad, d5Y + hh + 12.0, innerW);
-            let c2H = y6 + cardPad;
-            msgSendVoid1Rect(ui.tyuDecoderCard, objcSel("setFrame:"), cgRect(outerPad, c2Y, contentW, c2H));
+        let y6 = layoutSliderBlock(ui.tyuSuggTitle, ui.tyuSuggValLbl, ui.tyuSuggSlider, cardPad, d5Y + hh + 12.0, innerW);
+        let c2H = y6 + cardPad;
+        vhSetFrame(ui.tyuDecoderCard, cgRect(outerPad, c2Y, contentW, c2H));
 
-            // Card 3: Eval Log Card (`spacing: 11`)
-            let c3Y = c2Y + c2H + 14.0;
-            let ey1 = layoutToggleRow(ui.tyuEvalTitle, ui.tyuEvalSub, ui.tyuEvalSw, cardPad, cardPad, innerW);
-            let edY = ey1 + 11.0;
-            msgSendVoid1Rect(ui.tyuEvalDiv, objcSel("setFrame:"), cgRect(cardPad, edY, innerW, hh));
+        // Card 3: Eval Log Card (`spacing: 11`)
+        let c3Y = c2Y + c2H + 14.0;
+        let ey1 = vhLayoutToggleRow(ui.tyuEvalTitle, ui.tyuEvalSub, ui.tyuEvalSw, cardPad, cardPad, innerW);
+        let edY = ey1 + 11.0;
+        vhSetFrame(ui.tyuEvalDiv, cgRect(cardPad, edY, innerW, hh));
 
-            let cellW = (innerW - 20.0) / 3.0;
-            let dummyCell = EvalMetricCell { emcBox: ptrNull(), emcTitleLbl: ptrNull(), emcValueLbl: ptrNull() };
-            let r1Y = edY + hh + 11.0;
-            let h0 = layoutEvalMetricCell(vecGetOr(ui.tyuMetricCells, 0, dummyCell), cardPad, r1Y, cellW);
-            let h1 = layoutEvalMetricCell(vecGetOr(ui.tyuMetricCells, 1, dummyCell), cardPad + cellW + 10.0, r1Y, cellW);
-            let h2 = layoutEvalMetricCell(vecGetOr(ui.tyuMetricCells, 2, dummyCell), cardPad + (cellW + 10.0) * 2.0, r1Y, cellW);
-            let row1H = if (h0 >= h1 && h0 >= h2) h0 else if (h1 >= h2) h1 else h2;
+        let cellW = (innerW - 20.0) / 3.0;
+        let dummyCell = emptyEvalMetricCell();
+        let r1Y = edY + hh + 11.0;
+        let h0 = layoutEvalMetricCell(vecGetOr(ui.tyuMetricCells, 0, dummyCell), cardPad, r1Y, cellW);
+        let h1 = layoutEvalMetricCell(vecGetOr(ui.tyuMetricCells, 1, dummyCell), cardPad + cellW + 10.0, r1Y, cellW);
+        let h2 = layoutEvalMetricCell(vecGetOr(ui.tyuMetricCells, 2, dummyCell), cardPad + (cellW + 10.0) * 2.0, r1Y, cellW);
+        let row1H = if (h0 >= h1 && h0 >= h2) h0 else if (h1 >= h2) h1 else h2;
 
-            let r2Y = r1Y + row1H + 11.0;
-            let h3 = layoutEvalMetricCell(vecGetOr(ui.tyuMetricCells, 3, dummyCell), cardPad, r2Y, cellW);
-            let h4 = layoutEvalMetricCell(vecGetOr(ui.tyuMetricCells, 4, dummyCell), cardPad + cellW + 10.0, r2Y, cellW);
-            let h5 = layoutEvalMetricCell(vecGetOr(ui.tyuMetricCells, 5, dummyCell), cardPad + (cellW + 10.0) * 2.0, r2Y, cellW);
-            let row2H = if (h3 >= h4 && h3 >= h5) h3 else if (h4 >= h5) h4 else h5;
+        let r2Y = r1Y + row1H + 11.0;
+        let h3 = layoutEvalMetricCell(vecGetOr(ui.tyuMetricCells, 3, dummyCell), cardPad, r2Y, cellW);
+        let h4 = layoutEvalMetricCell(vecGetOr(ui.tyuMetricCells, 4, dummyCell), cardPad + cellW + 10.0, r2Y, cellW);
+        let h5 = layoutEvalMetricCell(vecGetOr(ui.tyuMetricCells, 5, dummyCell), cardPad + (cellW + 10.0) * 2.0, r2Y, cellW);
+        let row2H = if (h3 >= h4 && h3 >= h5) h3 else if (h4 >= h5) h4 else h5;
 
-            let btnRowY = r2Y + row2H + 11.0;
-            let btnH = 28.0;
-            let refW = 74.0;
-            msgSendVoid1Rect(ui.tyuRefreshBtn, objcSel("setFrame:"), cgRect(cardPad, btnRowY, refW, btnH));
+        let btnRowY = r2Y + row2H + 11.0;
+        let btnH = 28.0;
+        let refW = 74.0;
+        vhSetFrame(ui.tyuRefreshBtn, cgRect(cardPad, btnRowY, refW, btnH));
 
-            let expLblSz = measureViewSize(ui.tyuExportLbl, 120.0);
-            let expW = 10.0 + 13.0 + 5.0 + expLblSz.width + 10.0;
-            msgSendVoid1Rect(ui.tyuExportBtn, objcSel("setFrame:"), cgRect(cardPad + refW + 10.0, btnRowY, expW, btnH));
-            msgSendVoid1Rect(ui.tyuExportSym, objcSel("setFrame:"), cgRect(10.0, roundPx((btnH - 13.0) * 0.5), 13.0, 13.0));
-            msgSendVoid1Rect(
-                ui.tyuExportLbl,
-                objcSel("setFrame:"),
-                cgRect(28.0, roundPx((btnH - expLblSz.height) * 0.5), expLblSz.width, expLblSz.height)
-            );
+        let expLblSz = vhMeasureSize(ui.tyuExportLbl, 120.0);
+        let expW = 10.0 + 13.0 + 5.0 + expLblSz.width + 10.0;
+        vhSetFrame(ui.tyuExportBtn, cgRect(cardPad + refW + 10.0, btnRowY, expW, btnH));
+        vhSetFrame(ui.tyuExportSym, cgRect(10.0, roundPx((btnH - 13.0) * 0.5), 13.0, 13.0));
+        vhSetFrame(
+            ui.tyuExportLbl,
+            cgRect(28.0, roundPx((btnH - expLblSz.height) * 0.5), expLblSz.width, expLblSz.height)
+        );
 
-            let clrW = 52.0;
-            msgSendVoid1Rect(ui.tyuClearBtn, objcSel("setFrame:"), cgRect(cardPad + innerW - clrW, btnRowY, clrW, btnH));
+        let clrW = 52.0;
+        vhSetFrame(ui.tyuClearBtn, cgRect(cardPad + innerW - clrW, btnRowY, clrW, btnH));
 
-            let c3H = btnRowY + btnH + cardPad;
-            msgSendVoid1Rect(ui.tyuEvalCard, objcSel("setFrame:"), cgRect(outerPad, c3Y, contentW, c3H));
+        let c3H = btnRowY + btnH + cardPad;
+        vhSetFrame(ui.tyuEvalCard, cgRect(outerPad, c3Y, contentW, c3H));
 
-            let totalH = c3Y + c3H + outerPad;
-            msgSendVoid1Size(ui.tyuScroll, objcSel("setContentSize:"), cgSize(viewW, totalH))
-        } else ()
+        let totalH = c3Y + c3H + outerPad;
+        vhSetScrollContentSize(ui.tyuScroll, cgSize(viewW, totalH))
     } else ()
 }
 
 // ============================================================================
-// Objective-C Callbacks on `JuxuTypoTabVC`
+// Typed Callbacks
 // ============================================================================
 
-def typoOnResetCalibration(_self: Ptr, _cmd: Ptr, _sender: Ptr): Void =
+def onResetCalibration(): Void =
     match cellGet(gTypoUi) {
         Some(ui) -> {
             let s = bridgeShared();
@@ -275,22 +267,18 @@ def typoOnResetCalibration(_self: Ptr, _cmd: Ptr, _sender: Ptr): Void =
         None -> (),
     }
 
-def typoOnSwitchChanged(_self: Ptr, _cmd: Ptr, sender: Ptr): Void = {
-    let tag = i64ToInt(msgSendI64_0(sender, objcSel("tag")));
-    let isOn = msgSendBool0(sender, objcSel("isOn"));
+def onSwitchChanged(tag: Int, isOn: Bool): Void =
     match patchForTypoTag(tag, isOn) {
         Some(patch) -> bridgePatchConfig(bridgeShared(), patch, true),
         None -> (),
     }
-}
 
-def typoOnPromoteSliderChanged(_self: Ptr, _cmd: Ptr, sender: Ptr): Void =
+def onPromoteSliderChanged(raw: Float): Void =
     match cellGet(gTypoUi) {
         Some(ui) -> {
-            let raw = f32ToFloat(msgSendF32_0(sender, objcSel("value")));
             let snapped = snapStep(raw, 0.60, 0.96, 0.02);
-            msgSendVoid1F32(sender, objcSel("setValue:"), floatToF32(snapped));
-            msgSendVoid1Ptr(ui.tyuPromValLbl, objcSel("setText:"), nsStr(pctLabelText(snapped)));
+            vhSetSliderValue(ui.tyuPromSlider, snapped);
+            vhSetLabelText(ui.tyuPromValLbl, pctLabelText(snapped));
             let s = bridgeShared();
             let curCfg = cellGet(s.jsConfig);
             if (abs(curCfg.typo.promoteThreshold - snapped) > 0.001) {
@@ -300,13 +288,12 @@ def typoOnPromoteSliderChanged(_self: Ptr, _cmd: Ptr, sender: Ptr): Void =
         None -> (),
     }
 
-def typoOnSuggestSliderChanged(_self: Ptr, _cmd: Ptr, sender: Ptr): Void =
+def onSuggestSliderChanged(raw: Float): Void =
     match cellGet(gTypoUi) {
         Some(ui) -> {
-            let raw = f32ToFloat(msgSendF32_0(sender, objcSel("value")));
             let snapped = snapStep(raw, 0.15, 0.70, 0.05);
-            msgSendVoid1F32(sender, objcSel("setValue:"), floatToF32(snapped));
-            msgSendVoid1Ptr(ui.tyuSuggValLbl, objcSel("setText:"), nsStr(pctLabelText(snapped)));
+            vhSetSliderValue(ui.tyuSuggSlider, snapped);
+            vhSetLabelText(ui.tyuSuggValLbl, pctLabelText(snapped));
             let s = bridgeShared();
             let curCfg = cellGet(s.jsConfig);
             if (abs(curCfg.typo.suggestThreshold - snapped) > 0.001) {
@@ -316,8 +303,7 @@ def typoOnSuggestSliderChanged(_self: Ptr, _cmd: Ptr, sender: Ptr): Void =
         None -> (),
     }
 
-def typoOnRefreshEval(self: Ptr, _cmd: Ptr, _sender: Ptr): Void = {
-    let _ = self;
+def onRefreshEval(): Void =
     match cellGet(gTypoUi) {
         Some(ui) -> {
             refreshEvalLogStateInternal(ui);
@@ -325,39 +311,17 @@ def typoOnRefreshEval(self: Ptr, _cmd: Ptr, _sender: Ptr): Void = {
         },
         None -> (),
     }
-}
 
-def typoOnExportEval(self: Ptr, _cmd: Ptr, _sender: Ptr): Void =
+def onExportEval(): Void =
     match cellGet(gTypoUi) {
         Some(ui) -> match cellGet(ui.tyuExportedPath) {
-            Some(path) -> {
-                let fileUrl = msgSend1Ptr(objcClass("NSURL"), objcSel("fileURLWithPath:"), nsStr(path));
-                if (!ptrIsNull(fileUrl)) {
-                    let items = msgSend1Ptr(objcClass("NSArray"), objcSel("arrayWithObject:"), fileUrl);
-                    let avcAlloc = msgSend0(objcClass("UIActivityViewController"), objcSel("alloc"));
-                    let avc = msgSend2Ptr(
-                        avcAlloc,
-                        objcSel("initWithActivityItems:applicationActivities:"),
-                        items,
-                        ptrNull()
-                    );
-                    if (!ptrIsNull(avc)) {
-                        // Configure iPad popover anchor so `UIDeviceFamily = [1, 2]` never crashes on iPad!
-                        let pop = msgSend0(avc, objcSel("popoverPresentationController"));
-                        if (!ptrIsNull(pop)) {
-                            msgSendVoid1Ptr(pop, objcSel("setSourceView:"), ui.tyuExportBtn);
-                            msgSendVoid1Rect(pop, objcSel("setSourceRect:"), msgSendRect0(ui.tyuExportBtn, objcSel("bounds")))
-                        } else ();
-                        msgSendVoid1Ptr1Bool1Ptr(self, objcSel("presentViewController:animated:completion:"), avc, true, ptrNull())
-                    } else ()
-                } else ()
-            },
+            Some(path) -> vcPresentShareFile(ui.tyuVc, path, ui.tyuExportBtn),
             None -> (),
         },
         None -> (),
     }
 
-def typoOnClearEval(_self: Ptr, _cmd: Ptr, _sender: Ptr): Void =
+def onClearEval(): Void =
     match cellGet(gTypoUi) {
         Some(ui) -> {
             let s = bridgeShared();
@@ -375,98 +339,91 @@ def typoOnClearEval(_self: Ptr, _cmd: Ptr, _sender: Ptr): Void =
         None -> (),
     }
 
-def typoVcViewDidLoad(self: Ptr, _cmd: Ptr): Void = {
-    objcSendSuperVoid0(self, "UIViewController", objcSel("viewDidLoad"));
+def typoVcViewDidLoad(vc: VCHandle): Void = {
     let s = bridgeShared();
     let cfg = cellGet(s.jsConfig);
     let t = cfg.typo;
 
-    let view = msgSend0(self, objcSel("view"));
-    msgSendVoid1Ptr(view, objcSel("setBackgroundColor:"), colorSystemBackground());
+    let view = vcView(vc);
+    vhSetBackgroundColor(view, chSystemBackground());
 
-    let sv = makeScrollContainer(false);
-    msgSendVoid1Rect(sv, objcSel("setFrame:"), msgSendRect0(view, objcSel("bounds")));
-    msgSendVoid1Ptr(view, objcSel("addSubview:"), sv);
+    let sv = vhCreateScrollContainer(false);
+    vhSetFrame(sv, vhBounds(view));
+    vhAddSubview(view, sv);
 
     // Card 1: 26-Key Hitbox Map
-    let hmc = buildHitboxMapCard(self, objcSel("onTypoResetCalibration:"));
-    msgSendVoid1Ptr(sv, objcSel("addSubview:"), hmc.hmcCardView);
+    let hmc = buildHitboxMapCard(onResetCalibration);
+    vhAddSubview(sv, hmc.hmcCardView);
 
     // Card 2: Bayesian Typo Decoder Controls
-    let decCard = makeSettingsCard();
-    let sw1T = makeLabel("统计 + 触控高斯误触纠正", sysFont(14.5, fontWeightMedium()), colorLabel(), 0);
-    let sw1S = makeLabel("融合 2D 触点似然、语料 Bigram 与个人输入历史", sysFont(11.5, fontWeightRegular()), colorSecondaryLabel(), 0);
-    let sw1 = makeSwitch("统计 + 触控高斯误触纠正", t.enabled, self, objcSel("onTypoSwitchChanged:"));
-    msgSendVoid1I64(sw1, objcSel("setTag:"), intToI64(1));
-    let div1 = makeDivider();
+    let decCard = vhCreateSettingsCard();
+    let sw1T = vhCreateLabel("统计 + 触控高斯误触纠正", fhSystem(14.5, fontWeightMedium()), chLabel(), 0);
+    let sw1S = vhCreateLabel("融合 2D 触点似然、语料 Bigram 与个人输入历史", fhSystem(11.5, fontWeightRegular()), chSecondaryLabel(), 0);
+    let sw1 = vhCreateSwitch("统计 + 触控高斯误触纠正", t.enabled, (v: Bool) -> onSwitchChanged(1, v));
+    let div1 = vhCreateDivider();
 
-    let sw2T = makeLabel("纠错项抑制四码盲目上屏", sysFont(14.5, fontWeightMedium()), colorLabel(), 0);
-    let sw2S = makeLabel("非精确救回项留待空格或第 5 码确认，防顶错字", sysFont(11.5, fontWeightRegular()), colorSecondaryLabel(), 0);
-    let sw2 = makeSwitch("纠错项抑制四码盲目上屏", t.suppressAutoCommitOnCorrection, self, objcSel("onTypoSwitchChanged:"));
-    msgSendVoid1I64(sw2, objcSel("setTag:"), intToI64(2));
-    let div2 = makeDivider();
+    let sw2T = vhCreateLabel("纠错项抑制四码盲目上屏", fhSystem(14.5, fontWeightMedium()), chLabel(), 0);
+    let sw2S = vhCreateLabel("非精确救回项留待空格或第 5 码确认，防顶错字", fhSystem(11.5, fontWeightRegular()), chSecondaryLabel(), 0);
+    let sw2 = vhCreateSwitch("纠错项抑制四码盲目上屏", t.suppressAutoCommitOnCorrection, (v: Bool) -> onSwitchChanged(2, v));
+    let div2 = vhCreateDivider();
 
-    let sw3T = makeLabel("语言模型漏空格切分纠错", sysFont(14.5, fontWeightMedium()), colorLabel(), 0);
-    let sw3S = makeLabel("简码/三码字漏按空格续打时智能顶屏切分，减少空码截停与误上屏", sysFont(11.5, fontWeightRegular()), colorSecondaryLabel(), 0);
-    let sw3 = makeSwitch("语言模型漏空格切分纠错", t.missedSpaceCorrection, self, objcSel("onTypoSwitchChanged:"));
-    msgSendVoid1I64(sw3, objcSel("setTag:"), intToI64(3));
-    let div3 = makeDivider();
+    let sw3T = vhCreateLabel("语言模型漏空格切分纠错", fhSystem(14.5, fontWeightMedium()), chLabel(), 0);
+    let sw3S = vhCreateLabel("简码/三码字漏按空格续打时智能顶屏切分，减少空码截停与误上屏", fhSystem(11.5, fontWeightRegular()), chSecondaryLabel(), 0);
+    let sw3 = vhCreateSwitch("语言模型漏空格切分纠错", t.missedSpaceCorrection, (v: Bool) -> onSwitchChanged(3, v));
+    let div3 = vhCreateDivider();
 
-    let sw4T = makeLabel("个人拇指热区 EMA 自适应", sysFont(14.5, fontWeightMedium()), colorLabel(), 0);
-    let sw4S = makeLabel("确认选词后微调每键判定中心（限幅 ±0.20 键宽）", sysFont(11.5, fontWeightRegular()), colorSecondaryLabel(), 0);
-    let sw4 = makeSwitch("个人拇指热区 EMA 自适应", t.touchHitboxAdapt, self, objcSel("onTypoSwitchChanged:"));
-    msgSendVoid1I64(sw4, objcSel("setTag:"), intToI64(4));
-    let div4 = makeDivider();
+    let sw4T = vhCreateLabel("个人拇指热区 EMA 自适应", fhSystem(14.5, fontWeightMedium()), chLabel(), 0);
+    let sw4S = vhCreateLabel("确认选词后微调每键判定中心（限幅 ±0.20 键宽）", fhSystem(11.5, fontWeightRegular()), chSecondaryLabel(), 0);
+    let sw4 = vhCreateSwitch("个人拇指热区 EMA 自适应", t.touchHitboxAdapt, (v: Bool) -> onSwitchChanged(4, v));
+    let div4 = vhCreateDivider();
 
-    let promT = makeLabel("空码 / 边缘滑偏直推首选阈值", sysFont(14.0, fontWeightMedium()), colorLabel(), 0);
-    let promV = makeLabel(pctLabelText(t.promoteThreshold), sysFontMonospaced(13.0, fontWeightSemibold()), colorAccent(), 1);
-    // NSTextAlignmentRight = 2
-    msgSendVoid1I64(promV, objcSel("setTextAlignment:"), intToI64(2));
-    let promSl = makeSlider("空码 / 边缘滑偏直推首选阈值", 0.60, 0.96, t.promoteThreshold, self, objcSel("onTypoPromoteSliderChanged:"));
-    let div5 = makeDivider();
+    let promT = vhCreateLabel("空码 / 边缘滑偏直推首选阈值", fhSystem(14.0, fontWeightMedium()), chLabel(), 0);
+    let promV = vhCreateLabel(pctLabelText(t.promoteThreshold), fhMonospaced(13.0, fontWeightSemibold()), chAccent(), 1);
+    vhSetTextAlignment(promV, 2);
+    let promSl = vhCreateSlider("空码 / 边缘滑偏直推首选阈值", 0.60, 0.96, t.promoteThreshold, onPromoteSliderChanged);
+    let div5 = vhCreateDivider();
 
-    let suggT = makeLabel("次选纠错候选提示阈值", sysFont(14.0, fontWeightMedium()), colorLabel(), 0);
-    let suggV = makeLabel(pctLabelText(t.suggestThreshold), sysFontMonospaced(13.0, fontWeightSemibold()), colorAccent(), 1);
-    msgSendVoid1I64(suggV, objcSel("setTextAlignment:"), intToI64(2));
-    let suggSl = makeSlider("次选纠错候选提示阈值", 0.15, 0.70, t.suggestThreshold, self, objcSel("onTypoSuggestSliderChanged:"));
+    let suggT = vhCreateLabel("次选纠错候选提示阈值", fhSystem(14.0, fontWeightMedium()), chLabel(), 0);
+    let suggV = vhCreateLabel(pctLabelText(t.suggestThreshold), fhMonospaced(13.0, fontWeightSemibold()), chAccent(), 1);
+    vhSetTextAlignment(suggV, 2);
+    let suggSl = vhCreateSlider("次选纠错候选提示阈值", 0.15, 0.70, t.suggestThreshold, onSuggestSliderChanged);
 
-    msgSendVoid1Ptr(decCard, objcSel("addSubview:"), sw1T);
-    msgSendVoid1Ptr(decCard, objcSel("addSubview:"), sw1S);
-    msgSendVoid1Ptr(decCard, objcSel("addSubview:"), sw1);
-    msgSendVoid1Ptr(decCard, objcSel("addSubview:"), div1);
-    msgSendVoid1Ptr(decCard, objcSel("addSubview:"), sw2T);
-    msgSendVoid1Ptr(decCard, objcSel("addSubview:"), sw2S);
-    msgSendVoid1Ptr(decCard, objcSel("addSubview:"), sw2);
-    msgSendVoid1Ptr(decCard, objcSel("addSubview:"), div2);
-    msgSendVoid1Ptr(decCard, objcSel("addSubview:"), sw3T);
-    msgSendVoid1Ptr(decCard, objcSel("addSubview:"), sw3S);
-    msgSendVoid1Ptr(decCard, objcSel("addSubview:"), sw3);
-    msgSendVoid1Ptr(decCard, objcSel("addSubview:"), div3);
-    msgSendVoid1Ptr(decCard, objcSel("addSubview:"), sw4T);
-    msgSendVoid1Ptr(decCard, objcSel("addSubview:"), sw4S);
-    msgSendVoid1Ptr(decCard, objcSel("addSubview:"), sw4);
-    msgSendVoid1Ptr(decCard, objcSel("addSubview:"), div4);
-    msgSendVoid1Ptr(decCard, objcSel("addSubview:"), promT);
-    msgSendVoid1Ptr(decCard, objcSel("addSubview:"), promV);
-    msgSendVoid1Ptr(decCard, objcSel("addSubview:"), promSl);
-    msgSendVoid1Ptr(decCard, objcSel("addSubview:"), div5);
-    msgSendVoid1Ptr(decCard, objcSel("addSubview:"), suggT);
-    msgSendVoid1Ptr(decCard, objcSel("addSubview:"), suggV);
-    msgSendVoid1Ptr(decCard, objcSel("addSubview:"), suggSl);
-    msgSendVoid1Ptr(sv, objcSel("addSubview:"), decCard);
+    vhAddSubview(decCard, sw1T);
+    vhAddSubview(decCard, sw1S);
+    vhAddSubview(decCard, sw1);
+    vhAddSubview(decCard, div1);
+    vhAddSubview(decCard, sw2T);
+    vhAddSubview(decCard, sw2S);
+    vhAddSubview(decCard, sw2);
+    vhAddSubview(decCard, div2);
+    vhAddSubview(decCard, sw3T);
+    vhAddSubview(decCard, sw3S);
+    vhAddSubview(decCard, sw3);
+    vhAddSubview(decCard, div3);
+    vhAddSubview(decCard, sw4T);
+    vhAddSubview(decCard, sw4S);
+    vhAddSubview(decCard, sw4);
+    vhAddSubview(decCard, div4);
+    vhAddSubview(decCard, promT);
+    vhAddSubview(decCard, promV);
+    vhAddSubview(decCard, promSl);
+    vhAddSubview(decCard, div5);
+    vhAddSubview(decCard, suggT);
+    vhAddSubview(decCard, suggV);
+    vhAddSubview(decCard, suggSl);
+    vhAddSubview(sv, decCard);
 
     // Card 3: Eval Log Card
-    let evalCard = makeSettingsCard();
-    let evalT = makeLabel("记录输入与选词诊断日志", sysFont(14.5, fontWeightMedium()), colorLabel(), 0);
-    let evalS = makeLabel("仅本地保存手选非首选、纠错、退格重打与 2D 落点，用于制作 eval set 改进排序策略", sysFont(11.5, fontWeightRegular()), colorSecondaryLabel(), 0);
-    let evalSw = makeSwitch("记录输入与选词诊断日志", cfg.evalLogging, self, objcSel("onTypoSwitchChanged:"));
-    msgSendVoid1I64(evalSw, objcSel("setTag:"), intToI64(5));
-    let evalDiv = makeDivider();
+    let evalCard = vhCreateSettingsCard();
+    let evalT = vhCreateLabel("记录输入与选词诊断日志", fhSystem(14.5, fontWeightMedium()), chLabel(), 0);
+    let evalS = vhCreateLabel("仅本地保存手选非首选、纠错、退格重打与 2D 落点，用于制作 eval set 改进排序策略", fhSystem(11.5, fontWeightRegular()), chSecondaryLabel(), 0);
+    let evalSw = vhCreateSwitch("记录输入与选词诊断日志", cfg.evalLogging, (v: Bool) -> onSwitchChanged(5, v));
+    let evalDiv = vhCreateDivider();
 
-    msgSendVoid1Ptr(evalCard, objcSel("addSubview:"), evalT);
-    msgSendVoid1Ptr(evalCard, objcSel("addSubview:"), evalS);
-    msgSendVoid1Ptr(evalCard, objcSel("addSubview:"), evalSw);
-    msgSendVoid1Ptr(evalCard, objcSel("addSubview:"), evalDiv);
+    vhAddSubview(evalCard, evalT);
+    vhAddSubview(evalCard, evalS);
+    vhAddSubview(evalCard, evalSw);
+    vhAddSubview(evalCard, evalDiv);
 
     let initMetrics = evalLogMetrics(cellGet(s.evalLogSummary), true);
     let dummyMetric = EvalLogMetricItem { elmId: "", elmTitle: "", elmValue: "0" };
@@ -476,49 +433,44 @@ def typoVcViewDidLoad(self: Ptr, _cmd: Ptr): Void = {
         let idx = cellGet(mi);
         let m = vecGetOr(initMetrics, idx, dummyMetric);
         let mc = buildEvalMetricCell(m.elmTitle, m.elmValue);
-        msgSendVoid1Ptr(evalCard, objcSel("addSubview:"), mc.emcBox);
+        vhAddSubview(evalCard, mc.emcBox);
         vecPush(mCells, mc);
         cellSet(mi, idx + 1)
     };
 
-    let refBtn = objcAllocInitFrame("UIButton", cgRect(0.0, 0.0, 74.0, 28.0));
-    msgSendVoid1Ptr(refBtn, objcSel("setBackgroundColor:"), colorPrimary08());
-    applyContinuousCorner(refBtn, 7.0);
-    setButtonPlainTitle(refBtn, "刷新统计", sysFont(12.5, fontWeightMedium()), colorAccent());
-    msgSendVoid1Ptr1Sel1U64(refBtn, objcSel("addTarget:action:forControlEvents:"), self, objcSel("onTypoRefreshEval:"), intToI64(64));
+    let refBtn = vhCreatePlainButton(cgRect(0.0, 0.0, 74.0, 28.0), onRefreshEval);
+    vhSetBackgroundColor(refBtn, chPrimary08());
+    vhApplyContinuousCorner(refBtn, 7.0);
+    vhSetButtonTitle(refBtn, "刷新统计", fhSystem(12.5, fontWeightMedium()), chAccent());
 
-    let expBtn = objcAllocInitFrame("UIButton", cgRect(0.0, 0.0, 100.0, 28.0));
-    msgSendVoid1Ptr(expBtn, objcSel("setBackgroundColor:"), colorAccent());
-    applyContinuousCorner(expBtn, 7.0);
-    msgSendVoid1Bool(expBtn, objcSel("setIsAccessibilityElement:"), true);
-    msgSendVoid1Ptr(expBtn, objcSel("setAccessibilityLabel:"), nsStr("导出 JSONL"));
-    msgSendVoid1Ptr1Sel1U64(expBtn, objcSel("addTarget:action:forControlEvents:"), self, objcSel("onTypoExportEval:"), intToI64(64));
+    let expBtn = vhCreatePlainButton(cgRect(0.0, 0.0, 100.0, 28.0), onExportEval);
+    vhSetBackgroundColor(expBtn, chAccent());
+    vhApplyContinuousCorner(expBtn, 7.0);
+    vhSetAccessibility(expBtn, true, "", "导出 JSONL", "");
 
-    let expSym = makeSymbolImageView("square.and.arrow.up", 11.5, 6, colorWhite());
-    msgSendVoid1Bool(expSym, objcSel("setUserInteractionEnabled:"), false);
-    msgSendVoid1Bool(expSym, objcSel("setIsAccessibilityElement:"), false);
-    let expLbl = makeLabel("导出 JSONL", sysFont(12.5, fontWeightSemibold()), colorWhite(), 1);
-    msgSendVoid1Bool(expLbl, objcSel("setUserInteractionEnabled:"), false);
-    msgSendVoid1Bool(expLbl, objcSel("setIsAccessibilityElement:"), false);
-    msgSendVoid1Ptr(expBtn, objcSel("addSubview:"), expSym);
-    msgSendVoid1Ptr(expBtn, objcSel("addSubview:"), expLbl);
-    msgSendVoid1Bool(expBtn, objcSel("setHidden:"), true);
+    let expSym = vhCreateSymbolImageView("square.and.arrow.up", 11.5, 6, chWhite());
+    vhSetUserInteractionEnabled(expSym, false);
+    vhSetAccessibility(expSym, false, "", "", "");
+    let expLbl = vhCreateLabel("导出 JSONL", fhSystem(12.5, fontWeightSemibold()), chWhite(), 1);
+    vhSetUserInteractionEnabled(expLbl, false);
+    vhSetAccessibility(expLbl, false, "", "", "");
+    vhAddSubview(expBtn, expSym);
+    vhAddSubview(expBtn, expLbl);
+    vhSetHidden(expBtn, true);
 
-    let clrBtn = objcAllocInitFrame("UIButton", cgRect(0.0, 0.0, 52.0, 28.0));
-    msgSendVoid1Ptr(clrBtn, objcSel("setBackgroundColor:"), colorPrimary08());
-    applyContinuousCorner(clrBtn, 7.0);
-    setButtonPlainTitle(clrBtn, "清空", sysFont(12.5, fontWeightMedium()), colorRed());
-    // UIControlStateDisabled = 2
-    msgSendVoid1Ptr1I64(clrBtn, objcSel("setTitleColor:forState:"), colorTertiaryLabel(), intToI64(2));
-    msgSendVoid1Ptr1Sel1U64(clrBtn, objcSel("addTarget:action:forControlEvents:"), self, objcSel("onTypoClearEval:"), intToI64(64));
+    let clrBtn = vhCreatePlainButton(cgRect(0.0, 0.0, 52.0, 28.0), onClearEval);
+    vhSetBackgroundColor(clrBtn, chPrimary08());
+    vhApplyContinuousCorner(clrBtn, 7.0);
+    vhSetButtonTitle(clrBtn, "清空", fhSystem(12.5, fontWeightMedium()), chRed());
+    vhSetButtonDisabledColor(clrBtn, chTertiaryLabel());
 
-    msgSendVoid1Ptr(evalCard, objcSel("addSubview:"), refBtn);
-    msgSendVoid1Ptr(evalCard, objcSel("addSubview:"), expBtn);
-    msgSendVoid1Ptr(evalCard, objcSel("addSubview:"), clrBtn);
-    msgSendVoid1Ptr(sv, objcSel("addSubview:"), evalCard);
+    vhAddSubview(evalCard, refBtn);
+    vhAddSubview(evalCard, expBtn);
+    vhAddSubview(evalCard, clrBtn);
+    vhAddSubview(sv, evalCard);
 
     let ui = TypoTabUi {
-        tyuVc: self,
+        tyuVc: vc,
         tyuScroll: sv,
         tyuHitboxCard: hmc,
         tyuDecoderCard: decCard,
@@ -548,32 +500,14 @@ def typoVcViewDidLoad(self: Ptr, _cmd: Ptr): Void = {
     refreshTypoTab()
 }
 
-def typoVcViewWillAppear(self: Ptr, _cmd: Ptr, animated: Bool): Void = {
-    objcSendSuperVoid1Bool(self, "UIViewController", objcSel("viewWillAppear:"), animated);
-    refreshTypoTab()
-}
-
-def typoVcViewDidLayoutSubviews(self: Ptr, _cmd: Ptr): Void = {
-    objcSendSuperVoid0(self, "UIViewController", objcSel("viewDidLayoutSubviews"));
-    match cellGet(gTypoUi) {
-        Some(ui) -> layoutTypoTab(ui),
-        None -> (),
-    }
-}
-
-pub def registerTypoTabClass(): Void = {
-    let cls = objcAllocateClass("UIViewController", "JuxuTypoTabVC");
-    if (!ptrIsNull(cls)) {
-        let _ = objcAddMethod(cls, "viewDidLoad", cFnPtr(typoVcViewDidLoad), "v@:");
-        let _ = objcAddMethod(cls, "viewWillAppear:", cFnPtr(typoVcViewWillAppear), "v@:B");
-        let _ = objcAddMethod(cls, "viewDidLayoutSubviews", cFnPtr(typoVcViewDidLayoutSubviews), "v@:");
-        let _ = objcAddMethod(cls, "onTypoResetCalibration:", cFnPtr(typoOnResetCalibration), "v@:@");
-        let _ = objcAddMethod(cls, "onTypoSwitchChanged:", cFnPtr(typoOnSwitchChanged), "v@:@");
-        let _ = objcAddMethod(cls, "onTypoPromoteSliderChanged:", cFnPtr(typoOnPromoteSliderChanged), "v@:@");
-        let _ = objcAddMethod(cls, "onTypoSuggestSliderChanged:", cFnPtr(typoOnSuggestSliderChanged), "v@:@");
-        let _ = objcAddMethod(cls, "onTypoRefreshEval:", cFnPtr(typoOnRefreshEval), "v@:@");
-        let _ = objcAddMethod(cls, "onTypoExportEval:", cFnPtr(typoOnExportEval), "v@:@");
-        let _ = objcAddMethod(cls, "onTypoClearEval:", cFnPtr(typoOnClearEval), "v@:@");
-        objcRegisterClass(cls)
-    } else ()
-}
+pub def registerTypoTabClass(): Void =
+    registerHostedVCClass("JuxuTypoTabVC", HostedVCCallbacks {
+        vcOnDidLoad: typoVcViewDidLoad,
+        vcOnWillAppear: (_vc: VCHandle) -> refreshTypoTab(),
+        vcOnDidAppear: (_vc: VCHandle) -> (),
+        vcOnDidLayout: (_vc: VCHandle) -> match cellGet(gTypoUi) {
+            Some(ui) -> layoutTypoTab(ui),
+            None -> (),
+        },
+        vcOnTraitChanged: (_vc: VCHandle) -> (),
+    })

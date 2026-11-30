@@ -8,7 +8,7 @@ use std.buf.{StringBuf, bufNew, bufWithCap, bufPushByte, bufPushStr, bufToString
 use std.math.{floor, sqrt}
 use objc.{
     objcClass, objcSel, msgSend0, msgSend1Ptr, msgSendI64_0, msgSendFloat0,
-    msgSendVoid0, msgSendVoid1Ptr,
+    msgSend1I64, msgSend1Bool, msgSendVoid0, msgSendVoid1Ptr,
 }
 
 // ============================================================================
@@ -794,3 +794,145 @@ pub def utf16SliceContext(
         scalarsToUtf8(scs, eIdx, afterHi)
     )
 }
+
+// ============================================================================
+// Typed Apple Platform Abstractions (SerialQueue, Keychain, Bundle/FS)
+// ============================================================================
+
+pub data SerialQueue {
+    sqRaw: Ptr,
+}
+
+pub def serialQueueNew(label: String): SerialQueue =
+    SerialQueue { sqRaw: dispatchQueueCreateSerial(label) }
+
+pub def serialQueueAsync(q: SerialQueue, cb: () -> Void): Void =
+    dispatchAsync(q.sqRaw, cb)
+
+pub def serialQueueSync(q: SerialQueue, cb: () -> Void): Void =
+    dispatchSync(q.sqRaw, cb)
+
+pub def isIosPlatform(): Bool =
+    !ptrIsNull(objcClass("UIApplication"))
+
+pub def bundleInfoString(key: String): Option String = {
+    let cls = objcClass("NSBundle");
+    if (ptrIsNull(cls)) None
+    else {
+        let bundle = msgSend0(cls, objcSel("mainBundle"));
+        if (ptrIsNull(bundle)) None
+        else {
+            let v = msgSend1Ptr(bundle, objcSel("objectForInfoDictionaryKey:"), nsStr(key));
+            if (ptrIsNull(v)) None else Some(nsStrPtrToString(v))
+        }
+    }
+}
+
+extern "objc_msgSend" def msgSend2U64Shared(obj: Ptr, sel: Ptr, a0: Int64, a1: Int64): Ptr
+
+pub def iosDocumentsDir(): String = {
+    let fmCls = objcClass("NSFileManager");
+    if (ptrIsNull(fmCls)) appleTemporaryDirectory()
+    else {
+        let fm = msgSend0(fmCls, objcSel("defaultManager"));
+        let urls = msgSend2U64Shared(fm, objcSel("URLsForDirectory:inDomains:"), intToI64(9), intToI64(1));
+        if (ptrIsNull(urls) || msgSendI64_0(urls, objcSel("count")) == intToI64(0)) appleTemporaryDirectory()
+        else {
+            let firstUrl = msgSend1I64_1Ptr(urls, objcSel("objectAtIndex:"), intToI64(0), ptrNull());
+            let p = nsStrPtrToString(msgSend0(firstUrl, objcSel("path")));
+            if (strLen(p) > 0) p else appleTemporaryDirectory()
+        }
+    }
+}
+
+pub def iosAppGroupDir(groupId: String): Option String = {
+    let fmCls = objcClass("NSFileManager");
+    if (ptrIsNull(fmCls)) None
+    else {
+        let fm = msgSend0(fmCls, objcSel("defaultManager"));
+        let url = msgSend1Ptr(fm, objcSel("containerURLForSecurityApplicationGroupIdentifier:"), nsStr(groupId));
+        if (ptrIsNull(url)) None
+        else {
+            let p = nsStrPtrToString(msgSend0(url, objcSel("path")));
+            if (strLen(p) > 0) Some(p) else None
+        }
+    }
+}
+
+extern "SecItemCopyMatching" def c_SecItemCopyMatching(query: Ptr, resultOut: Ptr): Int
+extern "SecItemAdd" def c_SecItemAdd(attrs: Ptr, resultOut: Ptr): Int
+extern "SecItemUpdate" def c_SecItemUpdate(query: Ptr, attrsToUpdate: Ptr): Int
+extern "objc_msgSend" def msgSendCompressShared(nsData: Ptr, sel: Ptr, algo: Int64, errOut: Ptr): Ptr
+
+pub data KeychainBlob {
+    kbRaw: Ptr,
+}
+
+def makeKeychainQuery(account: String, groupOpt: Option String, service: String): Ptr = {
+    let q = msgSend0(objcClass("NSMutableDictionary"), objcSel("dictionary"));
+    let _ = msgSend2Ptr(q, objcSel("setObject:forKey:"), nsStr("genp"), nsStr("class"));
+    let _ = msgSend2Ptr(q, objcSel("setObject:forKey:"), nsStr(service), nsStr("svce"));
+    let _ = msgSend2Ptr(q, objcSel("setObject:forKey:"), nsStr(account), nsStr("acct"));
+    match groupOpt {
+        Some(grp) -> {
+            let _ = msgSend2Ptr(q, objcSel("setObject:forKey:"), nsStr(grp), nsStr("agrp"));
+            ()
+        },
+        None -> (),
+    };
+    q
+}
+
+pub def keychainBlobFromString(s: String, compressZlib: Bool): Option KeychainBlob = {
+    let raw = msgSend1I64(nsStr(s), objcSel("dataUsingEncoding:"), intToI64(4));
+    if (ptrIsNull(raw)) None
+    else if (!compressZlib) Some(KeychainBlob { kbRaw: raw })
+    else {
+        let comp = msgSendCompressShared(raw, objcSel("compressedDataUsingAlgorithm:error:"), intToI64(3), ptrNull());
+        if (ptrIsNull(comp)) Some(KeychainBlob { kbRaw: raw })
+        else Some(KeychainBlob { kbRaw: comp })
+    }
+}
+
+pub def keychainBlobToString(blob: KeychainBlob, decompressZlib: Bool): Option String = {
+    let nsData =
+        if (!decompressZlib) blob.kbRaw
+        else {
+            let decomp = msgSendCompressShared(blob.kbRaw, objcSel("decompressedDataUsingAlgorithm:error:"), intToI64(3), ptrNull());
+            if (!ptrIsNull(decomp)) decomp else blob.kbRaw
+        };
+    if (ptrIsNull(nsData)) None
+    else {
+        let alloc = msgSend0(objcClass("NSString"), objcSel("alloc"));
+        let nss = msgSend1Ptr1I64(alloc, objcSel("initWithData:encoding:"), nsData, intToI64(4));
+        if (ptrIsNull(nss)) None else Some(nsStrPtrToString(nss))
+    }
+}
+
+pub def appleKeychainReadBlob(account: String, groupOpt: Option String, service: String): Option KeychainBlob = {
+    let q = makeKeychainQuery(account, groupOpt, service);
+    let numTrue = msgSend1Bool(objcClass("NSNumber"), objcSel("numberWithBool:"), true);
+    let _ = msgSend2Ptr(q, objcSel("setObject:forKey:"), numTrue, nsStr("r_Data"));
+    let outSlot = ptrAllocBytes(8);
+    ptrWriteI64Le(outSlot, 0, intToI64(0));
+    let status = c_SecItemCopyMatching(q, outSlot);
+    if (status == 0) {
+        let p = ptrOffset64(ptrNull(), ptrReadI64Le(outSlot, 0));
+        if (ptrIsNull(p)) None else Some(KeychainBlob { kbRaw: p })
+    } else None
+}
+
+pub def appleKeychainWriteBlob(account: String, groupOpt: Option String, service: String, blob: KeychainBlob): Bool =
+    if (ptrIsNull(blob.kbRaw)) false
+    else {
+        let q = makeKeychainQuery(account, groupOpt, service);
+        let upd = msgSend0(objcClass("NSMutableDictionary"), objcSel("dictionary"));
+        let _ = msgSend2Ptr(upd, objcSel("setObject:forKey:"), blob.kbRaw, nsStr("v_Data"));
+        let status = c_SecItemUpdate(q, upd);
+        if (status == 0) true
+        else {
+            let _ = msgSend2Ptr(q, objcSel("setObject:forKey:"), blob.kbRaw, nsStr("v_Data"));
+            let _ = msgSend2Ptr(q, objcSel("setObject:forKey:"), nsStr("dku"), nsStr("pdmn"));
+            c_SecItemAdd(q, ptrNull()) == 0
+        }
+    }

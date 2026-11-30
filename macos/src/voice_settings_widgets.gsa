@@ -1,152 +1,59 @@
 /// Custom AppKit UI controls & reusable form row builders for `voice_settings_view`.
-/// Registers `JuxuGeishaVoiceActionTarget`, `JuxuGeishaVoiceTextFieldDelegate`,
-/// `JuxuGeishaVoiceCardView`, `JuxuGeishaVoiceOptionCardView`, and `JuxuGeishaVoiceSwitchView`
-/// via `extern init(105)`.
 
 use std.vec.{Vec, vecNew, vecLen, vecGetOr}
-use std.math.{ceil}
 use std.buf.{bufNew, bufPushStr, bufPushByte, bufToString}
-use objc.{
-    Id, NSObject,
-    objcClass, objcSel, objcAllocateClass, objcAddMethod, objcRegisterClass,
-    objcSetAssocHandle, objcGetAssocHandle, objcReleaseRaw, idAdopt,
-    msgSend0, msgSend1Ptr, msgSendInt0,
-    msgSendVoid0, msgSendVoid1Ptr, msgSendVoid1I64, msgSendVoid1Bool,
-}
 use juxu_shared.{
-    CGSize, CGRect, cgPoint, cgRect,
-    nsStr, nsStrPtrToString, objcAllocInit, objcAllocInitFrame,
+    CGPoint, CGSize, CGRect, cgRect,
     utf8ScalarCount, headScalars,
-    msgSendRect0, msgSendSize0, msgSend2Ptr, msgSendVoid1Rect,
 }
 use macos_ffi.{
-    msgSendDrawAtPointAttrs, msgSendDrawInRectAttrs, msgSendDrawInRectImg,
+    NSViewHandle, NSColorHandle, NSFontHandle,
+    HostedMacViewCallbacks, defaultHostedMacViewCallbacks,
+    nvhNull, nvhBounds, nvhSetFrame, nvhAddSubview,
+    nvhRemoveAllSubviews, nvhSetNeedsDisplay, nvhIsDarkAppearance,
+    nvhCreateHostedView, nvhCreateFlippedView, nvhCreateStaticLabel,
+    nvhCreateSymbolImageView, nvhCreateVoiceInputField, nvhCreateVoiceButton,
+    nvhCreatePopUpButton, nvhCreateScrollView, nvhSetScrollBars, nvhSetScrollDocumentView,
+    nvhSetSelectable, nvhMeasureTextHeight, nvhSizeToFit,
     maxFloat, minFloat, clampFloat,
     fontWeightRegular, fontWeightMedium, fontWeightSemibold,
-    nsFontSystem, nsFontMono,
-    nsColorRgba, nsColorAlpha, nsColorLabel, nsColorSecondaryLabel,
-    nsColorSeparator, nsColorAccent, nsColorGreen,
-    viewIsDarkAppearance, fillRoundedRect, strokeRoundedRect, fillHairlineRect,
-    makeTextAttrs, nsSymbolImage, makeSymbolImageView, makeStaticLabel,
-    nsBoundingRect,
+    textAlignLeft,
+    nfhNull, nfhSystem, nfhMono,
+    nchRgba, nchAlpha, nchLabel, nchSecondaryLabel, nchSeparator, nchAccent, nchGreen,
+    drawFillRoundedRect, drawStrokeRoundedRect, drawFillHairlineRect,
+    drawTextInRect,
 }
 use voice_common.{
     VpmCloudBYOK, VpmLocal,
     VlaAppleSpeech, VlaCustomHTTP, vlaEngineLabel,
-    VomSmartPolish, VllNone,
-    VoicePreferences,
-    vpEffectiveCloudASRModel,
+    VllNone, VomSmartPolish,
+    VoicePreferences, vpEffectiveCloudASRModel,
     VoiceLocalComponentStatus, vlcsIsReady, vlcsFormattedModelSize,
     VoiceContextSummary,
 }
 
-data VsWidgetKeys {
-    vwkAction: Cell Ptr,
-    vwkKeepAlive: Cell Ptr,
-    vwkFieldBind: Cell Ptr,
-    vwkCard: Cell Ptr,
-    vwkOptCard: Cell Ptr,
-    vwkSwitch: Cell Ptr,
-}
+pub def vsMeasureTextHeight(text: String, font: NSFontHandle, maxW: Float, minH: Float): Float =
+    nvhMeasureTextHeight(text, font, maxW, minH)
 
-def gVsKeys: VsWidgetKeys = VsWidgetKeys {
-    vwkAction: cellNew(ptrNull()),
-    vwkKeepAlive: cellNew(ptrNull()),
-    vwkFieldBind: cellNew(ptrNull()),
-    vwkCard: cellNew(ptrNull()),
-    vwkOptCard: cellNew(ptrNull()),
-    vwkSwitch: cellNew(ptrNull()),
-}
-
-def lazyVsKey(slot: Cell Ptr): Ptr = {
-    let k = cellGet(slot);
-    if (!ptrIsNull(k)) k
-    else {
-        let nk = ptrAllocBytes(8);
-        cellSet(slot, nk);
-        nk
-    }
-}
-
-pub def vsMeasureTextHeight(text: String, font: Ptr, maxW: Float, minH: Float): Float = {
-    let safeW = maxFloat(40.0, maxW);
-    let attrs = makeTextAttrs(font, nsColorLabel());
-    let h = ceil(nsBoundingRect(text, safeW, attrs).size.height) + 1.0;
-    maxFloat(minH, h)
-}
-
-pub def vsDrawTintedSymbol(symbolName: String, ptSize: Float, weight: Float, tint: Ptr, dstRect: CGRect): Void = {
-    let base = nsSymbolImage(symbolName, ptSize, weight);
-    if (!ptrIsNull(base)) {
-        let palArr = msgSend1Ptr(objcClass("NSArray"), objcSel("arrayWithObject:"), tint);
-        let pCfg = if (ptrIsNull(palArr)) ptrNull() else msgSend1Ptr(objcClass("NSImageSymbolConfiguration"), objcSel("configurationWithPaletteColors:"), palArr);
-        let tinted = if (ptrIsNull(pCfg)) ptrNull() else msgSend1Ptr(base, objcSel("imageWithSymbolConfiguration:"), pCfg);
-        let img = if (!ptrIsNull(tinted)) tinted else base;
-        let sz = msgSendSize0(img, objcSel("size"));
-        let dx = dstRect.origin.x + (dstRect.size.width - sz.width) * 0.5;
-        let dy = dstRect.origin.y + (dstRect.size.height - sz.height) * 0.5;
-        msgSendDrawInRectImg(
-            img,
-            objcSel("drawInRect:fromRect:operation:fraction:respectFlipped:hints:"),
-            cgRect(dx, dy, sz.width, sz.height),
-            cgRect(0.0, 0.0, 0.0, 0.0),
-            intToI64(2),
-            1.0,
-            true,
-            ptrNull()
-        )
-    } else ()
-}
-
-pub def vsMakeLabel(frame: CGRect, text: String, font: Ptr, color: Ptr, wraps: Bool, selectable: Bool): Ptr = {
-    let lbl = makeStaticLabel(frame, text, font, color, wraps);
-    if (selectable) msgSendVoid1Bool(lbl, objcSel("setSelectable:"), true) else ();
+pub def vsMakeLabel(
+    frame: CGRect,
+    text: String,
+    font: NSFontHandle,
+    color: NSColorHandle,
+    wraps: Bool,
+    selectable: Bool
+): NSViewHandle = {
+    let lbl = nvhCreateStaticLabel(frame, text, font, color, wraps);
+    if (selectable) nvhSetSelectable(lbl, true) else ();
     lbl
 }
 
-pub def vsClearSubviews(container: Ptr): Void =
-    if (!ptrIsNull(container)) {
-        let emptyArr = msgSend0(objcClass("NSArray"), objcSel("array"));
-        msgSendVoid1Ptr(container, objcSel("setSubviews:"), emptyArr)
-    } else ()
+pub def vsClearSubviews(container: NSViewHandle): Void =
+    nvhRemoveAllSubviews(container)
 
 // ============================================================================
-// Action Target, TextField Change Delegate, Card, Option Card & Switch
+// Card & Code Box
 // ============================================================================
-
-def vsActionTargetInvoke(self: Ptr, _cmd: Ptr, sender: Ptr): Void = {
-    let h = objcGetAssocHandle(self, lazyVsKey(gVsKeys.vwkAction));
-    if (h != intToI64(0)) {
-        let cb: (Ptr) -> Void = gcHandleGet(h);
-        cb(sender)
-    } else ()
-}
-
-pub def vsBindControl(control: Ptr, cb: (Ptr) -> Void): Void = {
-    let tgt = objcAllocInit("JuxuGeishaVoiceActionTarget");
-    objcSetAssocHandle(tgt, lazyVsKey(gVsKeys.vwkAction), gcHandleNew(cb));
-    msgSendVoid1Ptr(control, objcSel("setTarget:"), tgt);
-    msgSendVoid1Ptr(control, objcSel("setAction:"), objcSel("invokeVoiceAction:"));
-    let retained: Id NSObject = idAdopt(tgt);
-    objcSetAssocHandle(control, lazyVsKey(gVsKeys.vwkKeepAlive), gcHandleNew(retained))
-}
-
-data VoiceTextFieldBind {
-    vtfbOnChange: (String) -> Void,
-}
-
-def vsTextFieldDidChange(self: Ptr, _cmd: Ptr, notif: Ptr): Void = {
-    let h = objcGetAssocHandle(self, lazyVsKey(gVsKeys.vwkFieldBind));
-    if (!ptrIsNull(notif) && h != intToI64(0)) {
-        let field = msgSend0(notif, objcSel("object"));
-        if (!ptrIsNull(field)) {
-            let bind: VoiceTextFieldBind = gcHandleGet(h);
-            let txt = nsStrPtrToString(msgSend0(field, objcSel("stringValue")));
-            let cb = bind.vtfbOnChange;
-            cb(txt)
-        } else ()
-    } else ()
-}
 
 data VoiceCardFillKind {
     VcfGroupedCard,
@@ -155,74 +62,73 @@ data VoiceCardFillKind {
     VcfFieldBezel,
 }
 
-data VoiceSettingsCardData {
-    vscdDividerYs: Vec Float,
-    vscdRadius: Float,
-    vscdFillKind: VoiceCardFillKind,
+def vsCardDraw(
+    v: NSViewHandle,
+    _dirty: CGRect,
+    dividerYs: Vec Float,
+    radius: Float,
+    fillKind: VoiceCardFillKind
+): Void = {
+    let bounds = nvhBounds(v);
+    match fillKind {
+        VcfAccentTint ->
+            drawFillRoundedRect(bounds, radius, nchAlpha(nchAccent(), 0.06)),
+        VcfNeutralTint ->
+            drawFillRoundedRect(bounds, radius, nchAlpha(nchLabel(), 0.04)),
+        VcfFieldBezel -> {
+            let isDark = nvhIsDarkAppearance(v);
+            let bgCol = if (isDark) nchRgba(0.14, 0.14, 0.16, 1.0) else nchRgba(1.0, 1.0, 1.0, 1.0);
+            let bdCol = if (isDark) nchRgba(1.0, 1.0, 1.0, 0.14) else nchRgba(0.0, 0.0, 0.0, 0.11);
+            drawFillRoundedRect(bounds, radius, bgCol);
+            drawStrokeRoundedRect(bounds, radius, 0.65, bdCol)
+        },
+        VcfGroupedCard -> {
+            let isDark = nvhIsDarkAppearance(v);
+            let fillCol =
+                if (isDark) nchRgba(1.0, 1.0, 1.0, 0.048)
+                else nchRgba(0.0, 0.0, 0.0, 0.028);
+            let borderCol =
+                if (isDark) nchRgba(1.0, 1.0, 1.0, 0.085)
+                else nchRgba(0.0, 0.0, 0.0, 0.065);
+            drawFillRoundedRect(bounds, radius, fillCol);
+            drawStrokeRoundedRect(bounds, radius, 0.6, borderCol);
+
+            let sep = nchSeparator();
+            let n = vecLen(dividerYs);
+            let i = cellNew(0);
+            while (cellGet(i) < n) {
+                let dy = vecGetOr(dividerYs, cellGet(i), 0.0);
+                drawFillHairlineRect(cgRect(14.0, dy, maxFloat(0.0, bounds.size.width - 28.0), 0.5), sep);
+                cellSet(i, cellGet(i) + 1)
+            }
+        },
+    }
 }
 
-def vsFlipped(_self: Ptr, _cmd: Ptr): Bool = true
-
-def vsCardDrawRect(self: Ptr, _cmd: Ptr, _dirty: CGRect): Void = {
-    let bounds = msgSendRect0(self, objcSel("bounds"));
-    let h = objcGetAssocHandle(self, lazyVsKey(gVsKeys.vwkCard));
-    if (h != intToI64(0)) {
-        let st: VoiceSettingsCardData = gcHandleGet(h);
-        match st.vscdFillKind {
-            VcfAccentTint ->
-                fillRoundedRect(bounds, st.vscdRadius, nsColorAlpha(nsColorAccent(), 0.06)),
-            VcfNeutralTint ->
-                fillRoundedRect(bounds, st.vscdRadius, nsColorAlpha(nsColorLabel(), 0.04)),
-            VcfFieldBezel -> {
-                let isDark = viewIsDarkAppearance(self);
-                let bgCol = if (isDark) nsColorRgba(0.14, 0.14, 0.16, 1.0) else nsColorRgba(1.0, 1.0, 1.0, 1.0);
-                let bdCol = if (isDark) nsColorRgba(1.0, 1.0, 1.0, 0.14) else nsColorRgba(0.0, 0.0, 0.0, 0.11);
-                fillRoundedRect(bounds, st.vscdRadius, bgCol);
-                strokeRoundedRect(bounds, st.vscdRadius, 0.65, bdCol)
-            },
-            VcfGroupedCard -> {
-                let isDark = viewIsDarkAppearance(self);
-                let fillCol =
-                    if (isDark) nsColorRgba(1.0, 1.0, 1.0, 0.048)
-                    else nsColorRgba(0.0, 0.0, 0.0, 0.028);
-                let borderCol =
-                    if (isDark) nsColorRgba(1.0, 1.0, 1.0, 0.085)
-                    else nsColorRgba(0.0, 0.0, 0.0, 0.065);
-                fillRoundedRect(bounds, st.vscdRadius, fillCol);
-                strokeRoundedRect(bounds, st.vscdRadius, 0.6, borderCol);
-
-                let sep = nsColorSeparator();
-                let n = vecLen(st.vscdDividerYs);
-                let i = cellNew(0);
-                while (cellGet(i) < n) {
-                    let dy = vecGetOr(st.vscdDividerYs, cellGet(i), 0.0);
-                    fillHairlineRect(cgRect(14.0, dy, maxFloat(0.0, bounds.size.width - 28.0), 0.5), sep);
-                    cellSet(i, cellGet(i) + 1)
-                }
-            },
-        }
-    } else ()
+def makeVoiceCardBox(
+    frame: CGRect,
+    dividerYs: Vec Float,
+    radius: Float,
+    fillKind: VoiceCardFillKind
+): NSViewHandle = {
+    let cb = defaultHostedMacViewCallbacks();
+    nvhCreateHostedView(frame, HostedMacViewCallbacks {
+        hvOnDraw: (v: NSViewHandle, dirty: CGRect) -> vsCardDraw(v, dirty, dividerYs, radius, fillKind),
+        hvOnLayout: cb.hvOnLayout,
+        hvOnIntrinsicSize: cb.hvOnIntrinsicSize,
+        hvOnAppearanceChanged: cb.hvOnAppearanceChanged,
+        hvOnMouseMoved: cb.hvOnMouseMoved,
+        hvOnMouseExited: cb.hvOnMouseExited,
+        hvOnMouseDown: cb.hvOnMouseDown,
+        hvTrackMouse: false,
+    })
 }
 
-pub def vsMakeCard(frame: CGRect, dividerYs: Vec Float): Ptr = {
-    let v = objcAllocInitFrame("JuxuGeishaVoiceCardView", frame);
-    objcSetAssocHandle(v, lazyVsKey(gVsKeys.vwkCard), gcHandleNew(VoiceSettingsCardData {
-        vscdDividerYs: dividerYs,
-        vscdRadius: 10.0,
-        vscdFillKind: VcfGroupedCard,
-    }));
-    v
-}
+pub def vsMakeCard(frame: CGRect, dividerYs: Vec Float): NSViewHandle =
+    makeVoiceCardBox(frame, dividerYs, 10.0, VcfGroupedCard)
 
-pub def vsMakeCodeBox(frame: CGRect, accentTint: Bool): Ptr = {
-    let v = objcAllocInitFrame("JuxuGeishaVoiceCardView", frame);
-    objcSetAssocHandle(v, lazyVsKey(gVsKeys.vwkCard), gcHandleNew(VoiceSettingsCardData {
-        vscdDividerYs: vecNew(),
-        vscdRadius: 6.0,
-        vscdFillKind: if (accentTint) VcfAccentTint else VcfNeutralTint,
-    }));
-    v
-}
+pub def vsMakeCodeBox(frame: CGRect, accentTint: Bool): NSViewHandle =
+    makeVoiceCardBox(frame, vecNew(), 6.0, if (accentTint) VcfAccentTint else VcfNeutralTint)
 
 pub def vsMakeInputField(
     frame: CGRect,
@@ -230,206 +136,137 @@ pub def vsMakeInputField(
     value: String,
     placeholder: String,
     onChange: (String) -> Void
-): Ptr = {
-    let box = objcAllocInitFrame("JuxuGeishaVoiceCardView", frame);
-    objcSetAssocHandle(box, lazyVsKey(gVsKeys.vwkCard), gcHandleNew(VoiceSettingsCardData {
-        vscdDividerYs: vecNew(),
-        vscdRadius: 6.0,
-        vscdFillKind: VcfFieldBezel,
-    }));
-
-    let clsName = if (secure) "NSSecureTextField" else "NSTextField";
-    let innerH = 17.0;
-    let innerY = maxFloat(2.0, (frame.size.height - innerH) * 0.5);
-    let fld = objcAllocInitFrame(clsName, cgRect(6.0, innerY, maxFloat(24.0, frame.size.width - 12.0), innerH));
-    msgSendVoid1Bool(fld, objcSel("setBezeled:"), false);
-    msgSendVoid1Bool(fld, objcSel("setDrawsBackground:"), false);
-    msgSendVoid1I64(fld, objcSel("setFocusRingType:"), intToI64(1));
-    msgSendVoid1Bool(fld, objcSel("setEditable:"), true);
-    msgSendVoid1Bool(fld, objcSel("setSelectable:"), true);
-    msgSendVoid1Bool(fld, objcSel("setUsesSingleLineMode:"), true);
-    msgSendVoid1Ptr(fld, objcSel("setFont:"), nsFontSystem(12.5, fontWeightRegular()));
-    msgSendVoid1Ptr(fld, objcSel("setTextColor:"), nsColorLabel());
-    let cellObj = msgSend0(fld, objcSel("cell"));
-    if (!ptrIsNull(cellObj)) {
-        msgSendVoid1Bool(cellObj, objcSel("setWraps:"), false);
-        msgSendVoid1Bool(cellObj, objcSel("setScrollable:"), true)
-    } else ();
-    if (strLen(placeholder) > 0) {
-        let phCol = nsColorRgba(0.55, 0.55, 0.58, 1.0);
-        let phAttrs = makeTextAttrs(nsFontSystem(12.5, fontWeightRegular()), phCol);
-        let phAttrStr = msgSend2Ptr(
-            msgSend0(objcClass("NSAttributedString"), objcSel("alloc")),
-            objcSel("initWithString:attributes:"),
-            nsStr(placeholder),
-            phAttrs
-        );
-        msgSendVoid1Ptr(fld, objcSel("setPlaceholderAttributedString:"), phAttrStr);
-        objcReleaseRaw(phAttrStr)
-    } else ();
-    msgSendVoid1Ptr(fld, objcSel("setStringValue:"), nsStr(value));
-
-    let del = objcAllocInit("JuxuGeishaVoiceTextFieldDelegate");
-    objcSetAssocHandle(del, lazyVsKey(gVsKeys.vwkFieldBind), gcHandleNew(VoiceTextFieldBind { vtfbOnChange: onChange }));
-    msgSendVoid1Ptr(fld, objcSel("setDelegate:"), del);
-    let retained: Id NSObject = idAdopt(del);
-    objcSetAssocHandle(fld, lazyVsKey(gVsKeys.vwkKeepAlive), gcHandleNew(retained));
-
-    msgSendVoid1Ptr(box, objcSel("addSubview:"), fld);
-    objcReleaseRaw(fld);
+): NSViewHandle = {
+    let box = makeVoiceCardBox(frame, vecNew(), 6.0, VcfFieldBezel);
+    let fld = nvhCreateVoiceInputField(
+        cgRect(7.0, 3.0, maxFloat(20.0, frame.size.width - 14.0), maxFloat(16.0, frame.size.height - 6.0)),
+        secure,
+        value,
+        placeholder,
+        onChange
+    );
+    nvhAddSubview(box, fld);
     box
 }
 
-data VoiceOptionCardData {
-    vocdTitle: String,
-    vocdSubtitle: String,
-    vocdSelected: Bool,
-    vocdOnClick: () -> Void,
+// ============================================================================
+// Option Card & Small Capsule Switch
+// ============================================================================
+
+def vsOptCardDraw(v: NSViewHandle, _dirty: CGRect, title: String, subtitle: String, selected: Bool): Void = {
+    let b = nvhBounds(v);
+    let isDark = nvhIsDarkAppearance(v);
+    let acc = nchAccent();
+    let fillCol = if (selected) {
+        if (isDark) nchAlpha(acc, 0.20) else nchAlpha(acc, 0.10)
+    } else {
+        if (isDark) nchRgba(1.0, 1.0, 1.0, 0.04) else nchRgba(1.0, 1.0, 1.0, 0.72)
+    };
+    let borderCol = if (selected) {
+        if (isDark) nchAlpha(acc, 0.56) else nchAlpha(acc, 0.44)
+    } else {
+        if (isDark) nchRgba(1.0, 1.0, 1.0, 0.10) else nchRgba(0.0, 0.0, 0.0, 0.09)
+    };
+    drawFillRoundedRect(b, 8.0, fillCol);
+    drawStrokeRoundedRect(
+        cgRect(0.5, 0.5, b.size.width - 1.0, b.size.height - 1.0),
+        8.0,
+        if (selected) 1.5 else 1.0,
+        borderCol
+    );
+    drawTextInRect(title, cgRect(12.0, 9.0, b.size.width - 40.0, 17.0), nfhSystem(12.5, fontWeightSemibold()), nchLabel(), textAlignLeft(), true);
+    drawTextInRect(subtitle, cgRect(12.0, 27.0, b.size.width - 24.0, b.size.height - 34.0), nfhSystem(10.5, fontWeightRegular()), nchSecondaryLabel(), textAlignLeft(), false)
 }
 
-def vsOptCardDrawRect(self: Ptr, _cmd: Ptr, _dirty: CGRect): Void = {
-    let h = objcGetAssocHandle(self, lazyVsKey(gVsKeys.vwkOptCard));
-    if (h != intToI64(0)) {
-        let st: VoiceOptionCardData = gcHandleGet(h);
-        let bounds = msgSendRect0(self, objcSel("bounds"));
-        let fillCol =
-            if (st.vocdSelected) nsColorAlpha(nsColorAccent(), 0.11)
-            else nsColorAlpha(nsColorLabel(), 0.03);
-        fillRoundedRect(bounds, 8.0, fillCol);
-        if (st.vocdSelected) {
-            strokeRoundedRect(bounds, 8.0, 1.2, nsColorAccent())
-        } else {
-            strokeRoundedRect(bounds, 8.0, 0.6, nsColorAlpha(nsColorLabel(), 0.10))
-        };
-
-        let titleAttrs = makeTextAttrs(nsFontSystem(13.0, fontWeightSemibold()), nsColorLabel());
-        msgSendDrawAtPointAttrs(
-            nsStr(st.vocdTitle),
-            objcSel("drawAtPoint:withAttributes:"),
-            cgPoint(10.0, 10.0),
-            titleAttrs
-        );
-
-        let subAttrs = makeTextAttrs(nsFontSystem(11.0, fontWeightRegular()), nsColorSecondaryLabel());
-        msgSendDrawInRectAttrs(
-            nsStr(st.vocdSubtitle),
-            objcSel("drawInRect:withAttributes:"),
-            cgRect(10.0, 31.0, maxFloat(40.0, bounds.size.width - 20.0), maxFloat(18.0, bounds.size.height - 39.0)),
-            subAttrs
-        )
-    } else ()
-}
-
-def vsOptCardMouseDown(self: Ptr, _cmd: Ptr, _ev: Ptr): Void = {
-    let h = objcGetAssocHandle(self, lazyVsKey(gVsKeys.vwkOptCard));
-    if (h != intToI64(0)) {
-        let st: VoiceOptionCardData = gcHandleGet(h);
-        let cb = st.vocdOnClick;
-        cb()
-    } else ()
-}
-
-pub def vsMakeOptionCard(frame: CGRect, title: String, subtitle: String, selected: Bool, onClick: () -> Void): Ptr = {
-    let v = objcAllocInitFrame("JuxuGeishaVoiceOptionCardView", frame);
-    objcSetAssocHandle(v, lazyVsKey(gVsKeys.vwkOptCard), gcHandleNew(VoiceOptionCardData {
-        vocdTitle: title,
-        vocdSubtitle: subtitle,
-        vocdSelected: selected,
-        vocdOnClick: onClick,
-    }));
+pub def vsMakeOptionCard(
+    frame: CGRect,
+    title: String,
+    subtitle: String,
+    selected: Bool,
+    onClick: () -> Void
+): NSViewHandle = {
+    let cb = defaultHostedMacViewCallbacks();
+    let v = nvhCreateHostedView(frame, HostedMacViewCallbacks {
+        hvOnDraw: (hv: NSViewHandle, dirty: CGRect) -> vsOptCardDraw(hv, dirty, title, subtitle, selected),
+        hvOnLayout: cb.hvOnLayout,
+        hvOnIntrinsicSize: cb.hvOnIntrinsicSize,
+        hvOnAppearanceChanged: cb.hvOnAppearanceChanged,
+        hvOnMouseMoved: cb.hvOnMouseMoved,
+        hvOnMouseExited: cb.hvOnMouseExited,
+        hvOnMouseDown: (_hv: NSViewHandle, _pt: CGPoint) -> onClick(),
+        hvTrackMouse: false,
+    });
     let symName = if (selected) "checkmark.circle.fill" else "circle";
-    let symTint = if (selected) nsColorAccent() else nsColorAlpha(nsColorSecondaryLabel(), 0.5);
-    let iv = makeSymbolImageView(cgRect(frame.size.width - 25.0, 10.0, 15.0, 15.0), symName, 13.0, if (selected) fontWeightSemibold() else fontWeightRegular(), symTint);
-    msgSendVoid1Ptr(v, objcSel("addSubview:"), iv);
-    objcReleaseRaw(iv);
+    let symTint = if (selected) nchAccent() else nchAlpha(nchSecondaryLabel(), 0.5);
+    let iv = nvhCreateSymbolImageView(
+        cgRect(frame.size.width - 25.0, 10.0, 15.0, 15.0),
+        symName,
+        13.0,
+        if (selected) fontWeightSemibold() else fontWeightRegular(),
+        symTint
+    );
+    nvhAddSubview(v, iv);
     v
 }
 
-data VsCapsuleSwitchState {
-    vcssIsOn: Cell Bool,
-    vcssEnabled: Bool,
-    vcssOnToggle: (Bool) -> Void,
+def vsCapsuleSwitchDraw(v: NSViewHandle, _dirty: CGRect, isOnCell: Cell Bool, enabled: Bool): Void = {
+    let on = cellGet(isOnCell);
+    let trackRect = cgRect(0.0, 0.0, 36.0, 20.0);
+    let baseTrack = if (on) nchAccent() else nchAlpha(nchLabel(), 0.16);
+    let trackCol = if (enabled) baseTrack else nchAlpha(baseTrack, 0.45);
+    drawFillRoundedRect(trackRect, 10.0, trackCol);
+
+    let knobX = if (on) 18.0 else 2.0;
+    let shadowAlpha = if (enabled) 0.18 else 0.08;
+    let knobAlpha = if (enabled) 1.0 else 0.65;
+    drawFillRoundedRect(cgRect(knobX, 2.8, 16.0, 16.0), 8.0, nchRgba(0.0, 0.0, 0.0, shadowAlpha));
+    drawFillRoundedRect(cgRect(knobX, 2.0, 16.0, 16.0), 8.0, nchRgba(1.0, 1.0, 1.0, knobAlpha))
 }
 
-def vsCapsuleSwitchDrawRect(self: Ptr, _cmd: Ptr, _dirty: CGRect): Void = {
-    let h = objcGetAssocHandle(self, lazyVsKey(gVsKeys.vwkSwitch));
-    if (h != intToI64(0)) {
-        let st: VsCapsuleSwitchState = gcHandleGet(h);
-        let on = cellGet(st.vcssIsOn);
-        let en = st.vcssEnabled;
-        let trackRect = cgRect(0.0, 0.0, 36.0, 20.0);
-        let baseTrack = if (on) nsColorAccent() else nsColorAlpha(nsColorLabel(), 0.16);
-        let trackCol = if (en) baseTrack else nsColorAlpha(baseTrack, 0.45);
-        fillRoundedRect(trackRect, 10.0, trackCol);
-
-        let knobX = if (on) 18.0 else 2.0;
-        let shadowAlpha = if (en) 0.18 else 0.08;
-        let knobAlpha = if (en) 1.0 else 0.65;
-        fillRoundedRect(cgRect(knobX, 2.8, 16.0, 16.0), 8.0, nsColorRgba(0.0, 0.0, 0.0, shadowAlpha));
-        fillRoundedRect(cgRect(knobX, 2.0, 16.0, 16.0), 8.0, nsColorRgba(1.0, 1.0, 1.0, knobAlpha))
-    } else ()
-}
-
-def vsCapsuleSwitchMouseDown(self: Ptr, _cmd: Ptr, _ev: Ptr): Void = {
-    let h = objcGetAssocHandle(self, lazyVsKey(gVsKeys.vwkSwitch));
-    if (h != intToI64(0)) {
-        let st: VsCapsuleSwitchState = gcHandleGet(h);
-        if (st.vcssEnabled) {
-            let nextVal = !cellGet(st.vcssIsOn);
-            cellSet(st.vcssIsOn, nextVal);
-            msgSendVoid1Bool(self, objcSel("setNeedsDisplay:"), true);
-            let cb = st.vcssOnToggle;
-            cb(nextVal)
-        } else ()
-    } else ()
-}
-
-pub def vsMakeSmallSwitch(isOn: Bool, enabled: Bool, onToggle: (Bool) -> Void): (Ptr, CGSize) = {
-    let sw = objcAllocInitFrame("JuxuGeishaVoiceSwitchView", cgRect(0.0, 0.0, 36.0, 20.0));
-    objcSetAssocHandle(sw, lazyVsKey(gVsKeys.vwkSwitch), gcHandleNew(VsCapsuleSwitchState {
-        vcssIsOn: cellNew(isOn),
-        vcssEnabled: enabled,
-        vcssOnToggle: onToggle,
-    }));
+pub def vsMakeSmallSwitch(isOn: Bool, enabled: Bool, onToggle: (Bool) -> Void): (NSViewHandle, CGSize) = {
+    let isOnCell = cellNew(isOn);
+    let cb = defaultHostedMacViewCallbacks();
+    let sw = nvhCreateHostedView(cgRect(0.0, 0.0, 36.0, 20.0), HostedMacViewCallbacks {
+        hvOnDraw: (v: NSViewHandle, dirty: CGRect) -> vsCapsuleSwitchDraw(v, dirty, isOnCell, enabled),
+        hvOnLayout: cb.hvOnLayout,
+        hvOnIntrinsicSize: cb.hvOnIntrinsicSize,
+        hvOnAppearanceChanged: cb.hvOnAppearanceChanged,
+        hvOnMouseMoved: cb.hvOnMouseMoved,
+        hvOnMouseExited: cb.hvOnMouseExited,
+        hvOnMouseDown: (v: NSViewHandle, _pt: CGPoint) -> {
+            if (enabled) {
+                let nextVal = !cellGet(isOnCell);
+                cellSet(isOnCell, nextVal);
+                nvhSetNeedsDisplay(v, true);
+                onToggle(nextVal)
+            } else ()
+        },
+        hvTrackMouse: false,
+    });
     (sw, cgRect(0.0, 0.0, 36.0, 20.0).size)
 }
 
-pub def vsMakeButton(title: String, prominent: Bool, mini: Bool, enabled: Bool, onClick: () -> Void): (Ptr, CGSize) = {
-    let btn = objcAllocInitFrame("NSButton", cgRect(0.0, 0.0, 90.0, 24.0));
-    msgSendVoid1I64(btn, objcSel("setBezelStyle:"), intToI64(1));
-    msgSendVoid1I64(btn, objcSel("setControlSize:"), if (mini) intToI64(2) else intToI64(1));
-    msgSendVoid1Ptr(btn, objcSel("setFont:"), nsFontSystem(if (mini) 10.5 else 11.5, fontWeightRegular()));
-    msgSendVoid1Ptr(btn, objcSel("setTitle:"), nsStr(title));
-    msgSendVoid1Bool(btn, objcSel("setEnabled:"), enabled);
-    if (prominent) {
-        msgSendVoid1Ptr(btn, objcSel("setBezelColor:"), nsColorAccent())
-    } else ();
-    msgSendVoid0(btn, objcSel("sizeToFit"));
-    vsBindControl(btn, (_s: Ptr) -> onClick());
-    let sz = msgSendRect0(btn, objcSel("frame")).size;
-    (btn, sz)
-}
+pub def vsMakeButton(
+    title: String,
+    prominent: Bool,
+    mini: Bool,
+    enabled: Bool,
+    onClick: () -> Void
+): (NSViewHandle, CGSize) =
+    nvhCreateVoiceButton(title, prominent, mini, enabled, onClick)
 
-pub def vsMakePopup(titles: Vec String, selectedIdx: Int, maxW: Float, onSelect: (Int) -> Void): (Ptr, CGSize) = {
-    let pop = objcAllocInitFrame("NSPopUpButton", cgRect(0.0, 0.0, 160.0, 24.0));
-    let n = vecLen(titles);
-    let i = cellNew(0);
-    while (cellGet(i) < n) {
-        let idx = cellGet(i);
-        msgSendVoid1Ptr(pop, objcSel("addItemWithTitle:"), nsStr(vecGetOr(titles, idx, "")));
-        cellSet(i, idx + 1)
-    };
-    let safeIdx = if (selectedIdx < 0 || selectedIdx >= n) 0 else selectedIdx;
-    if (n > 0) msgSendVoid1I64(pop, objcSel("selectItemAtIndex:"), intToI64(safeIdx)) else ();
-    msgSendVoid0(pop, objcSel("sizeToFit"));
-    let fitted = msgSendRect0(pop, objcSel("frame")).size;
-    let finalW = clampFloat(fitted.width + 4.0, 108.0, maxW);
-    let finalH = maxFloat(24.0, fitted.height);
-    msgSendVoid1Rect(pop, objcSel("setFrame:"), cgRect(0.0, 0.0, finalW, finalH));
-    vsBindControl(pop, (sender: Ptr) -> {
-        let idx = msgSendInt0(sender, objcSel("indexOfSelectedItem"));
-        onSelect(idx)
-    });
+pub def vsMakePopup(
+    titles: Vec String,
+    selectedIdx: Int,
+    maxW: Float,
+    onSelect: (Int) -> Void
+): (NSViewHandle, CGSize) = {
+    let safeIdx = if (selectedIdx < 0) 0 else if (selectedIdx >= vecLen(titles)) 0 else selectedIdx;
+    let pop = nvhCreatePopUpButton(cgRect(0.0, 0.0, 160.0, 24.0), titles, safeIdx, nfhNull(), onSelect);
+    let fitSz = nvhSizeToFit(pop);
+    let finalW = minFloat(maxW, maxFloat(100.0, fitSz.width + 6.0));
+    let finalH = 24.0;
+    nvhSetFrame(pop, cgRect(0.0, 0.0, finalW, finalH));
     (pop, cgRect(0.0, 0.0, finalW, finalH).size)
 }
 
@@ -437,21 +274,19 @@ pub def vsMakePopup(titles: Vec String, selectedIdx: Int, maxW: Float, onSelect:
 // Reusable Form Rows, Inspector Box & Install Row Builders
 // ============================================================================
 
-pub def vsAddHeader(parent: Ptr, y: Float, width: Float, title: String, subtitle: String): Float = {
-    let tLbl = vsMakeLabel(cgRect(0.0, y, width, 24.0), title, nsFontSystem(17.0, fontWeightSemibold()), nsColorLabel(), false, false);
-    msgSendVoid1Ptr(parent, objcSel("addSubview:"), tLbl);
-    objcReleaseRaw(tLbl);
+pub def vsAddHeader(parent: NSViewHandle, y: Float, width: Float, title: String, subtitle: String): Float = {
+    let tLbl = vsMakeLabel(cgRect(0.0, y, width, 24.0), title, nfhSystem(17.0, fontWeightSemibold()), nchLabel(), false, false);
+    nvhAddSubview(parent, tLbl);
 
-    let subFont = nsFontSystem(12.5, fontWeightRegular());
+    let subFont = nfhSystem(12.5, fontWeightRegular());
     let subH = vsMeasureTextHeight(subtitle, subFont, width, 18.0);
-    let sLbl = vsMakeLabel(cgRect(0.0, y + 25.0, width, subH), subtitle, subFont, nsColorSecondaryLabel(), true, false);
-    msgSendVoid1Ptr(parent, objcSel("addSubview:"), sLbl);
-    objcReleaseRaw(sLbl);
+    let sLbl = vsMakeLabel(cgRect(0.0, y + 25.0, width, subH), subtitle, subFont, nchSecondaryLabel(), true, false);
+    nvhAddSubview(parent, sLbl);
     y + 25.0 + subH + 12.0
 }
 
 pub def vsAddSwitchRow(
-    card: Ptr,
+    card: NSViewHandle,
     y: Float,
     cardW: Float,
     title: String,
@@ -462,13 +297,13 @@ pub def vsAddSwitchRow(
     isOn: Bool,
     enabled: Bool,
     onToggle: (Bool) -> Void
-): (Float, Ptr) = {
+): (Float, NSViewHandle) = {
     let (sw, swSz) = vsMakeSmallSwitch(isOn, enabled, onToggle);
     let textMaxW = maxFloat(120.0, cardW - 14.0 - swSz.width - 26.0);
-    let tFont = nsFontSystem(titleSize, titleWeight);
-    let sFont = nsFontSystem(subtitleSize, fontWeightRegular());
-    let tCol = if (enabled) nsColorLabel() else nsColorAlpha(nsColorLabel(), 0.45);
-    let sCol = if (enabled) nsColorSecondaryLabel() else nsColorAlpha(nsColorSecondaryLabel(), 0.45);
+    let tFont = nfhSystem(titleSize, titleWeight);
+    let sFont = nfhSystem(subtitleSize, fontWeightRegular());
+    let tCol = if (enabled) nchLabel() else nchAlpha(nchLabel(), 0.45);
+    let sCol = if (enabled) nchSecondaryLabel() else nchAlpha(nchSecondaryLabel(), 0.45);
 
     let subH = if (strLen(subtitle) > 0) vsMeasureTextHeight(subtitle, sFont, textMaxW, 16.0) else 0.0;
     let contentH = if (strLen(subtitle) > 0) 19.0 + 2.0 + subH else 19.0;
@@ -476,25 +311,22 @@ pub def vsAddSwitchRow(
     let topY = y + (rowH - contentH) * 0.5;
 
     let tLbl = vsMakeLabel(cgRect(14.0, topY, textMaxW, 19.0), title, tFont, tCol, false, false);
-    msgSendVoid1Ptr(card, objcSel("addSubview:"), tLbl);
-    objcReleaseRaw(tLbl);
+    nvhAddSubview(card, tLbl);
 
-    let subRef = cellNew(ptrNull());
+    let subRef = cellNew(nvhNull());
     if (strLen(subtitle) > 0) {
         let sLbl = vsMakeLabel(cgRect(14.0, topY + 21.0, textMaxW, subH), subtitle, sFont, sCol, true, false);
-        msgSendVoid1Ptr(card, objcSel("addSubview:"), sLbl);
-        cellSet(subRef, sLbl);
-        objcReleaseRaw(sLbl)
+        nvhAddSubview(card, sLbl);
+        cellSet(subRef, sLbl)
     } else ();
 
-    msgSendVoid1Rect(sw, objcSel("setFrame:"), cgRect(cardW - 14.0 - swSz.width, y + (rowH - swSz.height) * 0.5, swSz.width, swSz.height));
-    msgSendVoid1Ptr(card, objcSel("addSubview:"), sw);
-    objcReleaseRaw(sw);
+    nvhSetFrame(sw, cgRect(cardW - 14.0 - swSz.width, y + (rowH - swSz.height) * 0.5, swSz.width, swSz.height));
+    nvhAddSubview(card, sw);
     (y + rowH, cellGet(subRef))
 }
 
 pub def vsAddPopupRow(
-    card: Ptr,
+    card: NSViewHandle,
     y: Float,
     cardW: Float,
     title: String,
@@ -507,34 +339,31 @@ pub def vsAddPopupRow(
     let maxPopW = minFloat(282.0, cardW * 0.57);
     let (pop, popSz) = vsMakePopup(titles, selectedIdx, maxPopW, onSelect);
     let textMaxW = maxFloat(120.0, cardW - 14.0 - popSz.width - 26.0);
-    let tFont = nsFontSystem(13.0, titleWeight);
-    let sFont = nsFontSystem(11.5, fontWeightRegular());
+    let tFont = nfhSystem(13.0, titleWeight);
+    let sFont = nfhSystem(11.5, fontWeightRegular());
 
     let subH = if (strLen(subtitle) > 0) vsMeasureTextHeight(subtitle, sFont, textMaxW, 16.0) else 0.0;
     let contentH = if (strLen(subtitle) > 0) 19.0 + 2.0 + subH else 19.0;
     let rowH = maxFloat(44.0, contentH + 18.0);
     let topY = y + (rowH - contentH) * 0.5;
 
-    let tCol = if (strLen(subtitle) > 0) nsColorLabel() else nsColorSecondaryLabel();
-    let finalTFont = if (strLen(subtitle) > 0) tFont else nsFontSystem(12.5, fontWeightRegular());
+    let tCol = if (strLen(subtitle) > 0) nchLabel() else nchSecondaryLabel();
+    let finalTFont = if (strLen(subtitle) > 0) tFont else nfhSystem(12.5, fontWeightRegular());
     let tLbl = vsMakeLabel(cgRect(14.0, topY, textMaxW, 19.0), title, finalTFont, tCol, false, false);
-    msgSendVoid1Ptr(card, objcSel("addSubview:"), tLbl);
-    objcReleaseRaw(tLbl);
+    nvhAddSubview(card, tLbl);
 
     if (strLen(subtitle) > 0) {
-        let sLbl = vsMakeLabel(cgRect(14.0, topY + 21.0, textMaxW, subH), subtitle, sFont, nsColorSecondaryLabel(), true, false);
-        msgSendVoid1Ptr(card, objcSel("addSubview:"), sLbl);
-        objcReleaseRaw(sLbl)
+        let sLbl = vsMakeLabel(cgRect(14.0, topY + 21.0, textMaxW, subH), subtitle, sFont, nchSecondaryLabel(), true, false);
+        nvhAddSubview(card, sLbl)
     } else ();
 
-    msgSendVoid1Rect(pop, objcSel("setFrame:"), cgRect(cardW - 14.0 - popSz.width, y + (rowH - popSz.height) * 0.5, popSz.width, popSz.height));
-    msgSendVoid1Ptr(card, objcSel("addSubview:"), pop);
-    objcReleaseRaw(pop);
+    nvhSetFrame(pop, cgRect(cardW - 14.0 - popSz.width, y + (rowH - popSz.height) * 0.5, popSz.width, popSz.height));
+    nvhAddSubview(card, pop);
     y + rowH
 }
 
 pub def vsAddFieldRow(
-    card: Ptr,
+    card: NSViewHandle,
     y: Float,
     cardW: Float,
     labelTitle: String,
@@ -543,28 +372,24 @@ pub def vsAddFieldRow(
     placeholder: String,
     trailingWidth: Float,
     onChange: (String) -> Void
-): (Float, Ptr) = {
+): (Float, NSViewHandle) = {
     let rowH = 40.0;
-    let lbl = vsMakeLabel(cgRect(14.0, y + 11.0, 92.0, 18.0), labelTitle, nsFontSystem(12.5, fontWeightRegular()), nsColorSecondaryLabel(), false, false);
-    msgSendVoid1Ptr(card, objcSel("addSubview:"), lbl);
-    objcReleaseRaw(lbl);
+    let lbl = vsMakeLabel(cgRect(14.0, y + 11.0, 92.0, 18.0), labelTitle, nfhSystem(12.5, fontWeightRegular()), nchSecondaryLabel(), false, false);
+    nvhAddSubview(card, lbl);
 
     let fieldX = 14.0 + 92.0 + 10.0;
     let rightReserve = if (trailingWidth > 0.0) trailingWidth + 8.0 else 0.0;
     let fieldW = maxFloat(100.0, cardW - fieldX - 14.0 - rightReserve);
     let fld = vsMakeInputField(cgRect(fieldX, y + 8.0, fieldW, 24.0), secure, value, placeholder, onChange);
-    msgSendVoid1Ptr(card, objcSel("addSubview:"), fld);
-    objcReleaseRaw(fld);
+    nvhAddSubview(card, fld);
     (y + rowH, fld)
 }
 
-pub def vsFinalizeCard(parent: Ptr, cardY: Float, cardW: Float, innerView: Ptr, innerH: Float, divs: Vec Float): Float = {
+pub def vsFinalizeCard(parent: NSViewHandle, cardY: Float, cardW: Float, innerView: NSViewHandle, innerH: Float, divs: Vec Float): Float = {
     let card = vsMakeCard(cgRect(0.0, cardY, cardW, innerH), divs);
-    msgSendVoid1Rect(innerView, objcSel("setFrame:"), cgRect(0.0, 0.0, cardW, innerH));
-    msgSendVoid1Ptr(card, objcSel("addSubview:"), innerView);
-    objcReleaseRaw(innerView);
-    msgSendVoid1Ptr(parent, objcSel("addSubview:"), card);
-    objcReleaseRaw(card);
+    nvhSetFrame(innerView, cgRect(0.0, 0.0, cardW, innerH));
+    nvhAddSubview(card, innerView);
+    nvhAddSubview(parent, card);
     cardY + innerH + 14.0
 }
 
@@ -612,7 +437,7 @@ pub def vsResolvedInspectorLabels(cap: VoiceContextSummary, prefs: VoicePreferen
     }
 
 pub def vsAddMonospacedScrollBox(
-    parent: Ptr,
+    parent: NSViewHandle,
     x: Float,
     y: Float,
     boxW: Float,
@@ -624,22 +449,20 @@ pub def vsAddMonospacedScrollBox(
     text: String,
     isSecondary: Bool
 ): Float = {
-    let font = nsFontMono(fontPt, fontWeightRegular());
-    let textCol = if (isSecondary) nsColorSecondaryLabel() else nsColorLabel();
+    let font = nfhMono(fontPt, fontWeightRegular());
+    let textCol = if (isSecondary) nchSecondaryLabel() else nchLabel();
     let innerPad = 8.0;
     let docTextW = if (allowHorizScroll) maxFloat(boxW - innerPad * 2.0 - 14.0, 560.0) else maxFloat(80.0, boxW - innerPad * 2.0 - 14.0);
     let measuredH = vsMeasureTextHeight(text, font, docTextW, 16.0);
     let boxH = clampFloat(measuredH + innerPad * 2.0, minH, maxH);
 
     let box = vsMakeCodeBox(cgRect(x, y, boxW, boxH), accentTint);
-    let scroll = objcAllocInitFrame("NSScrollView", cgRect(2.0, 2.0, boxW - 4.0, boxH - 4.0));
-    msgSendVoid1Bool(scroll, objcSel("setDrawsBackground:"), false);
-    msgSendVoid1Bool(scroll, objcSel("setHasVerticalScroller:"), measuredH + innerPad * 2.0 > boxH);
-    msgSendVoid1Bool(scroll, objcSel("setHasHorizontalScroller:"), allowHorizScroll);
+    let scroll = nvhCreateScrollView(cgRect(2.0, 2.0, boxW - 4.0, boxH - 4.0), measuredH + innerPad * 2.0 > boxH);
+    nvhSetScrollBars(scroll, measuredH + innerPad * 2.0 > boxH, allowHorizScroll, false);
 
     let docH = maxFloat(boxH - 4.0, measuredH + innerPad * 2.0);
     let docW = if (allowHorizScroll) docTextW + innerPad * 2.0 else boxW - 4.0;
-    let doc = objcAllocInitFrame("JuxuGeishaVoiceFlippedView", cgRect(0.0, 0.0, docW, docH));
+    let doc = nvhCreateFlippedView(cgRect(0.0, 0.0, docW, docH));
     let lbl = vsMakeLabel(
         cgRect(innerPad, innerPad - 2.0, docW - innerPad * 2.0, measuredH + 4.0),
         text,
@@ -648,20 +471,16 @@ pub def vsAddMonospacedScrollBox(
         true,
         true
     );
-    msgSendVoid1Ptr(doc, objcSel("addSubview:"), lbl);
-    objcReleaseRaw(lbl);
+    nvhAddSubview(doc, lbl);
 
-    msgSendVoid1Ptr(scroll, objcSel("setDocumentView:"), doc);
-    objcReleaseRaw(doc);
-    msgSendVoid1Ptr(box, objcSel("addSubview:"), scroll);
-    objcReleaseRaw(scroll);
-    msgSendVoid1Ptr(parent, objcSel("addSubview:"), box);
-    objcReleaseRaw(box);
+    nvhSetScrollDocumentView(scroll, doc);
+    nvhAddSubview(box, scroll);
+    nvhAddSubview(parent, box);
     y + boxH
 }
 
 pub def vsAddInstallActionRow(
-    parent: Ptr,
+    parent: NSViewHandle,
     y: Float,
     cardW: Float,
     status: VoiceLocalComponentStatus,
@@ -673,7 +492,7 @@ pub def vsAddInstallActionRow(
 ): Float = {
     let ready = vlcsIsReady(status);
     let symName = if (ready) "checkmark.circle.fill" else "arrow.down.circle";
-    let symTint = if (ready) nsColorGreen() else nsColorAccent();
+    let symTint = if (ready) nchGreen() else nchAccent();
     let btnTitle = if (ready) "清理模型" else "一键下载并安装";
     let (btn, btnSz) = vsMakeButton(btnTitle, !ready, false, !busy, () -> {
         if (ready) onDelete() else onInstall()
@@ -692,61 +511,17 @@ pub def vsAddInstallActionRow(
 
     let textX = 36.0;
     let textMaxW = maxFloat(100.0, cardW - textX - 14.0 - btnSz.width - 10.0);
-    let sFont = nsFontSystem(11.5, fontWeightRegular());
+    let sFont = nfhSystem(11.5, fontWeightRegular());
     let textH = vsMeasureTextHeight(statusText, sFont, textMaxW, 16.0);
     let rowH = maxFloat(30.0, textH + 10.0);
 
-    let iv = makeSymbolImageView(cgRect(14.0, y + (rowH - 16.0) * 0.5, 16.0, 16.0), symName, 13.0, fontWeightMedium(), symTint);
-    msgSendVoid1Ptr(parent, objcSel("addSubview:"), iv);
-    objcReleaseRaw(iv);
+    let iv = nvhCreateSymbolImageView(cgRect(14.0, y + (rowH - 16.0) * 0.5, 16.0, 16.0), symName, 13.0, fontWeightMedium(), symTint);
+    nvhAddSubview(parent, iv);
 
-    let lbl = vsMakeLabel(cgRect(textX, y + (rowH - textH) * 0.5, textMaxW, textH), statusText, sFont, nsColorSecondaryLabel(), true, false);
-    msgSendVoid1Ptr(parent, objcSel("addSubview:"), lbl);
-    objcReleaseRaw(lbl);
+    let lbl = vsMakeLabel(cgRect(textX, y + (rowH - textH) * 0.5, textMaxW, textH), statusText, sFont, nchSecondaryLabel(), true, false);
+    nvhAddSubview(parent, lbl);
 
-    msgSendVoid1Rect(btn, objcSel("setFrame:"), cgRect(cardW - 14.0 - btnSz.width, y + (rowH - btnSz.height) * 0.5, btnSz.width, btnSz.height));
-    msgSendVoid1Ptr(parent, objcSel("addSubview:"), btn);
-    objcReleaseRaw(btn);
+    nvhSetFrame(btn, cgRect(cardW - 14.0 - btnSz.width, y + (rowH - btnSz.height) * 0.5, btnSz.width, btnSz.height));
+    nvhAddSubview(parent, btn);
     y + rowH + 6.0
-}
-
-// ============================================================================
-// Objective-C Subclass Registrations (`extern init(105)`)
-// ============================================================================
-
-extern init(105) def registerVoiceSettingsClasses(): Void = {
-    let actCls = objcAllocateClass("NSObject", "JuxuGeishaVoiceActionTarget");
-    if (!ptrIsNull(actCls)) {
-        let _ = objcAddMethod(actCls, "invokeVoiceAction:", cFnPtr(vsActionTargetInvoke), "v@:@");
-        objcRegisterClass(actCls)
-    } else ();
-
-    let tfCls = objcAllocateClass("NSObject", "JuxuGeishaVoiceTextFieldDelegate");
-    if (!ptrIsNull(tfCls)) {
-        let _ = objcAddMethod(tfCls, "controlTextDidChange:", cFnPtr(vsTextFieldDidChange), "v@:@");
-        objcRegisterClass(tfCls)
-    } else ();
-
-    let cardCls = objcAllocateClass("NSView", "JuxuGeishaVoiceCardView");
-    if (!ptrIsNull(cardCls)) {
-        let _ = objcAddMethod(cardCls, "isFlipped", cFnPtr(vsFlipped), "B@:");
-        let _ = objcAddMethod(cardCls, "drawRect:", cFnPtr(vsCardDrawRect), "v@:{CGRect={CGPoint=dd}{CGSize=dd}}");
-        objcRegisterClass(cardCls)
-    } else ();
-
-    let optCls = objcAllocateClass("NSView", "JuxuGeishaVoiceOptionCardView");
-    if (!ptrIsNull(optCls)) {
-        let _ = objcAddMethod(optCls, "isFlipped", cFnPtr(vsFlipped), "B@:");
-        let _ = objcAddMethod(optCls, "drawRect:", cFnPtr(vsOptCardDrawRect), "v@:{CGRect={CGPoint=dd}{CGSize=dd}}");
-        let _ = objcAddMethod(optCls, "mouseDown:", cFnPtr(vsOptCardMouseDown), "v@:@");
-        objcRegisterClass(optCls)
-    } else ();
-
-    let swCls = objcAllocateClass("NSView", "JuxuGeishaVoiceSwitchView");
-    if (!ptrIsNull(swCls)) {
-        let _ = objcAddMethod(swCls, "isFlipped", cFnPtr(vsFlipped), "B@:");
-        let _ = objcAddMethod(swCls, "drawRect:", cFnPtr(vsCapsuleSwitchDrawRect), "v@:{CGRect={CGPoint=dd}{CGSize=dd}}");
-        let _ = objcAddMethod(swCls, "mouseDown:", cFnPtr(vsCapsuleSwitchMouseDown), "v@:@");
-        objcRegisterClass(swCls)
-    } else ()
 }
