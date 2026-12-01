@@ -233,7 +233,12 @@ pub def vpParsedCustomVocabulary(p: VoicePreferences): Vec String = {
     out
 }
 
-def kcDeleteRaw(acc: String): Bool = voiceSecDeleteService("im.juxu.voice", acc) && voiceSecDeleteService("com.hcyue.juxu.voice", acc)
+pub def voiceKeychainDeleteWith(deleteFn: (String, String) -> Bool, acc: String): Bool = {
+    let ok0 = deleteFn("im.juxu.voice", acc);
+    let ok1 = deleteFn("com.hcyue.juxu.voice", acc);
+    ok0 && ok1
+}
+def kcDeleteRaw(acc: String): Bool = voiceKeychainDeleteWith(voiceSecDeleteService, acc)
 def kcWriteRaw(acc: String, value: String): Bool = if (strLen(value) == 0) kcDeleteRaw(acc) else voiceSecWriteRaw("im.juxu.voice", acc, value)
 
 pub def voiceKeychainRead(acc: VoiceKeychainAccount): String = {

@@ -19,7 +19,7 @@ use juxu_shared.{
     msgSend4Float, msgSend2Float, msgSend1Float1I64, msgSendVoid1F32, msgSendBool1Sel1Ptr2Ptr,
     msgSendVoid1Ptr1I64, msgSendVoid1Ptr1Bool1Ptr, msgSendVoid3Ptr,
     msgSendVoid1Ptr1Sel, msgSendVoid1Ptr1Sel1U64, msgSendVoid1Ptr1Sel2Ptr,
-    objcSendSuperVoid0, objcSendSuperVoid1Bool, objcSendSuperVoid1Ptr,
+    objcSendSuperVoid0, objcSendSuperVoid1Bool, objcSendSuperVoid1Ptr, objcSetAssocRetained,
     uiDynamicColor, nsStr, nsStrPtrToString, objcAllocInit, objcAllocInitFrame,
     asciiLower, trimUnicodeWhitespace,
 }
@@ -387,11 +387,16 @@ def makeActionTarget(onTap: () -> Void): Ptr = {
     t
 }
 
+def keepOwnedAssoc(owner: Ptr, ownedObj: Ptr): Void = {
+    objcSetAssocRetained(owner, ensureAssocKey(gTargetKeepAliveKey, 0x4A58544B), ownedObj);
+    objcReleaseRaw(ownedObj)
+}
+
 pub def vhCreatePlainButton(frame: CGRect, onTap: () -> Void): ViewHandle = {
     let btn = objcAllocInitFrame("UIButton", frame);
     let target = makeActionTarget(onTap);
     msgSendVoid1Ptr1Sel1U64(btn, objcSel("addTarget:action:forControlEvents:"), target, objcSel("onAction:"), intToI64(64));
-    objcSetAssocHandle(btn, ensureAssocKey(gTargetKeepAliveKey, 0x4A58544B), gcHandleRaw(gcPin(target)));
+    keepOwnedAssoc(btn, target);
     ViewHandle { raw: btn }
 }
 
@@ -455,7 +460,7 @@ def wireValueTarget(ctrl: Ptr, keySlot: Cell Ptr, tag: Int, selName: String, cbH
     let t = objcAllocInit("JuxuUIKitValueTarget");
     objcSetAssocHandle(t, ensureAssocKey(keySlot, tag), cbHandle);
     msgSendVoid1Ptr1Sel1U64(ctrl, objcSel("addTarget:action:forControlEvents:"), t, objcSel(selName), intToI64(4096));
-    objcSetAssocHandle(ctrl, ensureAssocKey(gTargetKeepAliveKey, 0x4A58544B), gcHandleRaw(gcPin(t)))
+    keepOwnedAssoc(ctrl, t)
 }
 
 pub def vhCreateSwitch(title: String, isOn: Bool, onChanged: (Bool) -> Void): ViewHandle = {
@@ -539,7 +544,7 @@ pub def vhCreateTextField(placeholder: String, accIdOpt: Option String, cb: Text
     msgSendVoid1Ptr(tf, objcSel("setDelegate:"), del);
     msgSendVoid1Ptr1Sel1U64(tf, objcSel("addTarget:action:forControlEvents:"), del, objcSel("onFieldEditingChanged:"), intToI64(131072));
     objcSetAssocHandle(tf, ensureAssocKey(gTextFieldCbKey, 0x4A585446), gcHandleRaw(gcPin(cb)));
-    objcSetAssocHandle(tf, ensureAssocKey(gTargetKeepAliveKey, 0x4A58544B), gcHandleRaw(gcPin(del)));
+    keepOwnedAssoc(tf, del);
     ViewHandle { raw: tf }
 }
 
@@ -552,7 +557,7 @@ pub def vhCreateTextView(frame: CGRect, font: FontHandle, accId: String, cb: Tex
     msgSendVoid1Ptr(tv, objcSel("setDelegate:"), del);
     if (strLen(accId) > 0) msgSendVoid1Ptr(tv, objcSel("setAccessibilityIdentifier:"), nsStr(accId));
     objcSetAssocHandle(tv, ensureAssocKey(gTextViewCbKey, 0x4A585456), gcHandleRaw(gcPin(cb)));
-    objcSetAssocHandle(tv, ensureAssocKey(gTargetKeepAliveKey, 0x4A58544B), gcHandleRaw(gcPin(del)));
+    keepOwnedAssoc(tv, del);
     ViewHandle { raw: tv }
 }
 
@@ -562,7 +567,7 @@ def addGesture(v: ViewHandle, grCls: String, onAct: () -> Void, cfg: Ptr -> Void
         let gr = objcAllocInit(grCls);
         msgSendVoid1Ptr1Sel(gr, objcSel("addTarget:action:"), t, objcSel("onAction:"));
         cfg(gr);
-        objcSetAssocHandle(gr, ensureAssocKey(gTargetKeepAliveKey, 0x4A58544B), gcHandleRaw(gcPin(t)));
+        keepOwnedAssoc(gr, t);
         msgSendVoid1Ptr(v.raw, objcSel("addGestureRecognizer:"), gr)
     }
 
@@ -615,7 +620,7 @@ pub def observeKeyboardForScroll(scrollView: ViewHandle, hostView: ViewHandle, o
     };
     let obs = objcAllocInit("JuxuUIKitKeyboardObserver");
     objcSetAssocHandle(obs, ensureAssocKey(gKbObserverKey, 0x4A584B42), gcHandleRaw(gcPin(KeyboardScrollObserver { ksoScroll: scrollView, ksoHost: hostView, ksoOnUpdate: onUpdate })));
-    objcSetAssocHandle(scrollView.raw, ensureAssocKey(gTargetKeepAliveKey, 0x4A58544B), gcHandleRaw(gcPin(obs)));
+    keepOwnedAssoc(scrollView.raw, obs);
     let nc = msgSend0(objcClass("NSNotificationCenter"), objcSel("defaultCenter"));
     if (!ptrIsNull(nc)) {
         msgSendVoid1Ptr1Sel2Ptr(nc, objcSel("addObserver:selector:name:object:"), obs, objcSel("onKbChange:"), dlSymObjVal("UIKeyboardWillChangeFrameNotification", "UIKeyboardWillChangeFrameNotification"), ptrNull());

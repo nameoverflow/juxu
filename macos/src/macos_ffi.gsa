@@ -1127,6 +1127,12 @@ def gSwActionKey: Cell Ptr = cellNew(ptrNull())
 def gSwKeepAliveKey: Cell Ptr = cellNew(ptrNull())
 def gSwTfDelegateRegistered: Cell Bool = cellNew(false)
 def gSwTfCbKey: Cell Ptr = cellNew(ptrNull())
+def gSwTfKeepAliveKey: Cell Ptr = cellNew(ptrNull())
+
+def keepOwnedAssoc(owner: Ptr, keySlot: Cell Ptr, tag: Int, ownedObj: Ptr): Void = {
+    objcSetAssocRetained(owner, ensureAssocKey(keySlot, tag), ownedObj);
+    objcReleaseRaw(ownedObj)
+}
 
 def swActionInvoke(self: Ptr, _cmd: Ptr, sender: Ptr): Void = {
     let h = objcGetAssocHandle(self, ensureAssocKey(gSwActionKey, 10));
@@ -1144,7 +1150,7 @@ def wireSwAction(ctrl: Ptr, cb: (Ptr) -> Void): Void = {
     objcSetAssocHandle(tgt, ensureAssocKey(gSwActionKey, 10), gcHandleRaw(gcPin(cb)));
     msgSendVoid1Ptr(ctrl, objcSel("setTarget:"), tgt);
     msgSendVoid1Ptr(ctrl, objcSel("setAction:"), objcSel("invokeSw:"));
-    objcSetAssocHandle(ctrl, ensureAssocKey(gSwKeepAliveKey, 11), gcHandleRaw(gcPin(tgt)))
+    keepOwnedAssoc(ctrl, gSwKeepAliveKey, 11, tgt)
 }
 
 def swTfDidChange(_self: Ptr, _cmd: Ptr, notif: Ptr): Void =
@@ -1166,7 +1172,7 @@ def wireSwTfDelegate(tf: Ptr, onChanged: (String) -> Void): Void = {
     let del = objcAllocInit("JuxuSwTextFieldDelegate");
     msgSendVoid1Ptr(tf, objcSel("setDelegate:"), del);
     objcSetAssocHandle(tf, ensureAssocKey(gSwTfCbKey, 12), gcHandleRaw(gcPin(onChanged)));
-    objcSetAssocHandle(tf, ensureAssocKey(gSwKeepAliveKey, 11), gcHandleRaw(gcPin(del)))
+    keepOwnedAssoc(tf, gSwTfKeepAliveKey, 16, del)
 }
 
 pub def nvhCreateStaticLabel(frame: CGRect, text: String, font: NSFontHandle, color: NSColorHandle, wraps: Bool): NSViewHandle = {
@@ -1436,7 +1442,7 @@ pub def nwhCreateSettingsWindow(frame: CGRect, title: String, _toolbarTitle: Str
     let del = objcAllocInit("JuxuSwSettingsWindowDelegate");
     objcSetAssocHandle(del, ensureAssocKey(gSwWinCloseKey, 15), gcHandleRaw(gcPin(onWillClose)));
     msgSendVoid1Ptr(win, objcSel("setDelegate:"), del);
-    objcSetAssocHandle(win, ensureAssocKey(gSwKeepAliveKey, 11), gcHandleRaw(gcPin(del)));
+    keepOwnedAssoc(win, gSwKeepAliveKey, 11, del);
     NSWindowHandle { raw: win }
 }
 

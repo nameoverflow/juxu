@@ -683,11 +683,30 @@ def testVoiceSettingsPageAllModes(): Void = withAutoreleasePool(() -> {
     cellSet(gVoiceInspectorLastSummary, None)
 })
 
+def testSpectrumAnalyzerRepeatedLifecycle(): Void = {
+    let i = cellNew(0);
+    while (cellGet(i) < 64) {
+        withAutoreleasePool(() -> {
+            let sa = voiceSpectrumNew();
+            let samples: Vec Float = vecWithCap(400);
+            let k = cellNew(0);
+            while (cellGet(k) < 400) {
+                vecPush(samples, sin(2.0 * pi() * 520.0 * intToFloat(cellGet(k)) / 16000.0) * 0.25);
+                cellSet(k, cellGet(k) + 1)
+            };
+            let bars = voiceSpectrumProcessFrame(sa, samples, 16000.0, None);
+            assertTrue(vecLen(bars) == 11, "spectrum lifecycle frame has 11 bars")
+        });
+        cellSet(i, cellGet(i) + 1)
+    }
+}
+
 def main(): Void = withAutoreleasePool(() -> {
     let _ = msgSend0(objcClass("NSApplication"), objcSel("sharedApplication"));
     testVoiceHUDMetricsAndTextFit();
     testVoiceLevelMeter();
     testVoiceSpectrumAnalyzer();
+    testSpectrumAnalyzerRepeatedLifecycle();
     testVoiceHUDViewAndPanelController();
     testVoiceSettingsPageAllModes();
     printLn("voice_ui_test: ALL HUD METRICS, TEXTFIT, LEVEL METER, VDSP FFT, HUD PANEL & SETTINGS VIEW TESTS PASSED!")

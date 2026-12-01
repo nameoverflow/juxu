@@ -4,7 +4,7 @@ use std.str.{intToStr, strContains}
 use sys.proc.{exit}
 use voice_common.{
     defaultVoicePreferences, encodeVoicePreferences, decodeVoicePreferences,
-    voicePrefsSetInMemoryForTesting,
+    voicePrefsSetInMemoryForTesting, voiceKeychainDeleteWith,
     VpmCloudBYOK, VpmLocal, VtkRightOption, VtkOptionSpace,
     vpsNew, vpsUpdate,
 }
@@ -117,6 +117,23 @@ def main(): Void = {
     check(!vgcpAllowsPasteFallback(Some("com.apple.finder"), Some("AXWebArea")), "finder no paste");
     check(vgcpRoute(false, true, true, false, false, false) == VgirInputMethod, "route imk");
     check(vgcpRoute(false, true, false, true, false, true) == VgirPasteFallback, "route paste");
+
+    // 7. Keychain delete must delete BOTH current & legacy services without short-circuiting
+    let called = vecNew();
+    let resFailFirst = voiceKeychainDeleteWith((svc: String, acc: String) -> {
+        vecPush(called, svc + ":" + acc);
+        svc != "im.juxu.voice"
+    }, "groq-api-key");
+    check(!resFailFirst, "delete returns false when first service fails");
+    check(vecLen(called) == 2, "both services invoked without short-circuit");
+    check(vecGetOr(called, 0, "") == "im.juxu.voice:groq-api-key", "first service deleted");
+    check(vecGetOr(called, 1, "") == "com.hcyue.juxu.voice:groq-api-key", "legacy service also deleted");
+    let calledOk = vecNew();
+    let resBothOk = voiceKeychainDeleteWith((svc: String, acc: String) -> {
+        vecPush(calledOk, svc + ":" + acc);
+        true
+    }, "groq-api-key");
+    check(resBothOk && vecLen(calledOk) == 2, "delete returns true when both succeed");
 
     printLn("voice_test: ALL VOICE BACKEND, PRIVACY, PROMPT & SESSION TESTS PASSED!")
 }

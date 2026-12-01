@@ -5,7 +5,7 @@ use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGetOr}
 use objc.{Id, idAdopt, objcClass, objcSel, objcSetAssocHandle, objcGetAssocHandle, msgSend0, msgSendVoid0}
 use juxu_shared.{
     CGRect, cgRect, ptrNull, ptrIsNull, ensureAssocKey, objcAddMethodVoid, objcRegisterClassWith,
-    nsStr, nsStrPtrToString, nsStrPtrToOpt,
+    objcSendSuperVoid0, nsStr, nsStrPtrToString, nsStrPtrToOpt,
 }
 use macos_ffi.{NSViewHandle, nvhIsNull, NSEventInfo, extractNSEventInfo}
 use voice_common.{VoiceContextSummary, VoiceLocalComponentStatus}
@@ -155,13 +155,14 @@ data SpectrumRawBox { srbPtr: Cell Ptr }
 def gSpectrumObjKey: Cell Ptr = cellNew(ptrNull())
 def gSpectrumClsRegistered: Cell Bool = cellNew(false)
 
-def spectrumHolderDealloc(self: Ptr, _cmd: Ptr): Void = {
+def spectrumHolderDealloc(self: Ptr, cmd: Ptr): Void = {
     let h = objcGetAssocHandle(self, ensureAssocKey(gSpectrumObjKey, 31));
     if (h != intToI64(0)) {
         let box: SpectrumRawBox = gcHandleGet(h);
         let raw = cellGet(box.srbPtr);
         if (!ptrIsNull(raw)) { cellSet(box.srbPtr, ptrNull()); c_spectrumFree(raw) }
-    }
+    };
+    objcSendSuperVoid0(self, "NSObject", cmd)
 }
 
 pub data VoiceSpectrumAnalyzer { vsaHolder: Id NSObject, vsaRawPtr: Ptr }

@@ -29,10 +29,12 @@ use juxu_shared.{
 use input_controller.{freshReplacementRange, inputControllerSetSession, registerInputControllerClass, testControllerFlagsChangedDedup}
 use macos_ffi.{
     msgSendKeyEvent, isCloseWindowShortcut,
-    IMKClientHandle, NSWindowHandle, nwhNull, nwhClose, nwhCreateSettingsWindow,
+    IMKClientHandle, NSViewHandle, NSWindowHandle, nwhNull, nwhClose, nwhCreateSettingsWindow,
     HostedMacViewCallbacks, defaultHostedMacViewCallbacks, nvhCreateHostedView, nvhSetFrame,
+    nvhCreatePushButton, nvhCreateTextField, nfhNull,
     MacMenuItemSpec, MacMenuAction, buildMacMenu,
 }
+use voice_ui_root.{voiceHUDWeakBoxNew, voiceHUDWeakBoxIsAlive, voiceHUDWeakBoxFree}
 use shift_tap.{
     leftShiftKeyCode, rightShiftKeyCode,
     modNone, modShift, modControl, modOption, modCommand, modFunction,
@@ -578,11 +580,52 @@ def testHostedViewTrackingAreaLifecycle(): Void = {
     objcReleaseRaw(v.raw)
 }
 
+def testControlTargetDelegateZeroLeak(): Void = {
+    let i = cellNew(0);
+    while (cellGet(i) < 16) {
+        let btnWeak = cellNew(None);
+        let tfWeak = cellNew(None);
+        let winWeak = cellNew(None);
+        withAutoreleasePool(() -> {
+            let btn = nvhCreatePushButton(cgRect(0.0, 0.0, 80.0, 24.0), "Test", nfhNull(), 1, true, () -> ());
+            let tgt = msgSend0(btn.raw, objcSel("target"));
+            assertTrue(!ptrIsNull(tgt), "button target non-null");
+            let wb = voiceHUDWeakBoxNew(NSViewHandle { raw: tgt });
+            assertTrue(voiceHUDWeakBoxIsAlive(wb), "button target alive before release");
+            cellSet(btnWeak, Some(wb));
+            objcReleaseRaw(btn.raw);
+
+            let tf = nvhCreateTextField(cgRect(0.0, 0.0, 120.0, 24.0), "", "", false, nfhNull(), (_s: String) -> ());
+            let del = msgSend0(tf.raw, objcSel("delegate"));
+            assertTrue(!ptrIsNull(del), "textfield delegate non-null");
+            let wtf = voiceHUDWeakBoxNew(NSViewHandle { raw: del });
+            assertTrue(voiceHUDWeakBoxIsAlive(wtf), "textfield delegate alive before release");
+            cellSet(tfWeak, Some(wtf));
+            objcReleaseRaw(tf.raw);
+
+            let root = nvhCreateHostedView(cgRect(0.0, 0.0, 200.0, 120.0), defaultHostedMacViewCallbacks());
+            let win = nwhCreateSettingsWindow(cgRect(0.0, 0.0, 200.0, 120.0), "LeakTest", "", root, () -> (), () -> ());
+            let wdel = msgSend0(win.raw, objcSel("delegate"));
+            assertTrue(!ptrIsNull(wdel), "window delegate non-null");
+            let ww = voiceHUDWeakBoxNew(NSViewHandle { raw: wdel });
+            assertTrue(voiceHUDWeakBoxIsAlive(ww), "window delegate alive before release");
+            cellSet(winWeak, Some(ww));
+            objcReleaseRaw(root.raw);
+            objcReleaseRaw(win.raw)
+        });
+        match cellGet(btnWeak) { Some(w) -> { assertTrue(!voiceHUDWeakBoxIsAlive(w), "button target deallocated (0 leak)"); voiceHUDWeakBoxFree(w) }, None -> assertTrue(false, "btnWeak") };
+        match cellGet(tfWeak) { Some(w) -> { assertTrue(!voiceHUDWeakBoxIsAlive(w), "textfield delegate deallocated (0 leak)"); voiceHUDWeakBoxFree(w) }, None -> assertTrue(false, "tfWeak") };
+        match cellGet(winWeak) { Some(w) -> { assertTrue(!voiceHUDWeakBoxIsAlive(w), "window delegate deallocated (0 leak)"); voiceHUDWeakBoxFree(w) }, None -> assertTrue(false, "winWeak") };
+        cellSet(i, cellGet(i) + 1)
+    }
+}
+
 def main(): Void = withAutoreleasePool(() -> {
     testShiftTapDetectorAll10Cases();
     testCandidateViewAndPanelPositioning();
     testSettingsWindowCloseShortcutAll9Cases();
     testSelectionReplacementOnMockIMKClient();
     testHostedViewTrackingAreaLifecycle();
+    testControlTargetDelegateZeroLeak();
     printLn("macos_test: ALL SHIFT-TAP, CANDIDATE-VIEW, SETTINGS-WINDOW & SELECTION PARITY TESTS PASSED!")
 })
