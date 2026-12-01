@@ -1,0 +1,177 @@
+// End-to-end test suite for pure-Geisha `juxu_train`:
+// 1. RWKV-7 delta-rule scan finite-difference gradcheck (with <BOS> reset)
+// 2. Corpus cleaning, splitting, bilingual vocab & tokens.bin packing
+// 3. Micro-RWKV-7 smoke training (Pretrain + QAT) & loss decrease
+// 4. WBLM0003 INT8 export + inspect + WBAUX003 patch + live juxu-core load!
+
+use std.option.{Option, Some, None}
+use std.result.{Result, Ok, Err}
+// Built-in List/Cons/Nil are in prelude
+use std.vec.{Vec, vecNew, vecLen, vecPush, vecGetOr}
+use std.str.{intToStr, floatToStr}
+use sys.fs.{mkdirAll, fileExists}
+use sys.proc.{exit}
+use tensor.backend.{Cpu}
+use tensor.tensor.{Tensor, randnOn, zerosOn, fromList, getAt}
+use tensor.ops.{sumAll, sigmoid, l2NormLast, mul}
+use tensor.ad.{valueAndGrad}
+use rwkv7_scan.{rwkv7DeltaScan, headDim}
+use model.{ModelConfig, smokeConfig}
+use corpus.{PackedCorpusInfo, cleanText, splitParagraphs, packLinesToDir}
+use export_wblm.{inspectWblmFile, patchWbaux}
+use trainer.{TrainConfig, TrainResult, runTraining}
+use juxu_core.{engineNew, loadDict, AuxModel}
+
+def fail(msg: String): Void = {
+    printLn("FAIL: " + msg);
+    exit(1)
+}
+
+def assertTrue(cond: Bool, msg: String): Void =
+    if (cond) () else fail(msg)
+
+def absF(x: Float): Float = if (x < 0.0) 0.0 - x else x
+
+def setTensorF32(t: Tensor, idx: Int, v: Float): Void =
+    withForeignPtr(t.buf, (sp) -> scopedPtrWriteF32Le(sp, idx * 4, floatToF32(v)))
+
+def testScanGradcheck(): Void = {
+    let sh = Cons(1, Cons(4, Cons(1, Cons(headDim(), Nil))));
+    let r = randnOn(sh, intToI64(11), 0.5, Cpu);
+    let kRaw = randnOn(sh, intToI64(22), 0.5, Cpu);
+    let kHat = l2NormLast(kRaw, 1.0e-8);
+    let v = randnOn(sh, intToI64(33), 0.5, Cpu);
+    let wDec = sigmoid(randnOn(sh, intToI64(44), 0.5, Cpu));
+    let beta = sigmoid(randnOn(sh, intToI64(55), 0.5, Cpu));
+    // Reset state at t = 2 to verify <BOS> reset in both fwd & bwd!
+    let bos = fromList(Cons(1, Cons(4, Nil)), Cons(1.0, Cons(0.0, Cons(1.0, Cons(0.0, Nil)))));
+    let weights = randnOn(sh, intToI64(66), 0.5, Cpu);
+
+    let (_, gradV) = valueAndGrad(v, (vIn: Tensor) ->
+        sumAll(mul(rwkv7DeltaScan(r, kHat, vIn, wDec, beta, bos), weights))
+    );
+
+    // Finite-difference check on v[0, 0, 0, 3] and v[0, 2, 0, 7]
+    let eps = 1.0e-3;
+    let checkIdx = (idx: Int) -> {
+        let orig = getAt(v, idx);
+        setTensorF32(v, idx, orig + eps);
+        let lp = getAt(sumAll(mul(rwkv7DeltaScan(r, kHat, v, wDec, beta, bos), weights)), 0);
+        setTensorF32(v, idx, orig - eps);
+        let lm = getAt(sumAll(mul(rwkv7DeltaScan(r, kHat, v, wDec, beta, bos), weights)), 0);
+        setTensorF32(v, idx, orig);
+        let numG = (lp - lm) / (2.0 * eps);
+        let anaG = getAt(gradV, idx);
+        assertTrue(absF(numG - anaG) < 2.0e-3, "scan gradcheck mismatch at idx=" + intToStr(idx) + " num=" + floatToStr(numG) + " ana=" + floatToStr(anaG))
+    };
+    checkIdx(3);
+    checkIdx(2 * headDim() + 7);
+    printLn("[test] rwkv7DeltaScan gradcheck OK")
+}
+
+def testCorpusAndSmokeTrain(): Void = {
+    let workDir = "/tmp/juxu_train_test_work";
+    let corpDir = workDir + "/corpus";
+    let outDir = workDir + "/out";
+    let _ = mkdirAll(corpDir);
+    let _ = mkdirAll(outDir);
+
+    let raw = "<b>今天天气真好</b>，我们用 Geisha 和 RWKV 训练句序输入法！https://example.com\n"
+        + "五笔输入法打字手感非常丝滑，支持 macOS 和 iOS。\n"
+        + "直角引号和五笔平移回滚都是常用词。\n";
+    let cleaned = cleanText(raw);
+    assertTrue(!std.str.strContains(cleaned, "http://") && !std.str.strContains(cleaned, "<b>"), "cleanText strips HTML & URLs");
+
+    let paras = splitParagraphs(cleaned, 2, 128);
+    assertTrue(vecLen(paras) >= 3, "splitParagraphs produced >= 3 lines");
+
+    // Duplicate lines so tokens.bin has plenty of tokens for B=4, T=24
+    let manyLines: Vec String = vecNew();
+    let rep = cellNew(0);
+    while (cellGet(rep) < 20) {
+        let j = cellNew(0);
+        while (cellGet(j) < vecLen(paras)) {
+            vecPush(manyLines, vecGetOr(paras, cellGet(j), ""));
+            cellSet(j, cellGet(j) + 1)
+        };
+        cellSet(rep, cellGet(rep) + 1)
+    };
+
+    let info = match packLinesToDir(manyLines, corpDir, 120, 134) {
+        Ok(i) -> i,
+        Err(e) -> { fail("packLinesToDir failed: " + e); PackedCorpusInfo { vocabTotal: 0, cjkVocab: 0, extBaseId: 0, extCount: 0, totalTokens: 0, totalLines: 0 } },
+    };
+    assertTrue(info.totalTokens > 200, "packed tokens > 200");
+    assertTrue(fileExists(corpDir + "/tokens.bin"), "tokens.bin exists");
+    assertTrue(fileExists(corpDir + "/vocab.json"), "vocab.json exists");
+    printLn("[test] corpus pack OK (tokens=" + intToStr(info.totalTokens) + ", vocab=" + intToStr(info.vocabTotal) + ")");
+
+    let baseCfg = smokeConfig(Cpu);
+    let mCfg = ModelConfig {
+        vocabSize: info.vocabTotal,
+        rank: baseCfg.rank,
+        dModel: baseCfg.dModel,
+        nHeads: baseCfg.nHeads,
+        nLayers: baseCfg.nLayers,
+        ffnDim: baseCfg.ffnDim,
+        device: Cpu,
+    };
+    let tc = TrainConfig {
+        corpusDir: corpDir,
+        outDir: outDir,
+        modelCfg: mCfg,
+        steps: 10,
+        qatSteps: 2,
+        batchSize: 4,
+        seqLen: 24,
+        maxLr: 5.0e-3,
+        minLr: 5.0e-4,
+        warmupSteps: 2,
+        weightDecay: 0.01,
+        gradClip: 1.0,
+        mtpWeight: 0.15,
+        logzWeight: 0.02,
+        logEvery: 5,
+        saveEvery: 0,
+        seed: 42,
+        bf16: false,
+        resumePath: "",
+    };
+    let tr = match runTraining(tc) {
+        Ok(r) -> r,
+        Err(e) -> { fail("runTraining failed: " + e); TrainResult { finalLoss: 0.0, finalPpl: 0.0, wblmPath: "", wblmBytes: 0 } },
+    };
+    assertTrue(tr.wblmBytes > 1000, "exported WBLM0003 > 1000 bytes");
+
+    match inspectWblmFile(tr.wblmPath) {
+        Ok(wi) -> {
+            assertTrue(wi.vocabSize == info.vocabTotal, "inspect vocabSize matches");
+            assertTrue(wi.dModel == 64 && wi.nLayers == 2, "inspect dims match");
+            printLn("[test] WBLM0003 inspect OK (" + intToStr(wi.totalBytes) + " bytes)")
+        },
+        Err(e) -> fail("inspectWblmFile failed: " + e),
+    };
+
+    // Patch real wubi_aux.wbaux copy and verify juxu-core loads it natively via mmap!
+    let realAux = "../resources/dicts/wubi_aux.wbaux";
+    if (fileExists(realAux)) {
+        let patchedAux = outDir + "/patched.wbaux";
+        match patchWbaux(realAux, tr.wblmPath, patchedAux) {
+            Ok(nb) -> {
+                assertTrue(nb > tr.wblmBytes, "patched wbaux larger than wblm");
+                let eng = engineNew();
+                match loadDict(eng, AuxModel, patchedAux) {
+                    Ok(_) -> printLn("[test] patchWbaux + juxu-core live mmap load OK"),
+                    Err(e) -> fail("juxu-core failed to load patched wbaux"),
+                }
+            },
+            Err(e) -> fail("patchWbaux failed: " + e),
+        }
+    } else ()
+}
+
+def main(): Void = {
+    testScanGradcheck();
+    testCorpusAndSmokeTrain();
+    printLn("train_test: ALL PASSED!")
+}

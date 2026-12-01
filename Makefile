@@ -8,7 +8,7 @@ export DEVELOPER_DIR ?= /Applications/Xcode.app/Contents/Developer
 QWEN_HELPER = build/qwen/release/juxu-qwen-asr
 QWEN_SOURCES = helpers/juxu-qwen-asr/Package.swift $(wildcard helpers/juxu-qwen-asr/src/*.swift) $(wildcard helpers/juxu-qwen-asr/src/vendor/*.swift)
 
-.PHONY: all check macos-app app qwen-helper previews install pkg ios-sim-app ios-app all-targets test clean
+.PHONY: all check macos-app app qwen-helper previews install pkg ios-sim-app ios-app train-cli all-targets test clean
 
 all: macos-app ios-sim-app
 
@@ -17,6 +17,7 @@ check:
 	cd macos && $(GEISHA) check
 	cd ios-keyboard && $(GEISHA) check
 	cd ios-app && $(GEISHA) check
+	cd train && $(GEISHA) check
 
 qwen-helper: $(QWEN_HELPER)
 
@@ -80,12 +81,16 @@ ios-app:
 	cp -R ios-keyboard/build/JuxuKeyboard.appex ios-keyboard/build/JuxuKeyboard-device.appex
 	cd ios-app && $(GEISHA) build --target ios-app -o build/Juxu-device.app
 
-all-targets: macos-app ios-sim-app ios-app
+train-cli:
+	cd train && MACOSX_DEPLOYMENT_TARGET=14.0 $(GEISHA) build -o build/juxu-train
+
+all-targets: macos-app ios-sim-app ios-app train-cli
 
 test:
 	cd shared && $(GEISHA) test
 	cd ios-keyboard && $(GEISHA) test
 	cd macos && $(GEISHA) test
+	cd train && $(GEISHA) test
 
 clean:
-	rm -rf build shared/build macos/build ios-keyboard/build ios-app/build
+	rm -rf build shared/build macos/build ios-keyboard/build ios-app/build train/build

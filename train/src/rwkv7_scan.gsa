@@ -1,0 +1,134 @@
+// RWKV-7 delta-rule recurrence scan (`rwkv7_scan`) with `customVjp`
+// Supports CPU, Apple Metal (Unified Memory), and NVIDIA CUDA (warp-shuffle checkpointed).
+
+// Built-in List/Cons/Nil are in prelude
+use tensor.backend.{Device, Cpu, Cuda, Metal}
+use tensor.tensor.{Tensor, dimAt, allocTensorOn, syncDevice, customVjp}
+
+extern noalloc "juxu_rwkv7_scan_fwd_cpu" def c_scan_fwd_cpu(
+    r: ScopedPtr, k: ScopedPtr, v: ScopedPtr, w: ScopedPtr, b: ScopedPtr, bos: ScopedPtr,
+    y: ScopedPtr, sCkp: ScopedPtr,
+    batch: Int, seqLen: Int, nHeads: Int, numCkp: Int
+): Void
+
+extern noalloc "juxu_rwkv7_scan_bwd_cpu" def c_scan_bwd_cpu(
+    r: ScopedPtr, k: ScopedPtr, v: ScopedPtr, w: ScopedPtr, b: ScopedPtr, bos: ScopedPtr,
+    sCkp: ScopedPtr, dy: ScopedPtr,
+    dr: ScopedPtr, dk: ScopedPtr, dv: ScopedPtr, dw: ScopedPtr, db: ScopedPtr,
+    batch: Int, seqLen: Int, nHeads: Int, numCkp: Int
+): Void
+
+extern noalloc "juxu_rwkv7_scan_fwd_cuda" def c_scan_fwd_cuda(
+    dev: Int,
+    r: ScopedPtr, k: ScopedPtr, v: ScopedPtr, w: ScopedPtr, b: ScopedPtr, bos: ScopedPtr,
+    y: ScopedPtr, sCkp: ScopedPtr,
+    batch: Int, seqLen: Int, nHeads: Int, numCkp: Int
+): Void
+
+extern noalloc "juxu_rwkv7_scan_bwd_cuda" def c_scan_bwd_cuda(
+    dev: Int,
+    r: ScopedPtr, k: ScopedPtr, v: ScopedPtr, w: ScopedPtr, b: ScopedPtr, bos: ScopedPtr,
+    sCkp: ScopedPtr, dy: ScopedPtr,
+    dr: ScopedPtr, dk: ScopedPtr, dv: ScopedPtr, dw: ScopedPtr, db: ScopedPtr,
+    batch: Int, seqLen: Int, nHeads: Int, numCkp: Int
+): Void
+
+pub def headDim(): Int = 32
+def ckpStride(): Int = 16
+
+/// Differentiable RWKV-7 delta-rule scan.
+/// Inputs `r`, `kHat`, `v`, `wDec`, `beta`: `[B, T, H, 32]`; `bos`: `[B, T]` (1.0 resets state).
+pub def rwkv7DeltaScan(
+    r: Tensor,
+    kHat: Tensor,
+    v: Tensor,
+    wDec: Tensor,
+    beta: Tensor,
+    bos: Tensor,
+): Tensor = {
+    let bsz = dimAt(r.shape, 0);
+    let seqLen = dimAt(r.shape, 1);
+    let nHeads = dimAt(r.shape, 2);
+    let numCkp = (seqLen + ckpStride() - 1) / ckpStride();
+    let dev = r.device;
+    let y = allocTensorOn(r.shape, dev);
+    let ckpShape = Cons(bsz, Cons(numCkp, Cons(nHeads, Cons(headDim(), Cons(headDim(), Nil)))));
+    let sCkp = allocTensorOn(ckpShape, dev);
+
+    match dev {
+        Cuda(id) ->
+            withForeignPtr(r.buf, (rp) ->
+            withForeignPtr(kHat.buf, (kp) ->
+            withForeignPtr(v.buf, (vp) ->
+            withForeignPtr(wDec.buf, (wp) ->
+            withForeignPtr(beta.buf, (bp) ->
+            withForeignPtr(bos.buf, (bosp) ->
+            withForeignPtr(y.buf, (yp) ->
+            withForeignPtr(sCkp.buf, (ckpp) ->
+                c_scan_fwd_cuda(id, rp, kp, vp, wp, bp, bosp, yp, ckpp, bsz, seqLen, nHeads, numCkp)
+            )))))))),
+        _ -> {
+            syncDevice(dev);
+            withForeignPtr(r.buf, (rp) ->
+            withForeignPtr(kHat.buf, (kp) ->
+            withForeignPtr(v.buf, (vp) ->
+            withForeignPtr(wDec.buf, (wp) ->
+            withForeignPtr(beta.buf, (bp) ->
+            withForeignPtr(bos.buf, (bosp) ->
+            withForeignPtr(y.buf, (yp) ->
+            withForeignPtr(sCkp.buf, (ckpp) ->
+                c_scan_fwd_cpu(rp, kp, vp, wp, bp, bosp, yp, ckpp, bsz, seqLen, nHeads, numCkp)
+            ))))))))
+        },
+    };
+
+    let inputIds = Cons(r.nodeId, Cons(kHat.nodeId, Cons(v.nodeId, Cons(wDec.nodeId, Cons(beta.nodeId, Nil)))));
+    customVjp(inputIds, y, (dy: Tensor) -> {
+        let dr = allocTensorOn(r.shape, dev);
+        let dk = allocTensorOn(kHat.shape, dev);
+        let dv = allocTensorOn(v.shape, dev);
+        let dw = allocTensorOn(wDec.shape, dev);
+        let db = allocTensorOn(beta.shape, dev);
+        match dev {
+            Cuda(id) ->
+                withForeignPtr(r.buf, (rp) ->
+                withForeignPtr(kHat.buf, (kp) ->
+                withForeignPtr(v.buf, (vp) ->
+                withForeignPtr(wDec.buf, (wp) ->
+                withForeignPtr(beta.buf, (bp) ->
+                withForeignPtr(bos.buf, (bosp) ->
+                withForeignPtr(sCkp.buf, (ckpp) ->
+                withForeignPtr(dy.buf, (dyp) ->
+                withForeignPtr(dr.buf, (drp) ->
+                withForeignPtr(dk.buf, (dkp) ->
+                withForeignPtr(dv.buf, (dvp) ->
+                withForeignPtr(dw.buf, (dwp) ->
+                withForeignPtr(db.buf, (dbp) ->
+                    c_scan_bwd_cuda(id, rp, kp, vp, wp, bp, bosp, ckpp, dyp, drp, dkp, dvp, dwp, dbp, bsz, seqLen, nHeads, numCkp)
+                ))))))))))))),
+            _ -> {
+                syncDevice(dev);
+                withForeignPtr(r.buf, (rp) ->
+                withForeignPtr(kHat.buf, (kp) ->
+                withForeignPtr(v.buf, (vp) ->
+                withForeignPtr(wDec.buf, (wp) ->
+                withForeignPtr(beta.buf, (bp) ->
+                withForeignPtr(bos.buf, (bosp) ->
+                withForeignPtr(sCkp.buf, (ckpp) ->
+                withForeignPtr(dy.buf, (dyp) ->
+                withForeignPtr(dr.buf, (drp) ->
+                withForeignPtr(dk.buf, (dkp) ->
+                withForeignPtr(dv.buf, (dvp) ->
+                withForeignPtr(dw.buf, (dwp) ->
+                withForeignPtr(db.buf, (dbp) ->
+                    c_scan_bwd_cpu(rp, kp, vp, wp, bp, bosp, ckpp, dyp, drp, dkp, dvp, dwp, dbp, bsz, seqLen, nHeads, numCkp)
+                )))))))))))))
+            },
+        };
+        Cons((r.nodeId, dr),
+        Cons((kHat.nodeId, dk),
+        Cons((v.nodeId, dv),
+        Cons((wDec.nodeId, dw),
+        Cons((beta.nodeId, db), Nil)))))
+    })
+}

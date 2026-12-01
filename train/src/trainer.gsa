@@ -1,0 +1,343 @@
+// Zero-copy mmap `tokens.bin` sampler + Micro-RWKV-7 training loop (CPU/Metal/CUDA).
+// Supports Stage 1 pretraining, Stage 2 QAT fine-tuning, Safetensors checkpoints, and WBLM0003 export.
+
+use std.option.{Option, Some, None}
+use std.result.{Result, Ok, Err}
+use std.list.{listRev}
+use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGetOr}
+use std.math.{exp}
+use std.str.{intToStr, floatToStr}
+use sys.fs.{Mmap, mmapOpen, mmapClose, readFile, mkdirAll, fileExists}
+use sys.time.{nowMs}
+use tensor.backend.{Device, Cpu, Cuda, Metal, autoDevice, cudaAvailable}
+use tensor.tensor.{Tensor, IntTensor, fromList, fromI32ListOn, toDevice, syncDevice}
+use tensor.ad.{valueAndGrad, paramCount}
+use tensor.optim.{
+    AdamWConfig, AdamWState, defaultAdamW, adamwInit, adamwStep,
+    clipGradNorm, cosineLr,
+}
+use tensor.cuda.{setCudaBf16}
+use tensor.safetensors.{saveSafetensors, loadSafetensors}
+use model.{ModelConfig, MicroRwkv7, initMicroRwkv7, microRwkv7Loss}
+use export_wblm.{cjkLutLen, exportWblm0003}
+use corpus.{tokBos, tokUnk}
+
+pub data TrainConfig {
+    corpusDir: String,
+    outDir: String,
+    modelCfg: ModelConfig,
+    steps: Int,
+    qatSteps: Int,
+    batchSize: Int,
+    seqLen: Int,
+    maxLr: Float,
+    minLr: Float,
+    warmupSteps: Int,
+    weightDecay: Float,
+    gradClip: Float,
+    mtpWeight: Float,
+    logzWeight: Float,
+    logEvery: Int,
+    saveEvery: Int,
+    seed: Int,
+    bf16: Bool,
+    resumePath: String,
+}
+
+pub data TrainResult {
+    finalLoss: Float,
+    finalPpl: Float,
+    wblmPath: String,
+    wblmBytes: Int,
+}
+
+def readU16LePtr(ptr: Ptr, tokIdx: Int): Int = {
+    let off = tokIdx * 2;
+    (ptrByteAt(ptr, off) & 255) | ((ptrByteAt(ptr, off + 1) & 255) << 8)
+}
+
+def readU32LeStr(s: String, off: Int): Int =
+    (strByteAt(s, off) & 255)
+    | ((strByteAt(s, off + 1) & 255) << 8)
+    | ((strByteAt(s, off + 2) & 255) << 16)
+    | ((strByteAt(s, off + 3) & 255) << 24)
+
+def loadCjkLut(path: String): Vec Int = {
+    let out: Vec Int = vecWithCap(cjkLutLen());
+    match mmapOpen(path) {
+        Ok(mm) if (i64ToInt(mm.len) >= cjkLutLen() * 2) -> {
+            let i = cellNew(0);
+            while (cellGet(i) < cjkLutLen()) {
+                vecPush(out, readU16LePtr(mm.ptr, cellGet(i)));
+                cellSet(i, cellGet(i) + 1)
+            };
+            mmapClose(mm)
+        },
+        Ok(mm) -> {
+            mmapClose(mm);
+            let i = cellNew(0);
+            while (cellGet(i) < cjkLutLen()) {
+                vecPush(out, tokUnk());
+                cellSet(i, cellGet(i) + 1)
+            }
+        },
+        Err(_) -> {
+            let i = cellNew(0);
+            while (cellGet(i) < cjkLutLen()) {
+                vecPush(out, tokUnk());
+                cellSet(i, cellGet(i) + 1)
+            }
+        },
+    };
+    out
+}
+
+def loadExtVocab(path: String, fallbackBase: Int): (Int, Vec String) = {
+    let out: Vec String = vecNew();
+    match mmapOpen(path) {
+        Ok(mm) if (i64ToInt(mm.len) >= 8) -> {
+            let n = i64ToInt(mm.len);
+            let base = ptrReadU32Le(mm.ptr, 0);
+            let cnt = ptrReadU32Le(mm.ptr, 4);
+            let pos = cellNew(8);
+            let i = cellNew(0);
+            while (cellGet(i) < cnt && cellGet(pos) < n) {
+                let sl = ptrByteAt(mm.ptr, cellGet(pos)) & 255;
+                let start = cellGet(pos) + 1;
+                if (start + sl <= n) {
+                    vecPush(out, ptrSliceToString(ptrOffset(mm.ptr, start), sl));
+                    cellSet(pos, start + sl)
+                } else {
+                    cellSet(pos, n)
+                };
+                cellSet(i, cellGet(i) + 1)
+            };
+            mmapClose(mm);
+            (base, out)
+        },
+        Ok(mm) -> { mmapClose(mm); (fallbackBase, out) },
+        Err(_) -> (fallbackBase, out),
+    }
+}
+
+extern noalloc "juxu_bits_to_f32" def c_bits_to_f32(bits: Int): Float32
+
+def loadUniLogp(path: String, vocabSize: Int): Option Tensor =
+    match mmapOpen(path) {
+        Ok(mm) if (i64ToInt(mm.len) >= vocabSize * 4) -> {
+            let xs: Cell (List Float) = cellNew(Nil);
+            let i = cellNew(0);
+            while (cellGet(i) < vocabSize) {
+                let bits = ptrReadU32Le(mm.ptr, cellGet(i) * 4);
+                let v = f32ToFloat(c_bits_to_f32(bits));
+                cellSet(xs, Cons(v, cellGet(xs)));
+                cellSet(i, cellGet(i) + 1)
+            };
+            mmapClose(mm);
+            Some(fromList(Cons(vocabSize, Nil), listRev(cellGet(xs))))
+        },
+        Ok(mm) -> { mmapClose(mm); None },
+        Err(_) -> None,
+    }
+
+/// Sample a random batch `(xIds, y1Ids, y2Ids, y1SafeIds, bosMask)` from mmapped `tokens.bin`.
+def sampleBatch(
+    ptr: Ptr,
+    nTokens: Int,
+    bsz: Int,
+    seqLen: Int,
+    vocabSize: Int,
+    rngState: Cell Int64,
+    dev: Device,
+): (IntTensor, IntTensor, IntTensor, IntTensor, Tensor) = {
+    let maxStart = if (nTokens > seqLen + 3) nTokens - seqLen - 2 else 1;
+    let xList: Cell (List Int) = cellNew(Nil);
+    let y1List: Cell (List Int) = cellNew(Nil);
+    let y2List: Cell (List Int) = cellNew(Nil);
+    let y1SafeList: Cell (List Int) = cellNew(Nil);
+    let bosList: Cell (List Float) = cellNew(Nil);
+
+    let b = cellNew(0);
+    while (cellGet(b) < bsz) {
+        let nextSeed = cellGet(rngState) * intToI64(1664525) + intToI64(1013904223);
+        cellSet(rngState, nextSeed);
+        let rawIdx = i64ToInt((nextSeed >>> 16) & intToI64(2147483647));
+        let start = if (maxStart > 1) rawIdx % maxStart else 0;
+
+        let t = cellNew(0);
+        while (cellGet(t) < seqLen) {
+            let ti = start + cellGet(t);
+            let xTok = readU16LePtr(ptr, ti) % vocabSize;
+            let y1Tok = readU16LePtr(ptr, ti + 1) % vocabSize;
+            let y2Tok = readU16LePtr(ptr, ti + 2) % vocabSize;
+
+            let isBos = if (xTok == tokBos()) 1.0 else 0.0;
+            // Mask targets that cross a `<BOS>` sentence boundary with `-100`
+            let y1Masked = if (y1Tok == tokBos()) -100 else y1Tok;
+            let y2Masked = if (y1Tok == tokBos() || y2Tok == tokBos()) -100 else y2Tok;
+            let y1Safe = if (y1Tok == tokBos()) 0 else y1Tok;
+
+            cellSet(xList, Cons(xTok, cellGet(xList)));
+            cellSet(y1List, Cons(y1Masked, cellGet(y1List)));
+            cellSet(y2List, Cons(y2Masked, cellGet(y2List)));
+            cellSet(y1SafeList, Cons(y1Safe, cellGet(y1SafeList)));
+            cellSet(bosList, Cons(isBos, cellGet(bosList)));
+            cellSet(t, cellGet(t) + 1)
+        };
+        cellSet(b, cellGet(b) + 1)
+    };
+
+    let sh = Cons(bsz, Cons(seqLen, Nil));
+    let xIds = fromI32ListOn(sh, listRev(cellGet(xList)), dev);
+    let y1Ids = fromI32ListOn(sh, listRev(cellGet(y1List)), dev);
+    let y2Ids = fromI32ListOn(sh, listRev(cellGet(y2List)), dev);
+    let y1SafeIds = fromI32ListOn(sh, listRev(cellGet(y1SafeList)), dev);
+    let bosMask = toDevice(fromList(sh, listRev(cellGet(bosList))), dev);
+    (xIds, y1Ids, y2Ids, y1SafeIds, bosMask)
+}
+
+pub def resolveDevice(name: String): Device =
+    if (name == "cpu") Cpu
+    else if (name == "cuda") {
+        if (cudaAvailable()) Cuda(0) else Cpu
+    } else if (name == "metal") Metal(0)
+    else autoDevice()
+
+/// Run full Micro-RWKV-7 training (Stage 1 pretrain + optional Stage 2 QAT) and export `WBLM0003`.
+pub def runTraining(tc: TrainConfig): Result TrainResult String = {
+    let _ = mkdirAll(tc.outDir);
+    let tokPath = tc.corpusDir + "/tokens.bin";
+    match mmapOpen(tokPath) {
+        Err(e) -> Err("failed to mmap " + tokPath + ": " + e),
+        Ok(mm) -> {
+            let nTokens = i64ToInt(mm.len / intToI64(2));
+            if (nTokens < tc.seqLen + 4) {
+                mmapClose(mm);
+                Err("tokens.bin too small (" + intToStr(nTokens) + " tokens)")
+            } else {
+                match tc.modelCfg.device {
+                    Cuda(_) -> if (tc.bf16) setCudaBf16(true) else (),
+                    _ -> (),
+                };
+
+                let uniOpt = loadUniLogp(tc.corpusDir + "/uni_logp.bin", tc.modelCfg.vocabSize);
+                let initModel = initMicroRwkv7(tc.modelCfg, tc.seed, uniOpt);
+                let startModel = if (strLen(tc.resumePath) > 0 && fileExists(tc.resumePath)) {
+                    match loadSafetensors(tc.resumePath, initModel) {
+                        Ok(loaded) -> {
+                            printLn("[train] Resumed checkpoint from " + tc.resumePath);
+                            loaded
+                        },
+                        Err(e) -> {
+                            printLn("[train] Warn: failed to resume (" + e + "), starting fresh");
+                            initModel
+                        },
+                    }
+                } else initModel;
+
+                let nParams = paramCount(startModel);
+                printLn(
+                    "[train] Micro-RWKV-7: V=" + intToStr(tc.modelCfg.vocabSize)
+                    + " R=" + intToStr(tc.modelCfg.rank)
+                    + " D=" + intToStr(tc.modelCfg.dModel)
+                    + " H=" + intToStr(tc.modelCfg.nHeads)
+                    + " L=" + intToStr(tc.modelCfg.nLayers)
+                    + " FFN=" + intToStr(tc.modelCfg.ffnDim)
+                    + " params=" + intToStr(nParams)
+                    + " tokens=" + intToStr(nTokens)
+                );
+
+                let modelCell = cellNew(startModel);
+                let optCell = cellNew(adamwInit(startModel));
+                let rngState = cellNew(intToI64(tc.seed + 1337));
+                let totalSteps = tc.steps + tc.qatSteps;
+                let lastLoss = cellNew(0.0);
+                let t0 = nowMs();
+
+                let step = cellNew(1);
+                while (cellGet(step) <= totalSteps) {
+                    let s = cellGet(step);
+                    let isQat = s > tc.steps;
+                    let lr = if (!isQat) {
+                        cosineLr(s, tc.warmupSteps, tc.steps, tc.maxLr, tc.minLr)
+                    } else {
+                        cosineLr(s - tc.steps, 0, if (tc.qatSteps > 0) tc.qatSteps else 1, tc.minLr, tc.minLr * 0.1)
+                    };
+
+                    let (xIds, y1Ids, y2Ids, y1SafeIds, bosMask) = sampleBatch(
+                        mm.ptr, nTokens, tc.batchSize, tc.seqLen, tc.modelCfg.vocabSize,
+                        rngState, tc.modelCfg.device
+                    );
+
+                    let curModel = cellGet(modelCell);
+                    let (lossVal, grads) = valueAndGrad(curModel, (m: MicroRwkv7) ->
+                        microRwkv7Loss(m, tc.modelCfg, xIds, y1Ids, y2Ids, y1SafeIds, bosMask, isQat, tc.mtpWeight, tc.logzWeight)
+                    );
+                    let clipped = clipGradNorm(grads, tc.gradClip);
+                    let baseCfg = defaultAdamW(lr);
+                    let awCfg = AdamWConfig {
+                        lr: lr,
+                        beta1: 0.9,
+                        beta2: 0.98,
+                        eps: baseCfg.eps,
+                        weightDecay: tc.weightDecay,
+                    };
+                    let (nextModel, nextOpt) = adamwStep(awCfg, cellGet(optCell), curModel, clipped);
+                    cellSet(modelCell, nextModel);
+                    cellSet(optCell, nextOpt);
+                    cellSet(lastLoss, lossVal);
+
+                    if (s == 1 || (tc.logEvery > 0 && (s % tc.logEvery) == 0) || s == totalSteps) {
+                        syncDevice(tc.modelCfg.device);
+                        let elapsedMs = i64ToInt(nowMs() - t0);
+                        let tokPerSec = if (elapsedMs > 0) {
+                            intToFloat(s * tc.batchSize * tc.seqLen) * 1000.0 / intToFloat(elapsedMs)
+                        } else 0.0;
+                        let ppl = exp(if (lossVal < 20.0) lossVal else 20.0);
+                        let stageTag = if (isQat) "QAT" else "PRE";
+                        printLn(
+                            "[" + stageTag + " step " + intToStr(s) + "/" + intToStr(totalSteps)
+                            + "] loss=" + floatToStr(lossVal)
+                            + " ppl=" + floatToStr(ppl)
+                            + " lr=" + floatToStr(lr)
+                            + " tok/s=" + intToStr(floatToInt(tokPerSec))
+                        )
+                    } else ();
+
+                    if (tc.saveEvery > 0 && (s % tc.saveEvery) == 0 && s < totalSteps) {
+                        let ckptPath = tc.outDir + "/ckpt_step_" + intToStr(s) + ".safetensors";
+                        let _ = saveSafetensors(ckptPath, cellGet(modelCell));
+                        ()
+                    } else ();
+
+                    cellSet(step, s + 1)
+                };
+
+                mmapClose(mm);
+
+                // Save final Safetensors checkpoint
+                let finalCkpt = tc.outDir + "/model_final.safetensors";
+                let _ = saveSafetensors(finalCkpt, cellGet(modelCell));
+
+                // Export WBLM0003 INT8 binary
+                let cjkLut = loadCjkLut(tc.corpusDir + "/cjk_lut.bin");
+                let (extBase, extVocab) = loadExtVocab(tc.corpusDir + "/ext_vocab.bin", tc.modelCfg.vocabSize);
+                let wblmPath = tc.outDir + "/neural_rwkv7.wblm";
+                match exportWblm0003(cellGet(modelCell), tc.modelCfg, cjkLut, extBase, extVocab, wblmPath) {
+                    Err(e) -> Err("export WBLM0003 failed: " + e),
+                    Ok(nbytes) -> {
+                        let fl = cellGet(lastLoss);
+                        let fppl = exp(if (fl < 20.0) fl else 20.0);
+                        printLn("[export] Wrote " + wblmPath + " (" + intToStr(nbytes) + " bytes)");
+                        Ok(TrainResult {
+                            finalLoss: fl,
+                            finalPpl: fppl,
+                            wblmPath: wblmPath,
+                            wblmBytes: nbytes,
+                        })
+                    },
+                }
+            }
+        },
+    }
+}

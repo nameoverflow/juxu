@@ -1,0 +1,205 @@
+// Unified pure-Geisha CLI for Juxu Micro-RWKV-7 (`WBLM0003`) corpus packing, training,
+// binary inspection, `.wbaux` patching, and live `juxu-core` verification.
+// Replaces `scripts/corpus_v4.py` and `scripts/train_rwkv7.py`.
+
+use std.option.{Option, Some, None}
+use std.result.{Result, Ok, Err}
+use std.vec.{Vec, vecNew, vecPush, vecLen, vecGetOr}
+use std.str.{intToStr, floatToStr, parseInt, parseFloat}
+use sys.env.{args}
+use sys.proc.{exit}
+use model.{ModelConfig, defaultV7Config, smokeConfig}
+use corpus.{packTextFile, defaultCjkCap, defaultExtSize}
+use export_wblm.{inspectWblmFile, patchWbaux}
+use trainer.{TrainConfig, resolveDevice, runTraining}
+
+def usage(): Void = {
+    printLn("juxu-train — Pure Geisha Micro-RWKV-7 (WBLM0003) corpus & training toolkit");
+    printLn("");
+    printLn("Usage:");
+    printLn("  juxu-train corpus --input <text> --out-dir <dir> [--min-chars 2] [--max-chars 256] [--max-cjk 8190] [--max-ext 4096]");
+    printLn("  juxu-train train --corpus-dir <dir> --out-dir <dir> [--smoke] [--device auto|cpu|metal|cuda] [--bf16]");
+    printLn("                   [--steps N] [--qat-steps N] [--batch B] [--seq-len T] [--lr F]");
+    printLn("                   [--vocab V] [--rank R] [--d-model D] [--heads H] [--layers L] [--ffn F] [--resume <ckpt>]");
+    printLn("  juxu-train inspect <model.wblm|wubi_aux.wbaux>");
+    printLn("  juxu-train patch-aux <wubi_aux.wbaux> <neural_rwkv7.wblm> <out.wbaux>")
+}
+
+def findFlag(argv: Vec String, name: String): Option String = {
+    let n = vecLen(argv);
+    let i = cellNew(0);
+    let res: Cell (Option String) = cellNew(None);
+    while (cellGet(i) + 1 < n) {
+        if (vecGetOr(argv, cellGet(i), "") == name) {
+            cellSet(res, Some(vecGetOr(argv, cellGet(i) + 1, "")))
+        } else ();
+        cellSet(i, cellGet(i) + 1)
+    };
+    cellGet(res)
+}
+
+def hasFlag(argv: Vec String, name: String): Bool = {
+    let n = vecLen(argv);
+    let i = cellNew(0);
+    let found = cellNew(false);
+    while (cellGet(i) < n && !cellGet(found)) {
+        if (vecGetOr(argv, cellGet(i), "") == name) cellSet(found, true) else ();
+        cellSet(i, cellGet(i) + 1)
+    };
+    cellGet(found)
+}
+
+def flagInt(argv: Vec String, name: String, defVal: Int): Int =
+    match findFlag(argv, name) {
+        Some(s) -> match parseInt(s) { Ok(v) -> v, Err(_) -> defVal },
+        None -> defVal,
+    }
+
+def flagFloat(argv: Vec String, name: String, defVal: Float): Float =
+    match findFlag(argv, name) {
+        Some(s) -> match parseFloat(s) { Ok(v) -> v, Err(_) -> defVal },
+        None -> defVal,
+    }
+
+def flagStr(argv: Vec String, name: String, defVal: String): String =
+    match findFlag(argv, name) {
+        Some(s) -> s,
+        None -> defVal,
+    }
+
+def listToVecStr(xs: List String): Vec String = {
+    let out: Vec String = vecNew();
+    let cur = cellNew(xs);
+    let done = cellNew(false);
+    while (!cellGet(done)) {
+        match cellGet(cur) {
+            Nil -> cellSet(done, true),
+            Cons(h, t) -> {
+                vecPush(out, h);
+                cellSet(cur, t)
+            },
+        }
+    };
+    out
+}
+
+def main(): Void = {
+    let argv = listToVecStr(args());
+    if (vecLen(argv) < 2) {
+        usage();
+        exit(0)
+    } else {
+        let cmd = vecGetOr(argv, 1, "");
+        if (cmd == "corpus") {
+            let inPath = flagStr(argv, "--input", "");
+            let outDir = flagStr(argv, "--out-dir", "");
+            if (strLen(inPath) == 0 || strLen(outDir) == 0) {
+                printLn("error: corpus requires --input <file> and --out-dir <dir>");
+                exit(1)
+            } else {
+                let minC = flagInt(argv, "--min-chars", 2);
+                let maxC = flagInt(argv, "--max-chars", 256);
+                let maxCjk = flagInt(argv, "--max-cjk", defaultCjkCap());
+                let maxExt = flagInt(argv, "--max-ext", defaultExtSize());
+                match packTextFile(inPath, outDir, minC, maxC, maxCjk, maxExt) {
+                    Ok(info) ->
+                        printLn(
+                            "[corpus] Packed " + intToStr(info.totalLines) + " lines, "
+                            + intToStr(info.totalTokens) + " tokens, vocab=" + intToStr(info.vocabTotal)
+                            + " (cjk=" + intToStr(info.cjkVocab) + ", ext=" + intToStr(info.extCount)
+                            + " @ " + intToStr(info.extBaseId) + ") -> " + outDir
+                        ),
+                    Err(e) -> {
+                        printLn("error: " + e);
+                        exit(1)
+                    },
+                }
+            }
+        } else if (cmd == "train") {
+            let smoke = hasFlag(argv, "--smoke");
+            let devName = flagStr(argv, "--device", if (smoke) "cpu" else "auto");
+            let dev = resolveDevice(devName);
+            let baseCfg = if (smoke) smokeConfig(dev) else defaultV7Config(dev);
+            let mCfg = ModelConfig {
+                vocabSize: flagInt(argv, "--vocab", baseCfg.vocabSize),
+                rank: flagInt(argv, "--rank", baseCfg.rank),
+                dModel: flagInt(argv, "--d-model", baseCfg.dModel),
+                nHeads: flagInt(argv, "--heads", baseCfg.nHeads),
+                nLayers: flagInt(argv, "--layers", baseCfg.nLayers),
+                ffnDim: flagInt(argv, "--ffn", baseCfg.ffnDim),
+                device: dev,
+            };
+            let corpusDir = flagStr(argv, "--corpus-dir", "./corpus");
+            let outDir = flagStr(argv, "--out-dir", "./out");
+            let tc = TrainConfig {
+                corpusDir: corpusDir,
+                outDir: outDir,
+                modelCfg: mCfg,
+                steps: flagInt(argv, "--steps", if (smoke) 12 else 7200),
+                qatSteps: flagInt(argv, "--qat-steps", if (smoke) 2 else 800),
+                batchSize: flagInt(argv, "--batch", if (smoke) 4 else 64),
+                seqLen: flagInt(argv, "--seq-len", if (smoke) 32 else 128),
+                maxLr: flagFloat(argv, "--lr", if (smoke) 3.0e-3 else 3.0e-3),
+                minLr: flagFloat(argv, "--min-lr", 3.0e-4),
+                warmupSteps: flagInt(argv, "--warmup", if (smoke) 2 else 200),
+                weightDecay: flagFloat(argv, "--weight-decay", 0.01),
+                gradClip: flagFloat(argv, "--grad-clip", 1.0),
+                mtpWeight: flagFloat(argv, "--mtp-weight", 0.15),
+                logzWeight: flagFloat(argv, "--logz-weight", 0.02),
+                logEvery: flagInt(argv, "--log-every", if (smoke) 4 else 50),
+                saveEvery: flagInt(argv, "--save-every", if (smoke) 0 else 1000),
+                seed: flagInt(argv, "--seed", 42),
+                bf16: hasFlag(argv, "--bf16"),
+                resumePath: flagStr(argv, "--resume", ""),
+            };
+            match runTraining(tc) {
+                Ok(res) ->
+                    printLn("[done] final_loss=" + floatToStr(res.finalLoss) + " ppl=" + floatToStr(res.finalPpl) + " wblm=" + res.wblmPath),
+                Err(e) -> {
+                    printLn("error: " + e);
+                    exit(1)
+                },
+            }
+        } else if (cmd == "inspect") {
+            if (vecLen(argv) < 3) {
+                printLn("error: inspect requires <path>");
+                exit(1)
+            } else {
+                let p = vecGetOr(argv, 2, "");
+                match inspectWblmFile(p) {
+                    Ok(info) ->
+                        printLn(
+                            "WBLM0003 OK: V=" + intToStr(info.vocabSize)
+                            + " R=" + intToStr(info.rank)
+                            + " D=" + intToStr(info.dModel)
+                            + " H=" + intToStr(info.nHeads)
+                            + " L=" + intToStr(info.nLayers)
+                            + " FFN=" + intToStr(info.ffnDim)
+                            + " offset=" + intToStr(info.wblmOffset)
+                            + " fileBytes=" + intToStr(info.totalBytes)
+                        ),
+                    Err(e) -> {
+                        printLn("error: " + e);
+                        exit(1)
+                    },
+                }
+            }
+        } else if (cmd == "patch-aux") {
+            if (vecLen(argv) < 5) {
+                printLn("error: patch-aux requires <wubi_aux.wbaux> <neural.wblm> <out.wbaux>");
+                exit(1)
+            } else {
+                match patchWbaux(vecGetOr(argv, 2, ""), vecGetOr(argv, 3, ""), vecGetOr(argv, 4, "")) {
+                    Ok(nb) -> printLn("[patch-aux] Wrote " + vecGetOr(argv, 4, "") + " (" + intToStr(nb) + " bytes)"),
+                    Err(e) -> {
+                        printLn("error: " + e);
+                        exit(1)
+                    },
+                }
+            }
+        } else {
+            usage();
+            exit(1)
+        }
+    }
+}
