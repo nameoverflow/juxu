@@ -6,7 +6,7 @@ use objc.{
     Id, idAdopt, objcClass, objcSel, objcAllocateClass, objcAddMethod, objcRegisterClass,
     objcSetAssocHandle, objcGetAssocHandle, msgSend0, msgSendVoid0,
 }
-use juxu_shared.{CGPoint, CGRect, cgPoint, cgRect, nsStr, nsStrPtrToString, nsStrPtrToOpt}
+use juxu_shared.{CGPoint, CGRect, cgPoint, cgRect, ptrNull, ptrIsNull, objcRegisterClassWith, nsStr, nsStrPtrToString, nsStrPtrToOpt}
 use macos_ffi.{NSViewHandle, nvhIsNull, NSEventInfo, extractNSEventInfo}
 use voice_common.{VoiceContextSummary, VoiceLocalComponentStatus}
 
@@ -368,12 +368,11 @@ pub data VoiceSpectrumAnalyzer {
 pub def voiceSpectrumNewFfi(): VoiceSpectrumAnalyzer = {
     if (!cellGet(gSpectrumClsRegistered)) {
         cellSet(gSpectrumClsRegistered, true);
-        let spCls = objcAllocateClass("NSObject", "JuxuGeishaVoiceSpectrumHolder");
-        if (!ptrIsNull(spCls)) {
+        objcRegisterClassWith("NSObject", "JuxuGeishaVoiceSpectrumHolder", (spCls) -> {
             let _ = objcAddMethod(spCls, "dealloc", cFnPtr(spectrumHolderDealloc), objcMethodEncoding(spectrumHolderDealloc));
-            objcRegisterClass(spCls)
-        } else ()
-    } else ();
+            ()
+        })
+    };
     let raw = c_spectrumNew();
     let obj = msgSend0(msgSend0(objcClass("JuxuGeishaVoiceSpectrumHolder"), objcSel("alloc")), objcSel("init"));
     let box = SpectrumRawBox { srbPtr: cellNew(raw) };

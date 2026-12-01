@@ -7,7 +7,7 @@ use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGetOr}
 use std.buf.{StringBuf, bufNew, bufWithCap, bufPushByte, bufPushStr, bufToString}
 use std.math.{floor, sqrt}
 use objc.{
-    objcClass, objcSel, msgSend0, msgSend1Ptr, msgSendI64_0, msgSendFloat0,
+    objcClass, objcSel, objcAllocateClass, objcRegisterClass, msgSend0, msgSend1Ptr, msgSendI64_0, msgSendFloat0,
     msgSend1I64, msgSend1Bool, msgSendVoid0, msgSendVoid1Ptr,
 }
 
@@ -257,6 +257,14 @@ pub def rectMaxY(r: CGRect): Float = r.origin.y + r.size.height
 
 pub extern noalloc "juxu_ptr_to_i64" def ptrToI64(p: Ptr): Int64
 pub extern noalloc "juxu_i64_to_ptr" def i64ToPtr(v: Int64): Ptr
+pub def ptrNull(): Ptr = i64ToPtr(intToI64(0))
+pub def ptrIsNull(p: Ptr): Bool = ptrToI64(p) == intToI64(0)
+pub def ptrOpt(p: Ptr): Option Ptr = if (ptrIsNull(p)) None else Some(p)
+pub def objcRegisterClassWith(superName: String, className: String, setup: Ptr -> Void): Void =
+    match objcAllocateClass(superName, className) {
+        Some(cls) -> { setup(cls); objcRegisterClass(cls) },
+        None -> (),
+    }
 
 /// Read a `CGRect` (4 IEEE-754 doubles = 32 bytes) from a raw C buffer `buf`.
 pub def readCGRectFromBuf(buf: Ptr): CGRect =

@@ -1,10 +1,11 @@
 // Pure Geisha NUL-safe binary stream writer (zero C source files).
 // Calls libc `fopen`/`fwrite`/`ftell`/`fclose` directly and reuses `kernel.device.{f32ToBits, bitsToF32}`.
 
+use std.option.{Option, Some, None}
 use std.result.{Result, Ok, Err}
 use kernel.device.{f32ToBits as kF32ToBits, bitsToF32 as kBitsToF32}
 
-extern "fopen" def c_fopen(path: String, mode: String): Ptr
+extern "fopen" def c_fopen(path: String, mode: String): Option Ptr
 extern "fwrite" def c_fwrite(buf: ScopedPtr, size: Int64, count: Int64, fp: Ptr): Int64
 extern "fwrite" def c_fwrite_ptr(buf: Ptr, size: Int64, count: Int64, fp: Ptr): Int64
 extern "fwrite" def c_fwrite_str(buf: String, size: Int64, count: Int64, fp: Ptr): Int64
@@ -14,10 +15,11 @@ extern "fclose" def c_fclose(fp: Ptr): Int
 pub def f32ToBits(v: Float): Int = kF32ToBits(v)
 pub def bitsToF32(bits: Int): Float = kBitsToF32(bits)
 
-pub def binOpen(path: String): Result Ptr String = {
-    let fp = c_fopen(path, "wb");
-    if (ptrIsNull(fp)) Err("failed to open for binary write: " + path) else Ok(fp)
-}
+pub def binOpen(path: String): Result Ptr String =
+    match c_fopen(path, "wb") {
+        None -> Err("failed to open for binary write: " + path),
+        Some(fp) -> Ok(fp),
+    }
 
 pub def binU8(fp: Ptr, v: Int): Void =
     withAlloca(4, (sp) -> {

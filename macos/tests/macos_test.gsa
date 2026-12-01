@@ -23,7 +23,7 @@ use juxu_shared.{
     JuxuActionState, emptyActionState, macOSPreedit,
     bridgeNew, bridgeApplyAndSaveConfig, bridgeHandleKey, bridgeSetContext,
     CGPoint, CGRect, NSRange, cgPoint, cgSize, cgRect, nsRange, nsNotFound,
-    nsStr, nsStrPtrToString, strUtf16Len, objcAllocInit,
+    ptrNull, ptrIsNull, objcRegisterClassWith, nsStr, nsStrPtrToString, strUtf16Len, objcAllocInit,
     msgSendVoid1Rect, msgSendBool1Ptr, msgSendBool2Ptr, msgSend2Ptr,
 }
 use input_controller.{freshReplacementRange, inputControllerSetSession, registerInputControllerClass, testControllerFlagsChangedDedup}
@@ -60,13 +60,11 @@ def gCloseSpyCount: Cell Int = cellNew(0)
 def closeSpyWillClose(_self: Ptr, _cmd: Ptr, _notif: Ptr): Void =
     cellSet(gCloseSpyCount, cellGet(gCloseSpyCount) + 1)
 
-extern init(110) def registerCloseSpyClass(): Void = {
-    let cls = objcAllocateClass("NSObject", "JuxuCloseSpyDelegate");
-    if (!ptrIsNull(cls)) {
+extern init(110) def registerCloseSpyClass(): Void =
+    objcRegisterClassWith("NSObject", "JuxuCloseSpyDelegate", (cls) -> {
         let _ = objcAddMethod(cls, "windowWillClose:", cFnPtr(closeSpyWillClose), objcMethodEncoding(closeSpyWillClose));
-        objcRegisterClass(cls)
-    } else ()
-}
+        ()
+    })
 
 def makeKeyEvent(
     evType: Int64,
@@ -459,9 +457,8 @@ def mockClientInsertText(_self: Ptr, _cmd: Ptr, textObj: Ptr, replRange: NSRange
     cellSet(gMockSelLen, intToI64(0))
 }
 
-extern init(111) def registerMockIMKClientClass(): Void = {
-    let cls = objcAllocateClass("NSObject", "JuxuMockIMKClient");
-    if (!ptrIsNull(cls)) {
+extern init(111) def registerMockIMKClientClass(): Void =
+    objcRegisterClassWith("NSObject", "JuxuMockIMKClient", (cls) -> {
         let _ = objcAddMethod(cls, "length", cFnPtr(mockClientLength), objcMethodEncoding(mockClientLength));
         let _ = objcAddMethod(cls, "selectedRange", cFnPtr(mockClientSelectedRange), objcMethodEncoding(mockClientSelectedRange));
         let _ = objcAddMethod(cls, "markedRange", cFnPtr(mockClientMarkedRange), objcMethodEncoding(mockClientMarkedRange));
@@ -469,9 +466,8 @@ extern init(111) def registerMockIMKClientClass(): Void = {
         let _ = objcAddMethod(cls, "attributesForCharacterIndex:lineHeightRectangle:", cFnPtr(mockClientAttributesForIndex), objcMethodEncoding(mockClientAttributesForIndex));
         let _ = objcAddMethod(cls, "setMarkedText:selectionRange:replacementRange:", cFnPtr(mockClientSetMarkedText), objcMethodEncoding(mockClientSetMarkedText));
         let _ = objcAddMethod(cls, "insertText:replacementRange:", cFnPtr(mockClientInsertText), objcMethodEncoding(mockClientInsertText));
-        objcRegisterClass(cls)
-    } else ()
-}
+        ()
+    })
 
 def testSelectionReplacementOnMockIMKClient(): Void = {
     registerInputControllerClass();
