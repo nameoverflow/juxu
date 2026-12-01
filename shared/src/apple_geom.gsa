@@ -6,8 +6,9 @@ use std.option.{Option, Some, None}
 use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGetOr}
 use std.buf.{StringBuf, bufNew, bufWithCap, bufPushByte, bufPushStr, bufToString}
 use std.math.{floor, sqrt}
+use sys.ffi.{dlSymDefault}
 use objc.{
-    objcClass, objcSel, objcAllocateClass, objcRegisterClass, msgSend0, msgSend1Ptr, msgSendI64_0, msgSendFloat0,
+    objcClass, objcSel, objcAllocateClass, objcAddMethod, objcRegisterClass, msgSend0, msgSend1Ptr, msgSendI64_0, msgSendFloat0,
     msgSend1I64, msgSend1Bool, msgSendVoid0, msgSendVoid1Ptr,
 }
 
@@ -51,36 +52,17 @@ pub extern data CGAffineTransform {
     ty: Float,
 }
 
-pub instance Eq CGPoint {
-    def (==)(a: CGPoint, b: CGPoint): Bool = a.x == b.x && a.y == b.y
-    def (!=)(a: CGPoint, b: CGPoint): Bool = !(a == b)
-}
-
-pub instance Eq CGSize {
-    def (==)(a: CGSize, b: CGSize): Bool = a.width == b.width && a.height == b.height
-    def (!=)(a: CGSize, b: CGSize): Bool = !(a == b)
-}
-
-pub instance Eq CGRect {
-    def (==)(a: CGRect, b: CGRect): Bool = a.origin == b.origin && a.size == b.size
-    def (!=)(a: CGRect, b: CGRect): Bool = !(a == b)
-}
-
-pub instance Eq NSRange {
-    def (==)(a: NSRange, b: NSRange): Bool = a.location == b.location && a.length == b.length
-    def (!=)(a: NSRange, b: NSRange): Bool = !(a == b)
-}
-
+pub instance Eq CGPoint { def (==)(a: CGPoint, b: CGPoint): Bool = a.x == b.x && a.y == b.y }
+pub instance Eq CGSize { def (==)(a: CGSize, b: CGSize): Bool = a.width == b.width && a.height == b.height }
+pub instance Eq CGRect { def (==)(a: CGRect, b: CGRect): Bool = a.origin == b.origin && a.size == b.size }
+pub instance Eq NSRange { def (==)(a: NSRange, b: NSRange): Bool = a.location == b.location && a.length == b.length }
 pub instance Eq UIEdgeInsets {
     def (==)(a: UIEdgeInsets, b: UIEdgeInsets): Bool =
         a.top == b.top && a.left == b.left && a.bottom == b.bottom && a.right == b.right
-    def (!=)(a: UIEdgeInsets, b: UIEdgeInsets): Bool = !(a == b)
 }
-
 pub instance Eq CGAffineTransform {
     def (==)(lhs: CGAffineTransform, rhs: CGAffineTransform): Bool =
         lhs.a == rhs.a && lhs.b == rhs.b && lhs.c == rhs.c && lhs.d == rhs.d && lhs.tx == rhs.tx && lhs.ty == rhs.ty
-    def (!=)(lhs: CGAffineTransform, rhs: CGAffineTransform): Bool = !(lhs == rhs)
 }
 
 // ============================================================================
@@ -259,12 +241,35 @@ pub extern noalloc "juxu_ptr_to_i64" def ptrToI64(p: Ptr): Int64
 pub extern noalloc "juxu_i64_to_ptr" def i64ToPtr(v: Int64): Ptr
 pub def ptrNull(): Ptr = i64ToPtr(intToI64(0))
 pub def ptrIsNull(p: Ptr): Bool = ptrToI64(p) == intToI64(0)
+pub def ptrEq(a: Ptr, b: Ptr): Bool = ptrToI64(a) == ptrToI64(b)
 pub def ptrOpt(p: Ptr): Option Ptr = if (ptrIsNull(p)) None else Some(p)
+pub def ensureAssocKey(c: Cell Ptr, tag: Int): Ptr = {
+    let k = cellGet(c);
+    if (!ptrIsNull(k)) k else { let nk = ptrAllocBytes(8); ptrWriteI64Le(nk, 0, intToI64(tag)); cellSet(c, nk); nk }
+}
+pub def objcAddMethodVoid(cls: Ptr, selName: String, imp: Ptr, typeEnc: String): Void = {
+    let _ = objcAddMethod(cls, selName, imp, typeEnc); ()
+}
 pub def objcRegisterClassWith(superName: String, className: String, setup: Ptr -> Void): Void =
     match objcAllocateClass(superName, className) {
         Some(cls) -> { setup(cls); objcRegisterClass(cls) },
         None -> (),
     }
+pub def dlSymObjVal(symName: String, fallbackStr: String): Ptr =
+    match dlSymDefault(symName) {
+        Some(slot) -> {
+            let p = i64ToPtr(ptrReadI64Le(slot, 0));
+            if (!ptrIsNull(p)) p else if (strLen(fallbackStr) > 0) nsStr(fallbackStr) else ptrNull()
+        },
+        None -> if (strLen(fallbackStr) > 0) nsStr(fallbackStr) else ptrNull(),
+    }
+pub def dlSymF64Val(symName: String, fallback: Float): Float =
+    match dlSymDefault(symName) {
+        Some(slot) -> ptrReadF64Le(slot, 0),
+        None -> fallback,
+    }
+pub def nsStrEqPtr(a: Ptr, b: Ptr): Bool =
+    !ptrIsNull(a) && !ptrIsNull(b) && msgSendBool1Ptr(a, objcSel("isEqualToString:"), b)
 
 /// Read a `CGRect` (4 IEEE-754 doubles = 32 bytes) from a raw C buffer `buf`.
 pub def readCGRectFromBuf(buf: Ptr): CGRect =

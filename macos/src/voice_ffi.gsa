@@ -2,11 +2,11 @@
 
 use std.option.{Option, Some, None}
 use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGetOr}
-use objc.{
-    Id, idAdopt, objcClass, objcSel, objcAllocateClass, objcAddMethod, objcRegisterClass,
-    objcSetAssocHandle, objcGetAssocHandle, msgSend0, msgSendVoid0,
+use objc.{Id, idAdopt, objcClass, objcSel, objcSetAssocHandle, objcGetAssocHandle, msgSend0, msgSendVoid0}
+use juxu_shared.{
+    CGRect, cgRect, ptrNull, ptrIsNull, ensureAssocKey, objcAddMethodVoid, objcRegisterClassWith,
+    nsStr, nsStrPtrToString, nsStrPtrToOpt,
 }
-use juxu_shared.{CGPoint, CGRect, cgPoint, cgRect, ptrNull, ptrIsNull, objcRegisterClassWith, nsStr, nsStrPtrToString, nsStrPtrToOpt}
 use macos_ffi.{NSViewHandle, nvhIsNull, NSEventInfo, extractNSEventInfo}
 use voice_common.{VoiceContextSummary, VoiceLocalComponentStatus}
 
@@ -17,404 +17,193 @@ extern "juxu_voice_probe_asr_status" def c_voiceProbeAsr(nsRaw: Ptr, outDep: Ptr
 extern "juxu_voice_probe_llm_status" def c_voiceProbeLlm(nsRaw: Ptr, outDep: Ptr, outMod: Ptr, outBytes: Ptr): Ptr
 extern "juxu_voice_delete_model_file" def c_voiceDeleteModel(nsFile: Ptr): Void
 extern "juxu_voice_check_apple_speech" def c_voiceCheckAppleSpeech(nsLoc: Ptr, reqOnDev: Bool): Int64
-extern "juxu_voice_recorder_cancel" def c_voiceRecCancel(): Void
-extern "juxu_voice_recorder_mute" def c_voiceRecMute(sec: Float): Void
-extern "juxu_voice_recorder_start" def c_voiceRecStart(
-    useApple: Bool, nsLoc: Ptr, reqOnDev: Bool, nsCtx: Ptr,
-    startFn: Ptr, startH: Int64, levelFn: Ptr, levelH: Int64
-): Void
-extern "juxu_voice_stop_and_transcribe" def c_voiceStopAndTranscribe(
-    isShort: Bool, useApple: Bool, useLocalEngine: Bool,
-    nsPreset: Ptr, nsBase: Ptr, nsKey: Ptr, nsModel: Ptr, nsLang: Ptr, nsPrompt: Ptr,
-    fnPtr: Ptr, cbH: Int64, outVoiced: Ptr
-): Void
-extern "juxu_voice_polish_async" def c_voicePolishAsync(
-    useLlama: Bool, nsBaseOrBin: Ptr, nsKeyOrPath: Ptr, nsModel: Ptr,
-    nsSys: Ptr, nsUsr: Ptr, fnPtr: Ptr, cbH: Int64
-): Void
-extern "juxu_voice_cancel_install" def c_voiceCancelInstall(): Void
-extern "juxu_voice_install_component" def c_voiceInstallComp(
-    isLlm: Bool, nsRaw: Ptr, nsDisp: Ptr, fnPtr: Ptr, h: Int64
-): Void
-extern "juxu_voice_perm_input_monitoring" def c_voicePermInputMon(): Bool
-extern "juxu_voice_perm_request_all" def c_voicePermRequestAll(): Void
-extern "juxu_voice_is_secure_event_input" def c_voiceIsSecureInput(): Bool
+pub extern "juxu_voice_recorder_cancel" def voiceRecCancelFfi(): Void
+pub extern "juxu_voice_recorder_mute" def voiceRecMuteFfi(sec: Float): Void
+extern "juxu_voice_recorder_start" def c_voiceRecStart(useApple: Bool, nsLoc: Ptr, reqOnDev: Bool, nsCtx: Ptr, startFn: Ptr, startH: Int64, levelFn: Ptr, levelH: Int64): Void
+extern "juxu_voice_stop_and_transcribe" def c_voiceStopAndTranscribe(isShort: Bool, useApple: Bool, useLocalEngine: Bool, nsPreset: Ptr, nsBase: Ptr, nsKey: Ptr, nsModel: Ptr, nsLang: Ptr, nsPrompt: Ptr, fnPtr: Ptr, cbH: Int64, outVoiced: Ptr): Void
+extern "juxu_voice_polish_async" def c_voicePolishAsync(useLlama: Bool, nsBaseOrBin: Ptr, nsKeyOrPath: Ptr, nsModel: Ptr, nsSys: Ptr, nsUsr: Ptr, fnPtr: Ptr, cbH: Int64): Void
+pub extern "juxu_voice_cancel_install" def voiceCancelInstallFfi(): Void
+extern "juxu_voice_install_component" def c_voiceInstallComp(isLlm: Bool, nsRaw: Ptr, nsDisp: Ptr, fnPtr: Ptr, h: Int64): Void
+pub extern "juxu_voice_perm_input_monitoring" def voicePermInputMonFfi(): Bool
+pub extern "juxu_voice_perm_request_all" def voicePermRequestAllFfi(): Void
+pub extern "juxu_voice_is_secure_event_input" def voiceIsSecureInputFfi(): Bool
 extern "juxu_voice_frontmost_bundle_and_name" def c_voiceFrontmostInfo(): Ptr
 extern "juxu_voice_capture_context_async" def c_voiceCaptureCtxAsync(respectBl: Bool, fnPtr: Ptr, h: Int64): Void
 extern "juxu_voice_global_tap_start" def c_voiceTapStart(fnPtr: Ptr): Bool
 extern "juxu_voice_global_tap_stop" def c_voiceTapStop(): Void
-extern "juxu_voice_global_tap_is_listening" def c_voiceTapIsListening(): Bool
+pub extern "juxu_voice_global_tap_is_listening" def voiceTapIsListeningFfi(): Bool
 extern "juxu_voice_committer_capture_target" def c_voiceCommitterCapture(outX: Ptr, outY: Ptr): Void
 extern "juxu_voice_committer_selected_text" def c_voiceCommitterSelected(): Ptr
 extern "juxu_voice_committer_commit" def c_voiceCommitterCommit(nsText: Ptr, fnPtr: Ptr, h: Int64): Void
 
-def trampOkStr(h: Int64, ok: Bool, nsMsg: Ptr): Void = {
-    let f: (Bool, String) -> Void = gcHandleGet(h);
-    f(ok, nsStrPtrToString(nsMsg))
-}
-
-def trampLevel(h: Int64, lvl: Float, nsPart: Ptr): Void = {
-    let f: (Float, Option String) -> Void = gcHandleGet(h);
-    f(lvl, nsStrPtrToOpt(nsPart))
-}
-
-def trampProg(h: Int64, kind: Int, prog: Float, nsName: Ptr, nsDet: Ptr): Void = {
-    let f: (Int, Float, String, String) -> Void = gcHandleGet(h);
-    f(kind, prog, nsStrPtrToString(nsName), nsStrPtrToString(nsDet))
-}
+def trampOkStr(h: Int64, ok: Bool, nsMsg: Ptr): Void = { let f: (Bool, String) -> Void = gcHandleGet(h); f(ok, nsStrPtrToString(nsMsg)) }
+def trampLevel(h: Int64, lvl: Float, nsPart: Ptr): Void = { let f: (Float, Option String) -> Void = gcHandleGet(h); f(lvl, nsStrPtrToOpt(nsPart)) }
+def trampProg(h: Int64, kind: Int, prog: Float, nsName: Ptr, nsDet: Ptr): Void = { let f: (Int, Float, String, String) -> Void = gcHandleGet(h); f(kind, prog, nsStrPtrToString(nsName), nsStrPtrToString(nsDet)) }
+def trampCommit(h: Int64, nsNotice: Ptr): Void = { let f: (Option String) -> Void = gcHandleGet(h); f(nsStrPtrToOpt(nsNotice)) }
 
 def trampAx(
-    h: Int64,
-    nsAppName: Ptr, nsAppId: Ptr, nsAppType: Ptr,
-    nsWinTitle: Ptr, nsWebUrl: Ptr,
-    enhancedUI: Bool, nsRole: Ptr, isEditable: Bool,
-    isBlacklisted: Bool, nsBlacklistReason: Ptr, isSecureInput: Bool,
-    nsSelected: Ptr, nsBeforeCur: Ptr, nsAfterCur: Ptr,
-    nsBeforeArea: Ptr, nsAfterArea: Ptr, nsVisible: Ptr,
+    h: Int64, nsAppName: Ptr, nsAppId: Ptr, nsAppType: Ptr, nsWinTitle: Ptr, nsWebUrl: Ptr,
+    enhancedUI: Bool, nsRole: Ptr, isEditable: Bool, isBlacklisted: Bool, nsBlacklistReason: Ptr, isSecureInput: Bool,
+    nsSelected: Ptr, nsBeforeCur: Ptr, nsAfterCur: Ptr, nsBeforeArea: Ptr, nsAfterArea: Ptr, nsVisible: Ptr,
     elapsedMs: Int64, nsPrettyJson: Ptr
 ): Void = {
     let f: (VoiceContextSummary) -> Void = gcHandleGet(h);
     f(VoiceContextSummary {
-        vcsAppName: nsStrPtrToString(nsAppName),
-        vcsAppIdentifier: nsStrPtrToString(nsAppId),
-        vcsAppType: nsStrPtrToString(nsAppType),
-        vcsWindowTitle: nsStrPtrToString(nsWinTitle),
-        vcsWebURL: nsStrPtrToOpt(nsWebUrl),
-        vcsEnhancedUI: enhancedUI,
-        vcsRole: nsStrPtrToString(nsRole),
-        vcsIsEditable: isEditable,
-        vcsIsBlacklisted: isBlacklisted,
-        vcsBlacklistReason: nsStrPtrToOpt(nsBlacklistReason),
-        vcsIsSecureInput: isSecureInput,
-        vcsSelectedText: nsStrPtrToString(nsSelected),
-        vcsTextBeforeCursor: nsStrPtrToString(nsBeforeCur),
-        vcsTextAfterCursor: nsStrPtrToString(nsAfterCur),
-        vcsTextBeforeArea: nsStrPtrToString(nsBeforeArea),
-        vcsTextAfterArea: nsStrPtrToString(nsAfterArea),
-        vcsVisibleScreenContent: nsStrPtrToOpt(nsVisible),
-        vcsElapsedMs: i64ToInt(elapsedMs),
+        vcsAppName: nsStrPtrToString(nsAppName), vcsAppIdentifier: nsStrPtrToString(nsAppId),
+        vcsAppType: nsStrPtrToString(nsAppType), vcsWindowTitle: nsStrPtrToString(nsWinTitle),
+        vcsWebURL: nsStrPtrToOpt(nsWebUrl), vcsEnhancedUI: enhancedUI, vcsRole: nsStrPtrToString(nsRole),
+        vcsIsEditable: isEditable, vcsIsBlacklisted: isBlacklisted, vcsBlacklistReason: nsStrPtrToOpt(nsBlacklistReason),
+        vcsIsSecureInput: isSecureInput, vcsSelectedText: nsStrPtrToString(nsSelected),
+        vcsTextBeforeCursor: nsStrPtrToString(nsBeforeCur), vcsTextAfterCursor: nsStrPtrToString(nsAfterCur),
+        vcsTextBeforeArea: nsStrPtrToString(nsBeforeArea), vcsTextAfterArea: nsStrPtrToString(nsAfterArea),
+        vcsVisibleScreenContent: nsStrPtrToOpt(nsVisible), vcsElapsedMs: i64ToInt(elapsedMs),
         vcsPrettyJSON: nsStrPtrToString(nsPrettyJson),
-        vcsAsrTargetLabel: "",
-        vcsAsrContext: "",
-        vcsPolishBudgetLabel: "",
-        vcsPolishContext: "",
+        vcsAsrTargetLabel: "", vcsAsrContext: "", vcsPolishBudgetLabel: "", vcsPolishContext: "",
     })
 }
 
-def trampCommit(h: Int64, nsNotice: Ptr): Void = {
-    let f: (Option String) -> Void = gcHandleGet(h);
-    f(nsStrPtrToOpt(nsNotice))
-}
-
-def splitPipePair(s: String): (Option String, Option String) = {
+def probeStatus(isLlm: Bool, rawPreset: String): VoiceLocalComponentStatus = {
+    let buf = ptrAllocBytes(24);
+    let p1 = ptrOffset64(buf, intToI64(8));
+    let p2 = ptrOffset64(buf, intToI64(16));
+    let pairStr = nsStrPtrToString(if (isLlm) c_voiceProbeLlm(nsStr(rawPreset), buf, p1, p2) else c_voiceProbeAsr(nsStr(rawPreset), buf, p1, p2));
     let bar = cellNew(-1);
     let i = cellNew(0);
-    while (cellGet(bar) < 0 && cellGet(i) < strLen(s)) {
-        if ((strByteAt(s, cellGet(i)) & 0xFF) == 124) cellSet(bar, cellGet(i)) else ();
+    while (cellGet(bar) < 0 && cellGet(i) < strLen(pairStr)) {
+        if ((strByteAt(pairStr, cellGet(i)) & 0xFF) == 124) cellSet(bar, cellGet(i));
         cellSet(i, cellGet(i) + 1)
     };
     let idx = cellGet(bar);
-    if (idx < 0) (None, None)
-    else {
-        let a = strSlice(s, 0, idx);
-        let b = strSlice(s, idx + 1, strLen(s));
+    let (depOpt, modOpt) = if (idx < 0) (None, None) else {
+        let a = strSlice(pairStr, 0, idx);
+        let b = strSlice(pairStr, idx + 1, strLen(pairStr));
         (if (strLen(a) > 0) Some(a) else None, if (strLen(b) > 0) Some(b) else None)
-    }
-}
-
-pub def voiceSimplifiedFfi(text: String, lang: String): String =
-    nsStrPtrToString(c_voiceSimplifiedNs(nsStr(text), nsStr(lang)))
-
-pub def voicePlayCueFfi(kind: Int): Void =
-    c_voicePlayCue(intToI64(kind))
-
-pub def voiceProbeAsrStatusFfi(rawPreset: String): VoiceLocalComponentStatus = {
-    let buf = ptrAllocBytes(24);
-    let pairNs = c_voiceProbeAsr(
-        nsStr(rawPreset),
-        buf,
-        ptrOffset64(buf, intToI64(8)),
-        ptrOffset64(buf, intToI64(16))
-    );
-    let depOk = ptrReadI64Le(buf, 0) != intToI64(0);
-    let modOk = ptrReadI64Le(buf, 8) != intToI64(0);
-    let bytes = ptrReadI64Le(buf, 16);
-    let (depOpt, modOpt) = splitPipePair(nsStrPtrToString(pairNs));
+    };
     VoiceLocalComponentStatus {
-        vlcsDependencyInstalled: depOk,
-        vlcsDependencyPath: depOpt,
-        vlcsModelInstalled: modOk,
-        vlcsModelPath: modOpt,
-        vlcsModelSizeBytes: bytes,
+        vlcsDependencyInstalled: ptrReadI64Le(buf, 0) != intToI64(0), vlcsDependencyPath: depOpt,
+        vlcsModelInstalled: ptrReadI64Le(buf, 8) != intToI64(0), vlcsModelPath: modOpt,
+        vlcsModelSizeBytes: ptrReadI64Le(buf, 16),
     }
 }
 
-pub def voiceProbeLlmStatusFfi(rawPreset: String): VoiceLocalComponentStatus = {
-    let buf = ptrAllocBytes(24);
-    let pairNs = c_voiceProbeLlm(
-        nsStr(rawPreset),
-        buf,
-        ptrOffset64(buf, intToI64(8)),
-        ptrOffset64(buf, intToI64(16))
-    );
-    let depOk = ptrReadI64Le(buf, 0) != intToI64(0);
-    let modOk = ptrReadI64Le(buf, 8) != intToI64(0);
-    let bytes = ptrReadI64Le(buf, 16);
-    let (depOpt, modOpt) = splitPipePair(nsStrPtrToString(pairNs));
-    VoiceLocalComponentStatus {
-        vlcsDependencyInstalled: depOk,
-        vlcsDependencyPath: depOpt,
-        vlcsModelInstalled: modOk,
-        vlcsModelPath: modOpt,
-        vlcsModelSizeBytes: bytes,
-    }
-}
-
-pub def voiceDeleteModelFileFfi(path: String): Void =
-    c_voiceDeleteModel(nsStr(path))
-
-pub def voiceCheckAppleSpeechFfi(locale: String, reqOnDev: Bool): Int =
-    i64ToInt(c_voiceCheckAppleSpeech(nsStr(locale), reqOnDev))
-
-pub def voiceCancelInstallFfi(): Void =
-    c_voiceCancelInstall()
-
-pub def voiceInstallComponentFfi(
-    isLlm: Bool,
-    rawPreset: String,
-    dispName: String,
-    onProgress: (Int, Float, String, String) -> Void
-): Void =
+pub def voiceSimplifiedFfi(text: String, lang: String): String = nsStrPtrToString(c_voiceSimplifiedNs(nsStr(text), nsStr(lang)))
+pub def voicePlayCueFfi(kind: Int): Void = c_voicePlayCue(intToI64(kind))
+pub def voiceProbeAsrStatusFfi(rawPreset: String): VoiceLocalComponentStatus = probeStatus(false, rawPreset)
+pub def voiceProbeLlmStatusFfi(rawPreset: String): VoiceLocalComponentStatus = probeStatus(true, rawPreset)
+pub def voiceDeleteModelFileFfi(path: String): Void = c_voiceDeleteModel(nsStr(path))
+pub def voiceCheckAppleSpeechFfi(locale: String, reqOnDev: Bool): Int = i64ToInt(c_voiceCheckAppleSpeech(nsStr(locale), reqOnDev))
+pub def voiceInstallComponentFfi(isLlm: Bool, rawPreset: String, dispName: String, onProgress: (Int, Float, String, String) -> Void): Void =
     c_voiceInstallComp(isLlm, nsStr(rawPreset), nsStr(dispName), cFnPtr(trampProg), gcHandleRaw(gcPin(onProgress)))
-
 pub def voiceReqMicSpeechFfi(needSpeech: Bool, onDone: (Bool, String) -> Void): Void =
     c_voiceReqMicSpeech(needSpeech, cFnPtr(trampOkStr), gcHandleRaw(gcPin(onDone)))
 
-pub def voiceRecCancelFfi(): Void = c_voiceRecCancel()
-pub def voiceRecMuteFfi(sec: Float): Void = c_voiceRecMute(sec)
-
 pub data VoiceLevelHandle { handle: Option (GCHandle ((Float, Option String) -> Void)) }
-
 pub def voiceLevelHandleNull(): VoiceLevelHandle = VoiceLevelHandle { handle: None }
+pub def voiceLevelHandleNew(onLevel: (Float, Option String) -> Void): VoiceLevelHandle = VoiceLevelHandle { handle: Some(gcPin(onLevel)) }
+pub def voiceLevelHandleFree(h: VoiceLevelHandle): Void = match h.handle { Some(gch) -> if (gcHandleIsValid(gch)) gcUnpin(gch), None -> () }
 
-pub def voiceLevelHandleNew(onLevel: (Float, Option String) -> Void): VoiceLevelHandle =
-    VoiceLevelHandle { handle: Some(gcPin(onLevel)) }
+pub def voiceRecStartFfi(useApple: Bool, locale: String, reqOnDev: Bool, phrases: String, onStarted: (Bool, String) -> Void, lvlHandle: VoiceLevelHandle): Void =
+    c_voiceRecStart(useApple, nsStr(locale), reqOnDev, nsStr(phrases), cFnPtr(trampOkStr), gcHandleRaw(gcPin(onStarted)), cFnPtr(trampLevel), match lvlHandle.handle { Some(gch) -> gcHandleRaw(gch), None -> intToI64(0) })
 
-pub def voiceLevelHandleFree(h: VoiceLevelHandle): Void = match h.handle {
-    Some(gch) -> if (gcHandleIsValid(gch)) gcUnpin(gch) else (),
-    None -> (),
-}
-
-pub def voiceRecStartFfi(
-    useApple: Bool,
-    locale: String,
-    reqOnDev: Bool,
-    phrases: String,
-    onStarted: (Bool, String) -> Void,
-    lvlHandle: VoiceLevelHandle
-): Void =
-    c_voiceRecStart(
-        useApple,
-        nsStr(locale),
-        reqOnDev,
-        nsStr(phrases),
-        cFnPtr(trampOkStr),
-        gcHandleRaw(gcPin(onStarted)),
-        cFnPtr(trampLevel),
-        match lvlHandle.handle { Some(gch) -> gcHandleRaw(gch), None -> intToI64(0) }
-    )
-
-pub def voiceStopAndTranscribeFfi(
-    isShort: Bool,
-    useApple: Bool,
-    useLocalEngine: Bool,
-    preset: String,
-    base: String,
-    key: String,
-    model: String,
-    lang: String,
-    prompt: String,
-    onDone: (Bool, String) -> Void
-): Bool = {
+pub def voiceStopAndTranscribeFfi(isShort: Bool, useApple: Bool, useLocalEngine: Bool, preset: String, base: String, key: String, model: String, lang: String, prompt: String, onDone: (Bool, String) -> Void): Bool = {
     let voicedBuf = ptrAllocBytes(8);
     ptrWriteI64Le(voicedBuf, 0, intToI64(0));
-    c_voiceStopAndTranscribe(
-        isShort,
-        useApple,
-        useLocalEngine,
-        nsStr(preset),
-        nsStr(base),
-        nsStr(key),
-        nsStr(model),
-        nsStr(lang),
-        nsStr(prompt),
-        cFnPtr(trampOkStr),
-        gcHandleRaw(gcPin(onDone)),
-        voicedBuf
-    );
+    c_voiceStopAndTranscribe(isShort, useApple, useLocalEngine, nsStr(preset), nsStr(base), nsStr(key), nsStr(model), nsStr(lang), nsStr(prompt), cFnPtr(trampOkStr), gcHandleRaw(gcPin(onDone)), voicedBuf);
     ptrReadI64Le(voicedBuf, 0) != intToI64(0)
 }
 
-pub def voicePolishAsyncFfi(
-    useLlama: Bool,
-    baseOrBin: String,
-    keyOrPath: String,
-    model: String,
-    sysP: String,
-    usrP: String,
-    onDone: (Bool, String) -> Void
-): Void =
-    c_voicePolishAsync(
-        useLlama,
-        nsStr(baseOrBin),
-        nsStr(keyOrPath),
-        nsStr(model),
-        nsStr(sysP),
-        nsStr(usrP),
-        cFnPtr(trampOkStr),
-        gcHandleRaw(gcPin(onDone))
-    )
+pub def voicePolishAsyncFfi(useLlama: Bool, baseOrBin: String, keyOrPath: String, model: String, sysP: String, usrP: String, onDone: (Bool, String) -> Void): Void =
+    c_voicePolishAsync(useLlama, nsStr(baseOrBin), nsStr(keyOrPath), nsStr(model), nsStr(sysP), nsStr(usrP), cFnPtr(trampOkStr), gcHandleRaw(gcPin(onDone)))
 
-pub def voicePermInputMonFfi(): Bool = c_voicePermInputMon()
-pub def voicePermRequestAllFfi(): Void = c_voicePermRequestAll()
-pub def voiceIsSecureInputFfi(): Bool = c_voiceIsSecureInput()
 pub def voiceFrontmostInfoFfi(): String = nsStrPtrToString(c_voiceFrontmostInfo())
-
 pub def voiceCaptureCtxAsyncFfi(respectBl: Bool, onDone: (VoiceContextSummary) -> Void): Void =
     c_voiceCaptureCtxAsync(respectBl, cFnPtr(trampAx), gcHandleRaw(gcPin(onDone)))
 
-def globalTapTrampoline(isKeyDown: Bool, keyCode: Int64, modFlags: Int64, nsEvent: Ptr): Void =
-    match cellGet(gTapHandler) {
-        Some(cb) -> cb(isKeyDown, i64ToInt(keyCode), modFlags, extractNSEventInfo(nsEvent)),
-        None -> (),
-    }
-
 def gTapHandler: Cell (Option ((Bool, Int, Int64, NSEventInfo) -> Void)) = cellNew(None)
+def globalTapTrampoline(isKeyDown: Bool, keyCode: Int64, modFlags: Int64, nsEvent: Ptr): Void =
+    match cellGet(gTapHandler) { Some(cb) -> cb(isKeyDown, i64ToInt(keyCode), modFlags, extractNSEventInfo(nsEvent)), None -> () }
 
-pub def voiceTapStartFfi(onKey: (Bool, Int, Int64, NSEventInfo) -> Void): Bool = {
-    cellSet(gTapHandler, Some(onKey));
-    c_voiceTapStart(cFnPtr(globalTapTrampoline))
-}
-
-pub def voiceTapStopFfi(): Void = {
-    c_voiceTapStop();
-    cellSet(gTapHandler, None)
-}
-
-pub def voiceTapIsListeningFfi(): Bool = c_voiceTapIsListening()
-
+pub def voiceTapStartFfi(onKey: (Bool, Int, Int64, NSEventInfo) -> Void): Bool = { cellSet(gTapHandler, Some(onKey)); c_voiceTapStart(cFnPtr(globalTapTrampoline)) }
+pub def voiceTapStopFfi(): Void = { c_voiceTapStop(); cellSet(gTapHandler, None) }
 pub def voiceCommitterCaptureRectFfi(): CGRect = {
     let xy = ptrAllocBytes(16);
     c_voiceCommitterCapture(xy, ptrOffset64(xy, intToI64(8)));
     cgRect(ptrReadF64Le(xy, 0), ptrReadF64Le(xy, 8), 1.0, 20.0)
 }
-
-pub def voiceCommitterSelectedFfi(): Option String =
-    nsStrPtrToOpt(c_voiceCommitterSelected())
-
+pub def voiceCommitterSelectedFfi(): Option String = nsStrPtrToOpt(c_voiceCommitterSelected())
 pub def voiceCommitterCommitFfi(text: String, onNotice: (Option String) -> Void): Void =
     c_voiceCommitterCommit(nsStr(text), cFnPtr(trampCommit), gcHandleRaw(gcPin(onNotice)))
 
 // ============================================================================
-// Voice Spectrum & DisplayLink UI Helpers (`juxu_voice_spectrum_*`, `juxu_voice_ui_*`)
+// Voice Spectrum & DisplayLink UI Helpers
 // ============================================================================
 
 extern "juxu_voice_spectrum_new" def c_spectrumNew(): Ptr
 extern "juxu_voice_spectrum_free" def c_spectrumFree(ptr: Ptr): Void
 extern noalloc "juxu_voice_spectrum_frame_cap" def c_spectrumFrameCap(count: Int, sampleRate: Float): Int
-extern "juxu_voice_spectrum_process" def c_spectrumProcess(
-    ptr: Ptr, samples: Ptr, count: Int, sampleRate: Float, outBars: Ptr, maxFrames: Int
-): Int
-extern "juxu_voice_spectrum_process_frame" def c_spectrumProcessFrame(
-    ptr: Ptr, samples: Ptr, count: Int, sampleRate: Float, hasSeconds: Bool, seconds: Float32, outBars11: Ptr
-): Void
-extern "juxu_voice_ui_clip_save_rounded" def c_clipSaveRounded(x: Float, y: Float, w: Float, h: Float, radius: Float): Void
-extern "juxu_voice_ui_clip_restore" def c_clipRestore(): Void
-extern "juxu_voice_ui_draw_spoke" def c_drawSpoke(cx: Float, cy: Float, angleRad: Float, r: Float, g: Float, b: Float, a: Float): Void
+extern "juxu_voice_spectrum_process" def c_spectrumProcess(ptr: Ptr, samples: Ptr, count: Int, sampleRate: Float, outBars: Ptr, maxFrames: Int): Int
+extern "juxu_voice_spectrum_process_frame" def c_spectrumProcessFrame(ptr: Ptr, samples: Ptr, count: Int, sampleRate: Float, hasSeconds: Bool, seconds: Float32, outBars11: Ptr): Void
+pub extern "juxu_voice_ui_clip_save_rounded" def voiceUiClipSaveRounded(x: Float, y: Float, w: Float, h: Float, radius: Float): Void
+pub extern "juxu_voice_ui_clip_restore" def voiceUiClipRestore(): Void
+pub extern "juxu_voice_ui_draw_spoke" def voiceUiDrawSpoke(cx: Float, cy: Float, angleRad: Float, r: Float, g: Float, b: Float, a: Float): Void
 extern "juxu_voice_ui_start_display_link" def c_startDisplayLink(viewPtr: Ptr, stepFnPtr: Ptr): Ptr
 extern "juxu_voice_ui_weak_box_new" def c_weakBoxNew(objPtr: Ptr): Ptr
 extern "juxu_voice_ui_weak_box_is_alive" def c_weakBoxIsAlive(slotPtr: Ptr): Bool
 extern "juxu_voice_ui_weak_box_free" def c_weakBoxFree(slotPtr: Ptr): Void
 
-data SpectrumRawBox {
-    srbPtr: Cell Ptr,
-}
-
+data SpectrumRawBox { srbPtr: Cell Ptr }
 def gSpectrumObjKey: Cell Ptr = cellNew(ptrNull())
 def gSpectrumClsRegistered: Cell Bool = cellNew(false)
 
-def spectrumObjAssocKey(): Ptr = {
-    let k = cellGet(gSpectrumObjKey);
-    if (!ptrIsNull(k)) k else { let nk = ptrAllocBytes(8); cellSet(gSpectrumObjKey, nk); nk }
-}
-
 def spectrumHolderDealloc(self: Ptr, _cmd: Ptr): Void = {
-    let h = objcGetAssocHandle(self, spectrumObjAssocKey());
+    let h = objcGetAssocHandle(self, ensureAssocKey(gSpectrumObjKey, 31));
     if (h != intToI64(0)) {
         let box: SpectrumRawBox = gcHandleGet(h);
         let raw = cellGet(box.srbPtr);
-        if (!ptrIsNull(raw)) {
-            cellSet(box.srbPtr, ptrNull());
-            c_spectrumFree(raw)
-        } else ()
-    } else ()
+        if (!ptrIsNull(raw)) { cellSet(box.srbPtr, ptrNull()); c_spectrumFree(raw) }
+    }
 }
 
-pub data VoiceSpectrumAnalyzer {
-    vsaHolder: Id NSObject,
-    vsaRawPtr: Ptr,
-}
+pub data VoiceSpectrumAnalyzer { vsaHolder: Id NSObject, vsaRawPtr: Ptr }
 
 pub def voiceSpectrumNewFfi(): VoiceSpectrumAnalyzer = {
     if (!cellGet(gSpectrumClsRegistered)) {
         cellSet(gSpectrumClsRegistered, true);
-        objcRegisterClassWith("NSObject", "JuxuGeishaVoiceSpectrumHolder", (spCls) -> {
-            let _ = objcAddMethod(spCls, "dealloc", cFnPtr(spectrumHolderDealloc), objcMethodEncoding(spectrumHolderDealloc));
-            ()
-        })
+        objcRegisterClassWith("NSObject", "JuxuGeishaVoiceSpectrumHolder", (cls) ->
+            objcAddMethodVoid(cls, "dealloc", cFnPtr(spectrumHolderDealloc), objcMethodEncoding(spectrumHolderDealloc))
+        )
     };
     let raw = c_spectrumNew();
     let obj = msgSend0(msgSend0(objcClass("JuxuGeishaVoiceSpectrumHolder"), objcSel("alloc")), objcSel("init"));
-    let box = SpectrumRawBox { srbPtr: cellNew(raw) };
-    objcSetAssocHandle(obj, spectrumObjAssocKey(), gcHandleRaw(gcPin(box)));
-    VoiceSpectrumAnalyzer {
-        vsaHolder: idAdopt(obj),
-        vsaRawPtr: raw,
-    }
+    objcSetAssocHandle(obj, ensureAssocKey(gSpectrumObjKey, 31), gcHandleRaw(gcPin(SpectrumRawBox { srbPtr: cellNew(raw) })));
+    VoiceSpectrumAnalyzer { vsaHolder: idAdopt(obj), vsaRawPtr: raw }
 }
 
-pub def voiceSpectrumProcessVecFfi(
-    vsa: VoiceSpectrumAnalyzer,
-    samples: Vec Float,
-    sampleRate: Float
-): Vec (Vec Float) = {
+def packF32Buf(samples: Vec Float): Ptr = {
+    let n = vecLen(samples);
+    let buf = ptrAllocBytes(n * 4);
+    let i = cellNew(0);
+    while (cellGet(i) < n) { let idx = cellGet(i); ptrWriteF32Le(buf, idx * 4, vecGetOr(samples, idx, 0.0)); cellSet(i, idx + 1) };
+    buf
+}
+
+pub def voiceSpectrumProcessVecFfi(vsa: VoiceSpectrumAnalyzer, samples: Vec Float, sampleRate: Float): Vec (Vec Float) = {
     let _keep = vsa.vsaHolder;
     let n = vecLen(samples);
     let out: Vec (Vec Float) = vecNew();
     if (n <= 0 || sampleRate <= 0.0 || ptrIsNull(vsa.vsaRawPtr)) out
     else {
-        let inBuf = ptrAllocBytes(n * 4);
-        let i = cellNew(0);
-        while (cellGet(i) < n) {
-            let idx = cellGet(i);
-            ptrWriteF32Le(inBuf, idx * 4, vecGetOr(samples, idx, 0.0));
-            cellSet(i, idx + 1)
-        };
         let cap = c_spectrumFrameCap(n, sampleRate);
         if (cap <= 0) out
         else {
             let outBuf = ptrAllocBytes(cap * 11 * 4);
-            let nFrames = c_spectrumProcess(vsa.vsaRawPtr, inBuf, n, sampleRate, outBuf, cap);
+            let nFrames = c_spectrumProcess(vsa.vsaRawPtr, packF32Buf(samples), n, sampleRate, outBuf, cap);
             let f = cellNew(0);
             while (cellGet(f) < nFrames) {
                 let fi = cellGet(f);
                 let bars = vecWithCap(11);
                 let b = cellNew(0);
-                while (cellGet(b) < 11) {
-                    let bi = cellGet(b);
-                    vecPush(bars, ptrReadF32Le(outBuf, (fi * 11 + bi) * 4));
-                    cellSet(b, bi + 1)
-                };
+                while (cellGet(b) < 11) { vecPush(bars, ptrReadF32Le(outBuf, (fi * 11 + cellGet(b)) * 4)); cellSet(b, cellGet(b) + 1) };
                 vecPush(out, bars);
                 cellSet(f, fi + 1)
             };
@@ -423,77 +212,33 @@ pub def voiceSpectrumProcessVecFfi(
     }
 }
 
-pub def voiceSpectrumProcessFrameFfi(
-    vsa: VoiceSpectrumAnalyzer,
-    samples: Vec Float,
-    sampleRate: Float,
-    secondsOpt: Option Float
-): Vec Float = {
+pub def voiceSpectrumProcessFrameFfi(vsa: VoiceSpectrumAnalyzer, samples: Vec Float, sampleRate: Float, secondsOpt: Option Float): Vec Float = {
     let _keep = vsa.vsaHolder;
     let bars = vecWithCap(11);
     let n = vecLen(samples);
     if (n <= 0 || sampleRate <= 0.0 || ptrIsNull(vsa.vsaRawPtr)) {
         let z = cellNew(0);
-        while (cellGet(z) < 11) {
-            vecPush(bars, 0.0);
-            cellSet(z, cellGet(z) + 1)
-        };
+        while (cellGet(z) < 11) { vecPush(bars, 0.0); cellSet(z, cellGet(z) + 1) };
         bars
     } else {
-        let inBuf = ptrAllocBytes(n * 4);
-        let i = cellNew(0);
-        while (cellGet(i) < n) {
-            let idx = cellGet(i);
-            ptrWriteF32Le(inBuf, idx * 4, vecGetOr(samples, idx, 0.0));
-            cellSet(i, idx + 1)
-        };
         let outBuf = ptrAllocBytes(11 * 4);
-        let (hasSec, secVal) = match secondsOpt {
-            Some(s) -> (true, floatToF32(s)),
-            None -> (false, floatToF32(0.0)),
-        };
-        c_spectrumProcessFrame(vsa.vsaRawPtr, inBuf, n, sampleRate, hasSec, secVal, outBuf);
+        let (hasSec, secVal) = match secondsOpt { Some(s) -> (true, floatToF32(s)), None -> (false, floatToF32(0.0)) };
+        c_spectrumProcessFrame(vsa.vsaRawPtr, packF32Buf(samples), n, sampleRate, hasSec, secVal, outBuf);
         let b = cellNew(0);
-        while (cellGet(b) < 11) {
-            let bi = cellGet(b);
-            vecPush(bars, ptrReadF32Le(outBuf, bi * 4));
-            cellSet(b, bi + 1)
-        };
+        while (cellGet(b) < 11) { vecPush(bars, ptrReadF32Le(outBuf, cellGet(b) * 4)); cellSet(b, cellGet(b) + 1) };
         bars
     }
 }
 
-pub def voiceUiClipSaveRounded(x: Float, y: Float, w: Float, h: Float, radius: Float): Void =
-    c_clipSaveRounded(x, y, w, h, radius)
-
-pub def voiceUiClipRestore(): Void = c_clipRestore()
-
-pub def voiceUiDrawSpoke(cx: Float, cy: Float, angleRad: Float, r: Float, g: Float, b: Float, a: Float): Void =
-    c_drawSpoke(cx, cy, angleRad, r, g, b, a)
-
 pub data VoiceDisplayLinkHandle { raw: Ptr }
 pub def voiceDisplayLinkNull(): VoiceDisplayLinkHandle = VoiceDisplayLinkHandle { raw: ptrNull() }
 pub def voiceDisplayLinkIsNull(h: VoiceDisplayLinkHandle): Bool = ptrIsNull(h.raw)
-
 def gDisplayLinkStepCb: Cell (Option ((NSViewHandle, Float) -> Void)) = cellNew(None)
-
 def displayLinkStepTrampoline(viewPtr: Ptr, nowTs: Float): Void =
-    if (!ptrIsNull(viewPtr)) {
-        match cellGet(gDisplayLinkStepCb) {
-            Some(cb) -> cb(NSViewHandle { raw: viewPtr }, nowTs),
-            None -> (),
-        }
-    } else ()
-
+    if (!ptrIsNull(viewPtr)) { match cellGet(gDisplayLinkStepCb) { Some(cb) -> cb(NSViewHandle { raw: viewPtr }, nowTs), None -> () } }
 pub def voiceUiStartDisplayLink(view: NSViewHandle, onStep: (NSViewHandle, Float) -> Void): VoiceDisplayLinkHandle =
-    if (nvhIsNull(view)) voiceDisplayLinkNull()
-    else {
-        cellSet(gDisplayLinkStepCb, Some(onStep));
-        VoiceDisplayLinkHandle { raw: c_startDisplayLink(view.raw, cFnPtr(displayLinkStepTrampoline)) }
-    }
-
-pub def voiceUiStopDisplayLink(dl: VoiceDisplayLinkHandle): Void =
-    if (!ptrIsNull(dl.raw)) msgSendVoid0(dl.raw, objcSel("invalidate")) else ()
+    if (nvhIsNull(view)) voiceDisplayLinkNull() else { cellSet(gDisplayLinkStepCb, Some(onStep)); VoiceDisplayLinkHandle { raw: c_startDisplayLink(view.raw, cFnPtr(displayLinkStepTrampoline)) } }
+pub def voiceUiStopDisplayLink(dl: VoiceDisplayLinkHandle): Void = if (!ptrIsNull(dl.raw)) msgSendVoid0(dl.raw, objcSel("invalidate"))
 
 pub data VoiceWeakBox { raw: Ptr }
 pub def voiceUiWeakBoxNew(v: NSViewHandle): VoiceWeakBox = VoiceWeakBox { raw: c_weakBoxNew(v.raw) }
