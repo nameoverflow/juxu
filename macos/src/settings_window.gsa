@@ -1,31 +1,14 @@
-/// Complete 1:1 pure-AppKit port of `Sources/SettingsWindow.swift` (1,056 lines)
-/// + `Scripts/RenderPreviews.swift` (321 lines):
-/// - `SettingsSection` (`schema`, `typo`, `lexicon`, `voice`, `appearance`)
-/// - `SettingsWindow : NSWindow` overriding `performKeyEquivalent:` + `isCloseWindowShortcut(nsEvent)`
-///   handling `Cmd+W` (including CapsLock and non-Latin layouts `keyCode == 13`, rejecting Shift/Opt/Ctrl)
-/// - 200pt translucent `NSVisualEffectView` (`.sidebar`) left navigation pane + right scrollable grouped-form pane
-/// - Section 1 (`方案与输入`): 3 category radio cards + 3 version radio cards + fixed-code commit rules + spaceless/shortcode/z-lookup/rare-charset
-/// - Section 2 (`误触与热区`): Bayesian typo switches + threshold sliders + calibration count/reset + interactive 26-key iOS touch simulator + `EvalLogSummary` 6-metric grid & Finder/Clear actions
-/// - Section 3 (`组词与词库`): auto-phrase switches/threshold + phrase input & add + user phrase list (`SharedUserPhraseCodePill`, teal `"自动组词"`, count, trash delete) + `"打开配置目录"`
-/// - Section 4 (`语音输入`): embeds `voiceBuildSettingsPageView(session, contentWidth)`
-/// - Section 5 (`外观与标点`): horizontal/vertical segmented control, page size stepper (`3..9`), Shift toggle mode popup, smart punctuation, emoji, auto-space + digits, `;`/`'` quick select, live `CandidateBarView` preview
-/// - `windowWillClose:` cleanup + `voiceOnSettingsWindowClosed()`
-/// - `--render-previews <outDir>` 2x Retina PNG preview renderer (`candidates-light.png`, `candidates-dark.png`, `settings-*-*.png`).
+/// Pure-AppKit macOS Settings Window (`SettingsSection`: schema, typo, lexicon, voice, appearance)
+/// and `--render-previews <outDir>` 2x Retina PNG preview renderer.
 
 use std.option.{Option, Some, None}
 use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGetOr}
 use std.str.{intToStr, strTrim}
 use std.path.{pathJoin, pathDirname, pathBasename}
 use sys.fs.{fileExists, mkdirAll}
-use juxu_core.{
-    schemaId, JuxuConfig,
-    Candidate, MkCandidate, emptyCandidate,
-    UserPhraseInfo, UserPhrase, MkUserPhrase,
-    KeyTouchSample, touchKeyOffsetZero,
-}
+use juxu_core.{schemaId, Candidate, MkCandidate, emptyCandidate, UserPhraseInfo, MkUserPhrase}
 use juxu_shared.{
-    TypoConfig,
-    ConfigPatch, TypoPatch, PatchTypo,
+    ConfigPatch, PatchTypo,
     SetFourthCodeAutoCommit, SetFifthCodePushCommit, SetFourthEmptyBehavior,
     SetShortestCodeFirst, SetStrictShortcode, SetSpaceless, SetShowShortcodeHint, SetShowCompletionHint,
     SetDynamicWordFreq, SetDynamicCharFreq, SetAutoPhrase, SetAutoPhraseThreshold,
@@ -37,7 +20,7 @@ use juxu_shared.{
     FourthEmptyBehavior, FourthBlock, FourthClear,
     ShiftToggleMode, CommitCode, CommitFirst, ShiftClear,
     CandidateOrientation, Horizontal, Vertical,
-    JuxuSession, JuxuActionState, emptyActionState,
+    JuxuSession, JuxuActionState,
     bridgeNew, bridgeApplyAndSaveConfig, bridgePatchConfig, bridgeSwitchSchema,
     bridgeRefreshUserPhrases, bridgeRefreshTouchProfile,
     bridgeHandleKey, bridgePushTouch, bridgeSelectCandidate, bridgeTurnPage, bridgeClearComposition,
@@ -50,84 +33,54 @@ use juxu_shared.{
     configIsPinyinFamily, configIsCangjieFamily, configIsWubiFamily,
     calibratedProgressText, formatFixed2Signed, EvalLogMetricItem, evalLogMetrics,
     maxCodeChineseNumeral, pushCodeChineseNumeral, maxCodeDigits, pushCodeDigits,
-    utf8ScalarCount, tailScalars, scalarToString,
-    dispatchMainAsync,
-    CGPoint, CGSize, CGRect, cgPoint, cgSize, cgRect,
+    utf8ScalarCount, tailScalars, scalarToString, dispatchMainAsync,
+    CGPoint, CGRect, cgPoint, cgSize, cgRect,
 }
 use macos_ffi.{
     NSViewHandle, NSWindowHandle,
-    HostedMacViewCallbacks, defaultHostedMacViewCallbacks,
-    nvhNull, nvhIsNull, nvhBounds, nvhFrame, nvhSetFrame, nvhSetAutoresizingMask,
-    nvhAddSubview, nvhRemoveAllSubviews, nvhSetStringValue, nvhGetStringValue,
-    nvhSetAlignment, nvhSetButtonEnabled, nvhSetButtonSymbolImage,
-    nvhCreateHostedView, nvhCreateHostedSplitView, nvhCreateSidebarVisualEffectView,
+    nvhBounds, nvhFrame, nvhSetFrame, nvhSetAutoresizingMask, nvhAddSubview, nvhRemoveAllSubviews,
+    nvhSetStringValue, nvhGetStringValue, nvhSetAlignment, nvhSetButtonEnabled, nvhSetButtonSymbolImage,
+    nvhCreateDrawable, nvhCreateFlippedView, nvhCreateHostedSplitView, nvhCreateSidebarVisualEffectView,
     nvhCreateStaticLabel, nvhCreateSymbolImageView, nvhCreatePushButton,
     nvhCreateTextField, nvhCreateSlider, nvhSetSliderTickMarks,
     nvhCreateSegmentedControl, nvhCreatePopUpButton, nvhCreateStepper,
     nvhCreateScrollView, nvhSetScrollBars, nvhSetScrollBackground,
     nvhSetScrollDocumentView, nvhScrollOriginY, nvhScrollToY, nvhScrollContentWidth, nvhRenderToPng2x,
-    nwhNull, nwhIsNull, nwhClose, nwhSetContentMinSize,
-    nwhCreateSettingsWindow, nwhActivateAndOrderFront,
+    nwhNull, nwhIsNull, nwhClose, nwhSetContentMinSize, nwhCreateSettingsWindow, nwhActivateAndOrderFront,
     nsRevealFileInFinder, nsOpenDirectoryInFinder, nsAppSetAccessoryPolicy,
-    wallNowMs, measureTextSize,
-    drawTextAtPoint, drawFillRoundedRect, drawStrokeRoundedRect, drawFillHairlineRect,
-    drawGradientInRect,
-    roundFloat, maxFloat, clampFloat,
+    wallNowMs, measureTextSize, drawTextAtPoint, drawFillRoundedRect, drawStrokeRoundedRect,
+    drawFillHairlineRect, drawGradientInRect, roundFloat, maxFloat, clampFloat,
     fontWeightRegular, fontWeightMedium, fontWeightSemibold, textAlignCenter,
-    nfhNull, nfhSystem, nfhMono, nfhRounded,
-    nchRgba, nchAlpha, nchWhite,
-    nchLabel, nchSecondaryLabel, nchTertiaryLabel,
-    nchSeparator, nchAccent, nchWindowBg, nchTeal, nchOrange,
+    nfhNull, nfhSystem, nfhMono,
+    nchRgba, nchAlpha, nchWhite, nchLabel, nchSecondaryLabel, nchTertiaryLabel, nchSeparator, nchAccent, nchWindowBg,
 }
 use candidate_panel.{candidateBarHeight, candidateBarCreate}
 use voice_facade.{voiceBuildSettingsPageView, voiceOnSettingsWindowClosed, voiceConfigurePreviewState}
 use settings_widgets.{
-    makeFlippedView, makeCardView, makeSidebarRowView, makeRadioCardView,
+    makeCardView, finalizeCard, makeSidebarRowView, makeRadioCardView,
     makeCapsuleSwitch, makeEvalMetricCellView, makePhrasePillView,
     makeTouchSimKeyboardView, TouchSimKeyState,
 }
 
-
 // ============================================================================
-// SettingsSection (`SettingsWindow.swift` lines 4-22)
+// SettingsSection & Controller State
 // ============================================================================
 
-pub data SettingsSection : Eq {
-    SecSchema,
-    SecTypo,
-    SecLexicon,
-    SecVoice,
-    SecAppearance,
+pub data SettingsSection : Eq { SecSchema, SecTypo, SecLexicon, SecVoice, SecAppearance }
+
+pub def sectionTitle(sec: SettingsSection): String = match sec {
+    SecSchema -> "方案与输入", SecTypo -> "误触与热区", SecLexicon -> "组词与词库",
+    SecVoice -> "语音输入", SecAppearance -> "外观与标点",
 }
-
-pub def sectionTitle(sec: SettingsSection): String =
-    match sec {
-        SecSchema -> "方案与输入",
-        SecTypo -> "误触与热区",
-        SecLexicon -> "组词与词库",
-        SecVoice -> "语音输入",
-        SecAppearance -> "外观与标点",
-    }
-
-pub def sectionSymbolName(sec: SettingsSection): String =
-    match sec {
-        SecSchema -> "keyboard",
-        SecTypo -> "hand.tap",
-        SecLexicon -> "character.book.closed",
-        SecVoice -> "waveform",
-        SecAppearance -> "sparkles.rectangle.stack",
-    }
-
+pub def sectionSymbolName(sec: SettingsSection): String = match sec {
+    SecSchema -> "keyboard", SecTypo -> "hand.tap", SecLexicon -> "character.book.closed",
+    SecVoice -> "waveform", SecAppearance -> "sparkles.rectangle.stack",
+}
 pub def allSettingsSections(): Vec SettingsSection = {
     let v: Vec SettingsSection = vecWithCap(5);
-    vecPush(v, SecSchema);
-    vecPush(v, SecTypo);
-    vecPush(v, SecLexicon);
-    vecPush(v, SecVoice);
-    vecPush(v, SecAppearance);
+    vecPush(v, SecSchema); vecPush(v, SecTypo); vecPush(v, SecLexicon); vecPush(v, SecVoice); vecPush(v, SecAppearance);
     v
 }
-
 pub def parseSettingsSection(raw: String): SettingsSection =
     if (raw == "typo" || raw == "误触与热区") SecTypo
     else if (raw == "lexicon" || raw == "组词与词库") SecLexicon
@@ -135,23 +88,12 @@ pub def parseSettingsSection(raw: String): SettingsSection =
     else if (raw == "appearance" || raw == "外观与标点") SecAppearance
     else SecSchema
 
-// ============================================================================
-// Settings Controller State & Config Mutation Helpers
-// ============================================================================
-
 data SettingsUiState {
-    susSession: JuxuSession,
-    susSection: Cell SettingsSection,
-    susIsPreviewChrome: Bool,
-    susSidebarContainer: NSViewHandle,
-    susScrollView: NSViewHandle,
-    susLastContentW: Cell Float,
-    susPhraseInputText: Cell String,
-    susPhraseBanner: Cell String,
-    susSimSessionOpt: Cell (Option JuxuSession),
-    susLabCommitted: Cell String,
-    susLastTouchInfo: Cell String,
-    susLastSimDot: Cell (Option CGPoint),
+    susSession: JuxuSession, susSection: Cell SettingsSection, susIsPreviewChrome: Bool,
+    susSidebarContainer: NSViewHandle, susScrollView: NSViewHandle, susLastContentW: Cell Float,
+    susPhraseInputText: Cell String, susPhraseBanner: Cell String,
+    susSimSessionOpt: Cell (Option JuxuSession), susLabCommitted: Cell String,
+    susLastTouchInfo: Cell String, susLastSimDot: Cell (Option CGPoint),
 }
 
 def ensureSimSession(ui: SettingsUiState): JuxuSession =
@@ -162,9 +104,8 @@ def ensureSimSession(ui: SettingsUiState): JuxuSession =
             sim
         },
         None -> {
-            let dictDir = cellGet(ui.susSession.dictDir);
-            let dirOpt = if (strLen(dictDir) > 0) Some(dictDir) else None;
-            let sim = bridgeNew(dirOpt, true);
+            let dd = cellGet(ui.susSession.dictDir);
+            let sim = bridgeNew(if (strLen(dd) > 0) Some(dd) else None, true);
             bridgeApplyAndSaveConfig(sim, cellGet(ui.susSession.jsConfig), false);
             let _ = bridgeRefreshTouchProfile(ui.susSession);
             bridgeApplyTouchCalibrations(sim, cellGet(ui.susSession.touchCalibrations));
@@ -174,78 +115,52 @@ def ensureSimSession(ui: SettingsUiState): JuxuSession =
         },
     }
 
-def clearSubviews(container: NSViewHandle): Void = nvhRemoveAllSubviews(container)
-
 // ============================================================================
-// Form Row & Section Builders (`SettingsWindow.swift` Sections 1..5)
+// Compact Form Row Helpers
 // ============================================================================
 
-def addFormHeader(parent: NSViewHandle, x: Float, y: Float, width: Float, title: String, subtitle: String): Float = {
-    let tLbl = nvhCreateStaticLabel(
-        cgRect(x, y, width, 24.0),
-        title,
-        nfhSystem(17.0, fontWeightSemibold()),
-        nchLabel(),
-        false
-    );
-    nvhAddSubview(parent, tLbl);
-
-    let subLines = if (utf8ScalarCount(subtitle) > 36) 36.0 else 19.0;
-    let sLbl = nvhCreateStaticLabel(
-        cgRect(x, y + 25.0, width, subLines),
-        subtitle,
-        nfhSystem(12.5, fontWeightRegular()),
-        nchSecondaryLabel(),
-        true
-    );
-    nvhAddSubview(parent, sLbl);
-    y + 25.0 + subLines + 12.0
+def addFormHeader(parent: NSViewHandle, x: Float, y: Float, w: Float, title: String, sub: String): Float = {
+    nvhAddSubview(parent, nvhCreateStaticLabel(cgRect(x, y, w, 24.0), title, nfhSystem(17.0, fontWeightSemibold()), nchLabel(), false));
+    let subH = if (utf8ScalarCount(sub) > 36) 36.0 else 19.0;
+    nvhAddSubview(parent, nvhCreateStaticLabel(cgRect(x, y + 25.0, w, subH), sub, nfhSystem(12.5, fontWeightRegular()), nchSecondaryLabel(), true));
+    y + 25.0 + subH + 12.0
 }
 
-def addToggleRow(
-    card: NSViewHandle,
-    y: Float,
-    cardW: Float,
-    title: String,
-    subtitle: String,
-    isOn: Bool,
-    onToggle: (Bool) -> Void
-): Float = {
-    let textMaxW = cardW - 76.0;
-    let multiLine = utf8ScalarCount(subtitle) > 34;
-    let subH = if (multiLine) 32.0 else 16.0;
-    let rowH = if (multiLine) 66.0 else 52.0;
+def addToggleRow(card: NSViewHandle, y: Cell Float, divs: Vec Float, addDiv: Bool, w: Float, title: String, sub: String, isOn: Bool, onToggle: (Bool) -> Void): Void = {
+    let curY = cellGet(y);
+    let multi = utf8ScalarCount(sub) > 34;
+    let rowH = if (multi) 66.0 else 52.0;
+    nvhAddSubview(card, nvhCreateStaticLabel(cgRect(14.0, curY + 9.0, w - 76.0, 18.0), title, nfhSystem(13.0, fontWeightMedium()), nchLabel(), false));
+    nvhAddSubview(card, nvhCreateStaticLabel(cgRect(14.0, curY + 28.0, w - 76.0, if (multi) 32.0 else 16.0), sub, nfhSystem(11.5, fontWeightRegular()), nchSecondaryLabel(), true));
+    nvhAddSubview(card, makeCapsuleSwitch(cgPoint(w - 50.0, curY + (rowH - 20.0) * 0.5), isOn, true, onToggle));
+    cellSet(y, curY + rowH);
+    if (addDiv) vecPush(divs, cellGet(y))
+}
 
-    let tLbl = nvhCreateStaticLabel(
-        cgRect(14.0, y + 9.0, textMaxW, 18.0),
-        title,
-        nfhSystem(13.0, fontWeightMedium()),
-        nchLabel(),
-        false
-    );
-    nvhAddSubview(card, tLbl);
-
-    let sLbl = nvhCreateStaticLabel(
-        cgRect(14.0, y + 28.0, textMaxW, subH),
-        subtitle,
-        nfhSystem(11.5, fontWeightRegular()),
-        nchSecondaryLabel(),
-        true
-    );
-    nvhAddSubview(card, sLbl);
-
-    let sw = makeCapsuleSwitch(cgPoint(cardW - 50.0, y + (rowH - 20.0) * 0.5), isOn, onToggle);
-    nvhAddSubview(card, sw);
-    y + rowH
+def addPopupRow(card: NSViewHandle, y: Cell Float, divs: Vec Float, addDiv: Bool, w: Float, popW: Float, title: String, sub: String, items: Vec String, sel: Int, onSel: (Int) -> Void): Void = {
+    let curY = cellGet(y);
+    let txtW = w - popW - 40.0;
+    nvhAddSubview(card, nvhCreateStaticLabel(cgRect(14.0, curY + 9.0, txtW, 18.0), title, nfhSystem(13.0, fontWeightMedium()), nchLabel(), false));
+    nvhAddSubview(card, nvhCreateStaticLabel(cgRect(14.0, curY + 28.0, txtW, 16.0), sub, nfhSystem(11.5, fontWeightRegular()), nchSecondaryLabel(), false));
+    nvhAddSubview(card, nvhCreatePopUpButton(cgRect(w - 14.0 - popW, curY + 13.0, popW, 26.0), items, sel, nfhNull(), onSel));
+    cellSet(y, curY + 52.0);
+    if (addDiv) vecPush(divs, cellGet(y))
 }
 
 def makeSmallButton(frame: CGRect, title: String, enabled: Bool, onClick: () -> Void): NSViewHandle = {
     let btn = nvhCreatePushButton(frame, title, nfhSystem(11.5, fontWeightRegular()), 1, true, onClick);
-    if (!enabled) nvhSetButtonEnabled(btn, false) else ();
+    if (!enabled) nvhSetButtonEnabled(btn, false);
     btn
 }
 
-def buildSchemaPage(ui: SettingsUiState, docView: NSViewHandle, padX: Float, startY: Float, contentW: Float): Float = {
+def mkStrVec2(a: String, b: String): Vec String = { let v: Vec String = vecWithCap(2); vecPush(v, a); vecPush(v, b); v }
+def mkStrVec3(a: String, b: String, c: String): Vec String = { let v: Vec String = vecWithCap(3); vecPush(v, a); vecPush(v, b); vecPush(v, c); v }
+
+// ============================================================================
+// Pages 1..5: Schema, Typo, Lexicon, Appearance (Voice embeds voice_facade)
+// ============================================================================
+
+def buildSchemaPage(ui: SettingsUiState, docView: NSViewHandle, padX: Float, startY: Float, w: Float): Float = {
     let s = ui.susSession;
     let cfg = cellGet(s.jsConfig);
     let st = cellGet(s.jsState);
@@ -253,782 +168,280 @@ def buildSchemaPage(ui: SettingsUiState, docView: NSViewHandle, padX: Float, sta
     let isCangjie = configIsCangjieFamily(cfg);
     let isPinyin = configIsPinyinFamily(cfg);
     let isWubi = configIsWubiFamily(cfg);
-    let maxCodeLbl = maxCodeChineseNumeral(isCangjie);
-    let pushCodeLbl = pushCodeChineseNumeral(isCangjie);
-    let maxCodeNum = maxCodeDigits(isCangjie);
-    let pushCodeNum = pushCodeDigits(isCangjie);
+    let maxLbl = maxCodeChineseNumeral(isCangjie);
+    let pushLbl = pushCodeChineseNumeral(isCangjie);
+    let curY = cellNew(addFormHeader(docView, padX, startY, w, "输入方案与编码规则", "内置拼音、五笔、仓颉三大类零拷贝词典，共用 RWKV-7 语言模型与触点纠错"));
 
-    let curY = cellNew(addFormHeader(
-        docView,
-        padX,
-        startY,
-        contentW,
-        "输入方案与编码规则",
-        "内置拼音、五笔、仓颉三大类零拷贝词典，共用 RWKV-7 语言模型与触点纠错"
-    ));
-
-    // Card 1: Category & Schema Version Radio Grids
+    // Card 1: Category & Version Radio Grids
     let card1Divs: Vec Float = vecWithCap(1);
     vecPush(card1Divs, 108.0);
-    let card1H = 216.0;
-    let card1 = makeCardView(cgRect(padX, cellGet(curY), contentW, card1H), card1Divs);
-
-    let h1Left = nvhCreateStaticLabel(cgRect(14.0, 12.0, 200.0, 18.0), "1. 选择方案大类", nfhSystem(13.0, fontWeightSemibold()), nchLabel(), false);
-    nvhAddSubview(card1, h1Left);
-
+    let card1 = makeCardView(cgRect(padX, cellGet(curY), w, 216.0), card1Divs);
+    nvhAddSubview(card1, nvhCreateStaticLabel(cgRect(14.0, 12.0, 200.0, 18.0), "1. 选择方案大类", nfhSystem(13.0, fontWeightSemibold()), nchLabel(), false));
     let curSummary = "当前：" + categoryRawValue(activeCat) + " · " + st.asSchemaName;
     let sFont = nfhSystem(11.5, fontWeightRegular());
-    let sSz = measureTextSize(curSummary, sFont);
-    let h1Right = nvhCreateStaticLabel(cgRect(contentW - 14.0 - sSz.width - 4.0, 13.0, sSz.width + 4.0, 16.0), curSummary, sFont, nchSecondaryLabel(), false);
-    nvhAddSubview(card1, h1Right);
+    let sW = measureTextSize(curSummary, sFont).width + 4.0;
+    nvhAddSubview(card1, nvhCreateStaticLabel(cgRect(w - 14.0 - sW, 13.0, sW, 16.0), curSummary, sFont, nchSecondaryLabel(), false));
 
-    let gridGap = 10.0;
-    let itemW = (contentW - 28.0 - gridGap * 2.0) / 3.0;
+    let itemW = (w - 48.0) / 3.0;
     let cats = allSchemaCategories();
-    let iCat = cellNew(0);
-    while (cellGet(iCat) < vecLen(cats)) {
-        let idx = cellGet(iCat);
+    let i = cellNew(0);
+    while (cellGet(i) < vecLen(cats)) {
+        let idx = cellGet(i);
         let cat: InputSchemaCategory = vecGetOr(cats, idx, CatWubi);
         let sel = cat == activeCat;
-        let rc = makeRadioCardView(
-            cgRect(14.0 + intToFloat(idx) * (itemW + gridGap), 36.0, itemW, 58.0),
-            Some(categorySymbolName(cat)),
-            categoryRawValue(cat),
-            categorySubtitle(cat),
-            sel,
-            9.0,
-            () -> {
-                if (!sel) {
-                    bridgeSwitchSchema(s, categoryDefaultSchemaId(cat), true);
-                    rebuildSettingsDetail(ui, true)
-                } else ()
-            }
-        );
-        nvhAddSubview(card1, rc);
-        cellSet(iCat, idx + 1)
+        nvhAddSubview(card1, makeRadioCardView(cgRect(14.0 + intToFloat(idx) * (itemW + 10.0), 36.0, itemW, 58.0),
+            Some(categorySymbolName(cat)), categoryRawValue(cat), categorySubtitle(cat), sel, 9.0,
+            () -> if (!sel) { bridgeSwitchSchema(s, categoryDefaultSchemaId(cat), true); rebuildSettingsDetail(ui, true) }));
+        cellSet(i, idx + 1)
     };
-
-    let h2Left = nvhCreateStaticLabel(
-        cgRect(14.0, 118.0, 260.0, 18.0),
-        "2. 选择" + categoryRawValue(activeCat) + "方案版本",
-        nfhSystem(13.0, fontWeightSemibold()),
-        nchLabel(),
-        false
-    );
-    nvhAddSubview(card1, h2Left);
+    nvhAddSubview(card1, nvhCreateStaticLabel(cgRect(14.0, 118.0, 260.0, 18.0), "2. 选择" + categoryRawValue(activeCat) + "方案版本", nfhSystem(13.0, fontWeightSemibold()), nchLabel(), false));
 
     let opts = schemaOptionsForCategory(activeCat);
     let dummyOpt = InputSchemaOption { isoId: 86, isoCategory: CatWubi, isoTitle: "", isoShortTitle: "", isoTag: "", isoDesc: "" };
     let curSid = schemaId(cfg.schema);
-    let iOpt = cellNew(0);
-    while (cellGet(iOpt) < vecLen(opts)) {
-        let idx = cellGet(iOpt);
+    let j = cellNew(0);
+    while (cellGet(j) < vecLen(opts)) {
+        let idx = cellGet(j);
         let opt: InputSchemaOption = vecGetOr(opts, idx, dummyOpt);
         let sel = curSid == opt.isoId;
-        let targetSid = opt.isoId;
-        let rc = makeRadioCardView(
-            cgRect(14.0 + intToFloat(idx) * (itemW + gridGap), 144.0, itemW, 58.0),
-            None,
-            opt.isoTitle,
-            opt.isoDesc,
-            sel,
-            8.0,
-            () -> {
-                if (!sel) {
-                    bridgeSwitchSchema(s, targetSid, true);
-                    rebuildSettingsDetail(ui, true)
-                } else ()
-            }
-        );
-        nvhAddSubview(card1, rc);
-        cellSet(iOpt, idx + 1)
+        let tid = opt.isoId;
+        nvhAddSubview(card1, makeRadioCardView(cgRect(14.0 + intToFloat(idx) * (itemW + 10.0), 144.0, itemW, 58.0),
+            None, opt.isoTitle, opt.isoDesc, sel, 8.0,
+            () -> if (!sel) { bridgeSwitchSchema(s, tid, true); rebuildSettingsDetail(ui, true) }));
+        cellSet(j, idx + 1)
     };
-
     nvhAddSubview(docView, card1);
-    cellSet(curY, cellGet(curY) + card1H + 14.0);
+    cellSet(curY, cellGet(curY) + 230.0);
 
-    // Card 2: Fixed-Code Auto-Commit / Push-Commit / Empty Behavior (non-Pinyin)
+    // Card 2: Fixed-Code Rules (non-Pinyin)
     if (!isPinyin) {
         let c2Divs: Vec Float = vecNew();
-        let tmpCard = makeFlippedView(cgRect(0.0, 0.0, contentW, 300.0));
+        let tmp2 = nvhCreateFlippedView(cgRect(0.0, 0.0, w, 300.0));
         let y2 = cellNew(0.0);
-
-        cellSet(y2, addToggleRow(
-            tmpCard,
-            cellGet(y2),
-            contentW,
-            maxCodeLbl + "码唯一自动上屏",
-            "输满" + maxCodeLbl + "码且精确匹配唯一候选时免按空格直接上屏",
-            cfg.fourthCodeAutoCommit,
-            (v: Bool) -> {
-                bridgePatchConfig(s, SetFourthCodeAutoCommit(v), true)
-            }
-        ));
-        vecPush(c2Divs, cellGet(y2));
-
-        cellSet(y2, addToggleRow(
-            tmpCard,
-            cellGet(y2),
-            contentW,
-            "第" + pushCodeLbl + "码顶字上屏",
-            maxCodeLbl + "码存在重码时，继续敲第 " + intToStr(pushCodeNum) + " 码自动将首选词顶上屏并开始新编码",
-            cfg.fifthCodePushCommit,
-            (v: Bool) -> {
-                bridgePatchConfig(s, SetFifthCodePushCommit(v), true)
-            }
-        ));
-        vecPush(c2Divs, cellGet(y2));
-
-        // Popup row: `<四/五>码空码处理`
-        let popY = cellGet(y2);
-        let ptLbl = nvhCreateStaticLabel(cgRect(14.0, popY + 9.0, contentW - 210.0, 18.0), maxCodeLbl + "码空码处理", nfhSystem(13.0, fontWeightMedium()), nchLabel(), false);
-        let psLbl = nvhCreateStaticLabel(cgRect(14.0, popY + 28.0, contentW - 210.0, 16.0), "第" + maxCodeLbl + "码无匹配且无高置信度纠错项时的行为", nfhSystem(11.5, fontWeightRegular()), nchSecondaryLabel(), false);
-        nvhAddSubview(tmpCard, ptLbl);
-        nvhAddSubview(tmpCard, psLbl);
-
-        let popItems: Vec String = vecWithCap(2);
-        vecPush(popItems, "阻断第 " + intToStr(maxCodeNum) + " 码并提示");
-        vecPush(popItems, "自动清空重输");
-        let popup = nvhCreatePopUpButton(
-            cgRect(contentW - 182.0, popY + 13.0, 168.0, 26.0),
-            popItems,
+        addToggleRow(tmp2, y2, c2Divs, true, w, maxLbl + "码唯一自动上屏", "输满" + maxLbl + "码且精确匹配唯一候选时免按空格直接上屏", cfg.fourthCodeAutoCommit, (v) -> bridgePatchConfig(s, SetFourthCodeAutoCommit(v), true));
+        addToggleRow(tmp2, y2, c2Divs, true, w, "第" + pushLbl + "码顶字上屏", maxLbl + "码存在重码时，继续敲第 " + intToStr(pushCodeDigits(isCangjie)) + " 码自动将首选词顶上屏并开始新编码", cfg.fifthCodePushCommit, (v) -> bridgePatchConfig(s, SetFifthCodePushCommit(v), true));
+        addPopupRow(tmp2, y2, c2Divs, false, w, 168.0, maxLbl + "码空码处理", "第" + maxLbl + "码无匹配且无高置信度纠错项时的行为",
+            mkStrVec2("阻断第 " + intToStr(maxCodeDigits(isCangjie)) + " 码并提示", "自动清空重输"),
             if (cfg.fourthEmptyBehavior == FourthClear) 1 else 0,
-            nfhNull(),
-            (selIdx: Int) -> {
-                let beh: FourthEmptyBehavior = if (selIdx == 1) FourthClear else FourthBlock;
-                bridgePatchConfig(s, SetFourthEmptyBehavior(beh), true)
-            }
-        );
-        nvhAddSubview(tmpCard, popup);
-        cellSet(y2, popY + 52.0);
-
-        let card2H = cellGet(y2);
-        let card2 = makeCardView(cgRect(padX, cellGet(curY), contentW, card2H), c2Divs);
-        nvhSetFrame(tmpCard, cgRect(0.0, 0.0, contentW, card2H));
-        nvhAddSubview(card2, tmpCard);
-        nvhAddSubview(docView, card2);
-        cellSet(curY, cellGet(curY) + card2H + 14.0)
-    } else ();
+            (selIdx) -> bridgePatchConfig(s, SetFourthEmptyBehavior(if (selIdx == 1) FourthClear else FourthBlock), true));
+        cellSet(curY, finalizeCard(docView, padX, cellGet(curY), w, tmp2, cellGet(y2), c2Divs, 14.0))
+    };
 
     // Card 3: Decoding / Shortcode / Z-Lookup / Rare Charset
     let c3Divs: Vec Float = vecNew();
-    let tmp3 = makeFlippedView(cgRect(0.0, 0.0, contentW, 420.0));
+    let tmp3 = nvhCreateFlippedView(cgRect(0.0, 0.0, w, 420.0));
     let y3 = cellNew(0.0);
-
     if (isPinyin) {
-        let pySub =
-            if (curSid == 21) "支持单键声母简拼（如 u/i/v 分别对应 sh/ch/zh，urf → 输入法）"
-            else "支持首字母简拼与全简混拼（如 srf / shurf → 输入法）";
-        cellSet(y3, addToggleRow(tmp3, cellGet(y3), contentW, "声母简拼", pySub, cfg.pinyinInitialAbbr, (v: Bool) -> {
-            bridgePatchConfig(s, SetPinyinInitialAbbr(v), true)
-        }));
-        vecPush(c3Divs, cellGet(y3))
+        addToggleRow(tmp3, y3, c3Divs, true, w, "声母简拼",
+            if (curSid == 21) "支持单键声母简拼（如 u/i/v 分别对应 sh/ch/zh，urf → 输入法）" else "支持首字母简拼与全简混拼（如 srf / shurf → 输入法）",
+            cfg.pinyinInitialAbbr, (v) -> bridgePatchConfig(s, SetPinyinInitialAbbr(v), true))
     } else {
-        cellSet(y3, addToggleRow(
-            tmp3, cellGet(y3), contentW,
-            "流式无空格连打（实验）",
-            "连续输入词组和简码。标点确认中文，回车输入原始字母",
-            cfg.spaceless,
-            (v: Bool) -> {
-                bridgePatchConfig(s, SetSpaceless(v), true);
-                rebuildSettingsDetail(ui, false)
-            }
-        ));
-        vecPush(c3Divs, cellGet(y3));
-
-        cellSet(y3, addToggleRow(
-            tmp3, cellGet(y3), contentW,
-            "最短编码（简码）优先",
-            if (isCangjie) "输入 1–4 码时精确匹配字词始终优先于长码前缀补全" else "输入 1–3 码时简码字词始终优先于长码前缀补全",
-            cfg.shortestCodeFirst,
-            (v: Bool) -> {
-                bridgePatchConfig(s, SetShortestCodeFirst(v), true)
-            }
-        ));
-        vecPush(c3Divs, cellGet(y3));
-
-        cellSet(y3, addToggleRow(
-            tmp3, cellGet(y3), contentW,
-            "全码显示简码提示",
-            if (isCangjie) "打较长编码时在候选旁标注更短编码" else "打全码时在候选旁标注最短简码（如打 khk 在“中”旁轻提示 k）",
-            cfg.showShortcodeHint,
-            (v: Bool) -> {
-                bridgePatchConfig(s, SetShowShortcodeHint(v), true)
-            }
-        ));
-        vecPush(c3Divs, cellGet(y3));
-
-        cellSet(y3, addToggleRow(
-            tmp3, cellGet(y3), contentW,
-            "补全显示剩余码提示",
-            "输入部分编码时在候选旁轻提示剩余键位（如 …yn）",
-            cfg.showCompletionHint,
-            (v: Bool) -> {
-                bridgePatchConfig(s, SetShowCompletionHint(v), true)
-            }
-        ));
-        vecPush(c3Divs, cellGet(y3));
-
-        cellSet(y3, addToggleRow(
-            tmp3, cellGet(y3), contentW,
-            "出简不出全",
-            if (cfg.spaceless) "优先按首选简码切分单字，较长的编码仍可出字" else "拥有首选简码的单字在输入" + maxCodeLbl + "码全码时后置",
-            cfg.strictShortcode,
-            (v: Bool) -> {
-                bridgePatchConfig(s, SetStrictShortcode(v), true)
-            }
-        ));
-        vecPush(c3Divs, cellGet(y3));
-
+        addToggleRow(tmp3, y3, c3Divs, true, w, "流式无空格连打（实验）", "连续输入词组和简码。标点确认中文，回车输入原始字母", cfg.spaceless, (v) -> { bridgePatchConfig(s, SetSpaceless(v), true); rebuildSettingsDetail(ui, false) });
+        addToggleRow(tmp3, y3, c3Divs, true, w, "最短编码（简码）优先", if (isCangjie) "输入 1–4 码时精确匹配字词始终优先于长码前缀补全" else "输入 1–3 码时简码字词始终优先于长码前缀补全", cfg.shortestCodeFirst, (v) -> bridgePatchConfig(s, SetShortestCodeFirst(v), true));
+        addToggleRow(tmp3, y3, c3Divs, true, w, "全码显示简码提示", if (isCangjie) "打较长编码时在候选旁标注更短编码" else "打全码时在候选旁标注最短简码（如打 khk 在“中”旁轻提示 k）", cfg.showShortcodeHint, (v) -> bridgePatchConfig(s, SetShowShortcodeHint(v), true));
+        addToggleRow(tmp3, y3, c3Divs, true, w, "补全显示剩余码提示", "输入部分编码时在候选旁轻提示剩余键位（如 …yn）", cfg.showCompletionHint, (v) -> bridgePatchConfig(s, SetShowCompletionHint(v), true));
+        addToggleRow(tmp3, y3, c3Divs, true, w, "出简不出全", if (cfg.spaceless) "优先按首选简码切分单字，较长的编码仍可出字" else "拥有首选简码的单字在输入" + maxLbl + "码全码时后置", cfg.strictShortcode, (v) -> bridgePatchConfig(s, SetStrictShortcode(v), true));
         if (isWubi || isCangjie) {
-            cellSet(y3, addToggleRow(
-                tmp3, cellGet(y3), contentW,
+            addToggleRow(tmp3, y3, c3Divs, true, w,
                 if (isCangjie) "z 键拼音反查" else "z 键万能通配与拼音反查",
-                if (isCangjie) "首字母输 z 接拼音反查当前仓颉版本的字根与编码（如 zmian → 面 一田尸中 mwsl）"
-                else "第 2–4 位输 z 通配任意码元；首字母输 z 接拼音反查当前版本的五笔码",
-                cfg.zOmnipotent,
-                (v: Bool) -> {
-                    bridgePatchConfig(s, SetZOmnipotent(v), true)
-                }
-            ));
-            vecPush(c3Divs, cellGet(y3))
-        } else ()
-    };
-
-    cellSet(y3, addToggleRow(
-        tmp3, cellGet(y3), contentW,
-        "启用 Unicode 扩展区大字集",
-        "包含 CJK 扩展 B–I 生僻古籍字（日常盲打建议关闭以保持重码精简）",
-        cfg.enableRareCharset,
-        (v: Bool) -> {
-            bridgePatchConfig(s, SetEnableRareCharset(v), true)
+                if (isCangjie) "首字母输 z 接拼音反查当前仓颉版本的字根与编码（如 zmian → 面 一田尸中 mwsl）" else "第 2–4 位输 z 通配任意码元；首字母输 z 接拼音反查当前版本的五笔码",
+                cfg.zOmnipotent, (v) -> bridgePatchConfig(s, SetZOmnipotent(v), true))
         }
-    ));
-
-    let card3H = cellGet(y3);
-    let card3 = makeCardView(cgRect(padX, cellGet(curY), contentW, card3H), c3Divs);
-    nvhSetFrame(tmp3, cgRect(0.0, 0.0, contentW, card3H));
-    nvhAddSubview(card3, tmp3);
-    nvhAddSubview(docView, card3);
-    cellGet(curY) + card3H + 20.0
+    };
+    addToggleRow(tmp3, y3, c3Divs, false, w, "启用 Unicode 扩展区大字集", "包含 CJK 扩展 B–I 生僻古籍字（日常盲打建议关闭以保持重码精简）", cfg.enableRareCharset, (v) -> bridgePatchConfig(s, SetEnableRareCharset(v), true));
+    finalizeCard(docView, padX, cellGet(curY), w, tmp3, cellGet(y3), c3Divs, 20.0)
 }
 
-def buildTypoPage(ui: SettingsUiState, docView: NSViewHandle, padX: Float, startY: Float, contentW: Float): Float = {
+def buildTypoPage(ui: SettingsUiState, docView: NSViewHandle, padX: Float, startY: Float, w: Float): Float = {
     let s = ui.susSession;
     let _ = bridgeRefreshTouchProfile(s);
     let summary = bridgeReloadEvalLogSummary(s);
     let cfg = cellGet(s.jsConfig);
     let st = cellGet(s.jsState);
     let t = cfg.typo;
+    let curY = cellNew(addFormHeader(docView, padX, startY, w, "统计置信度误触纠正与动态触控热区", "融合连续二维触点高斯似然、语料 N-gram、RWKV-7 与个人输入历史，专为解决打字滑偏与错键痛点设计"));
 
-    let curY = cellNew(addFormHeader(
-        docView,
-        padX,
-        startY,
-        contentW,
-        "统计置信度误触纠正与动态触控热区",
-        "融合连续二维触点高斯似然、语料 N-gram、RWKV-7 与个人输入历史，专为解决打字滑偏与错键痛点设计"
-    ));
-
-    // Card 1: Bayesian Typo Toggles + Promote/Suggest Sliders + Calibrated Count & Reset
+    // Card 1: Typo Toggles, Sliders & Calibration Reset
     let c1Divs: Vec Float = vecNew();
-    let tmp1 = makeFlippedView(cgRect(0.0, 0.0, contentW, 440.0));
+    let tmp1 = nvhCreateFlippedView(cgRect(0.0, 0.0, w, 440.0));
     let y1 = cellNew(0.0);
+    addToggleRow(tmp1, y1, c1Divs, true, w, "启用贝叶斯误触纠正解码器", "对空码滑偏、键边缘误触与双指快速换位产出归一化置信度", t.enabled, (v) -> bridgePatchConfig(s, PatchTypo(SetTypoEnabled(v)), true));
+    addToggleRow(tmp1, y1, c1Divs, true, w, "纠错救回项抑制「四码自动上屏」", "纠错产生的非精确首选词满四码时留待空格/第五码确认，绝不盲目顶错字", t.suppressAutoCommitOnCorrection, (v) -> bridgePatchConfig(s, PatchTypo(SetTypoSuppressAutoCommit(v)), true));
+    addToggleRow(tmp1, y1, c1Divs, true, w, "语言模型漏空格切分纠错", "打完简码或三码字漏按空格续打下一字时，结合 Micro-RWKV-7 智能顶屏或提示切分候选", t.missedSpaceCorrection, (v) -> bridgePatchConfig(s, PatchTypo(SetTypoMissedSpace(v)), true));
+    addToggleRow(tmp1, y1, c1Divs, true, w, "触屏个人热区动态校准（EMA 自适应）", "根据历史触点残差微调每个按键判定中心（限幅 ±0.20 键宽），适配个人拇指习惯", t.touchHitboxAdapt, (v) -> bridgePatchConfig(s, PatchTypo(SetTypoTouchHitboxAdapt(v)), true));
 
-    cellSet(y1, addToggleRow(
-        tmp1, cellGet(y1), contentW,
-        "启用贝叶斯误触纠正解码器",
-        "对空码滑偏、键边缘误触与双指快速换位产出归一化置信度",
-        t.enabled,
-        (v: Bool) -> {
-            bridgePatchConfig(s, PatchTypo(SetTypoEnabled(v)), true)
-        }
-    ));
-    vecPush(c1Divs, cellGet(y1));
+    let addSliderRow = (prefix: String, sub: String, multiSub: Bool, lo: Float, hi: Float, cur: Float, scale: Float, ticks: Int, onStep: (Float) -> Void) -> {
+        let ry = cellGet(y1);
+        let rowH = if (multiSub) 66.0 else 52.0;
+        let tLbl = nvhCreateStaticLabel(cgRect(14.0, ry + 9.0, w - 200.0, 18.0), prefix + intToStr(floatToInt(cur * 100.0 + 0.5)) + "%", nfhSystem(13.0, fontWeightMedium()), nchLabel(), false);
+        nvhAddSubview(tmp1, tLbl);
+        nvhAddSubview(tmp1, nvhCreateStaticLabel(cgRect(14.0, ry + 28.0, w - 196.0, if (multiSub) 32.0 else 16.0), sub, nfhSystem(11.5, fontWeightRegular()), nchSecondaryLabel(), multiSub));
+        let sl = nvhCreateSlider(cgRect(w - 184.0, ry + (rowH - 22.0) * 0.5, 170.0, 22.0), lo, hi, cur, (val) -> {
+            let stepped = roundFloat(clampFloat(val, lo, hi) * scale) / scale;
+            nvhSetStringValue(tLbl, prefix + intToStr(floatToInt(stepped * 100.0 + 0.5)) + "%");
+            onStep(stepped)
+        });
+        nvhSetSliderTickMarks(sl, ticks, true);
+        nvhAddSubview(tmp1, sl);
+        cellSet(y1, ry + rowH);
+        vecPush(c1Divs, cellGet(y1))
+    };
+    addSliderRow("空码 / 边缘滑偏直推首选阈值：", "置信度达到该阈值时直接救回至 1 号候选位", false, 0.60, 0.96, t.promoteThreshold, 50.0, 19, (v) -> bridgePatchConfig(s, PatchTypo(SetTypoPromoteThreshold(v)), true));
+    addSliderRow("精确码有效时次选纠错提示阈值：", "精确首选不动，将高于该置信度的邻键常用词放在 2 号位备选", true, 0.15, 0.70, t.suggestThreshold, 20.0, 12, (v) -> bridgePatchConfig(s, PatchTypo(SetTypoSuggestThreshold(v)), true));
 
-    cellSet(y1, addToggleRow(
-        tmp1, cellGet(y1), contentW,
-        "纠错救回项抑制「四码自动上屏」",
-        "纠错产生的非精确首选词满四码时留待空格/第五码确认，绝不盲目顶错字",
-        t.suppressAutoCommitOnCorrection,
-        (v: Bool) -> {
-            bridgePatchConfig(s, PatchTypo(SetTypoSuppressAutoCommit(v)), true)
-        }
-    ));
-    vecPush(c1Divs, cellGet(y1));
-
-    cellSet(y1, addToggleRow(
-        tmp1, cellGet(y1), contentW,
-        "语言模型漏空格切分纠错",
-        "打完简码或三码字漏按空格续打下一字时，结合 Micro-RWKV-7 智能顶屏或提示切分候选",
-        t.missedSpaceCorrection,
-        (v: Bool) -> {
-            bridgePatchConfig(s, PatchTypo(SetTypoMissedSpace(v)), true)
-        }
-    ));
-    vecPush(c1Divs, cellGet(y1));
-
-    cellSet(y1, addToggleRow(
-        tmp1, cellGet(y1), contentW,
-        "触屏个人热区动态校准（EMA 自适应）",
-        "根据历史触点残差微调每个按键判定中心（限幅 ±0.20 键宽），适配个人拇指习惯",
-        t.touchHitboxAdapt,
-        (v: Bool) -> {
-            bridgePatchConfig(s, PatchTypo(SetTypoTouchHitboxAdapt(v)), true)
-        }
-    ));
-    vecPush(c1Divs, cellGet(y1));
-
-    // Slider 1: Promote Threshold (`0.60...0.96`, step `0.02`)
-    let sl1Y = cellGet(y1);
-    let promPct = floatToInt(t.promoteThreshold * 100.0 + 0.5);
-    let promTitleLbl = nvhCreateStaticLabel(
-        cgRect(14.0, sl1Y + 9.0, contentW - 204.0, 18.0),
-        "空码 / 边缘滑偏直推首选阈值：" + intToStr(promPct) + "%",
-        nfhSystem(13.0, fontWeightMedium()), nchLabel(), false
-    );
-    let promSubLbl = nvhCreateStaticLabel(
-        cgRect(14.0, sl1Y + 28.0, contentW - 204.0, 16.0),
-        "置信度达到该阈值时直接救回至 1 号候选位",
-        nfhSystem(11.5, fontWeightRegular()), nchSecondaryLabel(), false
-    );
-    nvhAddSubview(tmp1, promTitleLbl);
-    nvhAddSubview(tmp1, promSubLbl);
-
-    let sl1 = nvhCreateSlider(cgRect(contentW - 184.0, sl1Y + 15.0, 170.0, 22.0), 0.60, 0.96, t.promoteThreshold, (val: Float) -> {
-        let raw = clampFloat(val, 0.60, 0.96);
-        let stepped = roundFloat(raw * 50.0) / 50.0;
-        nvhSetStringValue(promTitleLbl, "空码 / 边缘滑偏直推首选阈值：" + intToStr(floatToInt(stepped * 100.0 + 0.5)) + "%");
-        bridgePatchConfig(s, PatchTypo(SetTypoPromoteThreshold(stepped)), true)
-    });
-    nvhSetSliderTickMarks(sl1, 19, true);
-    nvhAddSubview(tmp1, sl1);
-    cellSet(y1, sl1Y + 52.0);
-    vecPush(c1Divs, cellGet(y1));
-
-    // Slider 2: Suggest Threshold (`0.15...0.70`, step `0.05`)
-    let sl2Y = cellGet(y1);
-    let sugPct = floatToInt(t.suggestThreshold * 100.0 + 0.5);
-    let sugTitleLbl = nvhCreateStaticLabel(
-        cgRect(14.0, sl2Y + 9.0, contentW - 200.0, 18.0),
-        "精确码有效时次选纠错提示阈值：" + intToStr(sugPct) + "%",
-        nfhSystem(13.0, fontWeightMedium()), nchLabel(), false
-    );
-    let sugRowH = 66.0;
-    let sugSubLbl = nvhCreateStaticLabel(
-        cgRect(14.0, sl2Y + 28.0, contentW - 196.0, 32.0),
-        "精确首选不动，将高于该置信度的邻键常用词放在 2 号位备选",
-        nfhSystem(11.5, fontWeightRegular()), nchSecondaryLabel(), true
-    );
-    nvhAddSubview(tmp1, sugTitleLbl);
-    nvhAddSubview(tmp1, sugSubLbl);
-
-    let sl2 = nvhCreateSlider(cgRect(contentW - 184.0, sl2Y + (sugRowH - 22.0) * 0.5, 170.0, 22.0), 0.15, 0.70, t.suggestThreshold, (val: Float) -> {
-        let raw = clampFloat(val, 0.15, 0.70);
-        let stepped = roundFloat(raw * 20.0) / 20.0;
-        nvhSetStringValue(sugTitleLbl, "精确码有效时次选纠错提示阈值：" + intToStr(floatToInt(stepped * 100.0 + 0.5)) + "%");
-        bridgePatchConfig(s, PatchTypo(SetTypoSuggestThreshold(stepped)), true)
-    });
-    nvhSetSliderTickMarks(sl2, 12, true);
-    nvhAddSubview(tmp1, sl2);
-    cellSet(y1, sl2Y + sugRowH);
-    vecPush(c1Divs, cellGet(y1));
-
-    // Calibrated Key Count + Reset Button Row
     let calY = cellGet(y1);
-    let calLbl = nvhCreateStaticLabel(
-        cgRect(14.0, calY + 12.0, contentW - 140.0, 18.0),
-        "已学习热区偏移按键数：" + calibratedProgressText(st.asCalibratedKeyCount, 26),
-        nfhSystem(12.0, fontWeightRegular()), nchSecondaryLabel(), false
-    );
-    nvhAddSubview(tmp1, calLbl);
-
-    let resetBtn = makeSmallButton(cgRect(contentW - 108.0, calY + 9.0, 94.0, 24.0), "重置热区校准", true, () -> {
+    nvhAddSubview(tmp1, nvhCreateStaticLabel(cgRect(14.0, calY + 12.0, w - 140.0, 18.0), "已学习热区偏移按键数：" + calibratedProgressText(st.asCalibratedKeyCount, 26), nfhSystem(12.0, fontWeightRegular()), nchSecondaryLabel(), false));
+    nvhAddSubview(tmp1, makeSmallButton(cgRect(w - 108.0, calY + 9.0, 94.0, 24.0), "重置热区校准", true, () -> {
         bridgeResetTouchCalibration(s, true);
-        match cellGet(ui.susSimSessionOpt) {
-            Some(sim) -> bridgeResetTouchCalibration(sim, false),
-            None -> (),
-        };
+        match cellGet(ui.susSimSessionOpt) { Some(sim) -> bridgeResetTouchCalibration(sim, false), None -> () };
         cellSet(ui.susLastTouchInfo, "已清空全部按键的个人热区偏移校准记录");
         cellSet(ui.susLastSimDot, None);
         rebuildSettingsDetail(ui, false)
-    });
-    nvhAddSubview(tmp1, resetBtn);
-    cellSet(y1, calY + 42.0);
+    }));
+    cellSet(curY, finalizeCard(docView, padX, cellGet(curY), w, tmp1, calY + 42.0, c1Divs, 14.0));
 
-    let card1H = cellGet(y1);
-    let card1 = makeCardView(cgRect(padX, cellGet(curY), contentW, card1H), c1Divs);
-    nvhSetFrame(tmp1, cgRect(0.0, 0.0, contentW, card1H));
-    nvhAddSubview(card1, tmp1);
-    nvhAddSubview(docView, card1);
-    cellSet(curY, cellGet(curY) + card1H + 14.0);
-
-    // Card 2: Interactive 26-Key Touch Hitbox Simulator (`TypoTouchSimulatorContentView`)
+    // Card 2: Interactive 26-Key Touch Simulator
     let sim = ensureSimSession(ui);
     let simSt = cellGet(sim.jsState);
-    let card2H = 296.0;
-    let card2 = makeCardView(cgRect(padX, cellGet(curY), contentW, card2H), vecNew());
-
-    let simIcon = nvhCreateSymbolImageView(cgRect(14.0, 13.0, 16.0, 16.0), "iphone.gen3", 12.5, fontWeightSemibold(), nchLabel());
-    nvhAddSubview(card2, simIcon);
-
-    let simHdr = nvhCreateStaticLabel(cgRect(34.0, 12.0, 230.0, 18.0), "触屏热区与误触纠正实时演练台", nfhSystem(13.0, fontWeightSemibold()), nchLabel(), false);
-    nvhAddSubview(card2, simHdr);
-
+    let card2 = makeCardView(cgRect(padX, cellGet(curY), w, 296.0), vecNew());
+    nvhAddSubview(card2, nvhCreateSymbolImageView(cgRect(14.0, 13.0, 16.0, 16.0), "iphone.gen3", 12.5, fontWeightSemibold(), nchLabel()));
+    nvhAddSubview(card2, nvhCreateStaticLabel(cgRect(34.0, 12.0, 230.0, 18.0), "触屏热区与误触纠正实时演练台", nfhSystem(13.0, fontWeightSemibold()), nchLabel(), false));
     let ctxTxt = "前文语境：" + (if (strLen(cellGet(ui.susLabCommitted)) == 0) "（无）" else cellGet(ui.susLabCommitted));
     let ctxFont = nfhSystem(11.5, fontWeightRegular());
-    let ctxSz = measureTextSize(ctxTxt, ctxFont);
-    let ctxLbl = nvhCreateStaticLabel(
-        cgRect(maxFloat(260.0, contentW - 60.0 - ctxSz.width - 8.0), 13.0, ctxSz.width + 6.0, 16.0),
-        ctxTxt, ctxFont, nchSecondaryLabel(), false
-    );
-    nvhAddSubview(card2, ctxLbl);
+    let ctxW = measureTextSize(ctxTxt, ctxFont).width + 6.0;
+    nvhAddSubview(card2, nvhCreateStaticLabel(cgRect(maxFloat(260.0, w - 62.0 - ctxW), 13.0, ctxW, 16.0), ctxTxt, ctxFont, nchSecondaryLabel(), false));
+    nvhAddSubview(card2, makeSmallButton(cgRect(w - 54.0, 10.0, 40.0, 22.0), "清空", true, () -> {
+        bridgeClearComposition(sim); cellSet(ui.susLabCommitted, ""); bridgeSetContext(sim, ""); cellSet(ui.susLastSimDot, None); rebuildSettingsDetail(ui, false)
+    }));
+    nvhAddSubview(card2, nvhCreateStaticLabel(cgRect(14.0, 36.0, w - 28.0, 16.0), cellGet(ui.susLastTouchInfo), nfhMono(11.5, fontWeightRegular()), nchSecondaryLabel(), false));
 
-    let clrSimBtn = makeSmallButton(cgRect(contentW - 54.0, 10.0, 40.0, 22.0), "清空", true, () -> {
-        bridgeClearComposition(sim);
-        cellSet(ui.susLabCommitted, "");
-        bridgeSetContext(sim, "");
-        cellSet(ui.susLastSimDot, None);
-        rebuildSettingsDetail(ui, false)
-    });
-    nvhAddSubview(card2, clrSimBtn);
-
-    let touchInfoLbl = nvhCreateStaticLabel(
-        cgRect(14.0, 36.0, contentW - 28.0, 16.0),
-        cellGet(ui.susLastTouchInfo),
-        nfhMono(11.5, fontWeightRegular()),
-        nchSecondaryLabel(),
-        false
-    );
-    nvhAddSubview(card2, touchInfoLbl);
-
+    let appendSimCommit = (txt: String) -> if (strLen(txt) > 0) {
+        let nextCtx = cellGet(ui.susLabCommitted) + txt;
+        cellSet(ui.susLabCommitted, nextCtx);
+        bridgeSetContext(sim, tailScalars(nextCtx, 32))
+    };
     if (strLen(simSt.asPreedit) > 0) {
-        let (barView, _, barSz) = candidateBarCreate(
-            simSt,
-            Some((idx: Int) -> {
-                let res = bridgeSelectCandidate(sim, idx, wallNowMs());
-                if (strLen(res.asCommitText) > 0) {
-                    let nextCtx = cellGet(ui.susLabCommitted) + res.asCommitText;
-                    cellSet(ui.susLabCommitted, nextCtx);
-                    bridgeSetContext(sim, tailScalars(nextCtx, 32))
-                } else ();
-                rebuildSettingsDetail(ui, false)
-            }),
-            Some((d: Int) -> {
-                let _ = bridgeTurnPage(sim, d);
-                rebuildSettingsDetail(ui, false)
-            })
-        );
+        let (barView, _, barSz) = candidateBarCreate(simSt,
+            Some((idx) -> { appendSimCommit(bridgeSelectCandidate(sim, idx, wallNowMs()).asCommitText); rebuildSettingsDetail(ui, false) }),
+            Some((d) -> { let _ = bridgeTurnPage(sim, d); rebuildSettingsDetail(ui, false) }));
         nvhSetFrame(barView, cgRect(14.0, 58.0, barSz.width, barSz.height));
         nvhAddSubview(card2, barView)
     } else {
-        let hintLbl = nvhCreateStaticLabel(
-            cgRect(14.0, 58.0, contentW - 28.0, 32.0),
-            "试着点偏 T/Y 交界输入 y-r-w-u（救回「我们」），或在「输入」后点偏 U/I 交界输入 u-f-c-y（救回「法」）",
-            nfhSystem(11.5, fontWeightRegular()),
-            nchTertiaryLabel(),
-            true
-        );
-        nvhAddSubview(card2, hintLbl)
+        nvhAddSubview(card2, nvhCreateStaticLabel(cgRect(14.0, 58.0, w - 28.0, 32.0), "试着点偏 T/Y 交界输入 y-r-w-u（救回「我们」），或在「输入」后点偏 U/I 交界输入 u-f-c-y（救回「法」）", nfhSystem(11.5, fontWeightRegular()), nchTertiaryLabel(), true))
     };
-
-    let kbView = makeTouchSimKeyboardView(cgRect(14.0, 102.0, contentW - 28.0, 178.0), TouchSimKeyState {
-        tskCalibrations: cellGet(s.touchCalibrations),
-        tskLastDot: ui.susLastSimDot,
-        tskOnTouch: (chByte: Int, nx: Float, ny: Float) -> {
+    nvhAddSubview(card2, makeTouchSimKeyboardView(cgRect(14.0, 102.0, w - 28.0, 178.0), TouchSimKeyState {
+        tskCalibrations: cellGet(s.touchCalibrations), tskLastDot: ui.susLastSimDot,
+        tskOnTouch: (chByte, nx, ny) -> {
             let out = bridgePushTouch(sim, chByte, nx, ny, true, wallNowMs());
-            if (strLen(out.asCommitText) > 0) {
-                let nextCtx = cellGet(ui.susLabCommitted) + out.asCommitText;
-                cellSet(ui.susLabCommitted, nextCtx);
-                bridgeSetContext(sim, tailScalars(nextCtx, 32))
-            } else ();
-            let info = "触点 (" + formatFixed2Signed(nx) + ", " + formatFixed2Signed(ny)
-                + ") 落入 [" + scalarToString(chByte) + "] 键区 → 编码 \"" + out.asPreedit + "\"";
-            cellSet(ui.susLastTouchInfo, info);
+            appendSimCommit(out.asCommitText);
+            cellSet(ui.susLastTouchInfo, "触点 (" + formatFixed2Signed(nx) + ", " + formatFixed2Signed(ny) + ") 落入 [" + scalarToString(chByte) + "] 键区 → 编码 \"" + out.asPreedit + "\"");
             rebuildSettingsDetail(ui, false)
         },
-        tskOnSpace: () -> {
-            let out = bridgeHandleKey(sim, 0x31, 32, false, wallNowMs());
-            if (strLen(out.asCommitText) > 0) {
-                let nextCtx = cellGet(ui.susLabCommitted) + out.asCommitText;
-                cellSet(ui.susLabCommitted, nextCtx);
-                bridgeSetContext(sim, tailScalars(nextCtx, 32))
-            } else ();
-            rebuildSettingsDetail(ui, false)
-        },
-        tskOnBackspace: () -> {
-            let _ = bridgeHandleKey(sim, 0x33, 0, false, wallNowMs());
-            rebuildSettingsDetail(ui, false)
-        },
-    });
-    nvhAddSubview(card2, kbView);
-
+        tskOnSpace: () -> { appendSimCommit(bridgeHandleKey(sim, 0x31, 32, false, wallNowMs()).asCommitText); rebuildSettingsDetail(ui, false) },
+        tskOnBackspace: () -> { let _ = bridgeHandleKey(sim, 0x33, 0, false, wallNowMs()); rebuildSettingsDetail(ui, false) },
+    }));
     nvhAddSubview(docView, card2);
-    cellSet(curY, cellGet(curY) + card2H + 14.0);
+    cellSet(curY, cellGet(curY) + 310.0);
 
-    // Card 3: EvalLogSummary 6-Metric Grid + Refresh / Show in Finder / Clear
+    // Card 3: EvalLogSummary 6-Metric Grid
     let c3Divs: Vec Float = vecWithCap(1);
-    let tmp3 = makeFlippedView(cgRect(0.0, 0.0, contentW, 180.0));
+    let tmp3 = nvhCreateFlippedView(cgRect(0.0, 0.0, w, 180.0));
     let y3 = cellNew(0.0);
-
-    cellSet(y3, addToggleRow(
-        tmp3, cellGet(y3), contentW,
-        "记录输入与选词诊断日志（本地 Eval Set）",
-        "保存手选非首选、RWKV 策略压制标记、纠错与退格重打到 ~/Library/Application Support/Juxu/eval_log.jsonl",
-        cfg.evalLogging,
-        (v: Bool) -> {
-            bridgePatchConfig(s, SetEvalLogging(v), true)
-        }
-    ));
-    vecPush(c3Divs, cellGet(y3));
-
+    addToggleRow(tmp3, y3, c3Divs, true, w, "记录输入与选词诊断日志（本地 Eval Set）", "保存手选非首选、RWKV 策略压制标记、纠错与退格重打到 ~/Library/Application Support/Juxu/eval_log.jsonl", cfg.evalLogging, (v) -> bridgePatchConfig(s, SetEvalLogging(v), true));
     let metricsY = cellGet(y3) + 10.0;
     let metrics = evalLogMetrics(summary, false);
-    let mGap = 8.0;
-    let mW = (contentW - 28.0 - mGap * 5.0) / 6.0;
-    let dummyMetric = EvalLogMetricItem { elmId: "", elmTitle: "", elmValue: "0" };
-    let mIdx = cellNew(0);
-    while (cellGet(mIdx) < vecLen(metrics)) {
-        let idx = cellGet(mIdx);
-        let item: EvalLogMetricItem = vecGetOr(metrics, idx, dummyMetric);
-        let mv = makeEvalMetricCellView(cgRect(14.0 + intToFloat(idx) * (mW + mGap), metricsY, mW, 46.0), item);
-        nvhAddSubview(tmp3, mv);
-        cellSet(mIdx, idx + 1)
+    let mW = (w - 68.0) / 6.0;
+    let dummyM = EvalLogMetricItem { elmId: "", elmTitle: "", elmValue: "0" };
+    let mi = cellNew(0);
+    while (cellGet(mi) < vecLen(metrics)) {
+        let idx = cellGet(mi);
+        nvhAddSubview(tmp3, makeEvalMetricCellView(cgRect(14.0 + intToFloat(idx) * (mW + 8.0), metricsY, mW, 46.0), vecGetOr(metrics, idx, dummyM)));
+        cellSet(mi, idx + 1)
     };
-
-    let btnRowY = metricsY + 56.0;
-    let refBtn = makeSmallButton(cgRect(14.0, btnRowY, 76.0, 24.0), "刷新统计", true, () -> {
-        let _ = bridgeReloadEvalLogSummary(s);
-        rebuildSettingsDetail(ui, false)
-    });
-    let finderBtn = makeSmallButton(cgRect(98.0, btnRowY, 132.0, 24.0), "在 Finder 中显示日志", true, () -> {
+    let btnY = metricsY + 56.0;
+    nvhAddSubview(tmp3, makeSmallButton(cgRect(14.0, btnY, 76.0, 24.0), "刷新统计", true, () -> { let _ = bridgeReloadEvalLogSummary(s); rebuildSettingsDetail(ui, false) }));
+    nvhAddSubview(tmp3, makeSmallButton(cgRect(98.0, btnY, 132.0, 24.0), "在 Finder 中显示日志", true, () -> {
         let logP = cellGet(s.evalLogPath);
-        if (strLen(logP) > 0 && fileExists(logP)) {
-            nsRevealFileInFinder(logP)
-        } else if (strLen(logP) > 0) {
-            nsOpenDirectoryInFinder(pathDirname(logP))
-        } else ()
-    });
-    let clrLogBtn = makeSmallButton(cgRect(contentW - 90.0, btnRowY, 76.0, 24.0), "清空日志", summary.elsTotalEvents > 0, () -> {
-        bridgeClearEvalLog(s);
-        rebuildSettingsDetail(ui, false)
-    });
-    nvhAddSubview(tmp3, refBtn);
-    nvhAddSubview(tmp3, finderBtn);
-    nvhAddSubview(tmp3, clrLogBtn);
-
-    let card3H = btnRowY + 34.0;
-    let card3 = makeCardView(cgRect(padX, cellGet(curY), contentW, card3H), c3Divs);
-    nvhSetFrame(tmp3, cgRect(0.0, 0.0, contentW, card3H));
-    nvhAddSubview(card3, tmp3);
-    nvhAddSubview(docView, card3);
-    cellGet(curY) + card3H + 20.0
+        if (strLen(logP) > 0) { if (fileExists(logP)) nsRevealFileInFinder(logP) else nsOpenDirectoryInFinder(pathDirname(logP)) }
+    }));
+    nvhAddSubview(tmp3, makeSmallButton(cgRect(w - 90.0, btnY, 76.0, 24.0), "清空日志", summary.elsTotalEvents > 0, () -> { bridgeClearEvalLog(s); rebuildSettingsDetail(ui, false) }));
+    finalizeCard(docView, padX, cellGet(curY), w, tmp3, btnY + 34.0, c3Divs, 20.0)
 }
 
-def buildLexiconPage(ui: SettingsUiState, docView: NSViewHandle, padX: Float, startY: Float, contentW: Float): Float = {
+def buildLexiconPage(ui: SettingsUiState, docView: NSViewHandle, padX: Float, startY: Float, w: Float): Float = {
     let s = ui.susSession;
     let phrases = bridgeRefreshUserPhrases(s);
     let cfg = cellGet(s.jsConfig);
     let st = cellGet(s.jsState);
+    let curY = cellNew(addFormHeader(docView, padX, startY, w, "自动组词、动态调频与跨版本个人词库", "自造词仅存词条文本，切换 86 / 98 / 新世纪时实时按目标方案字根重算四码"));
 
-    let curY = cellNew(addFormHeader(
-        docView,
-        padX,
-        startY,
-        contentW,
-        "自动组词、动态调频与跨版本个人词库",
-        "自造词仅存词条文本，切换 86 / 98 / 新世纪时实时按目标方案字根重算四码"
-    ));
-
-    // Card 1: Auto-Phrase & Dynamic Frequency
     let c1Divs: Vec Float = vecNew();
-    let tmp1 = makeFlippedView(cgRect(0.0, 0.0, contentW, 260.0));
+    let tmp1 = nvhCreateFlippedView(cgRect(0.0, 0.0, w, 260.0));
     let y1 = cellNew(0.0);
+    addToggleRow(tmp1, y1, c1Divs, true, w, "连打单字自动组词", "连续单字输入同一双字/三字组合达到阈值后自动收录进个人词库（打字时也可按 Ctrl + = 手动造词）", cfg.autoPhrase, (v) -> bridgePatchConfig(s, SetAutoPhrase(v), true));
+    addPopupRow(tmp1, y1, c1Divs, true, w, 166.0, "自动成词触发次数", "默认重复 2 次自动成词，避免偶然相邻单字污染词库",
+        mkStrVec3("连打 1 次即成词", "连打 2 次成词（推荐）", "连打 3 次成词"),
+        if (cfg.autoPhraseThreshold <= 1) 0 else if (cfg.autoPhraseThreshold >= 3) 2 else 1,
+        (idx) -> bridgePatchConfig(s, SetAutoPhraseThreshold(if (idx == 0) 1 else if (idx == 2) 3 else 2), true));
+    addToggleRow(tmp1, y1, c1Divs, true, w, "词组动态调频", "常用词组与上下文连贯词组自动前移", cfg.dynamicWordFreq, (v) -> bridgePatchConfig(s, SetDynamicWordFreq(v), true));
+    addToggleRow(tmp1, y1, c1Divs, false, w, "单字动态调频", "默认关闭以保持单字固定重码顺序，保护五笔盲打肌肉记忆", cfg.dynamicCharFreq, (v) -> bridgePatchConfig(s, SetDynamicCharFreq(v), true));
+    cellSet(curY, finalizeCard(docView, padX, cellGet(curY), w, tmp1, cellGet(y1), c1Divs, 18.0));
 
-    cellSet(y1, addToggleRow(
-        tmp1, cellGet(y1), contentW,
-        "连打单字自动组词",
-        "连续单字输入同一双字/三字组合达到阈值后自动收录进个人词库（打字时也可按 Ctrl + = 手动造词）",
-        cfg.autoPhrase,
-        (v: Bool) -> {
-            bridgePatchConfig(s, SetAutoPhrase(v), true)
-        }
-    ));
-    vecPush(c1Divs, cellGet(y1));
-
-    // Threshold Popup (`1`, `2`, `3`)
-    let thY = cellGet(y1);
-    let thTitle = nvhCreateStaticLabel(cgRect(14.0, thY + 9.0, contentW - 200.0, 18.0), "自动成词触发次数", nfhSystem(13.0, fontWeightMedium()), nchLabel(), false);
-    let thSub = nvhCreateStaticLabel(cgRect(14.0, thY + 28.0, contentW - 200.0, 16.0), "默认重复 2 次自动成词，避免偶然相邻单字污染词库", nfhSystem(11.5, fontWeightRegular()), nchSecondaryLabel(), false);
-    nvhAddSubview(tmp1, thTitle);
-    nvhAddSubview(tmp1, thSub);
-
-    let thItems: Vec String = vecWithCap(3);
-    vecPush(thItems, "连打 1 次即成词");
-    vecPush(thItems, "连打 2 次成词（推荐）");
-    vecPush(thItems, "连打 3 次成词");
-    let thSel = if (cfg.autoPhraseThreshold <= 1) 0 else if (cfg.autoPhraseThreshold >= 3) 2 else 1;
-    let thPop = nvhCreatePopUpButton(
-        cgRect(contentW - 180.0, thY + 13.0, 166.0, 26.0),
-        thItems,
-        thSel,
-        nfhNull(),
-        (idx: Int) -> {
-            let newTh = if (idx == 0) 1 else if (idx == 2) 3 else 2;
-            bridgePatchConfig(s, SetAutoPhraseThreshold(newTh), true)
-        }
-    );
-    nvhAddSubview(tmp1, thPop);
-    cellSet(y1, thY + 52.0);
-    vecPush(c1Divs, cellGet(y1));
-
-    cellSet(y1, addToggleRow(
-        tmp1, cellGet(y1), contentW,
-        "词组动态调频",
-        "常用词组与上下文连贯词组自动前移",
-        cfg.dynamicWordFreq,
-        (v: Bool) -> {
-            bridgePatchConfig(s, SetDynamicWordFreq(v), true)
-        }
-    ));
-    vecPush(c1Divs, cellGet(y1));
-
-    cellSet(y1, addToggleRow(
-        tmp1, cellGet(y1), contentW,
-        "单字动态调频",
-        "默认关闭以保持单字固定重码顺序，保护五笔盲打肌肉记忆",
-        cfg.dynamicCharFreq,
-        (v: Bool) -> {
-            bridgePatchConfig(s, SetDynamicCharFreq(v), true)
-        }
-    ));
-
-    let card1H = cellGet(y1);
-    let card1 = makeCardView(cgRect(padX, cellGet(curY), contentW, card1H), c1Divs);
-    nvhSetFrame(tmp1, cgRect(0.0, 0.0, contentW, card1H));
-    nvhAddSubview(card1, tmp1);
-    nvhAddSubview(docView, card1);
-    cellSet(curY, cellGet(curY) + card1H + 18.0);
-
-    // Section Header + `打开配置目录` Button
-    let secHdr = nvhCreateStaticLabel(
-        cgRect(padX + 4.0, cellGet(curY), contentW - 120.0, 18.0),
-        "添加个人词条（自动按当前 " + st.asSchemaName + " 推导编码）",
-        nfhSystem(12.0, fontWeightSemibold()),
-        nchSecondaryLabel(),
-        false
-    );
-    nvhAddSubview(docView, secHdr);
-
-    let openDirBtn = makeSmallButton(cgRect(padX + contentW - 102.0, cellGet(curY) - 3.0, 102.0, 22.0), "打开配置目录", true, () -> {
-        let cfgP = cellGet(s.configPath);
-        if (strLen(cfgP) > 0) {
-            nsOpenDirectoryInFinder(pathDirname(cfgP))
-        } else ()
-    });
-    nvhAddSubview(docView, openDirBtn);
+    nvhAddSubview(docView, nvhCreateStaticLabel(cgRect(padX + 4.0, cellGet(curY), w - 120.0, 18.0), "添加个人词条（自动按当前 " + st.asSchemaName + " 推导编码）", nfhSystem(12.0, fontWeightSemibold()), nchSecondaryLabel(), false));
+    nvhAddSubview(docView, makeSmallButton(cgRect(padX + w - 102.0, cellGet(curY) - 3.0, 102.0, 22.0), "打开配置目录", true, () -> {
+        let p = cellGet(s.configPath);
+        if (strLen(p) > 0) nsOpenDirectoryInFinder(pathDirname(p))
+    }));
     cellSet(curY, cellGet(curY) + 24.0);
 
-    // Card 2: Add Custom Phrase Field + Banner + Phrase Rows
     let c2Divs: Vec Float = vecNew();
     let maxShow = if (vecLen(phrases) > 30) 30 else vecLen(phrases);
-    let tmp2 = makeFlippedView(cgRect(0.0, 0.0, contentW, 120.0 + intToFloat(maxShow) * 38.0));
+    let tmp2 = nvhCreateFlippedView(cgRect(0.0, 0.0, w, 120.0 + intToFloat(maxShow) * 38.0));
     let y2 = cellNew(12.0);
-
-    let field = nvhCreateTextField(
-        cgRect(14.0, cellGet(y2), contentW - 110.0, 24.0),
-        cellGet(ui.susPhraseInputText),
-        "输入 2–12 字中文词条，如：句序",
-        false,
-        nfhSystem(13.0, fontWeightRegular()),
-        (txt: String) -> cellSet(ui.susPhraseInputText, txt)
-    );
+    let field = nvhCreateTextField(cgRect(14.0, 12.0, w - 110.0, 24.0), cellGet(ui.susPhraseInputText), "输入 2–12 字中文词条，如：句序", false, nfhSystem(13.0, fontWeightRegular()), (txt) -> cellSet(ui.susPhraseInputText, txt));
     nvhAddSubview(tmp2, field);
-
-    let addBtn = makeSmallButton(cgRect(contentW - 88.0, cellGet(y2), 74.0, 24.0), "添加词条", true, () -> {
+    nvhAddSubview(tmp2, makeSmallButton(cgRect(w - 88.0, 12.0, 74.0, 24.0), "添加词条", true, () -> {
         let rawIn = strTrim(nvhGetStringValue(field));
-        if (utf8ScalarCount(rawIn) >= 2) {
-            let code = bridgeAddUserPhrase(s, rawIn, true);
-            if (strLen(code) > 0) {
-                cellSet(ui.susPhraseBanner, "✓ 已收录「" + rawIn + "」，当前方案编码：" + code);
-                cellSet(ui.susPhraseInputText, "")
-            } else {
-                cellSet(ui.susPhraseBanner, "请输入至少 2 个规范汉字");
-                cellSet(ui.susPhraseInputText, rawIn)
-            }
-        } else {
-            cellSet(ui.susPhraseBanner, "请输入至少 2 个规范汉字");
-            cellSet(ui.susPhraseInputText, rawIn)
-        };
+        let code = if (utf8ScalarCount(rawIn) >= 2) bridgeAddUserPhrase(s, rawIn, true) else "";
+        if (strLen(code) > 0) { cellSet(ui.susPhraseBanner, "✓ 已收录「" + rawIn + "」，当前方案编码：" + code); cellSet(ui.susPhraseInputText, "") }
+        else { cellSet(ui.susPhraseBanner, "请输入至少 2 个规范汉字"); cellSet(ui.susPhraseInputText, rawIn) };
         rebuildSettingsDetail(ui, false)
-    });
-    nvhAddSubview(tmp2, addBtn);
-    cellSet(y2, cellGet(y2) + 34.0);
-
+    }));
+    cellSet(y2, 46.0);
     let banner = cellGet(ui.susPhraseBanner);
     if (strLen(banner) > 0) {
-        let bLbl = nvhCreateStaticLabel(cgRect(14.0, cellGet(y2), contentW - 28.0, 18.0), banner, nfhSystem(11.5, fontWeightRegular()), nchAccent(), false);
-        nvhAddSubview(tmp2, bLbl);
-        cellSet(y2, cellGet(y2) + 22.0)
-    } else ();
-
+        nvhAddSubview(tmp2, nvhCreateStaticLabel(cgRect(14.0, 46.0, w - 28.0, 18.0), banner, nfhSystem(11.5, fontWeightRegular()), nchAccent(), false));
+        cellSet(y2, 68.0)
+    };
     vecPush(c2Divs, cellGet(y2));
-
     if (maxShow == 0) {
-        let emptyLbl = nvhCreateStaticLabel(
-            cgRect(14.0, cellGet(y2) + 12.0, contentW - 28.0, 20.0),
-            "暂无个人词条。日常连打单字会自动学习常用新词，也可在上方手动添加。",
-            nfhSystem(12.0, fontWeightRegular()),
-            nchSecondaryLabel(),
-            false
-        );
-        nvhAddSubview(tmp2, emptyLbl);
+        nvhAddSubview(tmp2, nvhCreateStaticLabel(cgRect(14.0, cellGet(y2) + 12.0, w - 28.0, 20.0), "暂无个人词条。日常连打单字会自动学习常用新词，也可在上方手动添加。", nfhSystem(12.0, fontWeightRegular()), nchSecondaryLabel(), false));
         cellSet(y2, cellGet(y2) + 44.0)
     } else {
-        let dummyInfo = UserPhraseInfo {
-            phrase: MkUserPhrase { text: "", count: 0, lastSeq: intToI64(0), autoComposed: false },
-            encodedCode: "",
-        };
-        let pIdx = cellNew(0);
-        while (cellGet(pIdx) < maxShow) {
-            let idx = cellGet(pIdx);
-            let item: UserPhraseInfo = vecGetOr(phrases, idx, dummyInfo);
+        let dummyInfo = UserPhraseInfo { phrase: MkUserPhrase { text: "", count: 0, lastSeq: intToI64(0), autoComposed: false }, encodedCode: "" };
+        let pFont = nfhSystem(13.5, fontWeightMedium());
+        let cFont = nfhSystem(11.0, fontWeightRegular());
+        let pi = cellNew(0);
+        while (cellGet(pi) < maxShow) {
+            let idx = cellGet(pi);
+            let item = vecGetOr(phrases, idx, dummyInfo);
             let ry = cellGet(y2);
             let phText = item.phrase.text;
-
-            let pFont = nfhSystem(13.5, fontWeightMedium());
-            let pSz = measureTextSize(phText, pFont);
-            let pLbl = nvhCreateStaticLabel(cgRect(14.0, ry + 9.0, pSz.width + 6.0, 20.0), phText, pFont, nchLabel(), false);
-            nvhAddSubview(tmp2, pLbl);
-
-            let pill = makePhrasePillView(cgPoint(22.0 + pSz.width, ry + 9.0), item.encodedCode, item.phrase.autoComposed);
-            nvhAddSubview(tmp2, pill);
-
+            let pW = measureTextSize(phText, pFont).width;
+            nvhAddSubview(tmp2, nvhCreateStaticLabel(cgRect(14.0, ry + 9.0, pW + 6.0, 20.0), phText, pFont, nchLabel(), false));
+            nvhAddSubview(tmp2, makePhrasePillView(cgPoint(22.0 + pW, ry + 9.0), item.encodedCode, item.phrase.autoComposed));
             let cntTxt = "频次 " + intToStr(item.phrase.count);
-            let cFont = nfhSystem(11.0, fontWeightRegular());
-            let cSz = measureTextSize(cntTxt, cFont);
-            let cLbl = nvhCreateStaticLabel(cgRect(contentW - 44.0 - cSz.width - 4.0, ry + 11.0, cSz.width + 4.0, 16.0), cntTxt, cFont, nchSecondaryLabel(), false);
-            nvhAddSubview(tmp2, cLbl);
-
-            let delBtn = nvhCreatePushButton(cgRect(contentW - 36.0, ry + 7.0, 22.0, 22.0), "", nfhNull(), 1, false, () -> {
-                bridgeRemoveUserPhrase(s, phText, true);
-                rebuildSettingsDetail(ui, false)
-            });
+            let cW = measureTextSize(cntTxt, cFont).width + 4.0;
+            nvhAddSubview(tmp2, nvhCreateStaticLabel(cgRect(w - 44.0 - cW, ry + 11.0, cW, 16.0), cntTxt, cFont, nchSecondaryLabel(), false));
+            let delBtn = nvhCreatePushButton(cgRect(w - 36.0, ry + 7.0, 22.0, 22.0), "", nfhNull(), 1, false, () -> { bridgeRemoveUserPhrase(s, phText, true); rebuildSettingsDetail(ui, false) });
             nvhSetButtonSymbolImage(delBtn, "trash", 11.5, fontWeightRegular(), nchSecondaryLabel());
             nvhAddSubview(tmp2, delBtn);
-
             cellSet(y2, ry + 36.0);
-            if (idx + 1 < maxShow) vecPush(c2Divs, cellGet(y2)) else ();
-            cellSet(pIdx, idx + 1)
+            if (idx + 1 < maxShow) vecPush(c2Divs, cellGet(y2));
+            cellSet(pi, idx + 1)
         }
     };
-
-    let card2H = cellGet(y2);
-    let card2 = makeCardView(cgRect(padX, cellGet(curY), contentW, card2H), c2Divs);
-    nvhSetFrame(tmp2, cgRect(0.0, 0.0, contentW, card2H));
-    nvhAddSubview(card2, tmp2);
-    nvhAddSubview(docView, card2);
-    cellGet(curY) + card2H + 20.0
+    finalizeCard(docView, padX, cellGet(curY), w, tmp2, cellGet(y2), c2Divs, 20.0)
 }
 
 def sampleAppearancePreviewState(s: JuxuSession, vertical: Bool): JuxuActionState = {
@@ -1039,663 +452,268 @@ def sampleAppearancePreviewState(s: JuxuSession, vertical: Bool): JuxuActionStat
     vecPush(cands, MkCandidate { text: "国", comment: "⚡l", badge: 1, confidence: 0.01, isExact: true });
     vecPush(cands, MkCandidate { text: "语言", comment: "", badge: 0, confidence: 0.01, isExact: true });
     JuxuActionState {
-        asConsumed: true,
-        asBell: false,
-        asAsciiMode: false,
-        asSchemaId: schemaId(cellGet(s.jsConfig).schema),
-        asPage: 0,
-        asTotalPages: 2,
-        asVertical: vertical,
-        asSchemaName: base.asSchemaName,
-        asCommitText: "",
-        asPreedit: "yrwu",
-        asSegmentedCode: "",
-        asNotice: "",
-        asUserPhraseCount: vecLen(cellGet(s.userPhrases)),
-        asCalibratedKeyCount: base.asCalibratedKeyCount,
-        asValidNextMask: base.asValidNextMask,
-        asNextKeyPriors: base.asNextKeyPriors,
-        asTouchOffsets: base.asTouchOffsets,
-        asT9Mode: false,
-        asT9ValidNextMask: base.asT9ValidNextMask,
-        asT9NextKeyPriors: base.asT9NextKeyPriors,
-        asT9TouchOffsets: base.asT9TouchOffsets,
-        asT9LockedPrefix: "",
-        asT9Syllables: vecNew(),
-        asCandidates: cands,
-        asHasDecodedTouchOffsets: true,
-        asHasDecodedT9TouchOffsets: true,
+        asConsumed: true, asBell: false, asAsciiMode: false, asSchemaId: schemaId(cellGet(s.jsConfig).schema),
+        asPage: 0, asTotalPages: 2, asVertical: vertical, asSchemaName: base.asSchemaName,
+        asCommitText: "", asPreedit: "yrwu", asSegmentedCode: "", asNotice: "",
+        asUserPhraseCount: vecLen(cellGet(s.userPhrases)), asCalibratedKeyCount: base.asCalibratedKeyCount,
+        asValidNextMask: base.asValidNextMask, asNextKeyPriors: base.asNextKeyPriors, asTouchOffsets: base.asTouchOffsets,
+        asT9Mode: false, asT9ValidNextMask: base.asT9ValidNextMask, asT9NextKeyPriors: base.asT9NextKeyPriors,
+        asT9TouchOffsets: base.asT9TouchOffsets, asT9LockedPrefix: "", asT9Syllables: vecNew(),
+        asCandidates: cands, asHasDecodedTouchOffsets: true, asHasDecodedT9TouchOffsets: true,
     }
 }
 
-def buildAppearancePage(ui: SettingsUiState, docView: NSViewHandle, padX: Float, startY: Float, contentW: Float): Float = {
+def buildAppearancePage(ui: SettingsUiState, docView: NSViewHandle, padX: Float, startY: Float, w: Float): Float = {
     let s = ui.susSession;
     let cfg = cellGet(s.jsConfig);
-    let cfgFile = {
-        let p = cellGet(s.configPath);
-        if (strLen(p) > 0) pathBasename(p) else "config.toml"
-    };
+    let p = cellGet(s.configPath);
+    let curY = cellNew(addFormHeader(docView, padX, startY, w, "原生候选栏外观、中英切换与标点", "对齐 macOS 原生毛玻璃材质与深浅色自适应，配置文件保存于 " + (if (strLen(p) > 0) pathBasename(p) else "config.toml")));
 
-    let curY = cellNew(addFormHeader(
-        docView,
-        padX,
-        startY,
-        contentW,
-        "原生候选栏外观、中英切换与标点",
-        "对齐 macOS 原生毛玻璃材质与深浅色自适应，配置文件保存于 " + cfgFile
-    ));
-
-    // Card 1: Orientation, Page Size, Shift Toggle, Smart Punctuation, Emoji, Auto-Space, `;`/`'` Select
     let c1Divs: Vec Float = vecNew();
-    let tmp1 = makeFlippedView(cgRect(0.0, 0.0, contentW, 480.0));
+    let tmp1 = nvhCreateFlippedView(cgRect(0.0, 0.0, w, 480.0));
     let y1 = cellNew(0.0);
 
-    // Row 1: Segmented Orientation (`横排候选窗` / `竖排候选窗`)
-    let r1Y = cellGet(y1);
-    let oTitle = nvhCreateStaticLabel(cgRect(14.0, r1Y + 9.0, contentW - 210.0, 18.0), "候选词排列方向", nfhSystem(13.0, fontWeightMedium()), nchLabel(), false);
-    let oSub = nvhCreateStaticLabel(cgRect(14.0, r1Y + 28.0, contentW - 210.0, 16.0), "横排贴近苹果原生中文输入法，竖排适合快速扫视多行重码", nfhSystem(11.5, fontWeightRegular()), nchSecondaryLabel(), false);
-    nvhAddSubview(tmp1, oTitle);
-    nvhAddSubview(tmp1, oSub);
+    nvhAddSubview(tmp1, nvhCreateStaticLabel(cgRect(14.0, 9.0, w - 210.0, 18.0), "候选词排列方向", nfhSystem(13.0, fontWeightMedium()), nchLabel(), false));
+    nvhAddSubview(tmp1, nvhCreateStaticLabel(cgRect(14.0, 28.0, w - 210.0, 16.0), "横排贴近苹果原生中文输入法，竖排适合快速扫视多行重码", nfhSystem(11.5, fontWeightRegular()), nchSecondaryLabel(), false));
+    nvhAddSubview(tmp1, nvhCreateSegmentedControl(cgRect(w - 194.0, 14.0, 180.0, 24.0), mkStrVec2("横排候选窗", "竖排候选窗"), if (cfg.orientation == Vertical) 1 else 0, nfhNull(), (selIdx) -> {
+        bridgePatchConfig(s, SetOrientation(if (selIdx == 1) Vertical else Horizontal), true); rebuildSettingsDetail(ui, false)
+    }));
+    cellSet(y1, 52.0); vecPush(c1Divs, 52.0);
 
-    let segLabels: Vec String = vecWithCap(2);
-    vecPush(segLabels, "横排候选窗");
-    vecPush(segLabels, "竖排候选窗");
-    let seg = nvhCreateSegmentedControl(
-        cgRect(contentW - 194.0, r1Y + 14.0, 180.0, 24.0),
-        segLabels,
-        if (cfg.orientation == Vertical) 1 else 0,
-        nfhNull(),
-        (selIdx: Int) -> {
-            let nextOr: CandidateOrientation = if (selIdx == 1) Vertical else Horizontal;
-            bridgePatchConfig(s, SetOrientation(nextOr), true);
-            rebuildSettingsDetail(ui, false)
-        }
-    );
-    nvhAddSubview(tmp1, seg);
-    cellSet(y1, r1Y + 52.0);
-    vecPush(c1Divs, cellGet(y1));
-
-    // Row 2: Page Size Stepper (`3...9`)
-    let r2Y = cellGet(y1);
-    let psLbl = nvhCreateStaticLabel(
-        cgRect(14.0, r2Y + 12.0, 260.0, 18.0),
-        "每页候选词数量：" + intToStr(cfg.pageSize) + " 个",
-        nfhSystem(13.0, fontWeightMedium()), nchLabel(), false
-    );
+    let psLbl = nvhCreateStaticLabel(cgRect(14.0, 64.0, 260.0, 18.0), "每页候选词数量：" + intToStr(cfg.pageSize) + " 个", nfhSystem(13.0, fontWeightMedium()), nchLabel(), false);
     nvhAddSubview(tmp1, psLbl);
+    nvhAddSubview(tmp1, nvhCreateStepper(cgRect(w - 34.0, 61.0, 20.0, 24.0), 3.0, 9.0, 1.0, intToFloat(cfg.pageSize), (nextPs) -> {
+        nvhSetStringValue(psLbl, "每页候选词数量：" + intToStr(nextPs) + " 个"); bridgePatchConfig(s, SetPageSize(nextPs), true)
+    }));
+    cellSet(y1, 94.0); vecPush(c1Divs, 94.0);
 
-    let stepper = nvhCreateStepper(
-        cgRect(contentW - 34.0, r2Y + 9.0, 20.0, 24.0),
-        3.0, 9.0, 1.0, intToFloat(cfg.pageSize),
-        (nextPs: Int) -> {
-            nvhSetStringValue(psLbl, "每页候选词数量：" + intToStr(nextPs) + " 个");
-            bridgePatchConfig(s, SetPageSize(nextPs), true)
-        }
-    );
-    nvhAddSubview(tmp1, stepper);
-    cellSet(y1, r2Y + 42.0);
-    vecPush(c1Divs, cellGet(y1));
+    addPopupRow(tmp1, y1, c1Divs, true, w, 158.0, "Shift 键切换中/英时行为", "正在输入五笔编码时点按 Shift 键如何处理已敲字母",
+        mkStrVec3("原样上屏英文编码", "上屏首选中文词", "清空未上屏编码"),
+        match cfg.shiftToggleMode { CommitCode -> 0, CommitFirst -> 1, ShiftClear -> 2 },
+        (idx) -> bridgePatchConfig(s, SetShiftToggleMode(if (idx == 1) CommitFirst else if (idx == 2) ShiftClear else CommitCode), true));
+    addToggleRow(tmp1, y1, c1Divs, true, w, "中文标点与引号智能配对", "中文模式下自动转换全角标点，并成对输入引号、括号、直角引号与书名号", cfg.smartPunctuation, (v) -> bridgePatchConfig(s, SetSmartPunctuation(v), true));
+    addToggleRow(tmp1, y1, c1Divs, true, w, "Emoji 候选", "输入时，在匹配的词语后显示 Emoji 作为次要候选（如 思考 → 🤔）", cfg.emojiCandidates, (v) -> bridgePatchConfig(s, SetEmojiCandidates(v), true));
+    addToggleRow(tmp1, y1, c1Divs, true, w, "中英文之间自动加空格", "中英混输或切换上屏时自动在汉字与英文边界补全空格（保留 URL 及退格删去的空格）", cfg.autoSpaceZhEn, (v) -> { bridgePatchConfig(s, SetAutoSpaceZhEn(v), true); rebuildSettingsDetail(ui, false) });
+    if (cfg.autoSpaceZhEn) addToggleRow(tmp1, y1, c1Divs, true, w, "数字与中文之间也加空格", "在汉字与数字边界自动加空格（如「第 2 候选词」；关闭后仅对英文词加空格）", cfg.autoSpaceDigits, (v) -> bridgePatchConfig(s, SetAutoSpaceDigits(v), true));
+    addToggleRow(tmp1, y1, c1Divs, false, w, "分号 (;) 与引号 (') 快捷选重", "编码输入中按 ; 直接上屏第 2 候选词、按 ' 上屏第 3 候选词", cfg.semicolonQuoteSelect, (v) -> bridgePatchConfig(s, SetSemicolonQuoteSelect(v), true));
+    cellSet(curY, finalizeCard(docView, padX, cellGet(curY), w, tmp1, cellGet(y1), c1Divs, 14.0));
 
-    // Row 3: Shift Toggle Mode (`commit_code` / `commit_first` / `clear`)
-    let r3Y = cellGet(y1);
-    let shTitle = nvhCreateStaticLabel(cgRect(14.0, r3Y + 9.0, contentW - 196.0, 18.0), "Shift 键切换中/英时行为", nfhSystem(13.0, fontWeightMedium()), nchLabel(), false);
-    let shSub = nvhCreateStaticLabel(cgRect(14.0, r3Y + 28.0, contentW - 196.0, 16.0), "正在输入五笔编码时点按 Shift 键如何处理已敲字母", nfhSystem(11.5, fontWeightRegular()), nchSecondaryLabel(), false);
-    nvhAddSubview(tmp1, shTitle);
-    nvhAddSubview(tmp1, shSub);
-
-    let shItems: Vec String = vecWithCap(3);
-    vecPush(shItems, "原样上屏英文编码");
-    vecPush(shItems, "上屏首选中文词");
-    vecPush(shItems, "清空未上屏编码");
-    let shIdx = match cfg.shiftToggleMode {
-        CommitCode -> 0,
-        CommitFirst -> 1,
-        ShiftClear -> 2,
-    };
-    let shPop = nvhCreatePopUpButton(
-        cgRect(contentW - 172.0, r3Y + 13.0, 158.0, 26.0),
-        shItems,
-        shIdx,
-        nfhNull(),
-        (idx: Int) -> {
-            let nextMode: ShiftToggleMode = if (idx == 1) CommitFirst else if (idx == 2) ShiftClear else CommitCode;
-            bridgePatchConfig(s, SetShiftToggleMode(nextMode), true)
-        }
-    );
-    nvhAddSubview(tmp1, shPop);
-    cellSet(y1, r3Y + 52.0);
-    vecPush(c1Divs, cellGet(y1));
-
-    cellSet(y1, addToggleRow(
-        tmp1, cellGet(y1), contentW,
-        "中文标点与引号智能配对",
-        "中文模式下自动转换全角标点，并成对输入引号、括号、直角引号与书名号",
-        cfg.smartPunctuation,
-        (v: Bool) -> {
-            bridgePatchConfig(s, SetSmartPunctuation(v), true)
-        }
-    ));
-    vecPush(c1Divs, cellGet(y1));
-
-    cellSet(y1, addToggleRow(
-        tmp1, cellGet(y1), contentW,
-        "Emoji 候选",
-        "输入时，在匹配的词语后显示 Emoji 作为次要候选（如 思考 → 🤔）",
-        cfg.emojiCandidates,
-        (v: Bool) -> {
-            bridgePatchConfig(s, SetEmojiCandidates(v), true)
-        }
-    ));
-    vecPush(c1Divs, cellGet(y1));
-
-    cellSet(y1, addToggleRow(
-        tmp1, cellGet(y1), contentW,
-        "中英文之间自动加空格",
-        "中英混输或切换上屏时自动在汉字与英文边界补全空格（保留 URL 及退格删去的空格）",
-        cfg.autoSpaceZhEn,
-        (v: Bool) -> {
-            bridgePatchConfig(s, SetAutoSpaceZhEn(v), true);
-            rebuildSettingsDetail(ui, false)
-        }
-    ));
-    vecPush(c1Divs, cellGet(y1));
-
-    if (cfg.autoSpaceZhEn) {
-        cellSet(y1, addToggleRow(
-            tmp1, cellGet(y1), contentW,
-            "数字与中文之间也加空格",
-            "在汉字与数字边界自动加空格（如「第 2 候选词」；关闭后仅对英文词加空格）",
-            cfg.autoSpaceDigits,
-            (v: Bool) -> {
-                bridgePatchConfig(s, SetAutoSpaceDigits(v), true)
-            }
-        ));
-        vecPush(c1Divs, cellGet(y1))
-    } else ();
-
-    cellSet(y1, addToggleRow(
-        tmp1, cellGet(y1), contentW,
-        "分号 (;) 与引号 (') 快捷选重",
-        "编码输入中按 ; 直接上屏第 2 候选词、按 ' 上屏第 3 候选词",
-        cfg.semicolonQuoteSelect,
-        (v: Bool) -> {
-            bridgePatchConfig(s, SetSemicolonQuoteSelect(v), true)
-        }
-    ));
-
-    let card1H = cellGet(y1);
-    let card1 = makeCardView(cgRect(padX, cellGet(curY), contentW, card1H), c1Divs);
-    nvhSetFrame(tmp1, cgRect(0.0, 0.0, contentW, card1H));
-    nvhAddSubview(card1, tmp1);
-    nvhAddSubview(docView, card1);
-    cellSet(curY, cellGet(curY) + card1H + 14.0);
-
-    // Card 2: Live Appearance Preview Card (`CandidateBarView`)
-    let sampleSt = sampleAppearancePreviewState(s, cfg.orientation == Vertical);
-    let (barView, _, barSz) = candidateBarCreate(sampleSt, None, None);
-    let card2H = 44.0 + barSz.height + 14.0;
-    let card2 = makeCardView(cgRect(padX, cellGet(curY), contentW, card2H), vecNew());
-
-    let pvHdr = nvhCreateStaticLabel(cgRect(14.0, 12.0, 200.0, 18.0), "候选窗实时预览", nfhSystem(12.5, fontWeightMedium()), nchSecondaryLabel(), false);
-    nvhAddSubview(card2, pvHdr);
-
+    let (barView, _, barSz) = candidateBarCreate(sampleAppearancePreviewState(s, cfg.orientation == Vertical), None, None);
+    let card2H = 58.0 + barSz.height;
+    let card2 = makeCardView(cgRect(padX, cellGet(curY), w, card2H), vecNew());
+    nvhAddSubview(card2, nvhCreateStaticLabel(cgRect(14.0, 12.0, 200.0, 18.0), "候选窗实时预览", nfhSystem(12.5, fontWeightMedium()), nchSecondaryLabel(), false));
     nvhSetFrame(barView, cgRect(14.0, 38.0, barSz.width, barSz.height));
     nvhAddSubview(card2, barView);
-
     nvhAddSubview(docView, card2);
     cellGet(curY) + card2H + 20.0
 }
 
 // ============================================================================
-// Sidebar & Detail Split Assembly
+// Sidebar, Detail Split Assembly & SettingsWindowController Singleton
 // ============================================================================
 
 def rebuildSidebarItems(ui: SettingsUiState): Void = {
-    clearSubviews(ui.susSidebarContainer);
+    nvhRemoveAllSubviews(ui.susSidebarContainer);
     let secs = allSettingsSections();
     let curSec = cellGet(ui.susSection);
-    let topY = 14.0;
     let i = cellNew(0);
     while (cellGet(i) < vecLen(secs)) {
         let idx = cellGet(i);
-        let sec: SettingsSection = vecGetOr(secs, idx, SecSchema);
-        let row = makeSidebarRowView(
-            cgRect(10.0, topY + intToFloat(idx) * 36.0, 180.0, 32.0),
-            sectionTitle(sec),
-            sectionSymbolName(sec),
-            sec == curSec,
-            () -> {
-                if (cellGet(ui.susSection) != sec) {
-                    cellSet(ui.susSection, sec);
-                    rebuildSidebarItems(ui);
-                    rebuildSettingsDetail(ui, true)
-                } else ()
-            }
-        );
-        nvhAddSubview(ui.susSidebarContainer, row);
+        let sec = vecGetOr(secs, idx, SecSchema);
+        nvhAddSubview(ui.susSidebarContainer, makeSidebarRowView(cgRect(10.0, 14.0 + intToFloat(idx) * 36.0, 180.0, 32.0), sectionTitle(sec), sectionSymbolName(sec), sec == curSec, () -> {
+            if (cellGet(ui.susSection) != sec) { cellSet(ui.susSection, sec); rebuildSidebarItems(ui); rebuildSettingsDetail(ui, true) }
+        }));
         cellSet(i, idx + 1)
     }
 }
 
 def rebuildSettingsDetail(ui: SettingsUiState, resetScrollTop: Bool): Void = {
     let scrollBounds = nvhBounds(ui.susScrollView);
-    let contentClipW = nvhScrollContentWidth(ui.susScrollView);
-    let scrollW = maxFloat(480.0, if (contentClipW > 1.0) contentClipW else scrollBounds.size.width);
+    let clipW = nvhScrollContentWidth(ui.susScrollView);
+    let scrollW = maxFloat(480.0, if (clipW > 1.0) clipW else scrollBounds.size.width);
     cellSet(ui.susLastContentW, scrollW);
-
-    let padX = 24.0;
-    let topPad = 20.0;
-    let contentW = scrollW - padX * 2.0;
-
+    let contentW = scrollW - 48.0;
     let oldScrollY = nvhScrollOriginY(ui.susScrollView);
-
-    let docView = makeFlippedView(cgRect(0.0, 0.0, scrollW, scrollBounds.size.height));
-    let curSec = cellGet(ui.susSection);
-
-    let finalH = match curSec {
-        SecSchema -> buildSchemaPage(ui, docView, padX, topPad, contentW),
-        SecTypo -> buildTypoPage(ui, docView, padX, topPad, contentW),
-        SecLexicon -> buildLexiconPage(ui, docView, padX, topPad, contentW),
+    let docView = nvhCreateFlippedView(cgRect(0.0, 0.0, scrollW, scrollBounds.size.height));
+    let finalH = match cellGet(ui.susSection) {
+        SecSchema -> buildSchemaPage(ui, docView, 24.0, 20.0, contentW),
+        SecTypo -> buildTypoPage(ui, docView, 24.0, 20.0, contentW),
+        SecLexicon -> buildLexiconPage(ui, docView, 24.0, 20.0, contentW),
         SecVoice -> {
-            let voicePage = voiceBuildSettingsPageView(ui.susSession, contentW);
-            let vpFrame = nvhFrame(voicePage);
-            let vpH = maxFloat(420.0, vpFrame.size.height);
-            nvhSetFrame(voicePage, cgRect(padX, topPad, contentW, vpH));
-            nvhAddSubview(docView, voicePage);
-            topPad + vpH + 24.0
+            let vp = voiceBuildSettingsPageView(ui.susSession, contentW);
+            let vpH = maxFloat(420.0, nvhFrame(vp).size.height);
+            nvhSetFrame(vp, cgRect(24.0, 20.0, contentW, vpH));
+            nvhAddSubview(docView, vp);
+            44.0 + vpH
         },
-        SecAppearance -> buildAppearancePage(ui, docView, padX, topPad, contentW),
+        SecAppearance -> buildAppearancePage(ui, docView, 24.0, 20.0, contentW),
     };
-
     let docH = maxFloat(scrollBounds.size.height, finalH);
     nvhSetFrame(docView, cgRect(0.0, 0.0, scrollW, docH));
     nvhSetScrollDocumentView(ui.susScrollView, docView);
-    let targetY = if (resetScrollTop) 0.0 else clampFloat(oldScrollY, 0.0, maxFloat(0.0, docH - scrollBounds.size.height));
-    nvhScrollToY(ui.susScrollView, targetY)
+    nvhScrollToY(ui.susScrollView, if (resetScrollTop) 0.0 else clampFloat(oldScrollY, 0.0, maxFloat(0.0, docH - scrollBounds.size.height)))
 }
 
-pub def buildSettingsRootView(
-    session: JuxuSession,
-    frame: CGRect,
-    initialSection: SettingsSection,
-    isPreviewChrome: Bool
-): (NSViewHandle, SettingsUiState) = {
-    let sideW = 200.0;
-    let sidebarFx = nvhCreateSidebarVisualEffectView(cgRect(0.0, 0.0, sideW, frame.size.height), true);
+pub def buildSettingsRootView(session: JuxuSession, frame: CGRect, initialSection: SettingsSection, isPreviewChrome: Bool): (NSViewHandle, SettingsUiState) = {
+    let sidebarFx = nvhCreateSidebarVisualEffectView(cgRect(0.0, 0.0, 200.0, frame.size.height), true);
     nvhSetAutoresizingMask(sidebarFx, 16);
-
-    let sidebarFlipped = makeFlippedView(cgRect(0.0, 0.0, sideW, frame.size.height));
+    let sidebarFlipped = nvhCreateFlippedView(cgRect(0.0, 0.0, 200.0, frame.size.height));
     nvhSetAutoresizingMask(sidebarFlipped, 18);
     nvhAddSubview(sidebarFx, sidebarFlipped);
-
-    let scroll = nvhCreateScrollView(cgRect(sideW + 1.0, 0.0, frame.size.width - sideW - 1.0, frame.size.height), !isPreviewChrome);
+    let scroll = nvhCreateScrollView(cgRect(201.0, 0.0, frame.size.width - 201.0, frame.size.height), !isPreviewChrome);
     nvhSetScrollBars(scroll, !isPreviewChrome, false, true);
     nvhSetScrollBackground(scroll, true, nchWindowBg());
-
     let ui = SettingsUiState {
-        susSession: session,
-        susSection: cellNew(initialSection),
-        susIsPreviewChrome: isPreviewChrome,
-        susSidebarContainer: sidebarFlipped,
-        susScrollView: scroll,
-        susLastContentW: cellNew(frame.size.width - sideW - 1.0),
-        susPhraseInputText: cellNew(""),
-        susPhraseBanner: cellNew(""),
-        susSimSessionOpt: cellNew(None),
-        susLabCommitted: cellNew("输入"),
-        susLastTouchInfo: cellNew("点按下方键帽或两键交界处体验连续高斯热区与 N-gram 置信度纠错"),
-        susLastSimDot: cellNew(None),
+        susSession: session, susSection: cellNew(initialSection), susIsPreviewChrome: isPreviewChrome,
+        susSidebarContainer: sidebarFlipped, susScrollView: scroll, susLastContentW: cellNew(frame.size.width - 201.0),
+        susPhraseInputText: cellNew(""), susPhraseBanner: cellNew(""), susSimSessionOpt: cellNew(None),
+        susLabCommitted: cellNew("输入"), susLastTouchInfo: cellNew("点按下方键帽或两键交界处体验连续高斯热区与 N-gram 置信度纠错"), susLastSimDot: cellNew(None),
     };
-
-    let root = nvhCreateHostedSplitView(
-        frame,
-        (selfView: NSViewHandle, _dirty: CGRect) -> {
-            let b = nvhBounds(selfView);
-            drawFillHairlineRect(cgRect(200.0, 0.0, b.size.width - 200.0, b.size.height), nchWindowBg());
-            drawFillHairlineRect(cgRect(200.0, 0.0, 1.0, b.size.height), nchSeparator())
-        },
-        (selfView: NSViewHandle) -> {
-            let b = nvhBounds(selfView);
-            let rightW = maxFloat(300.0, b.size.width - sideW - 1.0);
-            nvhSetFrame(sidebarFx, cgRect(0.0, 0.0, sideW, b.size.height));
-            nvhSetFrame(ui.susSidebarContainer, cgRect(0.0, 0.0, sideW, b.size.height));
-            nvhSetFrame(ui.susScrollView, cgRect(sideW + 1.0, 0.0, rightW, b.size.height));
-            let clipW = nvhScrollContentWidth(ui.susScrollView);
-            let effectiveW = if (clipW > 1.0) clipW else rightW;
-            if (std.math.abs(effectiveW - cellGet(ui.susLastContentW)) > 1.0) {
-                rebuildSettingsDetail(ui, false)
-            } else ()
-        }
-    );
+    let root = nvhCreateHostedSplitView(frame,
+        (v, _d) -> { let b = nvhBounds(v); drawFillHairlineRect(cgRect(200.0, 0.0, b.size.width - 200.0, b.size.height), nchWindowBg()); drawFillHairlineRect(cgRect(200.0, 0.0, 1.0, b.size.height), nchSeparator()) },
+        (v) -> {
+            let b = nvhBounds(v);
+            let rightW = maxFloat(300.0, b.size.width - 201.0);
+            nvhSetFrame(sidebarFx, cgRect(0.0, 0.0, 200.0, b.size.height));
+            nvhSetFrame(ui.susSidebarContainer, cgRect(0.0, 0.0, 200.0, b.size.height));
+            nvhSetFrame(ui.susScrollView, cgRect(201.0, 0.0, rightW, b.size.height));
+            let cw = nvhScrollContentWidth(ui.susScrollView);
+            if (std.math.abs((if (cw > 1.0) cw else rightW) - cellGet(ui.susLastContentW)) > 1.0) rebuildSettingsDetail(ui, false)
+        });
     nvhSetAutoresizingMask(root, 18);
     nvhAddSubview(root, sidebarFx);
     nvhAddSubview(root, scroll);
-
     rebuildSidebarItems(ui);
     rebuildSettingsDetail(ui, true);
     (root, ui)
 }
 
-// ============================================================================
-// SettingsWindowController Singleton (`SettingsWindow.swift` lines 995-1056)
-// ============================================================================
-
 def gSettingsWin: Cell NSWindowHandle = cellNew(nwhNull())
 def gSettingsUi: Cell (Option SettingsUiState) = cellNew(None)
 
 pub def settingsWindowShowSection(session: JuxuSession, section: SettingsSection): Void = {
-    let existingWin = cellGet(gSettingsWin);
-    let win = if (!nwhIsNull(existingWin)) {
-        match cellGet(gSettingsUi) {
-            Some(ui) -> {
-                cellSet(ui.susSection, section);
-                rebuildSidebarItems(ui);
-                rebuildSettingsDetail(ui, true)
-            },
-            None -> (),
-        };
-        existingWin
+    if (!nwhIsNull(cellGet(gSettingsWin))) {
+        match cellGet(gSettingsUi) { Some(ui) -> { cellSet(ui.susSection, section); rebuildSidebarItems(ui); rebuildSettingsDetail(ui, true) }, None -> () }
     } else {
         let initRect = cgRect(0.0, 0.0, 840.0, 660.0);
         let (rootView, ui) = buildSettingsRootView(session, initRect, section, false);
-        let w = nwhCreateSettingsWindow(
-            initRect,
-            "句序 (Juxu) 偏好设置",
-            "JuxuSettingsToolbar",
-            rootView,
-            () -> {
-                let curW = cellGet(gSettingsWin);
-                if (!nwhIsNull(curW)) nwhClose(curW) else ()
-            },
-            () -> {
-                cellSet(gSettingsWin, nwhNull());
-                cellSet(gSettingsUi, None);
-                voiceOnSettingsWindowClosed()
-            }
-        );
+        let w = nwhCreateSettingsWindow(initRect, "句序 (Juxu) 偏好设置", "JuxuSettingsToolbar", rootView,
+            () -> { let cw = cellGet(gSettingsWin); if (!nwhIsNull(cw)) nwhClose(cw) },
+            () -> { cellSet(gSettingsWin, nwhNull()); cellSet(gSettingsUi, None); voiceOnSettingsWindowClosed() });
         nwhSetContentMinSize(w, cgSize(780.0, 600.0));
         cellSet(gSettingsWin, w);
-        cellSet(gSettingsUi, Some(ui));
-        w
+        cellSet(gSettingsUi, Some(ui))
     };
-
-    let bringToFront = () -> {
-        let wNow = cellGet(gSettingsWin);
-        if (!nwhIsNull(wNow)) nwhActivateAndOrderFront(wNow) else ()
-    };
-    let _ = win;
-    bringToFront();
-    dispatchMainAsync(bringToFront)
+    let bring = () -> { let w = cellGet(gSettingsWin); if (!nwhIsNull(w)) nwhActivateAndOrderFront(w) };
+    bring();
+    dispatchMainAsync(bring)
 }
 
-pub def settingsWindowShow(session: JuxuSession): Void =
-    settingsWindowShowSection(session, SecSchema)
+pub def settingsWindowShow(session: JuxuSession): Void = settingsWindowShowSection(session, SecSchema)
 
 // ============================================================================
 // 2x Retina Offscreen Preview Renderer (`--render-previews <outDir>`)
 // ============================================================================
 
-data ShowcaseData {
-    scdIsDark: Bool,
-    scdTypoState: JuxuActionState,
-    scdShortcodeState: JuxuActionState,
-    scdVertPinyinState: JuxuActionState,
-}
+def noopClick(_v: NSViewHandle, _p: CGPoint): Void = ()
 
-def showcaseBgDraw(v: NSViewHandle, _dirty: CGRect, isDark: Bool): Void = {
-    let bounds = nvhBounds(v);
-    let (cStart, cEnd) =
-        if (isDark) (nchRgba(0.12, 0.13, 0.16, 1.0), nchRgba(0.08, 0.09, 0.11, 1.0))
-        else (nchRgba(0.94, 0.95, 0.97, 1.0), nchRgba(0.89, 0.91, 0.94, 1.0));
-    drawGradientInRect(bounds, cStart, cEnd, 35.0)
-}
+def makeInlineEditorBox(frame: CGRect, isDark: Bool, prefix: String, marked: String): NSViewHandle =
+    nvhCreateDrawable(frame, (v, _d) -> {
+        let b = nvhBounds(v);
+        drawFillRoundedRect(b, 7.0, if (isDark) nchRgba(0.14, 0.14, 0.14, 1.0) else nchWhite());
+        drawStrokeRoundedRect(b, 7.0, 0.6, nchAlpha(nchLabel(), 0.10));
+        let font = nfhSystem(15.0, fontWeightRegular());
+        let pSz = measureTextSize(prefix, font);
+        let ty = roundFloat((b.size.height - pSz.height) * 0.5);
+        drawTextAtPoint(prefix, cgPoint(12.0, ty), font, nchLabel());
+        let mx = 12.0 + pSz.width;
+        let mSz = measureTextSize(marked, font);
+        drawTextAtPoint(marked, cgPoint(mx, ty), font, nchLabel());
+        drawFillHairlineRect(cgRect(mx, ty + mSz.height - 1.5, mSz.width, 1.0), nchAlpha(nchLabel(), 0.65));
+        drawFillHairlineRect(cgRect(mx + mSz.width + 0.5, (b.size.height - 17.0) * 0.5, 1.5, 17.0), nchAccent())
+    }, noopClick)
 
-data InlineEditorData {
-    iedIsDark: Bool,
-    iedPrefix: String,
-    iedMarked: String,
-}
-
-def inlineEditorBoxDraw(v: NSViewHandle, _dirty: CGRect, d: InlineEditorData): Void = {
-    let bounds = nvhBounds(v);
-    let bg = if (d.iedIsDark) nchRgba(0.14, 0.14, 0.14, 1.0) else nchWhite();
-    drawFillRoundedRect(bounds, 7.0, bg);
-    drawStrokeRoundedRect(bounds, 7.0, 0.6, nchAlpha(nchLabel(), 0.10));
-
-    let font = nfhSystem(15.0, fontWeightRegular());
-    let pSz = measureTextSize(d.iedPrefix, font);
-    let ty = roundFloat((bounds.size.height - pSz.height) * 0.5);
-    drawTextAtPoint(d.iedPrefix, cgPoint(12.0, ty), font, nchLabel());
-
-    let mx = 12.0 + pSz.width;
-    let mSz = measureTextSize(d.iedMarked, font);
-    drawTextAtPoint(d.iedMarked, cgPoint(mx, ty), font, nchLabel());
-    drawFillHairlineRect(cgRect(mx, ty + mSz.height - 1.5, mSz.width, 1.0), nchAlpha(nchLabel(), 0.65));
-    drawFillHairlineRect(cgRect(mx + mSz.width + 0.5, (bounds.size.height - 17.0) * 0.5, 1.5, 17.0), nchAccent())
-}
-
-def windowChromeDraw(v: NSViewHandle, _dirty: CGRect): Void = {
-    let b = nvhBounds(v);
-    drawFillRoundedRect(b, 12.0, nchWindowBg());
-    drawFillRoundedRect(cgRect(14.0, 11.0, 12.0, 12.0), 6.0, nchRgba(1.0, 0.37, 0.34, 1.0));
-    drawFillRoundedRect(cgRect(34.0, 11.0, 12.0, 12.0), 6.0, nchRgba(1.0, 0.74, 0.18, 1.0));
-    drawFillRoundedRect(cgRect(54.0, 11.0, 12.0, 12.0), 6.0, nchRgba(0.16, 0.78, 0.25, 1.0));
-    drawFillHairlineRect(cgRect(0.0, 34.0, b.size.width, 1.0), nchSeparator());
-    drawStrokeRoundedRect(b, 12.0, 0.8, nchAlpha(nchLabel(), 0.15))
-}
-
-def makeWindowChromeMockView(title: String, width: Float, height: Float, contentView: NSViewHandle): NSViewHandle = {
-    let cb = defaultHostedMacViewCallbacks();
-    let chrome = nvhCreateHostedView(cgRect(0.0, 0.0, width, height), HostedMacViewCallbacks {
-        hvOnDraw: windowChromeDraw,
-        hvOnLayout: cb.hvOnLayout,
-        hvOnIntrinsicSize: cb.hvOnIntrinsicSize,
-        hvOnAppearanceChanged: cb.hvOnAppearanceChanged,
-        hvOnMouseMoved: cb.hvOnMouseMoved,
-        hvOnMouseExited: cb.hvOnMouseExited,
-        hvOnMouseDown: cb.hvOnMouseDown,
-        hvTrackMouse: false,
-    });
-    let titleLbl = nvhCreateStaticLabel(
-        cgRect(0.0, 8.0, width, 18.0),
-        title,
-        nfhSystem(12.5, fontWeightMedium()),
-        nchSecondaryLabel(),
-        false
-    );
+def renderSettingsChrome(session: JuxuSession, sec: SettingsSection, w: Float, h: Float, isDark: Bool, outPath: String): Bool = {
+    let (root, _) = buildSettingsRootView(session, cgRect(0.0, 0.0, w, h - 35.0), sec, true);
+    let chrome = nvhCreateDrawable(cgRect(0.0, 0.0, w, h), (v, _d) -> {
+        let b = nvhBounds(v);
+        drawFillRoundedRect(b, 12.0, nchWindowBg());
+        drawFillRoundedRect(cgRect(14.0, 11.0, 12.0, 12.0), 6.0, nchRgba(1.0, 0.37, 0.34, 1.0));
+        drawFillRoundedRect(cgRect(34.0, 11.0, 12.0, 12.0), 6.0, nchRgba(1.0, 0.74, 0.18, 1.0));
+        drawFillRoundedRect(cgRect(54.0, 11.0, 12.0, 12.0), 6.0, nchRgba(0.16, 0.78, 0.25, 1.0));
+        drawFillHairlineRect(cgRect(0.0, 34.0, b.size.width, 1.0), nchSeparator());
+        drawStrokeRoundedRect(b, 12.0, 0.8, nchAlpha(nchLabel(), 0.15))
+    }, noopClick);
+    let titleLbl = nvhCreateStaticLabel(cgRect(0.0, 8.0, w, 18.0), "句序 (Juxu) 偏好设置", nfhSystem(12.5, fontWeightMedium()), nchSecondaryLabel(), false);
     nvhSetAlignment(titleLbl, textAlignCenter());
     nvhAddSubview(chrome, titleLbl);
-
-    nvhSetFrame(contentView, cgRect(0.0, 35.0, width, height - 35.0));
-    nvhAddSubview(chrome, contentView);
-    chrome
+    nvhSetFrame(root, cgRect(0.0, 35.0, w, h - 35.0));
+    nvhAddSubview(chrome, root);
+    nvhRenderToPng2x(chrome, isDark, outPath)
 }
 
-def renderViewToRetinaPng(rootView: NSViewHandle, width: Float, height: Float, isDark: Bool, outPath: String): Bool = {
-    nvhSetFrame(rootView, cgRect(0.0, 0.0, width, height));
-    nvhRenderToPng2x(rootView, isDark, outPath)
-}
-
-def buildCandidateShowcaseView(
-    isDark: Bool,
-    typoSt: JuxuActionState,
-    shortSt: JuxuActionState,
-    vertSt: JuxuActionState
-): NSViewHandle = {
-    let cb = defaultHostedMacViewCallbacks();
-    let canvas = nvhCreateHostedView(cgRect(0.0, 0.0, 740.0, 410.0), HostedMacViewCallbacks {
-        hvOnDraw: (v: NSViewHandle, dirty: CGRect) -> showcaseBgDraw(v, dirty, isDark),
-        hvOnLayout: cb.hvOnLayout,
-        hvOnIntrinsicSize: cb.hvOnIntrinsicSize,
-        hvOnAppearanceChanged: cb.hvOnAppearanceChanged,
-        hvOnMouseMoved: cb.hvOnMouseMoved,
-        hvOnMouseExited: cb.hvOnMouseExited,
-        hvOnMouseDown: cb.hvOnMouseDown,
-        hvTrackMouse: false,
-    });
-    let _ = (typoSt, shortSt, vertSt);
-
-    // 1. Typo rescue horizontal bar
-    let cap1 = nvhCreateStaticLabel(
-        cgRect(24.0, 24.0, 692.0, 18.0),
-        "1. 原生单行横排 · 触点/邻键纠错轻提示（行内下划线预编辑，零弹出缩放动画、绝不折行）",
-        nfhSystem(12.0, fontWeightMedium()), nchSecondaryLabel(), false
-    );
-    nvhAddSubview(canvas, cap1);
-
+def buildCandidateShowcaseView(isDark: Bool, typoSt: JuxuActionState, shortSt: JuxuActionState, vertSt: JuxuActionState): NSViewHandle = {
+    let canvas = nvhCreateDrawable(cgRect(0.0, 0.0, 740.0, 410.0), (v, _d) -> {
+        let (c0, c1) = if (isDark) (nchRgba(0.12, 0.13, 0.16, 1.0), nchRgba(0.08, 0.09, 0.11, 1.0)) else (nchRgba(0.94, 0.95, 0.97, 1.0), nchRgba(0.89, 0.91, 0.94, 1.0));
+        drawGradientInRect(nvhBounds(v), c0, c1, 35.0)
+    }, noopClick);
+    let addCap = (x: Float, y: Float, w: Float, txt: String) -> nvhAddSubview(canvas, nvhCreateStaticLabel(cgRect(x, y, w, 18.0), txt, nfhSystem(12.0, fontWeightMedium()), nchSecondaryLabel(), false));
+    let addBar = (st: JuxuActionState, x: Float, y: Float) -> { let (bv, _, sz) = candidateBarCreate(st, None, None); nvhSetFrame(bv, cgRect(x, y, sz.width, sz.height)); nvhAddSubview(canvas, bv) };
+    addCap(24.0, 24.0, 692.0, "1. 原生单行横排 · 触点/邻键纠错轻提示（行内下划线预编辑，零弹出缩放动画、绝不折行）");
     let pref1 = "正在体验苹果原生风格五笔：";
-    let ed1Data = InlineEditorData { iedIsDark: isDark, iedPrefix: pref1, iedMarked: "yrwu" };
-    let ed1 = nvhCreateHostedView(cgRect(24.0, 48.0, 692.0, 36.0), HostedMacViewCallbacks {
-        hvOnDraw: (v: NSViewHandle, dirty: CGRect) -> inlineEditorBoxDraw(v, dirty, ed1Data),
-        hvOnLayout: cb.hvOnLayout,
-        hvOnIntrinsicSize: cb.hvOnIntrinsicSize,
-        hvOnAppearanceChanged: cb.hvOnAppearanceChanged,
-        hvOnMouseMoved: cb.hvOnMouseMoved,
-        hvOnMouseExited: cb.hvOnMouseExited,
-        hvOnMouseDown: cb.hvOnMouseDown,
-        hvTrackMouse: false,
-    });
-    nvhAddSubview(canvas, ed1);
-
-    let (bar1, _, sz1) = candidateBarCreate(typoSt, None, None);
-    nvhSetFrame(bar1, cgRect(24.0 + intToFloat(utf8ScalarCount(pref1)) * 15.0 + 12.0, 90.0, sz1.width, sz1.height));
-    nvhAddSubview(canvas, bar1);
-
-    // 2. Shortcode hint horizontal bar
-    let cap2 = nvhCreateStaticLabel(
-        cgRect(24.0, 142.0, 456.0, 18.0),
-        "2. 全码输入 · 简码轻提示（khk → 中 k）",
-        nfhSystem(12.0, fontWeightMedium()), nchSecondaryLabel(), false
-    );
-    nvhAddSubview(canvas, cap2);
-
-    let ed2Data = InlineEditorData { iedIsDark: isDark, iedPrefix: "中国", iedMarked: "khk" };
-    let ed2 = nvhCreateHostedView(cgRect(24.0, 166.0, 464.0, 36.0), HostedMacViewCallbacks {
-        hvOnDraw: (v: NSViewHandle, dirty: CGRect) -> inlineEditorBoxDraw(v, dirty, ed2Data),
-        hvOnLayout: cb.hvOnLayout,
-        hvOnIntrinsicSize: cb.hvOnIntrinsicSize,
-        hvOnAppearanceChanged: cb.hvOnAppearanceChanged,
-        hvOnMouseMoved: cb.hvOnMouseMoved,
-        hvOnMouseExited: cb.hvOnMouseExited,
-        hvOnMouseDown: cb.hvOnMouseDown,
-        hvTrackMouse: false,
-    });
-    nvhAddSubview(canvas, ed2);
-
-    let (bar2, _, sz2) = candidateBarCreate(shortSt, None, None);
-    nvhSetFrame(bar2, cgRect(24.0 + 42.0, 208.0, sz2.width, sz2.height));
-    nvhAddSubview(canvas, bar2);
-
-    // 3. Vertical z-lookup candidate bar
-    let cap3 = nvhCreateStaticLabel(
-        cgRect(514.0, 142.0, 202.0, 18.0),
-        "3. 竖排候选栏 · z 键拼音反查",
-        nfhSystem(12.0, fontWeightMedium()), nchSecondaryLabel(), false
-    );
-    nvhAddSubview(canvas, cap3);
-
-    let (bar3, _, sz3) = candidateBarCreate(vertSt, None, None);
-    nvhSetFrame(bar3, cgRect(514.0, 166.0, sz3.width, sz3.height));
-    nvhAddSubview(canvas, bar3);
-
+    nvhAddSubview(canvas, makeInlineEditorBox(cgRect(24.0, 48.0, 692.0, 36.0), isDark, pref1, "yrwu"));
+    addBar(typoSt, 36.0 + intToFloat(utf8ScalarCount(pref1)) * 15.0, 90.0);
+    addCap(24.0, 142.0, 456.0, "2. 全码输入 · 简码轻提示（khk → 中 k）");
+    nvhAddSubview(canvas, makeInlineEditorBox(cgRect(24.0, 166.0, 464.0, 36.0), isDark, "中国", "khk"));
+    addBar(shortSt, 66.0, 208.0);
+    addCap(514.0, 142.0, 202.0, "3. 竖排候选栏 · z 键拼音反查");
+    addBar(vertSt, 514.0, 166.0);
     let _ = candidateBarHeight();
     canvas
 }
 
-/// Render all 2x Retina PNG previews (`--render-previews <outDir>`, matching `Scripts/RenderPreviews.swift`).
 pub def renderAllMacosPreviews(outDir: String): Bool = {
     let _ = mkdirAll(outDir);
     nsAppSetAccessoryPolicy();
-
     let b = bridgeNew(None, true);
     let _ = bridgeAddUserPhrase(b, "棱五笔", false);
-
-    // State A: Touch boundary typo rescue (`yrwu` -> `"我们"`)
-    let _ = bridgePushTouch(b, 121, 4.54, 0.02, true, intToI64(100));
-    let _ = bridgePushTouch(b, 114, 3.01, 0.01, true, intToI64(160));
-    let _ = bridgePushTouch(b, 119, 1.00, 0.00, true, intToI64(220));
-    let typoSt = bridgePushTouch(b, 117, 6.00, 0.00, true, intToI64(280));
+    let pushYrwu = (t0: Int) -> {
+        let _ = bridgePushTouch(b, 121, 4.54, 0.02, true, intToI64(t0));
+        let _ = bridgePushTouch(b, 114, 3.01, 0.01, true, intToI64(t0 + 60));
+        let _ = bridgePushTouch(b, 119, 1.00, 0.00, true, intToI64(t0 + 120));
+        bridgePushTouch(b, 117, 6.00, 0.00, true, intToI64(t0 + 180))
+    };
+    let typoSt = pushYrwu(100);
     let _ = bridgeHandleKey(b, 0x31, 32, false, intToI64(320));
-
-    // State B: 3-code input with shortcode hint (`khk` -> `"中 k"`)
     bridgeClearComposition(b);
     let _ = bridgeHandleKey(b, 0, 107, false, intToI64(400));
     let _ = bridgeHandleKey(b, 0, 104, false, intToI64(410));
     let shortSt = bridgeHandleKey(b, 0, 107, false, intToI64(420));
-
-    // State C: Vertical z-lookup (`zguo`)
     bridgeClearComposition(b);
     let _ = bridgeHandleKey(b, 0, 122, false, intToI64(500));
     let _ = bridgeHandleKey(b, 0, 103, false, intToI64(510));
     let _ = bridgeHandleKey(b, 0, 117, false, intToI64(520));
     let rawZ = bridgeHandleKey(b, 0, 111, false, intToI64(530));
     let top5: Vec Candidate = vecWithCap(5);
-    let dummyC = emptyCandidate();
     let k = cellNew(0);
-    while (cellGet(k) < 5 && cellGet(k) < vecLen(rawZ.asCandidates)) {
-        vecPush(top5, vecGetOr(rawZ.asCandidates, cellGet(k), dummyC));
-        cellSet(k, cellGet(k) + 1)
-    };
+    while (cellGet(k) < 5 && cellGet(k) < vecLen(rawZ.asCandidates)) { vecPush(top5, vecGetOr(rawZ.asCandidates, cellGet(k), emptyCandidate())); cellSet(k, cellGet(k) + 1) };
     let vertSt = JuxuActionState {
-        asConsumed: rawZ.asConsumed,
-        asBell: false,
-        asAsciiMode: false,
-        asSchemaId: 98,
-        asPage: 0,
-        asTotalPages: rawZ.asTotalPages,
-        asVertical: true,
-        asSchemaName: "98版五笔",
-        asCommitText: "",
-        asPreedit: rawZ.asPreedit,
-        asSegmentedCode: rawZ.asSegmentedCode,
-        asNotice: "",
-        asUserPhraseCount: 1,
-        asCalibratedKeyCount: 4,
-        asValidNextMask: rawZ.asValidNextMask,
-        asNextKeyPriors: rawZ.asNextKeyPriors,
-        asTouchOffsets: rawZ.asTouchOffsets,
-        asT9Mode: false,
-        asT9ValidNextMask: rawZ.asT9ValidNextMask,
-        asT9NextKeyPriors: rawZ.asT9NextKeyPriors,
-        asT9TouchOffsets: rawZ.asT9TouchOffsets,
-        asT9LockedPrefix: "",
-        asT9Syllables: vecNew(),
-        asCandidates: top5,
-        asHasDecodedTouchOffsets: true,
-        asHasDecodedT9TouchOffsets: true,
+        asConsumed: rawZ.asConsumed, asBell: false, asAsciiMode: false, asSchemaId: 98, asPage: 0, asTotalPages: rawZ.asTotalPages,
+        asVertical: true, asSchemaName: "98版五笔", asCommitText: "", asPreedit: rawZ.asPreedit, asSegmentedCode: rawZ.asSegmentedCode,
+        asNotice: "", asUserPhraseCount: 1, asCalibratedKeyCount: 4, asValidNextMask: rawZ.asValidNextMask, asNextKeyPriors: rawZ.asNextKeyPriors,
+        asTouchOffsets: rawZ.asTouchOffsets, asT9Mode: false, asT9ValidNextMask: rawZ.asT9ValidNextMask, asT9NextKeyPriors: rawZ.asT9NextKeyPriors,
+        asT9TouchOffsets: rawZ.asT9TouchOffsets, asT9LockedPrefix: "", asT9Syllables: vecNew(), asCandidates: top5,
+        asHasDecodedTouchOffsets: true, asHasDecodedT9TouchOffsets: true,
     };
-
-    let scLight = buildCandidateShowcaseView(false, typoSt, shortSt, vertSt);
-    let ok1 = renderViewToRetinaPng(scLight, 740.0, 410.0, false, pathJoin(outDir, "candidates-light.png"));
-
-    let scDark = buildCandidateShowcaseView(true, typoSt, shortSt, vertSt);
-    let ok2 = renderViewToRetinaPng(scDark, 740.0, 410.0, true, pathJoin(outDir, "candidates-dark.png"));
-
-    // Prime `b` with active touch typo state (`yrwu`)
+    let ok1 = nvhRenderToPng2x(buildCandidateShowcaseView(false, typoSt, shortSt, vertSt), false, pathJoin(outDir, "candidates-light.png"));
+    let ok2 = nvhRenderToPng2x(buildCandidateShowcaseView(true, typoSt, shortSt, vertSt), true, pathJoin(outDir, "candidates-dark.png"));
     bridgeClearComposition(b);
-    let _ = bridgePushTouch(b, 121, 4.54, 0.02, true, intToI64(700));
-    let _ = bridgePushTouch(b, 114, 3.01, 0.01, true, intToI64(760));
-    let _ = bridgePushTouch(b, 119, 1.00, 0.00, true, intToI64(820));
-    let _ = bridgePushTouch(b, 117, 6.00, 0.00, true, intToI64(880));
-
-    let (schemaRoot, _) = buildSettingsRootView(b, cgRect(0.0, 0.0, 740.0, 585.0), SecSchema, true);
-    let chromeSchema = makeWindowChromeMockView("句序 (Juxu) 偏好设置", 740.0, 620.0, schemaRoot);
-    let ok3 = renderViewToRetinaPng(chromeSchema, 740.0, 620.0, false, pathJoin(outDir, "settings-schema-light.png"));
-
-    let (typoRoot, _) = buildSettingsRootView(b, cgRect(0.0, 0.0, 740.0, 735.0), SecTypo, true);
-    let chromeTypo = makeWindowChromeMockView("句序 (Juxu) 偏好设置", 740.0, 770.0, typoRoot);
-    let ok4 = renderViewToRetinaPng(chromeTypo, 740.0, 770.0, true, pathJoin(outDir, "settings-typo-dark.png"));
-
+    let _ = pushYrwu(700);
+    let ok3 = renderSettingsChrome(b, SecSchema, 740.0, 620.0, false, pathJoin(outDir, "settings-schema-light.png"));
+    let ok4 = renderSettingsChrome(b, SecTypo, 740.0, 770.0, true, pathJoin(outDir, "settings-typo-dark.png"));
     voiceConfigurePreviewState(true);
-    let (voiceCloudRoot, _) = buildSettingsRootView(b, cgRect(0.0, 0.0, 740.0, 725.0), SecVoice, true);
-    let chromeVoiceCloud = makeWindowChromeMockView("句序 (Juxu) 偏好设置", 740.0, 760.0, voiceCloudRoot);
-    let ok5 = renderViewToRetinaPng(chromeVoiceCloud, 740.0, 760.0, false, pathJoin(outDir, "settings-voice-cloud.png"));
-
+    let ok5 = renderSettingsChrome(b, SecVoice, 740.0, 760.0, false, pathJoin(outDir, "settings-voice-cloud.png"));
     voiceConfigurePreviewState(false);
-    let (voiceRoot, _) = buildSettingsRootView(b, cgRect(0.0, 0.0, 740.0, 725.0), SecVoice, true);
-    let chromeVoice = makeWindowChromeMockView("句序 (Juxu) 偏好设置", 740.0, 760.0, voiceRoot);
-    let ok6 = renderViewToRetinaPng(chromeVoice, 740.0, 760.0, false, pathJoin(outDir, "settings-voice-local.png"));
-
+    let ok6 = renderSettingsChrome(b, SecVoice, 740.0, 760.0, false, pathJoin(outDir, "settings-voice-local.png"));
     ok1 && ok2 && ok3 && ok4 && ok5 && ok6
 }
-

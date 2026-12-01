@@ -1,231 +1,320 @@
-/// Custom AppKit UI controls & drawing views shared by `settings_window` and preview renderers.
+/// Unified custom AppKit UI controls, grouped form cards & row builders
+/// shared by `settings_window`, `voice_settings_view`, and preview renderers.
 
 use std.option.{Option, Some, None}
-use std.vec.{Vec, vecLen, vecGetOr}
-use juxu_core.{KeyTouchSample, touchKeyOffsetZero}
+use std.vec.{Vec, vecNew, vecLen, vecPush, vecGetOr}
+use std.buf.{bufNew, bufPushStr, bufPushByte, bufToString}
+use juxu_core.{KeyTouchSample}
 use juxu_shared.{
-    EvalLogMetricItem,
-    CGPoint, CGRect, cgPoint, cgRect, rectContainsPoint,
-    scalarToString,
+    EvalLogMetricItem, CGPoint, CGSize, CGRect, cgPoint, cgRect, rectContainsPoint,
+    scalarToString, utf8ScalarCount, headScalars,
 }
 use macos_ffi.{
-    NSViewHandle, NSColorHandle, HostedMacViewCallbacks,
-    nvhBounds, nvhSetNeedsDisplay, nvhIsDarkAppearance,
-    nvhCreateFlippedView, nvhCreateHostedView,
-    maxFloat,
-    fontWeightRegular, fontWeightMedium, fontWeightSemibold,
-    nfhSystem, nfhMono, nfhRounded,
-    nchRgba, nchAlpha, nchWhite,
-    nchLabel, nchSecondaryLabel, nchSeparator, nchAccent, nchTeal, nchOrange,
+    NSViewHandle, NSColorHandle, NSFontHandle,
+    nvhNull, nvhBounds, nvhSetFrame, nvhAddSubview, nvhSetNeedsDisplay, nvhIsDarkAppearance,
+    nvhCreateDrawable, nvhCreateFlippedView, nvhCreateStaticLabel, nvhCreateSymbolImageView,
+    nvhCreateVoiceInputField, nvhCreateVoiceButton, nvhCreatePopUpButton,
+    nvhCreateScrollView, nvhSetScrollBars, nvhSetScrollDocumentView,
+    nvhSetSelectable, nvhMeasureTextHeight, nvhSizeToFit,
+    maxFloat, minFloat, clampFloat,
+    fontWeightRegular, fontWeightMedium, fontWeightSemibold, textAlignLeft,
+    nfhNull, nfhSystem, nfhMono, nfhRounded,
+    nchRgba, nchAlpha, nchWhite, nchLabel, nchSecondaryLabel, nchSeparator, nchAccent, nchTeal, nchOrange, nchGreen,
     drawFillRoundedRect, drawStrokeRoundedRect, drawFillHairlineRect,
-    drawTintedSymbolH, measureTextSize, drawTextAtPoint,
+    drawTintedSymbolH, measureTextSize, drawTextAtPoint, drawTextInRect,
+}
+use voice_common.{
+    VpmCloudBYOK, VpmLocal, VlaAppleSpeech, VlaCustomHTTP, vlaEngineLabel, VllNone, VomSmartPolish,
+    VoicePreferences, vpEffectiveCloudASRModel,
+    VoiceLocalComponentStatus, vlcsIsReady, vlcsFormattedModelSize, VoiceContextSummary,
 }
 
+def noopClick(_v: NSViewHandle, _p: CGPoint): Void = ()
+
 // ============================================================================
-// Flipped Container & Grouped Form Card
+// Grouped Form Card, Code Box, Input Bezel & CardBuilder
 // ============================================================================
 
-pub def makeFlippedView(frame: CGRect): NSViewHandle =
-    nvhCreateFlippedView(frame)
+pub data CardFillKind { CfGrouped, CfAccentTint, CfNeutralTint, CfFieldBezel }
 
-def drawCardView(view: NSViewHandle, dividerYs: Vec Float): Void = {
-    let bounds = nvhBounds(view);
-    let isDark = nvhIsDarkAppearance(view);
-    let fillCol =
-        if (isDark) nchRgba(1.0, 1.0, 1.0, 0.048)
-        else nchRgba(0.0, 0.0, 0.0, 0.028);
-    let borderCol =
-        if (isDark) nchRgba(1.0, 1.0, 1.0, 0.085)
-        else nchRgba(0.0, 0.0, 0.0, 0.065);
-    drawFillRoundedRect(bounds, 10.0, fillCol);
-    drawStrokeRoundedRect(bounds, 10.0, 0.6, borderCol);
-
-    let sep = nchSeparator();
-    let n = vecLen(dividerYs);
-    let i = cellNew(0);
-    while (cellGet(i) < n) {
-        let dy = vecGetOr(dividerYs, cellGet(i), 0.0);
-        drawFillHairlineRect(cgRect(14.0, dy, maxFloat(0.0, bounds.size.width - 28.0), 0.5), sep);
-        cellSet(i, cellGet(i) + 1)
+def drawCardBox(v: NSViewHandle, dividerYs: Vec Float, radius: Float, kind: CardFillKind): Void = {
+    let b = nvhBounds(v);
+    let isDark = nvhIsDarkAppearance(v);
+    match kind {
+        CfAccentTint -> drawFillRoundedRect(b, radius, nchAlpha(nchAccent(), 0.06)),
+        CfNeutralTint -> drawFillRoundedRect(b, radius, nchAlpha(nchLabel(), 0.04)),
+        CfFieldBezel -> {
+            drawFillRoundedRect(b, radius, if (isDark) nchRgba(0.14, 0.14, 0.16, 1.0) else nchWhite());
+            drawStrokeRoundedRect(b, radius, 0.65, if (isDark) nchRgba(1.0, 1.0, 1.0, 0.14) else nchRgba(0.0, 0.0, 0.0, 0.11))
+        },
+        CfGrouped -> {
+            drawFillRoundedRect(b, radius, if (isDark) nchRgba(1.0, 1.0, 1.0, 0.048) else nchRgba(0.0, 0.0, 0.0, 0.028));
+            drawStrokeRoundedRect(b, radius, 0.6, if (isDark) nchRgba(1.0, 1.0, 1.0, 0.085) else nchRgba(0.0, 0.0, 0.0, 0.065));
+            let sep = nchSeparator();
+            let i = cellNew(0);
+            while (cellGet(i) < vecLen(dividerYs)) {
+                drawFillHairlineRect(cgRect(14.0, vecGetOr(dividerYs, cellGet(i), 0.0), maxFloat(0.0, b.size.width - 28.0), 0.5), sep);
+                cellSet(i, cellGet(i) + 1)
+            }
+        },
     }
 }
 
 pub def makeCardView(frame: CGRect, dividerYs: Vec Float): NSViewHandle =
-    nvhCreateHostedView(frame, HostedMacViewCallbacks {
-        hvOnDraw: (v: NSViewHandle, _r: CGRect) -> drawCardView(v, dividerYs),
-        hvOnLayout: (_v: NSViewHandle) -> (),
-        hvOnIntrinsicSize: (v: NSViewHandle) -> nvhBounds(v).size,
-        hvOnAppearanceChanged: (v: NSViewHandle) -> nvhSetNeedsDisplay(v, true),
-        hvOnMouseMoved: (_v: NSViewHandle, _p: CGPoint) -> (),
-        hvOnMouseExited: (_v: NSViewHandle) -> (),
-        hvOnMouseDown: (_v: NSViewHandle, _p: CGPoint) -> (),
-        hvTrackMouse: false,
-    })
+    nvhCreateDrawable(frame, (v, _r) -> drawCardBox(v, dividerYs, 10.0, CfGrouped), noopClick)
 
-// ============================================================================
-// Sidebar Navigation Item
-// ============================================================================
+pub def makeCodeBox(frame: CGRect, accentTint: Bool): NSViewHandle =
+    nvhCreateDrawable(frame, (v, _r) -> drawCardBox(v, vecNew(), 6.0, if (accentTint) CfAccentTint else CfNeutralTint), noopClick)
 
-pub def drawTintedSymbol(symbolName: String, ptSize: Float, weight: Float, tint: NSColorHandle, dstRect: CGRect): Void =
-    drawTintedSymbolH(symbolName, ptSize, weight, tint, dstRect)
-
-def drawSidebarRow(view: NSViewHandle, title: String, symbol: String, selected: Bool): Void = {
-    let bounds = nvhBounds(view);
-    let isDark = nvhIsDarkAppearance(view);
-    if (selected) {
-        drawFillRoundedRect(bounds, 7.0, nchAlpha(nchAccent(), if (isDark) 0.24 else 0.14))
-    } else ();
-
-    let iconTint = if (selected) nchAccent() else nchSecondaryLabel();
-    drawTintedSymbol(symbol, 13.0, fontWeightMedium(), iconTint, cgRect(10.0, (bounds.size.height - 18.0) * 0.5, 18.0, 18.0));
-
-    let font = nfhSystem(13.0, if (selected) fontWeightSemibold() else fontWeightRegular());
-    let sz = measureTextSize(title, font);
-    drawTextAtPoint(title, cgPoint(34.0, maxFloat(0.0, (bounds.size.height - sz.height) * 0.5)), font, nchLabel())
+pub def makeVoiceInputField(frame: CGRect, secure: Bool, value: String, placeholder: String, onChange: (String) -> Void): NSViewHandle = {
+    let box = nvhCreateDrawable(frame, (v, _r) -> drawCardBox(v, vecNew(), 6.0, CfFieldBezel), noopClick);
+    nvhAddSubview(box, nvhCreateVoiceInputField(cgRect(7.0, 3.0, maxFloat(20.0, frame.size.width - 14.0), maxFloat(16.0, frame.size.height - 6.0)), secure, value, placeholder, onChange));
+    box
 }
+
+pub def makeLabel(frame: CGRect, text: String, font: NSFontHandle, color: NSColorHandle, wraps: Bool, selectable: Bool): NSViewHandle = {
+    let lbl = nvhCreateStaticLabel(frame, text, font, color, wraps);
+    if (selectable) nvhSetSelectable(lbl, true);
+    lbl
+}
+
+pub def finalizeCard(parent: NSViewHandle, x: Float, y: Float, w: Float, inner: NSViewHandle, h: Float, divs: Vec Float, gap: Float): Float = {
+    let card = makeCardView(cgRect(x, y, w, h), divs);
+    nvhSetFrame(inner, cgRect(0.0, 0.0, w, h));
+    nvhAddSubview(card, inner);
+    nvhAddSubview(parent, card);
+    y + h + gap
+}
+
+// ============================================================================
+// Sidebar Row, Radio/Option Cards, Capsule Switch, Eval Cell & Phrase Pill
+// ============================================================================
 
 pub def makeSidebarRowView(frame: CGRect, title: String, symbol: String, selected: Bool, onClick: () -> Void): NSViewHandle =
-    nvhCreateHostedView(frame, HostedMacViewCallbacks {
-        hvOnDraw: (v: NSViewHandle, _r: CGRect) -> drawSidebarRow(v, title, symbol, selected),
-        hvOnLayout: (_v: NSViewHandle) -> (),
-        hvOnIntrinsicSize: (v: NSViewHandle) -> nvhBounds(v).size,
-        hvOnAppearanceChanged: (v: NSViewHandle) -> nvhSetNeedsDisplay(v, true),
-        hvOnMouseMoved: (_v: NSViewHandle, _p: CGPoint) -> (),
-        hvOnMouseExited: (_v: NSViewHandle) -> (),
-        hvOnMouseDown: (_v: NSViewHandle, _p: CGPoint) -> onClick(),
-        hvTrackMouse: false,
-    })
+    nvhCreateDrawable(frame, (v, _r) -> {
+        let b = nvhBounds(v);
+        if (selected) drawFillRoundedRect(b, 7.0, nchAlpha(nchAccent(), if (nvhIsDarkAppearance(v)) 0.24 else 0.14));
+        drawTintedSymbolH(symbol, 13.0, fontWeightMedium(), if (selected) nchAccent() else nchSecondaryLabel(), cgRect(10.0, (b.size.height - 18.0) * 0.5, 18.0, 18.0));
+        let font = nfhSystem(13.0, if (selected) fontWeightSemibold() else fontWeightRegular());
+        let sz = measureTextSize(title, font);
+        drawTextAtPoint(title, cgPoint(34.0, maxFloat(0.0, (b.size.height - sz.height) * 0.5)), font, nchLabel())
+    }, (_v, _p) -> onClick())
 
-// ============================================================================
-// Radio Card, Capsule Switch, Eval Metric & Phrase Pill Views
-// ============================================================================
+pub def makeRadioCardView(frame: CGRect, symbolOpt: Option String, title: String, subtitle: String, selected: Bool, radius: Float, onClick: () -> Void): NSViewHandle =
+    nvhCreateDrawable(frame, (v, _r) -> {
+        let b = nvhBounds(v);
+        let fill = if (selected) nchAlpha(nchAccent(), 0.11) else nchAlpha(nchLabel(), if (nvhIsDarkAppearance(v)) 0.04 else 0.03);
+        drawFillRoundedRect(b, radius, fill);
+        if (selected) drawStrokeRoundedRect(b, radius, 1.25, nchAccent())
+        else drawStrokeRoundedRect(b, radius, 0.65, nchAlpha(nchLabel(), 0.11));
+        let titleX = match symbolOpt {
+            Some(sym) -> { drawTintedSymbolH(sym, 12.5, fontWeightSemibold(), nchAccent(), cgRect(10.0, 10.0, 16.0, 16.0)); 31.0 },
+            None -> 10.0,
+        };
+        drawTextAtPoint(title, cgPoint(titleX, 9.5), nfhSystem(13.0, fontWeightSemibold()), nchLabel());
+        let ind = cgRect(b.size.width - 24.0, 10.5, 14.0, 14.0);
+        if (selected) drawTintedSymbolH("checkmark.circle.fill", 13.0, fontWeightSemibold(), nchAccent(), ind)
+        else drawStrokeRoundedRect(ind, 7.0, 1.1, nchAlpha(nchSecondaryLabel(), 0.50));
+        drawTextAtPoint(subtitle, cgPoint(10.0, 31.5), nfhSystem(11.0, fontWeightRegular()), nchSecondaryLabel())
+    }, (_v, _p) -> onClick())
 
-def drawRadioCard(
-    view: NSViewHandle,
-    symbolOpt: Option String,
-    title: String,
-    subtitle: String,
-    selected: Bool,
-    radius: Float
-): Void = {
-    let bounds = nvhBounds(view);
-    let isDark = nvhIsDarkAppearance(view);
-    let fillCol =
-        if (selected) nchAlpha(nchAccent(), 0.11)
-        else nchAlpha(nchLabel(), if (isDark) 0.04 else 0.03);
-    drawFillRoundedRect(bounds, radius, fillCol);
-    if (selected) {
-        drawStrokeRoundedRect(bounds, radius, 1.25, nchAccent())
-    } else {
-        drawStrokeRoundedRect(bounds, radius, 0.65, nchAlpha(nchLabel(), 0.11))
-    };
-
-    let titleX = match symbolOpt {
-        Some(sym) -> {
-            drawTintedSymbol(sym, 12.5, fontWeightSemibold(), nchAccent(), cgRect(10.0, 10.0, 16.0, 16.0));
-            31.0
-        },
-        None -> 10.0,
-    };
-
-    drawTextAtPoint(title, cgPoint(titleX, 9.5), nfhSystem(13.0, fontWeightSemibold()), nchLabel());
-
-    let indRect = cgRect(bounds.size.width - 24.0, 10.5, 14.0, 14.0);
-    if (selected) {
-        drawTintedSymbol("checkmark.circle.fill", 13.0, fontWeightSemibold(), nchAccent(), indRect)
-    } else {
-        drawStrokeRoundedRect(indRect, 7.0, 1.1, nchAlpha(nchSecondaryLabel(), 0.50))
-    };
-
-    drawTextAtPoint(subtitle, cgPoint(10.0, 31.5), nfhSystem(11.0, fontWeightRegular()), nchSecondaryLabel())
+pub def vsMakeOptionCard(frame: CGRect, title: String, subtitle: String, selected: Bool, onClick: () -> Void): NSViewHandle = {
+    let v = nvhCreateDrawable(frame, (hv, _r) -> {
+        let b = nvhBounds(hv);
+        let isDark = nvhIsDarkAppearance(hv);
+        let acc = nchAccent();
+        let fill = if (selected) nchAlpha(acc, if (isDark) 0.20 else 0.10) else if (isDark) nchRgba(1.0, 1.0, 1.0, 0.04) else nchRgba(1.0, 1.0, 1.0, 0.72);
+        let border = if (selected) nchAlpha(acc, if (isDark) 0.56 else 0.44) else if (isDark) nchRgba(1.0, 1.0, 1.0, 0.10) else nchRgba(0.0, 0.0, 0.0, 0.09);
+        drawFillRoundedRect(b, 8.0, fill);
+        drawStrokeRoundedRect(cgRect(0.5, 0.5, b.size.width - 1.0, b.size.height - 1.0), 8.0, if (selected) 1.5 else 1.0, border);
+        drawTextInRect(title, cgRect(12.0, 9.0, b.size.width - 40.0, 17.0), nfhSystem(12.5, fontWeightSemibold()), nchLabel(), textAlignLeft(), true);
+        drawTextInRect(subtitle, cgRect(12.0, 27.0, b.size.width - 24.0, b.size.height - 34.0), nfhSystem(10.5, fontWeightRegular()), nchSecondaryLabel(), textAlignLeft(), false)
+    }, (_hv, _p) -> onClick());
+    nvhAddSubview(v, nvhCreateSymbolImageView(cgRect(frame.size.width - 25.0, 10.0, 15.0, 15.0),
+        if (selected) "checkmark.circle.fill" else "circle", 13.0,
+        if (selected) fontWeightSemibold() else fontWeightRegular(),
+        if (selected) nchAccent() else nchAlpha(nchSecondaryLabel(), 0.5)));
+    v
 }
 
-pub def makeRadioCardView(
-    frame: CGRect,
-    symbolOpt: Option String,
-    title: String,
-    subtitle: String,
-    selected: Bool,
-    radius: Float,
-    onClick: () -> Void
-): NSViewHandle =
-    nvhCreateHostedView(frame, HostedMacViewCallbacks {
-        hvOnDraw: (v: NSViewHandle, _r: CGRect) -> drawRadioCard(v, symbolOpt, title, subtitle, selected, radius),
-        hvOnLayout: (_v: NSViewHandle) -> (),
-        hvOnIntrinsicSize: (v: NSViewHandle) -> nvhBounds(v).size,
-        hvOnAppearanceChanged: (v: NSViewHandle) -> nvhSetNeedsDisplay(v, true),
-        hvOnMouseMoved: (_v: NSViewHandle, _p: CGPoint) -> (),
-        hvOnMouseExited: (_v: NSViewHandle) -> (),
-        hvOnMouseDown: (_v: NSViewHandle, _p: CGPoint) -> onClick(),
-        hvTrackMouse: false,
-    })
-
-pub def makeCapsuleSwitch(origin: CGPoint, initialOn: Bool, onToggle: (Bool) -> Void): NSViewHandle = {
+pub def makeCapsuleSwitch(origin: CGPoint, initialOn: Bool, enabled: Bool, onToggle: (Bool) -> Void): NSViewHandle = {
     let isOnCell = cellNew(initialOn);
-    nvhCreateHostedView(cgRect(origin.x, origin.y, 36.0, 20.0), HostedMacViewCallbacks {
-        hvOnDraw: (_v: NSViewHandle, _r: CGRect) -> {
-            let on = cellGet(isOnCell);
-            let trackCol = if (on) nchAccent() else nchAlpha(nchLabel(), 0.16);
-            drawFillRoundedRect(cgRect(0.0, 0.0, 36.0, 20.0), 10.0, trackCol);
-            let knobX = if (on) 18.0 else 2.0;
-            drawFillRoundedRect(cgRect(knobX, 2.8, 16.0, 16.0), 8.0, nchRgba(0.0, 0.0, 0.0, 0.18));
-            drawFillRoundedRect(cgRect(knobX, 2.0, 16.0, 16.0), 8.0, nchWhite())
-        },
-        hvOnLayout: (_v: NSViewHandle) -> (),
-        hvOnIntrinsicSize: (_v: NSViewHandle) -> cgRect(0.0, 0.0, 36.0, 20.0).size,
-        hvOnAppearanceChanged: (v: NSViewHandle) -> nvhSetNeedsDisplay(v, true),
-        hvOnMouseMoved: (_v: NSViewHandle, _p: CGPoint) -> (),
-        hvOnMouseExited: (_v: NSViewHandle) -> (),
-        hvOnMouseDown: (v: NSViewHandle, _p: CGPoint) -> {
-            let nextVal = !cellGet(isOnCell);
-            cellSet(isOnCell, nextVal);
-            nvhSetNeedsDisplay(v, true);
-            onToggle(nextVal)
-        },
-        hvTrackMouse: false,
+    nvhCreateDrawable(cgRect(origin.x, origin.y, 36.0, 20.0), (_v, _r) -> {
+        let on = cellGet(isOnCell);
+        let baseTrack = if (on) nchAccent() else nchAlpha(nchLabel(), 0.16);
+        drawFillRoundedRect(cgRect(0.0, 0.0, 36.0, 20.0), 10.0, if (enabled) baseTrack else nchAlpha(baseTrack, 0.45));
+        let kx = if (on) 18.0 else 2.0;
+        drawFillRoundedRect(cgRect(kx, 2.8, 16.0, 16.0), 8.0, nchRgba(0.0, 0.0, 0.0, if (enabled) 0.18 else 0.08));
+        drawFillRoundedRect(cgRect(kx, 2.0, 16.0, 16.0), 8.0, nchRgba(1.0, 1.0, 1.0, if (enabled) 1.0 else 0.65))
+    }, (v, _p) -> if (enabled) {
+        let next = !cellGet(isOnCell);
+        cellSet(isOnCell, next);
+        nvhSetNeedsDisplay(v, true);
+        onToggle(next)
     })
 }
 
 pub def makeEvalMetricCellView(frame: CGRect, item: EvalLogMetricItem): NSViewHandle =
-    nvhCreateHostedView(frame, HostedMacViewCallbacks {
-        hvOnDraw: (v: NSViewHandle, _r: CGRect) -> {
-            let bounds = nvhBounds(v);
-            drawFillRoundedRect(bounds, 6.0, nchAlpha(nchLabel(), 0.045));
-            drawTextAtPoint(item.elmTitle, cgPoint(8.0, 6.0), nfhSystem(10.5, fontWeightRegular()), nchSecondaryLabel());
-            drawTextAtPoint(item.elmValue, cgPoint(8.0, 22.0), nfhMono(14.0, fontWeightSemibold()), nchLabel())
-        },
-        hvOnLayout: (_v: NSViewHandle) -> (),
-        hvOnIntrinsicSize: (v: NSViewHandle) -> nvhBounds(v).size,
-        hvOnAppearanceChanged: (v: NSViewHandle) -> nvhSetNeedsDisplay(v, true),
-        hvOnMouseMoved: (_v: NSViewHandle, _p: CGPoint) -> (),
-        hvOnMouseExited: (_v: NSViewHandle) -> (),
-        hvOnMouseDown: (_v: NSViewHandle, _p: CGPoint) -> (),
-        hvTrackMouse: false,
-    })
+    nvhCreateDrawable(frame, (v, _r) -> {
+        drawFillRoundedRect(nvhBounds(v), 6.0, nchAlpha(nchLabel(), 0.045));
+        drawTextAtPoint(item.elmTitle, cgPoint(8.0, 6.0), nfhSystem(10.5, fontWeightRegular()), nchSecondaryLabel());
+        drawTextAtPoint(item.elmValue, cgPoint(8.0, 22.0), nfhMono(14.0, fontWeightSemibold()), nchLabel())
+    }, noopClick)
 
 pub def makePhrasePillView(origin: CGPoint, code: String, isAuto: Bool): NSViewHandle =
-    nvhCreateHostedView(cgRect(origin.x, origin.y, 190.0, 20.0), HostedMacViewCallbacks {
-        hvOnDraw: (_v: NSViewHandle, _r: CGRect) -> {
-            let codeFont = nfhMono(11.5, fontWeightRegular());
-            let cSz = measureTextSize(code, codeFont);
-            let pillW = cSz.width + 12.0;
-            let pillH = 18.0;
-            drawFillRoundedRect(cgRect(0.0, 1.0, pillW, pillH), 9.0, nchAlpha(nchLabel(), 0.06));
-            drawTextAtPoint(code, cgPoint(6.0, 1.0 + (pillH - cSz.height) * 0.5), codeFont, nchSecondaryLabel());
-            if (isAuto) {
-                let autoFont = nfhSystem(10.0, fontWeightRegular());
-                let aSz = measureTextSize("自动组词", autoFont);
-                drawTextAtPoint("自动组词", cgPoint(pillW + 6.0, 1.0 + (pillH - aSz.height) * 0.5), autoFont, nchTeal())
-            } else ()
-        },
-        hvOnLayout: (_v: NSViewHandle) -> (),
-        hvOnIntrinsicSize: (_v: NSViewHandle) -> cgRect(0.0, 0.0, 190.0, 20.0).size,
-        hvOnAppearanceChanged: (v: NSViewHandle) -> nvhSetNeedsDisplay(v, true),
-        hvOnMouseMoved: (_v: NSViewHandle, _p: CGPoint) -> (),
-        hvOnMouseExited: (_v: NSViewHandle) -> (),
-        hvOnMouseDown: (_v: NSViewHandle, _p: CGPoint) -> (),
-        hvTrackMouse: false,
-    })
+    nvhCreateDrawable(cgRect(origin.x, origin.y, 190.0, 20.0), (_v, _r) -> {
+        let cf = nfhMono(11.5, fontWeightRegular());
+        let cs = measureTextSize(code, cf);
+        let pw = cs.width + 12.0;
+        drawFillRoundedRect(cgRect(0.0, 1.0, pw, 18.0), 9.0, nchAlpha(nchLabel(), 0.06));
+        drawTextAtPoint(code, cgPoint(6.0, 1.0 + (18.0 - cs.height) * 0.5), cf, nchSecondaryLabel());
+        if (isAuto) {
+            let af = nfhSystem(10.0, fontWeightRegular());
+            let asz = measureTextSize("自动组词", af);
+            drawTextAtPoint("自动组词", cgPoint(pw + 6.0, 1.0 + (18.0 - asz.height) * 0.5), af, nchTeal())
+        }
+    }, noopClick)
+
+// ============================================================================
+// Reusable Form Rows, Inspector Box & Install Row Builders
+// ============================================================================
+
+pub def vsAddHeader(parent: NSViewHandle, y: Float, width: Float, title: String, subtitle: String): Float = {
+    nvhAddSubview(parent, makeLabel(cgRect(0.0, y, width, 24.0), title, nfhSystem(17.0, fontWeightSemibold()), nchLabel(), false, false));
+    let subFont = nfhSystem(12.5, fontWeightRegular());
+    let subH = nvhMeasureTextHeight(subtitle, subFont, width, 18.0);
+    nvhAddSubview(parent, makeLabel(cgRect(0.0, y + 25.0, width, subH), subtitle, subFont, nchSecondaryLabel(), true, false));
+    y + 25.0 + subH + 12.0
+}
+
+pub def vsAddSwitchRow(
+    card: NSViewHandle, y: Float, cardW: Float, title: String, titleSize: Float, titleWeight: Float,
+    subtitle: String, subtitleSize: Float, isOn: Bool, enabled: Bool, onToggle: (Bool) -> Void
+): (Float, NSViewHandle) = {
+    let textMaxW = maxFloat(120.0, cardW - 76.0);
+    let sFont = nfhSystem(subtitleSize, fontWeightRegular());
+    let tCol = if (enabled) nchLabel() else nchAlpha(nchLabel(), 0.45);
+    let sCol = if (enabled) nchSecondaryLabel() else nchAlpha(nchSecondaryLabel(), 0.45);
+    let subH = if (strLen(subtitle) > 0) nvhMeasureTextHeight(subtitle, sFont, textMaxW, 16.0) else 0.0;
+    let contentH = if (strLen(subtitle) > 0) 21.0 + subH else 19.0;
+    let rowH = maxFloat(44.0, contentH + 18.0);
+    let topY = y + (rowH - contentH) * 0.5;
+    nvhAddSubview(card, makeLabel(cgRect(14.0, topY, textMaxW, 19.0), title, nfhSystem(titleSize, titleWeight), tCol, false, false));
+    let subRef = if (strLen(subtitle) > 0) {
+        let sLbl = makeLabel(cgRect(14.0, topY + 21.0, textMaxW, subH), subtitle, sFont, sCol, true, false);
+        nvhAddSubview(card, sLbl); sLbl
+    } else nvhNull();
+    nvhAddSubview(card, makeCapsuleSwitch(cgPoint(cardW - 50.0, y + (rowH - 20.0) * 0.5), isOn, enabled, onToggle));
+    (y + rowH, subRef)
+}
+
+pub def vsAddPopupRow(
+    card: NSViewHandle, y: Float, cardW: Float, title: String, titleWeight: Float,
+    subtitle: String, titles: Vec String, selectedIdx: Int, onSelect: (Int) -> Void
+): Float = {
+    let safeIdx = if (selectedIdx < 0 || selectedIdx >= vecLen(titles)) 0 else selectedIdx;
+    let pop = nvhCreatePopUpButton(cgRect(0.0, 0.0, 160.0, 24.0), titles, safeIdx, nfhNull(), onSelect);
+    let popW = minFloat(minFloat(282.0, cardW * 0.57), maxFloat(100.0, nvhSizeToFit(pop).width + 6.0));
+    let textMaxW = maxFloat(120.0, cardW - popW - 40.0);
+    let sFont = nfhSystem(11.5, fontWeightRegular());
+    let hasSub = strLen(subtitle) > 0;
+    let subH = if (hasSub) nvhMeasureTextHeight(subtitle, sFont, textMaxW, 16.0) else 0.0;
+    let contentH = if (hasSub) 21.0 + subH else 19.0;
+    let rowH = maxFloat(44.0, contentH + 18.0);
+    let topY = y + (rowH - contentH) * 0.5;
+    nvhAddSubview(card, makeLabel(cgRect(14.0, topY, textMaxW, 19.0), title,
+        if (hasSub) nfhSystem(13.0, titleWeight) else nfhSystem(12.5, fontWeightRegular()),
+        if (hasSub) nchLabel() else nchSecondaryLabel(), false, false));
+    if (hasSub) nvhAddSubview(card, makeLabel(cgRect(14.0, topY + 21.0, textMaxW, subH), subtitle, sFont, nchSecondaryLabel(), true, false));
+    nvhSetFrame(pop, cgRect(cardW - 14.0 - popW, y + (rowH - 24.0) * 0.5, popW, 24.0));
+    nvhAddSubview(card, pop);
+    y + rowH
+}
+
+pub def vsAddFieldRow(
+    card: NSViewHandle, y: Float, cardW: Float, labelTitle: String, secure: Bool,
+    value: String, placeholder: String, trailingWidth: Float, onChange: (String) -> Void
+): (Float, NSViewHandle) = {
+    nvhAddSubview(card, makeLabel(cgRect(14.0, y + 11.0, 92.0, 18.0), labelTitle, nfhSystem(12.5, fontWeightRegular()), nchSecondaryLabel(), false, false));
+    let fieldW = maxFloat(100.0, cardW - 130.0 - (if (trailingWidth > 0.0) trailingWidth + 8.0 else 0.0));
+    let fld = makeVoiceInputField(cgRect(116.0, y + 8.0, fieldW, 24.0), secure, value, placeholder, onChange);
+    nvhAddSubview(card, fld);
+    (y + 40.0, fld)
+}
+
+pub def vsCompactPreview(s: String, limit: Int): String = {
+    let b = bufNew();
+    let i = cellNew(0);
+    while (cellGet(i) < strLen(s)) {
+        let ch = strByteAt(s, cellGet(i));
+        if (ch == 10) bufPushStr(b, " ⏎ ") else if (ch != 13) bufPushByte(b, ch);
+        cellSet(i, cellGet(i) + 1)
+    };
+    let oneLine = bufToString(b);
+    if (utf8ScalarCount(oneLine) <= limit) oneLine else headScalars(oneLine, limit) + "…"
+}
+
+pub def vsResolvedInspectorLabels(cap: VoiceContextSummary, prefs: VoicePreferences): (String, String, String, String) =
+    if (strLen(cap.vcsAsrTargetLabel) > 0) (cap.vcsAsrTargetLabel, cap.vcsAsrContext, cap.vcsPolishBudgetLabel, cap.vcsPolishContext)
+    else {
+        let asrLabel = match prefs.vpProviderMode {
+            VpmCloudBYOK -> vpEffectiveCloudASRModel(prefs) + " · 云端识别",
+            VpmLocal -> match prefs.vpLocalASRPreset {
+                VlaAppleSpeech -> "Apple Speech contextualStrings",
+                VlaCustomHTTP -> prefs.vpLocalHTTPASRModel + " · 本地 HTTP",
+                other -> vlaEngineLabel(other),
+            },
+        };
+        let (polishOn, budgetName) = match prefs.vpProviderMode {
+            VpmCloudBYOK -> (prefs.vpOutputMode == VomSmartPolish && prefs.vpCloudPolishEnabled, "full"),
+            VpmLocal -> (prefs.vpOutputMode == VomSmartPolish && prefs.vpLocalLLMPreset != VllNone, "compact"),
+        };
+        let polishLabel = (if (polishOn) "AI 润色（" else "AI 润色未开启（预览 · ") + budgetName + "）";
+        (asrLabel, cap.vcsAsrContext, polishLabel, cap.vcsPolishContext)
+    }
+
+pub def vsAddMonospacedScrollBox(
+    parent: NSViewHandle, x: Float, y: Float, boxW: Float, minH: Float, maxH: Float,
+    fontPt: Float, accentTint: Bool, allowHorizScroll: Bool, text: String, isSecondary: Bool
+): Float = {
+    let font = nfhMono(fontPt, fontWeightRegular());
+    let docTextW = if (allowHorizScroll) maxFloat(boxW - 30.0, 560.0) else maxFloat(80.0, boxW - 30.0);
+    let measuredH = nvhMeasureTextHeight(text, font, docTextW, 16.0);
+    let boxH = clampFloat(measuredH + 16.0, minH, maxH);
+    let box = makeCodeBox(cgRect(x, y, boxW, boxH), accentTint);
+    let scroll = nvhCreateScrollView(cgRect(2.0, 2.0, boxW - 4.0, boxH - 4.0), measuredH + 16.0 > boxH);
+    nvhSetScrollBars(scroll, measuredH + 16.0 > boxH, allowHorizScroll, false);
+    let docW = if (allowHorizScroll) docTextW + 16.0 else boxW - 4.0;
+    let doc = nvhCreateFlippedView(cgRect(0.0, 0.0, docW, maxFloat(boxH - 4.0, measuredH + 16.0)));
+    nvhAddSubview(doc, makeLabel(cgRect(8.0, 6.0, docW - 16.0, measuredH + 4.0), text, font, if (isSecondary) nchSecondaryLabel() else nchLabel(), true, true));
+    nvhSetScrollDocumentView(scroll, doc);
+    nvhAddSubview(box, scroll);
+    nvhAddSubview(parent, box);
+    y + boxH
+}
+
+pub def vsAddInstallActionRow(
+    parent: NSViewHandle, y: Float, cardW: Float, status: VoiceLocalComponentStatus,
+    sizeLabel: String, depName: String, busy: Bool, onInstall: () -> Void, onDelete: () -> Void
+): Float = {
+    let ready = vlcsIsReady(status);
+    let (btn, btnSz) = nvhCreateVoiceButton(if (ready) "清理模型" else "一键下载并安装", !ready, false, !busy, () -> if (ready) onDelete() else onInstall());
+    let statusText =
+        if (ready) "已就绪（" + depName + " + 模型 " + vlcsFormattedModelSize(status) + "）"
+        else if (!status.vlcsDependencyInstalled && !status.vlcsModelInstalled) "需安装 " + depName + " 并下载模型（约 " + sizeLabel + "）"
+        else if (!status.vlcsDependencyInstalled) "模型已在本地，需安装 " + depName + " 依赖"
+        else depName + " 已就绪，需下载模型（约 " + sizeLabel + "）";
+    let textMaxW = maxFloat(100.0, cardW - 60.0 - btnSz.width);
+    let sFont = nfhSystem(11.5, fontWeightRegular());
+    let textH = nvhMeasureTextHeight(statusText, sFont, textMaxW, 16.0);
+    let rowH = maxFloat(30.0, textH + 10.0);
+    nvhAddSubview(parent, nvhCreateSymbolImageView(cgRect(14.0, y + (rowH - 16.0) * 0.5, 16.0, 16.0),
+        if (ready) "checkmark.circle.fill" else "arrow.down.circle", 13.0, fontWeightMedium(), if (ready) nchGreen() else nchAccent()));
+    nvhAddSubview(parent, makeLabel(cgRect(36.0, y + (rowH - textH) * 0.5, textMaxW, textH), statusText, sFont, nchSecondaryLabel(), true, false));
+    nvhSetFrame(btn, cgRect(cardW - 14.0 - btnSz.width, y + (rowH - btnSz.height) * 0.5, btnSz.width, btnSz.height));
+    nvhAddSubview(parent, btn);
+    y + rowH + 6.0
+}
 
 // ============================================================================
 // Interactive 26-Key Touch Hitbox Simulator
@@ -239,146 +328,80 @@ pub data TouchSimKeyState {
     tskOnBackspace: () -> Void,
 }
 
-def rowStringForIdx(r: Int): String =
-    match r {
-        0 -> "qwertyuiop",
-        1 -> "asdfghjkl",
-        _ -> "zxcvbnm",
-    }
-
-def rowIndentForIdx(r: Int): Float =
-    match r {
-        0 -> 0.0,
-        1 -> 0.5,
-        _ -> 1.5,
-    }
+def rowInfo(r: Int): (String, Float) = match r { 0 -> ("qwertyuiop", 0.0), 1 -> ("asdfghjkl", 0.5), _ -> ("zxcvbnm", 1.5) }
 
 def nearestRawQwertyKey(nx: Float, ny: Float): Int = {
     let bestKey = cellNew(97);
     let bestDist = cellNew(1.0e12);
     let r = cellNew(0);
     while (cellGet(r) < 3) {
-        let rowIdx = cellGet(r);
-        let rowStr = rowStringForIdx(rowIdx);
-        let indent = rowIndentForIdx(rowIdx);
-        let ry = intToFloat(rowIdx);
+        let (rowStr, indent) = rowInfo(cellGet(r));
+        let dy = ny - intToFloat(cellGet(r));
         let c = cellNew(0);
         while (cellGet(c) < strLen(rowStr)) {
-            let colIdx = cellGet(c);
-            let rx = intToFloat(colIdx) + indent;
-            let dx = nx - rx;
-            let dy = ny - ry;
+            let dx = nx - (intToFloat(cellGet(c)) + indent);
             let d = dx * dx + dy * dy;
-            if (d < cellGet(bestDist)) {
-                cellSet(bestDist, d);
-                cellSet(bestKey, strByteAt(rowStr, colIdx))
-            } else ();
-            cellSet(c, colIdx + 1)
+            if (d < cellGet(bestDist)) { cellSet(bestDist, d); cellSet(bestKey, strByteAt(rowStr, cellGet(c))) };
+            cellSet(c, cellGet(c) + 1)
         };
-        cellSet(r, rowIdx + 1)
+        cellSet(r, cellGet(r) + 1)
     };
     cellGet(bestKey)
 }
 
-def touchSimDrawRect(view: NSViewHandle, st: TouchSimKeyState): Void = {
-    let bounds = nvhBounds(view);
-    let w = bounds.size.width;
-    let isDark = nvhIsDarkAppearance(view);
-
-    drawFillRoundedRect(bounds, 10.0, nchAlpha(nchLabel(), 0.06));
-
-    let pitchX = w / 10.0;
-    let keyW = pitchX - 5.0;
-    let keyH = 36.0;
-    let pitchY = 42.0;
-    let keyBg = if (isDark) nchRgba(0.18, 0.18, 0.20, 1.0) else nchWhite();
-    let shadowCol = nchRgba(0.0, 0.0, 0.0, if (isDark) 0.34 else 0.14);
-    let keyFont = nfhRounded(14.0, fontWeightRegular());
-    let _dummySample = KeyTouchSample { keyLabel: "a", offset: touchKeyOffsetZero() };
-
-    let r = cellNew(0);
-    while (cellGet(r) < 3) {
-        let rowIdx = cellGet(r);
-        let rowStr = rowStringForIdx(rowIdx);
-        let indent = rowIndentForIdx(rowIdx);
-        let c = cellNew(0);
-        while (cellGet(c) < strLen(rowStr)) {
-            let colIdx = cellGet(c);
-            let chByte = strByteAt(rowStr, colIdx);
-            let cx = (intToFloat(colIdx) + indent + 0.5) * pitchX;
-            let cy = 8.0 + intToFloat(rowIdx) * pitchY + keyH * 0.5;
-            let kr = cgRect(cx - keyW * 0.5, cy - keyH * 0.5, keyW, keyH);
-
-            drawFillRoundedRect(cgRect(kr.origin.x, kr.origin.y + 1.0, keyW, keyH), 5.5, shadowCol);
-            drawFillRoundedRect(kr, 5.5, keyBg);
-
-            let upperStr = scalarToString(chByte - 32);
-            let lSz = measureTextSize(upperStr, keyFont);
-            drawTextAtPoint(upperStr, cgPoint(cx - lSz.width * 0.5, cy - lSz.height * 0.5), keyFont, nchLabel());
-            cellSet(c, colIdx + 1)
-        };
-        cellSet(r, rowIdx + 1)
-    };
-
-    let botY = 8.0 + 3.0 * pitchY;
-    let spaceRect = cgRect(12.0, botY, maxFloat(80.0, w - 88.0), 32.0);
-    let bsRect = cgRect(w - 68.0, botY, 56.0, 32.0);
-
-    drawFillRoundedRect(cgRect(spaceRect.origin.x, spaceRect.origin.y + 1.0, spaceRect.size.width, 32.0), 5.5, shadowCol);
-    drawFillRoundedRect(spaceRect, 5.5, keyBg);
-    let spFont = nfhSystem(12.5, fontWeightRegular());
-    let spSz = measureTextSize("空格确认", spFont);
-    drawTextAtPoint(
-        "空格确认",
-        cgPoint(spaceRect.origin.x + (spaceRect.size.width - spSz.width) * 0.5, botY + (32.0 - spSz.height) * 0.5),
-        spFont,
-        nchLabel()
-    );
-
-    drawFillRoundedRect(bsRect, 5.5, nchAlpha(nchLabel(), 0.10));
-    drawTintedSymbol("delete.left", 13.0, fontWeightRegular(), nchLabel(), bsRect);
-
-    match cellGet(st.tskLastDot) {
-        Some(dot) -> drawFillRoundedRect(cgRect(dot.x - 4.5, dot.y - 4.5, 9.0, 9.0), 4.5, nchAlpha(nchOrange(), 0.85)),
-        None -> (),
-    }
-}
-
-def touchSimMouseDown(view: NSViewHandle, st: TouchSimKeyState, pt: CGPoint): Void = {
-    let bounds = nvhBounds(view);
-    let w = bounds.size.width;
-    let botY = 8.0 + 3.0 * 42.0;
-    let spaceRect = cgRect(12.0, botY, maxFloat(80.0, w - 88.0), 32.0);
-    let bsRect = cgRect(w - 68.0, botY, 56.0, 32.0);
-
-    if (rectContainsPoint(spaceRect, pt)) {
-        let f = st.tskOnSpace;
-        f()
-    } else if (rectContainsPoint(bsRect, pt)) {
-        let f = st.tskOnBackspace;
-        f()
-    } else if (pt.y >= 0.0 && pt.y <= botY - 4.0) {
-        cellSet(st.tskLastDot, Some(pt));
-        nvhSetNeedsDisplay(view, true);
-        let pitchX = w / 10.0;
-        let keyH = 36.0;
-        let pitchY = 42.0;
-        let normX = (pt.x - pitchX * 0.5) / pitchX;
-        let normY = (pt.y - (8.0 + keyH * 0.5)) / pitchY;
-        let nearest = nearestRawQwertyKey(normX, normY);
-        let cb = st.tskOnTouch;
-        cb(nearest, normX, normY)
-    } else ()
-}
-
 pub def makeTouchSimKeyboardView(frame: CGRect, st: TouchSimKeyState): NSViewHandle =
-    nvhCreateHostedView(frame, HostedMacViewCallbacks {
-        hvOnDraw: (v: NSViewHandle, _r: CGRect) -> touchSimDrawRect(v, st),
-        hvOnLayout: (_v: NSViewHandle) -> (),
-        hvOnIntrinsicSize: (v: NSViewHandle) -> nvhBounds(v).size,
-        hvOnAppearanceChanged: (v: NSViewHandle) -> nvhSetNeedsDisplay(v, true),
-        hvOnMouseMoved: (_v: NSViewHandle, _p: CGPoint) -> (),
-        hvOnMouseExited: (_v: NSViewHandle) -> (),
-        hvOnMouseDown: (v: NSViewHandle, pt: CGPoint) -> touchSimMouseDown(v, st, pt),
-        hvTrackMouse: false,
+    nvhCreateDrawable(frame, (view, _r) -> {
+        let b = nvhBounds(view);
+        let w = b.size.width;
+        let isDark = nvhIsDarkAppearance(view);
+        drawFillRoundedRect(b, 10.0, nchAlpha(nchLabel(), 0.06));
+        let pitchX = w / 10.0;
+        let keyW = pitchX - 5.0;
+        let keyBg = if (isDark) nchRgba(0.18, 0.18, 0.20, 1.0) else nchWhite();
+        let shadowCol = nchRgba(0.0, 0.0, 0.0, if (isDark) 0.34 else 0.14);
+        let keyFont = nfhRounded(14.0, fontWeightRegular());
+        let r = cellNew(0);
+        while (cellGet(r) < 3) {
+            let (rowStr, indent) = rowInfo(cellGet(r));
+            let c = cellNew(0);
+            while (cellGet(c) < strLen(rowStr)) {
+                let cx = (intToFloat(cellGet(c)) + indent + 0.5) * pitchX;
+                let cy = 26.0 + intToFloat(cellGet(r)) * 42.0;
+                let kr = cgRect(cx - keyW * 0.5, cy - 18.0, keyW, 36.0);
+                drawFillRoundedRect(cgRect(kr.origin.x, kr.origin.y + 1.0, keyW, 36.0), 5.5, shadowCol);
+                drawFillRoundedRect(kr, 5.5, keyBg);
+                let up = scalarToString(strByteAt(rowStr, cellGet(c)) - 32);
+                let sz = measureTextSize(up, keyFont);
+                drawTextAtPoint(up, cgPoint(cx - sz.width * 0.5, cy - sz.height * 0.5), keyFont, nchLabel());
+                cellSet(c, cellGet(c) + 1)
+            };
+            cellSet(r, cellGet(r) + 1)
+        };
+        let botY = 134.0;
+        let spaceRect = cgRect(12.0, botY, maxFloat(80.0, w - 88.0), 32.0);
+        let bsRect = cgRect(w - 68.0, botY, 56.0, 32.0);
+        drawFillRoundedRect(cgRect(12.0, botY + 1.0, spaceRect.size.width, 32.0), 5.5, shadowCol);
+        drawFillRoundedRect(spaceRect, 5.5, keyBg);
+        let spFont = nfhSystem(12.5, fontWeightRegular());
+        let spSz = measureTextSize("空格确认", spFont);
+        drawTextAtPoint("空格确认", cgPoint(12.0 + (spaceRect.size.width - spSz.width) * 0.5, botY + (32.0 - spSz.height) * 0.5), spFont, nchLabel());
+        drawFillRoundedRect(bsRect, 5.5, nchAlpha(nchLabel(), 0.10));
+        drawTintedSymbolH("delete.left", 13.0, fontWeightRegular(), nchLabel(), bsRect);
+        match cellGet(st.tskLastDot) {
+            Some(dot) -> drawFillRoundedRect(cgRect(dot.x - 4.5, dot.y - 4.5, 9.0, 9.0), 4.5, nchAlpha(nchOrange(), 0.85)),
+            None -> (),
+        }
+    }, (view, pt) -> {
+        let w = nvhBounds(view).size.width;
+        let botY = 134.0;
+        if (rectContainsPoint(cgRect(12.0, botY, maxFloat(80.0, w - 88.0), 32.0), pt)) (st.tskOnSpace)()
+        else if (rectContainsPoint(cgRect(w - 68.0, botY, 56.0, 32.0), pt)) (st.tskOnBackspace)()
+        else if (pt.y >= 0.0 && pt.y <= botY - 4.0) {
+            cellSet(st.tskLastDot, Some(pt));
+            nvhSetNeedsDisplay(view, true);
+            let pitchX = w / 10.0;
+            let nx = (pt.x - pitchX * 0.5) / pitchX;
+            let ny = (pt.y - 26.0) / 42.0;
+            (st.tskOnTouch)(nearestRawQwertyKey(nx, ny), nx, ny)
+        }
     })
