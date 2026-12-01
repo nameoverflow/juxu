@@ -119,7 +119,7 @@ use ios_ui_kit.{
     vhSetBgColor, vhSetAccessibilityId, vhConvertRect, vhConvertPoint,
     lhSetContinuousCorner, lhSetTopMaskedCorners, chClear,
     chPinHeight, chPinEdges, chPinTopLeadingTrailing, chPinBelow,
-    nowSeconds1970,
+    nowSeconds1970, gcSetMemLimit,
 }
 use vc_state.{
     VisualLayoutSignature, KeyboardVCState, nowMs,
@@ -1391,7 +1391,8 @@ def makeKeyboardVCCallbacks(vc: InputVCHandle): KeyboardVCCallbacks = {
             abandonCompositionForExternalFocusOrEdit(st, false, true);
             bridgeFlushUserDataAsync(st.vcBridge);
             bridgeFlushPendingPersistence(st.vcBridge);
-            feedbackSuspend(st.vcFeedback)
+            feedbackSuspend(st.vcFeedback);
+            gcTrim()
         },
         kvcOnViewDidLayoutSubviews: () -> {
             applyDesiredTrayDimensions(st);
@@ -1516,5 +1517,7 @@ def makeKeyboardVCCallbacks(vc: InputVCHandle): KeyboardVCCallbacks = {
     }
 }
 
-extern init(102) def registerKeyboardViewControllerClass(): Void =
+extern init(102) def registerKeyboardViewControllerClass(): Void = {
+    gcSetMemLimit(intToI64(20 * 1024 * 1024));
     registerKeyboardVCClass("KeyboardViewController", makeKeyboardVCCallbacks)
+}
