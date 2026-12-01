@@ -1,19 +1,10 @@
-/// 1:1 port of `Sources/CandidatePanel.swift` (lines 1-633):
-/// - `CandidatePanelMetrics` (`outerCornerRadius = 11.0`, `inset = 4.0`, `pillHeight = 24.0`, `pillCornerRadius = 7.0`, `barHeight = 32.0`)
-/// - `NativeCandidateContentView` (pure AppKit `NSView`, `subviews` empty, zero `NSHostingView`, strictly single-line horizontal bar
-///   never wrapping + aligned multi-column vertical bar when `st.asVertical == true`, `cleanAnnotation` stripping `⚡`/`⌖` & `%` confidence,
-///   baseline-aligned guide digits & monospace comments, hover highlight, clickable `^`/`v` chevron pagers)
-/// - `CandidateBarView` helper (`candidateBarCreate` / `candidateBarUpdate`) for Settings & Retina Previews
-/// - `CandidatePanelController` (`candidatePanelUpdateState`, `candidatePanelHide`, `candidatePanelSetOnSelect`, `candidatePanelSetOnPage`).
+/// Pure AppKit candidate panel (`NativeCandidateContentView`, `CandidateBarView`, `CandidatePanelController`).
 
 use std.option.{Option, Some, None}
 use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGetOr, vecClear}
 use std.str.{intToStr}
 use std.math.{ceil}
-use juxu_core.{
-    Candidate, emptyCandidate, candidateBadge,
-    CandidateBadge, NoBadge, Shortcode, TypoCorrected, Wildcard, PinyinLookup, UserPhraseBadge, EmojiBadge,
-}
+use juxu_core.{Candidate, emptyCandidate}
 use juxu_shared.{
     JuxuActionState, emptyActionState,
     CGPoint, CGSize, CGRect, cgPoint, cgSize, cgRect,
@@ -22,14 +13,14 @@ use juxu_shared.{
     optEq, replaceNewlinesWithSpaces, cleanCandidateAnnotation,
 }
 use macos_ffi.{
-    NSViewHandle, NSWindowHandle, NSColorHandle, NSFontHandle, HostedMacViewCallbacks,
+    NSViewHandle, NSWindowHandle, NSFontHandle, HostedMacViewCallbacks,
     nvhNull, nvhIsNull, nvhEq, nwhNull, nwhIsNull,
     nvhSetFrame, nvhSetAutoresizingMask, nvhAddSubview, nvhSetWantsLayer,
     nvhInvalidateIntrinsicSize, nvhSetNeedsLayout, nvhSetNeedsDisplay,
     nvhLayoutSubtreeIfNeeded, nvhLayout, nvhDisplayIfNeeded,
     nwhSetContentView, nvhCreateHostedView, nfhAscender,
     roundFloat, maxFloat,
-    fontWeightRegular, nfhSystem, nfhMonoDigit, nfhMono, nfhAscender,
+    fontWeightRegular, nfhSystem, nfhMonoDigit, nfhMono,
     nchWhite, nchAlpha, nchLabel, nchSecondaryLabel, nchTertiaryLabel,
     nchQuaternaryLabel, nchSeparator, nchAccent,
     drawFillRoundedRect, drawFillHairlineRect, drawStrokePolyline,
@@ -42,10 +33,6 @@ use floating_hud.{
 }
 
 pub use juxu_shared.{cleanCandidateAnnotation}
-
-// ============================================================================
-// CandidatePanelMetrics (`CandidatePanel.swift` lines 10-17)
-// ============================================================================
 
 pub def candidateOuterCornerRadius(): Float = 11.0
 pub def candidateInset(): Float = 4.0
@@ -84,49 +71,45 @@ data CandidateViewState {
 
 def gCandViewRegistry: Cell (Vec (NSViewHandle, CandidateViewState)) = cellNew(vecNew())
 
+def dummyCellLayout(relIdx: Int): CellLayout =
+    CellLayout {
+        clRelIndex: relIdx, clRect: cgRect(0.0, 0.0, 0.0, 0.0),
+        clNumberStr: "", clNumberOrigin: cgPoint(0.0, 0.0),
+        clTextStr: "", clTextOrigin: cgPoint(0.0, 0.0),
+        clNoteStr: "", clNoteOrigin: cgPoint(0.0, 0.0),
+    }
+
 def newCandidateViewState(): CandidateViewState = {
     let zRect = cgRect(0.0, 0.0, 0.0, 0.0);
     CandidateViewState {
-        cvsState: cellNew(emptyActionState()),
-        cvsMaxAllowedWidth: cellNew(1200.0),
-        cvsOnSelect: cellNew(None),
-        cvsOnTurnPage: cellNew(None),
-        cvsCellLayouts: vecNew(),
-        cvsPrevPageRect: cellNew(zRect),
-        cvsNextPageRect: cellNew(zRect),
-        cvsDividerRect: cellNew(zRect),
-        cvsHoveredIndex: cellNew(None),
-        cvsLayoutValid: cellNew(false),
+        cvsState: cellNew(emptyActionState()), cvsMaxAllowedWidth: cellNew(1200.0),
+        cvsOnSelect: cellNew(None), cvsOnTurnPage: cellNew(None),
+        cvsCellLayouts: vecNew(), cvsPrevPageRect: cellNew(zRect),
+        cvsNextPageRect: cellNew(zRect), cvsDividerRect: cellNew(zRect),
+        cvsHoveredIndex: cellNew(None), cvsLayoutValid: cellNew(false),
         cvsCachedSize: cellNew(cgSize(0.0, 0.0)),
     }
 }
 
 def findCandidateViewState(view: NSViewHandle): Option CandidateViewState = {
     let reg = cellGet(gCandViewRegistry);
-    let n = vecLen(reg);
     let dummy = (nvhNull(), newCandidateViewState());
     let i = cellNew(0);
     let found: Cell (Option CandidateViewState) = cellNew(None);
-    while (cellGet(i) < n) {
+    while (cellGet(i) < vecLen(reg)) {
         let (v, st) = vecGetOr(reg, cellGet(i), dummy);
-        if (nvhEq(v, view)) cellSet(found, Some(st)) else ();
+        if (nvhEq(v, view)) cellSet(found, Some(st));
         cellSet(i, cellGet(i) + 1)
     };
     cellGet(found)
 }
 
-/// Binary-search single-line tail truncation (`makeSingleLineTruncated`, lines 138-176).
-def truncateSingleLineText(
-    rawText: String,
-    font: NSFontHandle,
-    maxWidth: Float
-): (String, CGSize) = {
+def truncateSingleLineText(rawText: String, font: NSFontHandle, maxWidth: Float): (String, CGSize) = {
     let cleanStr = replaceNewlinesWithSpaces(rawText);
     let fullSz = measureTruncatedTextSize(cleanStr, font);
     let charCnt = utf8ScalarCount(cleanStr);
-    if (fullSz.width <= maxWidth || charCnt <= 1) {
-        (cleanStr, fullSz)
-    } else {
+    if (fullSz.width <= maxWidth || charCnt <= 1) (cleanStr, fullSz)
+    else {
         let low = cellNew(1);
         let high = cellNew(charCnt - 1);
         let initCand = headScalars(cleanStr, 1) + "…";
@@ -140,9 +123,7 @@ def truncateSingleLineText(
                 cellSet(bestStr, cand);
                 cellSet(bestSz, sz);
                 cellSet(low, mid + 1)
-            } else {
-                cellSet(high, mid - 1)
-            }
+            } else cellSet(high, mid - 1)
         };
         (cellGet(bestStr), cellGet(bestSz))
     }
@@ -162,7 +143,6 @@ def computeHorizontalLayout(cvs: CandidateViewState, apply: Bool): CGSize = {
     let numFont = nfhMonoDigit(12.0, fontWeightRegular());
     let textFont = nfhSystem(16.0, fontWeightRegular());
     let noteFont = nfhMono(11.5, fontWeightRegular());
-
     let hasPager = st.asTotalPages > 1;
     let pagerReserve = if (hasPager) 42.0 else 0.0;
     let maxSingleTextW = maxFloat(96.0, (maxAllowedW - pagerReserve - outerX * 2.0) * 0.45);
@@ -175,19 +155,15 @@ def computeHorizontalLayout(cvs: CandidateViewState, apply: Bool): CGSize = {
         if (apply) {
             vecClear(cvs.cvsCellLayouts);
             vecPush(cvs.cvsCellLayouts, CellLayout {
-                clRelIndex: -1,
-                clRect: cgRect(outerX, pillY, w - outerX * 2.0, pillH),
-                clNumberStr: "",
-                clNumberOrigin: cgPoint(0.0, 0.0),
-                clTextStr: st.asPreedit,
-                clTextOrigin: cgPoint(outerX + cellPadLeft, roundFloat((barH - sz.height) * 0.5)),
-                clNoteStr: "",
-                clNoteOrigin: cgPoint(0.0, 0.0),
+                clRelIndex: -1, clRect: cgRect(outerX, pillY, w - outerX * 2.0, pillH),
+                clNumberStr: "", clNumberOrigin: cgPoint(0.0, 0.0),
+                clTextStr: st.asPreedit, clTextOrigin: cgPoint(outerX + cellPadLeft, roundFloat((barH - sz.height) * 0.5)),
+                clNoteStr: "", clNoteOrigin: cgPoint(0.0, 0.0),
             });
             cellSet(cvs.cvsDividerRect, zRect);
             cellSet(cvs.cvsPrevPageRect, zRect);
             cellSet(cvs.cvsNextPageRect, zRect)
-        } else ();
+        };
         cgSize(w, barH)
     } else {
         let layouts: Vec CellLayout = vecWithCap(n);
@@ -206,37 +182,21 @@ def computeHorizontalLayout(cvs: CandidateViewState, apply: Bool): CGSize = {
             let numSz = measureTextSize(numStr, numFont);
             let (txtStr, txtSz) = truncateSingleLineText(item.text, textFont, maxSingleTextW);
             let cleanNote = cleanCandidateAnnotation(item);
-            let noteSz = if (strLen(cleanNote) == 0) cgSize(0.0, 0.0)
-                else measureTextSize(cleanNote, noteFont);
-
-            let numToTxtGap = 4.0;
+            let noteSz = if (strLen(cleanNote) == 0) cgSize(0.0, 0.0) else measureTextSize(cleanNote, noteFont);
             let txtToNoteGap = if (strLen(cleanNote) == 0) 0.0 else 4.0;
-            let contentW = numSz.width + numToTxtGap + txtSz.width + txtToNoteGap + noteSz.width;
-            let cellW = ceil(cellPadLeft + contentW + cellPadRight);
-
-            if (idx > 0 && (cellGet(cursorX) + cellW + pagerReserve + outerX > maxAllowedW)) {
-                cellSet(stop, true)
-            } else {
+            let cellW = ceil(cellPadLeft + numSz.width + 4.0 + txtSz.width + txtToNoteGap + noteSz.width + cellPadRight);
+            if (idx > 0 && (cellGet(cursorX) + cellW + pagerReserve + outerX > maxAllowedW)) cellSet(stop, true)
+            else {
                 let cx = cellGet(cursorX);
-                let cellRect = cgRect(cx, pillY, cellW, pillH);
                 let txtY = (barH - txtSz.height) * 0.5 - 0.5;
                 let baselineY = txtY + textAsc;
-                let numY = baselineY - numAsc;
-                let noteY = baselineY - noteAsc;
-
                 let numX = cx + cellPadLeft;
-                let txtX = numX + numSz.width + numToTxtGap;
-                let noteX = txtX + txtSz.width + txtToNoteGap;
-
+                let txtX = numX + numSz.width + 4.0;
                 vecPush(layouts, CellLayout {
-                    clRelIndex: idx,
-                    clRect: cellRect,
-                    clNumberStr: numStr,
-                    clNumberOrigin: cgPoint(numX, numY),
-                    clTextStr: txtStr,
-                    clTextOrigin: cgPoint(txtX, txtY),
-                    clNoteStr: cleanNote,
-                    clNoteOrigin: cgPoint(noteX, noteY),
+                    clRelIndex: idx, clRect: cgRect(cx, pillY, cellW, pillH),
+                    clNumberStr: numStr, clNumberOrigin: cgPoint(numX, baselineY - numAsc),
+                    clTextStr: txtStr, clTextOrigin: cgPoint(txtX, txtY),
+                    clNoteStr: cleanNote, clNoteOrigin: cgPoint(txtX + txtSz.width + txtToNoteGap, baselineY - noteAsc),
                 });
                 cellSet(cursorX, cx + cellW + cellGap);
                 cellSet(i, idx + 1)
@@ -244,7 +204,6 @@ def computeHorizontalLayout(cvs: CandidateViewState, apply: Bool): CGSize = {
         };
 
         cellSet(cursorX, cellGet(cursorX) - cellGap);
-
         let divR = cellNew(zRect);
         let prevR = cellNew(zRect);
         let nextR = cellNew(zRect);
@@ -256,22 +215,13 @@ def computeHorizontalLayout(cvs: CandidateViewState, apply: Bool): CGSize = {
             cellSet(cursorX, cellGet(cursorX) + 15.0);
             cellSet(nextR, cgRect(cellGet(cursorX), pillY, 15.0, pillH));
             cellSet(cursorX, cellGet(cursorX) + 15.5)
-        } else ();
+        };
 
         let totalW = ceil(cellGet(cursorX) + outerX);
         if (apply) {
             vecClear(cvs.cvsCellLayouts);
             let k = cellNew(0);
-            let dummyCl = CellLayout {
-                clRelIndex: 0,
-                clRect: zRect,
-                clNumberStr: "",
-                clNumberOrigin: cgPoint(0.0, 0.0),
-                clTextStr: "",
-                clTextOrigin: cgPoint(0.0, 0.0),
-                clNoteStr: "",
-                clNoteOrigin: cgPoint(0.0, 0.0),
-            };
+            let dummyCl = dummyCellLayout(0);
             while (cellGet(k) < vecLen(layouts)) {
                 vecPush(cvs.cvsCellLayouts, vecGetOr(layouts, cellGet(k), dummyCl));
                 cellSet(k, cellGet(k) + 1)
@@ -279,43 +229,35 @@ def computeHorizontalLayout(cvs: CandidateViewState, apply: Bool): CGSize = {
             cellSet(cvs.cvsDividerRect, cellGet(divR));
             cellSet(cvs.cvsPrevPageRect, cellGet(prevR));
             cellSet(cvs.cvsNextPageRect, cellGet(nextR))
-        } else ();
+        };
         cgSize(maxFloat(64.0, totalW), barH)
     }
 }
 
 data VertRawRow {
-    vrrNumStr: String,
-    vrrNumSz: CGSize,
-    vrrTxtStr: String,
-    vrrTxtSz: CGSize,
-    vrrNoteStr: String,
-    vrrNoteSz: CGSize,
+    vrrNumStr: String, vrrNumSz: CGSize,
+    vrrTxtStr: String, vrrTxtSz: CGSize,
+    vrrNoteStr: String, vrrNoteSz: CGSize,
 }
 
 def computeVerticalLayout(cvs: CandidateViewState, apply: Bool): CGSize = {
     let st = cellGet(cvs.cvsState);
     let n = vecLen(st.asCandidates);
-    if (n == 0) {
-        computeHorizontalLayout(cvs, apply)
-    } else {
-        let maxAllowedW = cellGet(cvs.cvsMaxAllowedWidth);
+    if (n == 0) computeHorizontalLayout(cvs, apply)
+    else {
         let outerX = candidateInset();
-        let outerY = candidateInset();
         let rowH = candidatePillHeight();
         let rowGap = 1.0;
         let cellPadLeft = 8.0;
         let cellPadRight = 10.0;
-
         let numFont = nfhMonoDigit(12.0, fontWeightRegular());
         let textFont = nfhSystem(16.0, fontWeightRegular());
         let noteFont = nfhMono(11.5, fontWeightRegular());
 
         let rawRows: Vec VertRawRow = vecWithCap(n);
         let maxRowW = cellNew(136.0);
-        let maxTextW = maxFloat(120.0, maxAllowedW * 0.5);
+        let maxTextW = maxFloat(120.0, cellGet(cvs.cvsMaxAllowedWidth) * 0.5);
         let dummy = emptyCandidate();
-
         let i = cellNew(0);
         while (cellGet(i) < n) {
             let idx = cellGet(i);
@@ -324,43 +266,29 @@ def computeVerticalLayout(cvs: CandidateViewState, apply: Bool): CGSize = {
             let numSz = measureTextSize(numStr, numFont);
             let (txtStr, txtSz) = truncateSingleLineText(item.text, textFont, maxTextW);
             let cleanNote = cleanCandidateAnnotation(item);
-            let noteSz = if (strLen(cleanNote) == 0) cgSize(0.0, 0.0)
-                else measureTextSize(cleanNote, noteFont);
-
+            let noteSz = if (strLen(cleanNote) == 0) cgSize(0.0, 0.0) else measureTextSize(cleanNote, noteFont);
             let noteExtra = if (strLen(cleanNote) == 0) 0.0 else 12.0 + noteSz.width;
-            let rowW = ceil(cellPadLeft + 14.0 + 5.0 + txtSz.width + noteExtra + cellPadRight);
-            if (rowW > cellGet(maxRowW)) cellSet(maxRowW, rowW) else ();
-
+            let rowW = ceil(cellPadLeft + 19.0 + txtSz.width + noteExtra + cellPadRight);
+            if (rowW > cellGet(maxRowW)) cellSet(maxRowW, rowW);
             vecPush(rawRows, VertRawRow {
-                vrrNumStr: numStr,
-                vrrNumSz: numSz,
-                vrrTxtStr: txtStr,
-                vrrTxtSz: txtSz,
-                vrrNoteStr: cleanNote,
-                vrrNoteSz: noteSz,
+                vrrNumStr: numStr, vrrNumSz: numSz, vrrTxtStr: txtStr, vrrTxtSz: txtSz,
+                vrrNoteStr: cleanNote, vrrNoteSz: noteSz,
             });
             cellSet(i, idx + 1)
         };
 
         let finalRowW = cellGet(maxRowW);
         let totalW = ceil(finalRowW + outerX * 2.0);
-        let cursorY = cellNew(outerY);
+        let cursorY = cellNew(outerX);
         let textAsc = nfhAscender(textFont);
         let numAsc = nfhAscender(numFont);
         let noteAsc = nfhAscender(noteFont);
         let zRect = cgRect(0.0, 0.0, 0.0, 0.0);
-
-        if (apply) {
-            vecClear(cvs.cvsCellLayouts)
-        } else ();
+        if (apply) vecClear(cvs.cvsCellLayouts);
 
         let dummyRaw = VertRawRow {
-            vrrNumStr: "",
-            vrrNumSz: cgSize(0.0, 0.0),
-            vrrTxtStr: "",
-            vrrTxtSz: cgSize(0.0, 0.0),
-            vrrNoteStr: "",
-            vrrNoteSz: cgSize(0.0, 0.0),
+            vrrNumStr: "", vrrNumSz: cgSize(0.0, 0.0), vrrTxtStr: "", vrrTxtSz: cgSize(0.0, 0.0),
+            vrrNoteStr: "", vrrNoteSz: cgSize(0.0, 0.0),
         };
         let j = cellNew(0);
         while (cellGet(j) < n) {
@@ -370,31 +298,22 @@ def computeVerticalLayout(cvs: CandidateViewState, apply: Bool): CGSize = {
             let rect = cgRect(outerX, cy, finalRowW, rowH);
             let txtY = cy + (rowH - entry.vrrTxtSz.height) * 0.5 - 0.5;
             let baselineY = txtY + textAsc;
-            let numY = baselineY - numAsc;
-            let numX = outerX + cellPadLeft + (12.0 - entry.vrrNumSz.width);
-            let txtX = outerX + cellPadLeft + 17.0;
             let noteOrigin =
                 if (strLen(entry.vrrNoteStr) == 0) cgPoint(0.0, 0.0)
                 else cgPoint(rectMaxX(rect) - cellPadRight - entry.vrrNoteSz.width, baselineY - noteAsc);
-
             if (apply) {
                 vecPush(cvs.cvsCellLayouts, CellLayout {
-                    clRelIndex: idx,
-                    clRect: rect,
-                    clNumberStr: entry.vrrNumStr,
-                    clNumberOrigin: cgPoint(numX, numY),
-                    clTextStr: entry.vrrTxtStr,
-                    clTextOrigin: cgPoint(txtX, txtY),
-                    clNoteStr: entry.vrrNoteStr,
-                    clNoteOrigin: noteOrigin,
+                    clRelIndex: idx, clRect: rect,
+                    clNumberStr: entry.vrrNumStr, clNumberOrigin: cgPoint(outerX + cellPadLeft + (12.0 - entry.vrrNumSz.width), baselineY - numAsc),
+                    clTextStr: entry.vrrTxtStr, clTextOrigin: cgPoint(outerX + cellPadLeft + 17.0, txtY),
+                    clNoteStr: entry.vrrNoteStr, clNoteOrigin: noteOrigin,
                 })
-            } else ();
+            };
             cellSet(cursorY, cy + rowH + rowGap);
             cellSet(j, idx + 1)
         };
 
         cellSet(cursorY, cellGet(cursorY) - rowGap);
-
         let divR = cellNew(zRect);
         let prevR = cellNew(zRect);
         let nextR = cellNew(zRect);
@@ -405,30 +324,25 @@ def computeVerticalLayout(cvs: CandidateViewState, apply: Bool): CGSize = {
             cellSet(prevR, cgRect(totalW - outerX - 34.0, cellGet(cursorY), 16.0, 18.0));
             cellSet(nextR, cgRect(totalW - outerX - 17.0, cellGet(cursorY), 16.0, 18.0));
             cellSet(cursorY, cellGet(cursorY) + 18.0)
-        } else ();
+        };
 
-        let totalH = ceil(cellGet(cursorY) + outerY);
+        let totalH = ceil(cellGet(cursorY) + outerX);
         if (apply) {
             cellSet(cvs.cvsDividerRect, cellGet(divR));
             cellSet(cvs.cvsPrevPageRect, cellGet(prevR));
             cellSet(cvs.cvsNextPageRect, cellGet(nextR))
-        } else ();
+        };
         cgSize(totalW, totalH)
     }
 }
 
 def computeFittingSizeWithState(cvs: CandidateViewState): CGSize =
     if (!cellGet(cvs.cvsLayoutValid)) {
-        let st = cellGet(cvs.cvsState);
-        let sz =
-            if (st.asVertical) computeVerticalLayout(cvs, true)
-            else computeHorizontalLayout(cvs, true);
+        let sz = if (cellGet(cvs.cvsState).asVertical) computeVerticalLayout(cvs, true) else computeHorizontalLayout(cvs, true);
         cellSet(cvs.cvsCachedSize, sz);
         cellSet(cvs.cvsLayoutValid, true);
         sz
-    } else {
-        cellGet(cvs.cvsCachedSize)
-    }
+    } else cellGet(cvs.cvsCachedSize)
 
 pub def candidateViewComputeFittingSize(view: NSViewHandle): CGSize =
     if (nvhIsNull(view)) cgSize(0.0, candidateBarHeight())
@@ -438,26 +352,18 @@ pub def candidateViewComputeFittingSize(view: NSViewHandle): CGSize =
     }
 
 // ============================================================================
-// Crisp Retina Drawing (`CandidatePanel.swift` lines 416-481)
+// Crisp Retina Drawing & Mouse Hit Testing
 // ============================================================================
 
 def drawChevron(up: Bool, rect: CGRect, enabled: Bool): Void = {
-    let col = if (enabled) nchSecondaryLabel() else nchQuaternaryLabel();
     let cx = rectMidX(rect);
     let cy = rectMidY(rect);
-    let halfW = 3.4;
-    let halfH = 1.9;
+    let dy = if (up) 1.9 else -1.9;
     let pts: Vec CGPoint = vecWithCap(3);
-    if (up) {
-        vecPush(pts, cgPoint(cx - halfW, cy + halfH));
-        vecPush(pts, cgPoint(cx, cy - halfH));
-        vecPush(pts, cgPoint(cx + halfW, cy + halfH))
-    } else {
-        vecPush(pts, cgPoint(cx - halfW, cy - halfH));
-        vecPush(pts, cgPoint(cx, cy + halfH));
-        vecPush(pts, cgPoint(cx + halfW, cy - halfH))
-    };
-    drawStrokePolyline(pts, 1.25, true, true, col)
+    vecPush(pts, cgPoint(cx - 3.4, cy + dy));
+    vecPush(pts, cgPoint(cx, cy - dy));
+    vecPush(pts, cgPoint(cx + 3.4, cy + dy));
+    drawStrokePolyline(pts, 1.25, true, true, if (enabled) nchSecondaryLabel() else nchQuaternaryLabel())
 }
 
 def candidateViewDrawRect(cvs: CandidateViewState, _view: NSViewHandle, _dirty: CGRect): Void = {
@@ -476,91 +382,38 @@ def candidateViewDrawRect(cvs: CandidateViewState, _view: NSViewHandle, _dirty: 
     let normNumCol = nchTertiaryLabel();
     let normTxtCol = nchLabel();
     let normNoteCol = nchSecondaryLabel();
-    let emptyTxtCol = nchSecondaryLabel();
     let hoverFill = nchAlpha(nchLabel(), 0.07);
+    let dummyCl = dummyCellLayout(0);
 
-    let zRect = cgRect(0.0, 0.0, 0.0, 0.0);
-    let dummyCl = CellLayout {
-        clRelIndex: 0,
-        clRect: zRect,
-        clNumberStr: "",
-        clNumberOrigin: cgPoint(0.0, 0.0),
-        clTextStr: "",
-        clTextOrigin: cgPoint(0.0, 0.0),
-        clNoteStr: "",
-        clNoteOrigin: cgPoint(0.0, 0.0),
-    };
-
-    let n = vecLen(cvs.cvsCellLayouts);
     let i = cellNew(0);
-    while (cellGet(i) < n) {
+    while (cellGet(i) < vecLen(cvs.cvsCellLayouts)) {
         let cell: CellLayout = vecGetOr(cvs.cvsCellLayouts, cellGet(i), dummyCl);
-        if (cell.clRelIndex == 0) {
-            drawFillRoundedRect(cell.clRect, candidatePillCornerRadius(), accent)
-        } else if (cell.clRelIndex >= 0) {
-            let isHov = match hoveredOpt {
-                Some(hIdx) -> hIdx == cell.clRelIndex,
-                None -> false,
-            };
-            if (isHov) {
-                drawFillRoundedRect(cell.clRect, candidatePillCornerRadius(), hoverFill)
-            } else ()
-        } else ();
-
         let isSel = cell.clRelIndex == 0;
-        let numCol = if (isSel) selNumCol else normNumCol;
-        let txtCol = if (cell.clRelIndex < 0) emptyTxtCol else if (isSel) white else normTxtCol;
-        let noteCol = if (isSel) selNoteCol else normNoteCol;
-
-        if (strLen(cell.clNumberStr) > 0) {
-            drawTextAtPoint(cell.clNumberStr, cell.clNumberOrigin, numFont, numCol)
-        } else ();
-        if (strLen(cell.clTextStr) > 0) {
-            drawTextAtPoint(cell.clTextStr, cell.clTextOrigin, textFont, txtCol)
-        } else ();
-        if (strLen(cell.clNoteStr) > 0) {
-            drawTextAtPoint(cell.clNoteStr, cell.clNoteOrigin, noteFont, noteCol)
-        } else ();
-
+        if (isSel) drawFillRoundedRect(cell.clRect, candidatePillCornerRadius(), accent)
+        else if (cell.clRelIndex >= 0 && match hoveredOpt { Some(hIdx) -> hIdx == cell.clRelIndex, None -> false }) {
+            drawFillRoundedRect(cell.clRect, candidatePillCornerRadius(), hoverFill)
+        };
+        if (strLen(cell.clNumberStr) > 0) drawTextAtPoint(cell.clNumberStr, cell.clNumberOrigin, numFont, if (isSel) selNumCol else normNumCol);
+        if (strLen(cell.clTextStr) > 0) drawTextAtPoint(cell.clTextStr, cell.clTextOrigin, textFont, if (cell.clRelIndex < 0) normNoteCol else if (isSel) white else normTxtCol);
+        if (strLen(cell.clNoteStr) > 0) drawTextAtPoint(cell.clNoteStr, cell.clNoteOrigin, noteFont, if (isSel) selNoteCol else normNoteCol);
         cellSet(i, cellGet(i) + 1)
     };
 
     let divR = cellGet(cvs.cvsDividerRect);
-    if (divR.size.width > 0.0 && divR.size.height > 0.0) {
-        drawFillHairlineRect(divR, nchSeparator())
-    } else ();
-
+    if (divR.size.width > 0.0 && divR.size.height > 0.0) drawFillHairlineRect(divR, nchSeparator());
     let prevR = cellGet(cvs.cvsPrevPageRect);
-    if (prevR.size.width > 0.0 && prevR.size.height > 0.0) {
-        drawChevron(true, prevR, st.asPage > 0)
-    } else ();
-
+    if (prevR.size.width > 0.0 && prevR.size.height > 0.0) drawChevron(true, prevR, st.asPage > 0);
     let nextR = cellGet(cvs.cvsNextPageRect);
-    if (nextR.size.width > 0.0 && nextR.size.height > 0.0) {
-        drawChevron(false, nextR, st.asPage + 1 < st.asTotalPages)
-    } else ()
+    if (nextR.size.width > 0.0 && nextR.size.height > 0.0) drawChevron(false, nextR, st.asPage + 1 < st.asTotalPages)
 }
 
 def hitTestCandidateCell(cvs: CandidateViewState, pt: CGPoint): Option Int = {
-    let n = vecLen(cvs.cvsCellLayouts);
-    let zRect = cgRect(0.0, 0.0, 0.0, 0.0);
-    let dummyCl = CellLayout {
-        clRelIndex: -1,
-        clRect: zRect,
-        clNumberStr: "",
-        clNumberOrigin: cgPoint(0.0, 0.0),
-        clTextStr: "",
-        clTextOrigin: cgPoint(0.0, 0.0),
-        clNoteStr: "",
-        clNoteOrigin: cgPoint(0.0, 0.0),
-    };
+    let dummyCl = dummyCellLayout(-1);
     let i = cellNew(0);
     let hit: Cell (Option Int) = cellNew(None);
-    while (cellGet(i) < n && match cellGet(hit) { None -> true, Some(_) -> false }) {
+    while (cellGet(i) < vecLen(cvs.cvsCellLayouts) && match cellGet(hit) { None -> true, Some(_) -> false }) {
         let cl: CellLayout = vecGetOr(cvs.cvsCellLayouts, cellGet(i), dummyCl);
-        if (cl.clRelIndex >= 0 && rectContainsPoint(cl.clRect, pt)) {
-            cellSet(hit, Some(cl.clRelIndex))
-        } else ();
+        if (cl.clRelIndex >= 0 && rectContainsPoint(cl.clRect, pt)) cellSet(hit, Some(cl.clRelIndex));
         cellSet(i, cellGet(i) + 1)
     };
     cellGet(hit)
@@ -571,37 +424,26 @@ def candidateViewMouseMoved(cvs: CandidateViewState, view: NSViewHandle, pt: CGP
     if (!optEq(hit, cellGet(cvs.cvsHoveredIndex))) {
         cellSet(cvs.cvsHoveredIndex, hit);
         nvhSetNeedsDisplay(view, true)
-    } else ()
+    }
 }
 
 def candidateViewMouseExited(cvs: CandidateViewState, view: NSViewHandle): Void =
     match cellGet(cvs.cvsHoveredIndex) {
-        Some(_) -> {
-            cellSet(cvs.cvsHoveredIndex, None);
-            nvhSetNeedsDisplay(view, true)
-        },
+        Some(_) -> { cellSet(cvs.cvsHoveredIndex, None); nvhSetNeedsDisplay(view, true) },
         None -> (),
     }
 
 def candidateViewMouseDown(cvs: CandidateViewState, _view: NSViewHandle, pt: CGPoint): Void = {
     let st = cellGet(cvs.cvsState);
     match hitTestCandidateCell(cvs, pt) {
-        Some(relIdx) -> match cellGet(cvs.cvsOnSelect) {
-            Some(cb) -> cb(relIdx),
-            None -> (),
+        Some(relIdx) -> match cellGet(cvs.cvsOnSelect) { Some(cb) -> cb(relIdx), None -> () },
+        None -> {
+            let delta =
+                if (rectContainsPoint(cellGet(cvs.cvsPrevPageRect), pt) && st.asPage > 0) -1
+                else if (rectContainsPoint(cellGet(cvs.cvsNextPageRect), pt) && st.asPage + 1 < st.asTotalPages) 1
+                else 0;
+            if (delta != 0) match cellGet(cvs.cvsOnTurnPage) { Some(cb) -> cb(delta), None -> () }
         },
-        None ->
-            if (rectContainsPoint(cellGet(cvs.cvsPrevPageRect), pt) && st.asPage > 0) {
-                match cellGet(cvs.cvsOnTurnPage) {
-                    Some(cb) -> cb(-1),
-                    None -> (),
-                }
-            } else if (rectContainsPoint(cellGet(cvs.cvsNextPageRect), pt) && st.asPage + 1 < st.asTotalPages) {
-                match cellGet(cvs.cvsOnTurnPage) {
-                    Some(cb) -> cb(1),
-                    None -> (),
-                }
-            } else (),
     }
 }
 
@@ -609,16 +451,20 @@ def candidateViewMouseDown(cvs: CandidateViewState, _view: NSViewHandle, pt: CGP
 // Public NativeCandidateContentView & CandidateBarView API
 // ============================================================================
 
+def invalidateViewLayout(cvs: CandidateViewState, view: NSViewHandle): Void = {
+    cellSet(cvs.cvsLayoutValid, false);
+    nvhInvalidateIntrinsicSize(view);
+    nvhSetNeedsLayout(view, true);
+    nvhSetNeedsDisplay(view, true)
+}
+
 pub def candidateViewCreate(frame: CGRect): NSViewHandle = {
     let cvs = newCandidateViewState();
     let v = nvhCreateHostedView(
         frame,
         HostedMacViewCallbacks {
             hvOnDraw: (view: NSViewHandle, dirty: CGRect) -> candidateViewDrawRect(cvs, view, dirty),
-            hvOnLayout: (_view: NSViewHandle) -> {
-                let _ = computeFittingSizeWithState(cvs);
-                ()
-            },
+            hvOnLayout: (_view: NSViewHandle) -> { let _ = computeFittingSizeWithState(cvs); () },
             hvOnIntrinsicSize: (_view: NSViewHandle) -> computeFittingSizeWithState(cvs),
             hvOnAppearanceChanged: (_view: NSViewHandle) -> (),
             hvOnMouseMoved: (view: NSViewHandle, pt: CGPoint) -> candidateViewMouseMoved(cvs, view, pt),
@@ -637,49 +483,28 @@ pub def candidateViewSetState(view: NSViewHandle, st: JuxuActionState): Void =
         Some(cvs) -> {
             cellSet(cvs.cvsState, st);
             cellSet(cvs.cvsHoveredIndex, None);
-            cellSet(cvs.cvsLayoutValid, false);
-            nvhInvalidateIntrinsicSize(view);
-            nvhSetNeedsLayout(view, true);
-            nvhSetNeedsDisplay(view, true)
+            invalidateViewLayout(cvs, view)
         },
         None -> (),
     }
 
 pub def candidateViewSetMaxAllowedWidth(view: NSViewHandle, maxW: Float): Void =
     match findCandidateViewState(view) {
-        Some(cvs) ->
-            if (cellGet(cvs.cvsMaxAllowedWidth) != maxW) {
-                cellSet(cvs.cvsMaxAllowedWidth, maxW);
-                cellSet(cvs.cvsLayoutValid, false);
-                nvhInvalidateIntrinsicSize(view);
-                nvhSetNeedsLayout(view, true);
-                nvhSetNeedsDisplay(view, true)
-            } else (),
-        None -> (),
-    }
-
-pub def candidateViewSetCallbacks(
-    view: NSViewHandle,
-    onSelectOpt: Option (Int -> Void),
-    onPageOpt: Option (Int -> Void)
-): Void =
-    match findCandidateViewState(view) {
-        Some(cvs) -> {
-            cellSet(cvs.cvsOnSelect, onSelectOpt);
-            cellSet(cvs.cvsOnTurnPage, onPageOpt)
+        Some(cvs) if (cellGet(cvs.cvsMaxAllowedWidth) != maxW) -> {
+            cellSet(cvs.cvsMaxAllowedWidth, maxW);
+            invalidateViewLayout(cvs, view)
         },
+        _ -> (),
+    }
+
+pub def candidateViewSetCallbacks(view: NSViewHandle, onSelectOpt: Option (Int -> Void), onPageOpt: Option (Int -> Void)): Void =
+    match findCandidateViewState(view) {
+        Some(cvs) -> { cellSet(cvs.cvsOnSelect, onSelectOpt); cellSet(cvs.cvsOnTurnPage, onPageOpt) },
         None -> (),
     }
 
-/// Standalone `CandidateBarView` (`HUDBackdropView` `.withinWindow` + `NativeCandidateContentView`)
-/// for Settings live preview & `--render-previews`; returns `(backdropView, candidateView, fittingSize)`.
-pub def candidateBarCreate(
-    st: JuxuActionState,
-    onSelectOpt: Option (Int -> Void),
-    onPageOpt: Option (Int -> Void)
-): (NSViewHandle, NSViewHandle, CGSize) = {
+pub def candidateBarCreate(st: JuxuActionState, onSelectOpt: Option (Int -> Void), onPageOpt: Option (Int -> Void)): (NSViewHandle, NSViewHandle, CGSize) = {
     let initRect = cgRect(0.0, 0.0, 200.0, candidateBarHeight());
-    // blendingMode: .withinWindow = 1
     let (backdrop, container) = hudBackdropCreate(initRect, candidateOuterCornerRadius(), intToI64(1), true);
     let content = candidateViewCreate(initRect);
     nvhSetAutoresizingMask(content, 18);
@@ -687,14 +512,15 @@ pub def candidateBarCreate(
     candidateViewSetCallbacks(content, onSelectOpt, onPageOpt);
     candidateViewSetState(content, st);
     let sz = candidateViewComputeFittingSize(content);
-    nvhSetFrame(backdrop, cgRect(0.0, 0.0, sz.width, sz.height));
-    nvhSetFrame(content, cgRect(0.0, 0.0, sz.width, sz.height));
+    let fitRect = cgRect(0.0, 0.0, sz.width, sz.height);
+    nvhSetFrame(backdrop, fitRect);
+    nvhSetFrame(content, fitRect);
     nvhLayoutSubtreeIfNeeded(backdrop);
     (backdrop, content, sz)
 }
 
 // ============================================================================
-// CandidatePanelController Singleton (`CandidatePanel.swift` lines 566-632)
+// CandidatePanelController Singleton
 // ============================================================================
 
 def gCandPanel: Cell NSWindowHandle = cellNew(nwhNull())
@@ -705,20 +531,16 @@ def gCandOnPage: Cell (Option (Int -> Void)) = cellNew(None)
 
 def ensureCandidatePanel(): (NSWindowHandle, NSViewHandle, NSViewHandle) = {
     let existing = cellGet(gCandPanel);
-    if (!nwhIsNull(existing)) {
-        (existing, cellGet(gCandEffectView), cellGet(gCandContentView))
-    } else {
+    if (!nwhIsNull(existing)) (existing, cellGet(gCandEffectView), cellGet(gCandContentView))
+    else {
         let initRect = cgRect(0.0, 0.0, 200.0, candidateBarHeight());
-        // blendingMode: .behindWindow = 0
         let (effect, container) = hudBackdropCreate(initRect, candidateOuterCornerRadius(), intToI64(0), true);
         let content = candidateViewCreate(initRect);
         nvhSetAutoresizingMask(content, 18);
         nvhAddSubview(container, content);
         candidateViewSetCallbacks(content, cellGet(gCandOnSelect), cellGet(gCandOnPage));
-
         let p = floatingPanelCreate(initRect, true, false);
         nwhSetContentView(p, effect);
-
         cellSet(gCandPanel, p);
         cellSet(gCandEffectView, effect);
         cellSet(gCandContentView, content);
@@ -726,42 +548,25 @@ def ensureCandidatePanel(): (NSWindowHandle, NSViewHandle, NSViewHandle) = {
     }
 }
 
-pub def candidatePanelSetOnSelect(cb: Int -> Void): Void = {
-    cellSet(gCandOnSelect, Some(cb));
+def syncPanelCallbacks(): Void = {
     let v = cellGet(gCandContentView);
-    if (!nvhIsNull(v)) {
-        candidateViewSetCallbacks(v, cellGet(gCandOnSelect), cellGet(gCandOnPage))
-    } else ()
+    if (!nvhIsNull(v)) candidateViewSetCallbacks(v, cellGet(gCandOnSelect), cellGet(gCandOnPage))
 }
 
-pub def candidatePanelSetOnPage(cb: Int -> Void): Void = {
-    cellSet(gCandOnPage, Some(cb));
-    let v = cellGet(gCandContentView);
-    if (!nvhIsNull(v)) {
-        candidateViewSetCallbacks(v, cellGet(gCandOnSelect), cellGet(gCandOnPage))
-    } else ()
-}
+pub def candidatePanelSetOnSelect(cb: Int -> Void): Void = { cellSet(gCandOnSelect, Some(cb)); syncPanelCallbacks() }
+pub def candidatePanelSetOnPage(cb: Int -> Void): Void = { cellSet(gCandOnPage, Some(cb)); syncPanelCallbacks() }
 
-/// `CandidatePanelController.shared.update(state:caretRect:clientWindowLevel:)` (`CandidatePanel.swift` lines 598-627).
-pub def candidatePanelUpdateState(
-    st: JuxuActionState,
-    caretRect: CGRect,
-    clientWindowLevelOpt: Option Int64
-): Void =
-    if (strLen(st.asPreedit) == 0 || (vecLen(st.asCandidates) == 0 && strLen(st.asSegmentedCode) > 0)) {
-        candidatePanelHide()
-    } else {
+pub def candidatePanelUpdateState(st: JuxuActionState, caretRect: CGRect, clientWindowLevelOpt: Option Int64): Void =
+    if (strLen(st.asPreedit) == 0 || (vecLen(st.asCandidates) == 0 && strLen(st.asSegmentedCode) > 0)) candidatePanelHide()
+    else {
         let (panel, effectView, contentView) = ensureCandidatePanel();
         let visible = visibleScreenFrameForCaret(caretRect);
         candidateViewSetMaxAllowedWidth(contentView, maxFloat(240.0, visible.size.width - 24.0));
         candidateViewSetState(contentView, st);
         let sz = candidateViewComputeFittingSize(contentView);
-
         let origin = floatingPanelResolvedOrigin(sz, caretRect, Some(visible), 5.0, 6.0, 8.0);
         floatingPanelUpdateLevel(panel, clientWindowLevelOpt);
-
-        let targetFrame = cgRect(origin.x, origin.y, sz.width, sz.height);
-        floatingPanelPresentWithoutAnimation(panel, targetFrame, () -> {
+        floatingPanelPresentWithoutAnimation(panel, cgRect(origin.x, origin.y, sz.width, sz.height), () -> {
             nvhSetFrame(contentView, cgRect(0.0, 0.0, sz.width, sz.height));
             nvhLayoutSubtreeIfNeeded(effectView);
             nvhLayout(contentView);
@@ -769,5 +574,4 @@ pub def candidatePanelUpdateState(
         })
     }
 
-pub def candidatePanelHide(): Void =
-    floatingPanelHideWithoutAnimation(cellGet(gCandPanel))
+pub def candidatePanelHide(): Void = floatingPanelHideWithoutAnimation(cellGet(gCandPanel))

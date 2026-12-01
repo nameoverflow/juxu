@@ -1,10 +1,4 @@
-/// Apple Keychain (`Security.framework`) + `NSData` zlib compression bridge (`IOSSharedSettings` 1:1 port).
-/// Supports:
-/// - Legacy access-group migration (`JuxuSettingsGroup` <- `LegacyJuxuSettingsGroup` <- `PrisWubiSettingsGroup`)
-/// - Settings TOML (`input-settings`)
-/// - 26-key `touch-profile` JSON with conflict-safe host-reset protection
-/// - Zlib-compressed `user-data-zlib` + fast `user-data-seq` (`SEQ\t<u64>` header parsing)
-/// - Zlib-compressed 400-line `eval-log-ring` JSONL ring buffer.
+/// Apple Keychain + NSData zlib compression bridge for iOS shared settings, user data, touch profile, and eval log ring.
 
 use std.option.{Option, Some, None}
 use std.result.{Ok, Err}
@@ -19,8 +13,8 @@ use apple_geom.{
     appleKeychainReadBlob, appleKeychainWriteBlob,
 }
 use juxu_core.{
-    JuxuEngine, ConfigFormat, Toml,
-    KeyTouchSample, TouchKeyOffset, MkTouchKeyOffset, touchKeyOffsetZero,
+    JuxuEngine, Toml,
+    KeyTouchSample, MkTouchKeyOffset,
     applyConfig, exportConfig, importUserDataTsv, exportUserDataTsv, userDataSeq, isUserDirty,
     touchProfileToJson,
 }
@@ -31,45 +25,37 @@ pub def kcAccountEvalLog(): String = "eval-log-ring"
 pub def kcAccountUserDataZlib(): String = "user-data-zlib"
 pub def kcAccountUserDataSeq(): String = "user-data-seq"
 
-def normalizeAccessGroup(raw: String): Option String = {
-    let trimmed = strTrim(raw);
-    if (strLen(trimmed) == 0) None
-    else if (strStartsWith(trimmed, "$(AppIdentifierPrefix)")) {
-        let rest = strSlice(trimmed, 22, strLen(trimmed));
-        if (strLen(rest) > 0) Some(rest) else None
-    } else Some(trimmed)
-}
-
 def bundleAccessGroupForKey(groupKey: String): Option String =
     match bundleInfoString(groupKey) {
-        Some(v) -> normalizeAccessGroup(v),
+        Some(raw) -> {
+            let trimmed = strTrim(raw);
+            if (strLen(trimmed) == 0) None
+            else if (strStartsWith(trimmed, "$(AppIdentifierPrefix)")) {
+                let rest = strSlice(trimmed, 22, strLen(trimmed));
+                if (strLen(rest) > 0) Some(rest) else None
+            } else Some(trimmed)
+        },
         None -> None,
     }
 
-/// Write `KeychainBlob` into Keychain under `account` (`JuxuSettingsGroup` / `"Juxu"`).
 pub def keychainWriteData(account: String, blob: KeychainBlob): Bool =
     appleKeychainWriteBlob(account, bundleAccessGroupForKey("JuxuSettingsGroup"), "Juxu", blob)
 
-/// Read `KeychainBlob` from Keychain under `account`, migrating from legacy groups if found.
 pub def keychainReadData(account: String): Option KeychainBlob = {
-    let tryGroup = (groupKey: String, service: String) -> {
-        match bundleAccessGroupForKey(groupKey) {
-            Some(grp) -> appleKeychainReadBlob(account, Some(grp), service),
-            None -> None,
-        }
+    let tryGroup = (groupKey: String, service: String) -> match bundleAccessGroupForKey(groupKey) {
+        Some(grp) -> appleKeychainReadBlob(account, Some(grp), service),
+        None -> None,
+    };
+    let migrate = (groupKey: String, service: String) -> match tryGroup(groupKey, service) {
+        Some(b) -> { let _ = keychainWriteData(account, b); Some(b) },
+        None -> None,
     };
     match tryGroup("JuxuSettingsGroup", "Juxu") {
-        Some(b0) -> Some(b0),
-        None -> match tryGroup("LegacyJuxuSettingsGroup", "Juxu") {
-            Some(b1) -> {
-                let _ = keychainWriteData(account, b1);
-                Some(b1)
-            },
-            None -> match tryGroup("PrisWubiSettingsGroup", "PrisWubi") {
-                Some(b2) -> {
-                    let _ = keychainWriteData(account, b2);
-                    Some(b2)
-                },
+        Some(b) -> Some(b),
+        None -> match migrate("LegacyJuxuSettingsGroup", "Juxu") {
+            Some(b) -> Some(b),
+            None -> match migrate("PrisWubiSettingsGroup", "PrisWubi") {
+                Some(b) -> Some(b),
                 None -> match bundleAccessGroupForKey("JuxuSettingsGroup") {
                     Some(_) -> None,
                     None -> appleKeychainReadBlob(account, None, "Juxu"),
@@ -79,39 +65,21 @@ pub def keychainReadData(account: String): Option KeychainBlob = {
     }
 }
 
-/// Write a UTF-8 string to Keychain (`account`).
-pub def keychainWriteString(account: String, text: String): Bool =
-    match keychainBlobFromString(text, false) {
-        Some(b) -> keychainWriteData(account, b),
-        None -> false,
-    }
+def keychainWriteText(account: String, text: String, compress: Bool): Bool =
+    match keychainBlobFromString(text, compress) { Some(b) -> keychainWriteData(account, b), None -> false }
 
-/// Read a UTF-8 string from Keychain (`account`).
-pub def keychainReadString(account: String): Option String =
-    match keychainReadData(account) {
-        Some(b) -> keychainBlobToString(b, false),
-        None -> None,
-    }
+def keychainReadText(account: String, decompress: Bool): Option String =
+    match keychainReadData(account) { Some(b) -> keychainBlobToString(b, decompress), None -> None }
 
-/// Compress UTF-8 `text` with zlib (`NSDataCompressionAlgorithmZlib = 3`) and store in Keychain.
-pub def keychainWriteZlibString(account: String, text: String): Bool =
-    match keychainBlobFromString(text, true) {
-        Some(b) -> keychainWriteData(account, b),
-        None -> false,
-    }
-
-/// Read and zlib-decompress a UTF-8 string from Keychain (falls back to plain UTF-8 if uncompressed).
-pub def keychainReadZlibString(account: String): Option String =
-    match keychainReadData(account) {
-        Some(b) -> keychainBlobToString(b, true),
-        None -> None,
-    }
+pub def keychainWriteString(account: String, text: String): Bool = keychainWriteText(account, text, false)
+pub def keychainReadString(account: String): Option String = keychainReadText(account, false)
+pub def keychainWriteZlibString(account: String, text: String): Bool = keychainWriteText(account, text, true)
+pub def keychainReadZlibString(account: String): Option String = keychainReadText(account, true)
 
 // ============================================================================
-// User Data Sequence & Zlib TSV Sync (`IOSSharedSettings.parseUserDataSeq`)
+// User Data Sequence & Zlib TSV Sync
 // ============================================================================
 
-/// Parse `SEQ\t<u64>` from the first 512 bytes of a user-data TSV string.
 pub def parseUserDataSeqFromTsv(tsv: String): Int64 = {
     let lim = if (strLen(tsv) < 512) strLen(tsv) else 512;
     let pos = cellNew(0);
@@ -120,31 +88,22 @@ pub def parseUserDataSeqFromTsv(tsv: String): Int64 = {
     while (cellGet(pos) < lim && !cellGet(done)) {
         let start = cellGet(pos);
         let end = cellNew(start);
-        while (cellGet(end) < lim && strByteAt(tsv, cellGet(end)) != 10) {
-            cellSet(end, cellGet(end) + 1)
-        };
+        while (cellGet(end) < lim && strByteAt(tsv, cellGet(end)) != 10) cellSet(end, cellGet(end) + 1);
         let line = strSlice(tsv, start, cellGet(end));
         cellSet(pos, cellGet(end) + 1);
         if (strStartsWith(line, "SEQ\t")) {
-            let numStr = strTrim(strSlice(line, 4, strLen(line)));
-            match parseInt64(numStr) {
-                Ok(v) -> {
-                    cellSet(found, v);
-                    cellSet(done, true)
-                },
+            match parseInt64(strTrim(strSlice(line, 4, strLen(line)))) {
+                Ok(v) -> { cellSet(found, v); cellSet(done, true) },
                 Err(_) -> (),
             }
-        } else ()
+        }
     };
     cellGet(found)
 }
 
 pub def keychainReadUserDataSeq(): Option Int64 =
     match keychainReadString(kcAccountUserDataSeq()) {
-        Some(raw) -> match parseInt64(strTrim(raw)) {
-            Ok(v) -> Some(v),
-            Err(_) -> None,
-        },
+        Some(raw) -> match parseInt64(strTrim(raw)) { Ok(v) -> Some(v), Err(_) -> None },
         None -> None,
     }
 
@@ -164,10 +123,7 @@ pub def keychainWriteSharedUserData(tsv: String): Bool = {
         let stale = match keychainReadUserDataSeq() {
             Some(existingSeq) -> existingSeq > newSeq,
             None -> match keychainDecodeSharedUserData() {
-                Some((existingSeq, _)) -> {
-                    let _ = keychainWriteUserDataSeq(existingSeq);
-                    existingSeq > newSeq
-                },
+                Some((existingSeq, _)) -> { let _ = keychainWriteUserDataSeq(existingSeq); existingSeq > newSeq },
                 None -> false,
             },
         };
@@ -180,7 +136,7 @@ pub def keychainWriteSharedUserData(tsv: String): Bool = {
 }
 
 // ============================================================================
-// 26-Key Touch Calibration JSON Sync (`touch-profile`)
+// 26-Key Touch Calibration JSON Sync
 // ============================================================================
 
 def jsonLookupField(fields: List (String, Value), key: String): Option Value =
@@ -190,29 +146,16 @@ def jsonLookupField(fields: List (String, Value), key: String): Option Value =
     }
 
 def jsonValueToFloat(vOpt: Option Value, fallback: Float): Float =
-    match vOpt {
-        Some(VFloat(f)) -> f,
-        Some(VInt(n)) -> intToFloat(i64ToInt(n)),
-        _ -> fallback,
-    }
+    match vOpt { Some(VFloat(f)) -> f, Some(VInt(n)) -> intToFloat(i64ToInt(n)), _ -> fallback }
 
 def jsonValueToInt(vOpt: Option Value, fallback: Int): Int =
-    match vOpt {
-        Some(VInt(n)) -> i64ToInt(n),
-        Some(VFloat(f)) -> floatToInt(f),
-        _ -> fallback,
-    }
+    match vOpt { Some(VInt(n)) -> i64ToInt(n), Some(VFloat(f)) -> floatToInt(f), _ -> fallback }
 
 def jsonValueToStr(vOpt: Option Value, fallback: String): String =
-    match vOpt {
-        Some(VStr(s)) -> s,
-        _ -> fallback,
-    }
+    match vOpt { Some(VStr(s)) -> s, _ -> fallback }
 
-/// Parse a 26-element `KeyTouchSample` JSON array (`[{"key":"a","dx":...,"dy":...,"samples":...}]`).
 pub def parseTouchProfileJson(raw: String): Option (Vec KeyTouchSample) =
     match parse(raw) {
-        Err(_) -> None,
         Ok(VArr(items)) -> {
             let out: Vec KeyTouchSample = vecWithCap(26);
             let cur = cellNew(items);
@@ -225,15 +168,15 @@ pub def parseTouchProfileJson(raw: String): Option (Vec KeyTouchSample) =
                         let keyStr = jsonValueToStr(jsonLookupField(fs, "key"), "");
                         let expectedBuf = bufWithCap(1);
                         bufPushByte(expectedBuf, 97 + i);
-                        if (i >= 26 || keyStr != bufToString(expectedBuf)) {
-                            cellSet(valid, false)
-                        } else {
-                            let dx = jsonValueToFloat(jsonLookupField(fs, "dx"), 0.0);
-                            let dy = jsonValueToFloat(jsonLookupField(fs, "dy"), 0.0);
-                            let samples = jsonValueToInt(jsonLookupField(fs, "samples"), 0);
+                        if (i >= 26 || keyStr != bufToString(expectedBuf)) cellSet(valid, false)
+                        else {
                             vecPush(out, KeyTouchSample {
                                 keyLabel: keyStr,
-                                offset: MkTouchKeyOffset { dx: dx, dy: dy, samples: samples },
+                                offset: MkTouchKeyOffset {
+                                    dx: jsonValueToFloat(jsonLookupField(fs, "dx"), 0.0),
+                                    dy: jsonValueToFloat(jsonLookupField(fs, "dy"), 0.0),
+                                    samples: jsonValueToInt(jsonLookupField(fs, "samples"), 0),
+                                },
                             });
                             cellSet(idx, i + 1)
                         };
@@ -244,21 +187,17 @@ pub def parseTouchProfileJson(raw: String): Option (Vec KeyTouchSample) =
             };
             if (cellGet(valid) && vecLen(out) == 26) Some(out) else None
         },
-        Ok(_) -> None,
+        _ -> None,
     }
 
 pub def keychainReadTouchProfile(): Option (Vec KeyTouchSample) =
-    match keychainReadString(kcAccountTouchProfile()) {
-        Some(raw) -> parseTouchProfileJson(raw),
-        None -> None,
-    }
+    match keychainReadString(kcAccountTouchProfile()) { Some(raw) -> parseTouchProfileJson(raw), None -> None }
 
 pub def keychainWriteTouchProfile(samples: Vec KeyTouchSample): Bool =
-    if (vecLen(samples) != 26) false
-    else keychainWriteString(kcAccountTouchProfile(), touchProfileToJson(samples))
+    vecLen(samples) == 26 && keychainWriteString(kcAccountTouchProfile(), touchProfileToJson(samples))
 
 // ============================================================================
-// Eval Log Ring Buffer (`eval-log-ring`, 400 lines max, zlib-compressed)
+// Eval Log Ring Buffer & Direct Engine Helpers
 // ============================================================================
 
 pub def splitNonEmptyLines(text: String): Vec String = {
@@ -268,11 +207,9 @@ pub def splitNonEmptyLines(text: String): Vec String = {
     while (cellGet(pos) < n) {
         let start = cellGet(pos);
         let end = cellNew(start);
-        while (cellGet(end) < n && strByteAt(text, cellGet(end)) != 10) {
-            cellSet(end, cellGet(end) + 1)
-        };
+        while (cellGet(end) < n && strByteAt(text, cellGet(end)) != 10) cellSet(end, cellGet(end) + 1);
         let line = strSlice(text, start, cellGet(end));
-        if (strLen(line) > 0) vecPush(out, line) else ();
+        if (strLen(line) > 0) vecPush(out, line);
         cellSet(pos, cellGet(end) + 1)
     };
     out
@@ -286,7 +223,7 @@ pub def joinLines(lines: Vec String): String = {
         let i = cellNew(0);
         while (cellGet(i) < n) {
             let idx = cellGet(i);
-            if (idx > 0) bufPushByte(b, 10) else ();
+            if (idx > 0) bufPushByte(b, 10);
             bufPushStr(b, vecGetOr(lines, idx, ""));
             cellSet(i, idx + 1)
         };
@@ -295,24 +232,14 @@ pub def joinLines(lines: Vec String): String = {
 }
 
 pub def keychainDecodeEvalRingLines(): Vec String =
-    match keychainReadZlibString(kcAccountEvalLog()) {
-        Some(text) -> splitNonEmptyLines(text),
-        None -> vecNew(),
-    }
+    match keychainReadZlibString(kcAccountEvalLog()) { Some(text) -> splitNonEmptyLines(text), None -> vecNew() }
 
 pub def keychainWriteEvalRingLines(lines: Vec String): Bool =
     keychainWriteZlibString(kcAccountEvalLog(), joinLines(lines))
 
-// ============================================================================
-// Direct Engine Convenience Helpers (backward-compatible)
-// ============================================================================
-
 pub def keychainLoadEngineConfig(eng: JuxuEngine): Bool =
     match keychainReadString(kcAccountSettings()) {
-        Some(toml) if (strLen(toml) > 0) -> {
-            applyConfig(eng, Toml, toml);
-            true
-        },
+        Some(toml) if (strLen(toml) > 0) -> { applyConfig(eng, Toml, toml); true },
         _ -> false,
     }
 
@@ -322,17 +249,13 @@ pub def keychainSaveEngineConfig(eng: JuxuEngine): Bool =
 pub def keychainLoadEngineUserData(eng: JuxuEngine): Bool = {
     let localSeq = userDataSeq(eng);
     match keychainDecodeSharedUserData() {
-        Some((remoteSeq, tsv)) ->
-            if (remoteSeq > localSeq || localSeq == intToI64(0)) {
-                importUserDataTsv(eng, tsv);
-                true
-            } else false,
-        None -> false,
+        Some((remoteSeq, tsv)) if (remoteSeq > localSeq || localSeq == intToI64(0)) -> {
+            importUserDataTsv(eng, tsv);
+            true
+        },
+        _ -> false,
     }
 }
 
 pub def keychainFlushEngineUserData(eng: JuxuEngine): Bool =
-    if (isUserDirty(eng)) {
-        let tsv = exportUserDataTsv(eng);
-        keychainWriteSharedUserData(tsv)
-    } else false
+    isUserDirty(eng) && keychainWriteSharedUserData(exportUserDataTsv(eng))

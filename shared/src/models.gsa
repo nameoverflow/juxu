@@ -1,8 +1,8 @@
-/// Shared domain models & preferences helpers (`Shared/JuxuModels.swift` 1:1 port).
+/// Shared domain models & preferences helpers.
 
 use std.option.{Option, Some, None}
 use std.result.{Ok, Err}
-use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGet, vecGetOr}
+use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGet}
 use std.str.{strStartsWith, strTrim}
 use std.codec.{Value, VBool, VInt, VStr, VObj}
 use json.{parse}
@@ -11,8 +11,7 @@ use juxu_core.{
     InputSchema, Wubi86, Wubi98, Wubi06, Xiaohe, Pinyin, XiaoheShuangpin,
     Cangjie3, Cangjie5, Cangjie6,
     JuxuConfig, schemaId, schemaFromId,
-    Candidate, CandidateBadge,
-    EngineSnapshot, T9State, KeyTouchSample, touchKeyOffsetZero,
+    Candidate, EngineSnapshot, KeyTouchSample, touchKeyOffsetZero,
     snapConsumed, snapBell, snapCommitText, snapNotice,
 }
 use juxu_core.config.{
@@ -40,14 +39,8 @@ pub data EvalLogSummary : Eq {
 
 pub def emptyEvalLogSummary(): EvalLogSummary =
     EvalLogSummary {
-        elsTotalEvents: 0,
-        elsCommits: 0,
-        elsTop1Hits: 0,
-        elsManualSelects: 0,
-        elsLmOverruled: 0,
-        elsTypoTriggered: 0,
-        elsBackspaceAfterCommit: 0,
-        elsAbandons: 0,
+        elsTotalEvents: 0, elsCommits: 0, elsTop1Hits: 0, elsManualSelects: 0,
+        elsLmOverruled: 0, elsTypoTriggered: 0, elsBackspaceAfterCommit: 0, elsAbandons: 0,
     }
 
 pub verified def evalLogTop1RatePercent(s: EvalLogSummary): Float =
@@ -60,7 +53,8 @@ def lookupJsonField(fields: List (String, Value), key: String): Option Value =
         Cons((k, v), rest) -> if (k == key) Some(v) else lookupJsonField(rest, key),
     }
 
-/// Parse JSONL evaluation log lines into an `EvalLogSummary` (`JuxuBridge.reloadEvalLogSummary`).
+def inc(c: Cell Int): Void = cellSet(c, cellGet(c) + 1)
+
 pub def parseEvalLogSummary(text: String): EvalLogSummary = {
     let n = strLen(text);
     let totalEvents = cellNew(0);
@@ -71,65 +65,52 @@ pub def parseEvalLogSummary(text: String): EvalLogSummary = {
     let typoTriggered = cellNew(0);
     let backspaceAfterCommit = cellNew(0);
     let abandons = cellNew(0);
-
     let pos = cellNew(0);
     while (cellGet(pos) < n) {
         let start = cellGet(pos);
         let end = cellNew(start);
-        while (cellGet(end) < n && strByteAt(text, cellGet(end)) != 10) {
-            cellSet(end, cellGet(end) + 1)
-        };
+        while (cellGet(end) < n && strByteAt(text, cellGet(end)) != 10) cellSet(end, cellGet(end) + 1);
         let line = strTrim(strSlice(text, start, cellGet(end)));
         cellSet(pos, cellGet(end) + 1);
         if (strStartsWith(line, "{")) {
             match parse(line) {
                 Ok(VObj(fs)) -> {
-                    cellSet(totalEvents, cellGet(totalEvents) + 1);
+                    inc(totalEvents);
                     match lookupJsonField(fs, "event") {
                         Some(VStr(ev)) if (ev == "commit" || ev == "partial_commit") -> {
-                            cellSet(commits, cellGet(commits) + 1);
+                            inc(commits);
                             match lookupJsonField(fs, "rank") {
-                                Some(VInt(r)) if (r == intToI64(0)) ->
-                                    cellSet(top1Hits, cellGet(top1Hits) + 1),
-                                _ ->
-                                    cellSet(manualSelects, cellGet(manualSelects) + 1),
+                                Some(VInt(r)) if (r == intToI64(0)) -> inc(top1Hits),
+                                _ -> inc(manualSelects),
                             };
                             match lookupJsonField(fs, "lm_overruled") {
-                                Some(VBool(true)) -> cellSet(lmOverruled, cellGet(lmOverruled) + 1),
+                                Some(VBool(true)) -> inc(lmOverruled),
                                 _ -> (),
                             };
                             match lookupJsonField(fs, "typo") {
-                                Some(VStr(tp)) if (tp != "none" && strLen(tp) > 0) ->
-                                    cellSet(typoTriggered, cellGet(typoTriggered) + 1),
+                                Some(VStr(tp)) if (tp != "none" && strLen(tp) > 0) -> inc(typoTriggered),
                                 _ -> (),
                             }
                         },
-                        Some(VStr("backspace_after_commit")) ->
-                            cellSet(backspaceAfterCommit, cellGet(backspaceAfterCommit) + 1),
-                        Some(VStr("abandon")) ->
-                            cellSet(abandons, cellGet(abandons) + 1),
+                        Some(VStr("backspace_after_commit")) -> inc(backspaceAfterCommit),
+                        Some(VStr("abandon")) -> inc(abandons),
                         _ -> (),
                     }
                 },
                 _ -> (),
             }
-        } else ()
+        }
     };
-
     EvalLogSummary {
-        elsTotalEvents: cellGet(totalEvents),
-        elsCommits: cellGet(commits),
-        elsTop1Hits: cellGet(top1Hits),
-        elsManualSelects: cellGet(manualSelects),
-        elsLmOverruled: cellGet(lmOverruled),
-        elsTypoTriggered: cellGet(typoTriggered),
-        elsBackspaceAfterCommit: cellGet(backspaceAfterCommit),
-        elsAbandons: cellGet(abandons),
+        elsTotalEvents: cellGet(totalEvents), elsCommits: cellGet(commits),
+        elsTop1Hits: cellGet(top1Hits), elsManualSelects: cellGet(manualSelects),
+        elsLmOverruled: cellGet(lmOverruled), elsTypoTriggered: cellGet(typoTriggered),
+        elsBackspaceAfterCommit: cellGet(backspaceAfterCommit), elsAbandons: cellGet(abandons),
     }
 }
 
 // ============================================================================
-// JuxuActionState (mirrors Swift `JuxuActionState` 1:1 with distinct `as*` fields)
+// JuxuActionState
 // ============================================================================
 
 pub data JuxuActionState {
@@ -161,54 +142,23 @@ pub data JuxuActionState {
     asHasDecodedT9TouchOffsets: Bool,
 }
 
-def makeDefaultIntVec(count: Int, val: Int): Vec Int = {
-    let v: Vec Int = vecWithCap(count);
+def vecRepeat(count: Int, val: a): Vec a = {
+    let v: Vec a = vecWithCap(count);
     let i = cellNew(0);
-    while (cellGet(i) < count) {
-        vecPush(v, val);
-        cellSet(i, cellGet(i) + 1)
-    };
-    v
-}
-
-def makeZeroFloatVec(count: Int): Vec Float = {
-    let v: Vec Float = vecWithCap(count);
-    let i = cellNew(0);
-    while (cellGet(i) < count) {
-        vecPush(v, 0.0);
-        cellSet(i, cellGet(i) + 1)
-    };
+    while (cellGet(i) < count) { vecPush(v, val); cellSet(i, cellGet(i) + 1) };
     v
 }
 
 pub def emptyActionState(): JuxuActionState =
     JuxuActionState {
-        asConsumed: false,
-        asBell: false,
-        asAsciiMode: false,
-        asSchemaId: 86,
-        asPage: 0,
-        asTotalPages: 0,
-        asVertical: false,
-        asSchemaName: "86版五笔",
-        asCommitText: "",
-        asPreedit: "",
-        asSegmentedCode: "",
-        asNotice: "",
-        asUserPhraseCount: 0,
-        asCalibratedKeyCount: 0,
-        asValidNextMask: 0x03FF_FFFF,
-        asNextKeyPriors: makeDefaultIntVec(26, 100),
-        asTouchOffsets: makeZeroFloatVec(52),
-        asT9Mode: false,
-        asT9ValidNextMask: 0xFF,
-        asT9NextKeyPriors: makeDefaultIntVec(8, 100),
-        asT9TouchOffsets: makeZeroFloatVec(16),
-        asT9LockedPrefix: "",
-        asT9Syllables: vecNew(),
-        asCandidates: vecNew(),
-        asHasDecodedTouchOffsets: true,
-        asHasDecodedT9TouchOffsets: true,
+        asConsumed: false, asBell: false, asAsciiMode: false, asSchemaId: 86,
+        asPage: 0, asTotalPages: 0, asVertical: false, asSchemaName: "86版五笔",
+        asCommitText: "", asPreedit: "", asSegmentedCode: "", asNotice: "",
+        asUserPhraseCount: 0, asCalibratedKeyCount: 0, asValidNextMask: 0x03FF_FFFF,
+        asNextKeyPriors: vecRepeat(26, 100), asTouchOffsets: vecRepeat(52, 0.0),
+        asT9Mode: false, asT9ValidNextMask: 0xFF, asT9NextKeyPriors: vecRepeat(8, 100),
+        asT9TouchOffsets: vecRepeat(16, 0.0), asT9LockedPrefix: "", asT9Syllables: vecNew(),
+        asCandidates: vecNew(), asHasDecodedTouchOffsets: true, asHasDecodedT9TouchOffsets: true,
     }
 
 def findLastBoxBarEnd(s: String): Option Int = {
@@ -224,16 +174,12 @@ def findLastBoxBarEnd(s: String): Option Int = {
             if (strSlice(s, idx, idx + sepLen) == sep) {
                 cellSet(lastEnd, Some(idx + sepLen));
                 cellSet(i, idx + sepLen)
-            } else {
-                cellSet(i, idx + 1)
-            }
+            } else cellSet(i, idx + 1)
         };
         cellGet(lastEnd)
     }
 }
 
-/// Active inline preedit shown in the host text field (`markedText`):
-/// uses the uncommitted segment after `" │ "` when `segmentedCode` is present.
 pub def activeInlinePreedit(st: JuxuActionState): String =
     if (strLen(st.asPreedit) == 0) ""
     else if (strLen(st.asSegmentedCode) == 0) st.asPreedit
@@ -242,14 +188,9 @@ pub def activeInlinePreedit(st: JuxuActionState): String =
         None -> st.asSegmentedCode,
     }
 
-pub def macOSPreedit(st: JuxuActionState): String =
-    activeInlinePreedit(st)
+pub def macOSPreedit(st: JuxuActionState): String = activeInlinePreedit(st)
 
-pub def snapshotToActionState(
-    snap: EngineSnapshot,
-    freshTouchOpt: Option (Vec KeyTouchSample),
-    prev: JuxuActionState
-): JuxuActionState = {
+pub def snapshotToActionState(snap: EngineSnapshot, freshTouchOpt: Option (Vec KeyTouchSample), prev: JuxuActionState): JuxuActionState = {
     let touch52 = match freshTouchOpt {
         Some(samples) -> {
             let v: Vec Float = vecWithCap(52);
@@ -265,41 +206,22 @@ pub def snapshotToActionState(
             };
             v
         },
-        None ->
-            if (snap.calibratedKeyCount == 0) makeZeroFloatVec(52)
-            else prev.asTouchOffsets,
+        None -> if (snap.calibratedKeyCount == 0) vecRepeat(52, 0.0) else prev.asTouchOffsets,
     };
     let (t9Mode, t9Mask, t9Priors, t9Prefix, t9Syls) = match snap.t9 {
         Some(t9) -> (true, t9.t9ValidNextMask, t9.t9NextKeyPriors, t9.t9LockedPrefix, t9.t9Syllables),
-        None -> (false, 0xFF, makeDefaultIntVec(8, 100), "", vecNew()),
+        None -> (false, 0xFF, vecRepeat(8, 100), "", vecNew()),
     };
     JuxuActionState {
-        asConsumed: snapConsumed(snap),
-        asBell: snapBell(snap),
-        asAsciiMode: snap.asciiMode,
-        asSchemaId: schemaId(snap.schema),
-        asPage: snap.page,
-        asTotalPages: snap.totalPages,
-        asVertical: snap.vertical,
-        asSchemaName: snap.schemaName,
-        asCommitText: snapCommitText(snap),
-        asPreedit: snap.displayPreedit,
-        asSegmentedCode: snap.segmentedCode,
-        asNotice: snapNotice(snap),
-        asUserPhraseCount: snap.userPhraseCount,
-        asCalibratedKeyCount: snap.calibratedKeyCount,
-        asValidNextMask: snap.validNextMask,
-        asNextKeyPriors: snap.nextKeyPriors,
-        asTouchOffsets: touch52,
-        asT9Mode: t9Mode,
-        asT9ValidNextMask: t9Mask,
-        asT9NextKeyPriors: t9Priors,
-        asT9TouchOffsets: prev.asT9TouchOffsets,
-        asT9LockedPrefix: t9Prefix,
-        asT9Syllables: t9Syls,
-        asCandidates: snap.pageCandidates,
-        asHasDecodedTouchOffsets: true,
-        asHasDecodedT9TouchOffsets: prev.asHasDecodedT9TouchOffsets,
+        asConsumed: snapConsumed(snap), asBell: snapBell(snap), asAsciiMode: snap.asciiMode,
+        asSchemaId: schemaId(snap.schema), asPage: snap.page, asTotalPages: snap.totalPages,
+        asVertical: snap.vertical, asSchemaName: snap.schemaName, asCommitText: snapCommitText(snap),
+        asPreedit: snap.displayPreedit, asSegmentedCode: snap.segmentedCode, asNotice: snapNotice(snap),
+        asUserPhraseCount: snap.userPhraseCount, asCalibratedKeyCount: snap.calibratedKeyCount,
+        asValidNextMask: snap.validNextMask, asNextKeyPriors: snap.nextKeyPriors, asTouchOffsets: touch52,
+        asT9Mode: t9Mode, asT9ValidNextMask: t9Mask, asT9NextKeyPriors: t9Priors,
+        asT9TouchOffsets: prev.asT9TouchOffsets, asT9LockedPrefix: t9Prefix, asT9Syllables: t9Syls,
+        asCandidates: snap.pageCandidates, asHasDecodedTouchOffsets: true, asHasDecodedT9TouchOffsets: prev.asHasDecodedT9TouchOffsets,
     }
 }
 
@@ -307,18 +229,10 @@ pub def snapshotToActionState(
 // InputSchemaCategory & InputSchemaOption
 // ============================================================================
 
-pub data InputSchemaCategory : Eq {
-    CatPinyin,
-    CatWubi,
-    CatCangjie,
-}
+pub data InputSchemaCategory : Eq { CatPinyin, CatWubi, CatCangjie }
 
 pub def categoryRawValue(c: InputSchemaCategory): String =
-    match c {
-        CatPinyin -> "拼音",
-        CatWubi -> "五笔",
-        CatCangjie -> "仓颉",
-    }
+    match c { CatPinyin -> "拼音", CatWubi -> "五笔", CatCangjie -> "仓颉" }
 
 pub def categorySubtitle(c: InputSchemaCategory): String =
     match c {
@@ -335,56 +249,42 @@ pub def categorySymbolName(c: InputSchemaCategory): String =
     }
 
 pub def categoryDefaultSchemaId(c: InputSchemaCategory): Int =
-    match c {
-        CatPinyin -> 20,
-        CatWubi -> 86,
-        CatCangjie -> 35,
-    }
+    match c { CatPinyin -> 20, CatWubi -> 86, CatCangjie -> 35 }
 
 pub def categoryForSchema(schema: InputSchema): InputSchemaCategory =
     match schema {
-        Pinyin -> CatPinyin,
-        XiaoheShuangpin -> CatPinyin,
-        Xiaohe -> CatPinyin,
-        Cangjie3 -> CatCangjie,
-        Cangjie5 -> CatCangjie,
-        Cangjie6 -> CatCangjie,
-        Wubi86 -> CatWubi,
-        Wubi98 -> CatWubi,
-        Wubi06 -> CatWubi,
+        Pinyin -> CatPinyin, XiaoheShuangpin -> CatPinyin, Xiaohe -> CatPinyin,
+        Cangjie3 -> CatCangjie, Cangjie5 -> CatCangjie, Cangjie6 -> CatCangjie,
+        Wubi86 -> CatWubi, Wubi98 -> CatWubi, Wubi06 -> CatWubi,
     }
 
-pub def categoryForSchemaId(sid: Int): InputSchemaCategory =
-    categoryForSchema(schemaFromId(sid))
+pub def categoryForSchemaId(sid: Int): InputSchemaCategory = categoryForSchema(schemaFromId(sid))
 
 pub def allSchemaCategories(): Vec InputSchemaCategory = {
     let v: Vec InputSchemaCategory = vecWithCap(3);
-    vecPush(v, CatPinyin);
-    vecPush(v, CatWubi);
-    vecPush(v, CatCangjie);
+    vecPush(v, CatPinyin); vecPush(v, CatWubi); vecPush(v, CatCangjie);
     v
 }
 
 pub data InputSchemaOption : Eq {
-    isoId: Int,
-    isoCategory: InputSchemaCategory,
-    isoTitle: String,
-    isoShortTitle: String,
-    isoTag: String,
-    isoDesc: String,
+    isoId: Int, isoCategory: InputSchemaCategory,
+    isoTitle: String, isoShortTitle: String, isoTag: String, isoDesc: String,
 }
+
+def mkSchemaOpt(id: Int, cat: InputSchemaCategory, title: String, shortT: String, tag: String, desc: String): InputSchemaOption =
+    InputSchemaOption { isoId: id, isoCategory: cat, isoTitle: title, isoShortTitle: shortT, isoTag: tag, isoDesc: desc }
 
 pub def allSchemaOptions(): Vec InputSchemaOption = {
     let v: Vec InputSchemaOption = vecWithCap(9);
-    vecPush(v, InputSchemaOption { isoId: 20, isoCategory: CatPinyin, isoTitle: "全拼", isoShortTitle: "全拼", isoTag: "整句简拼", isoDesc: "整句连打 · 声母简拼 · 触点纠错" });
-    vecPush(v, InputSchemaOption { isoId: 21, isoCategory: CatPinyin, isoTitle: "小鹤双拼", isoShortTitle: "小鹤双拼", isoTag: "双拼整句", isoDesc: "小鹤双拼键位 · 整句连打 · 触点纠错" });
-    vecPush(v, InputSchemaOption { isoId: 10, isoCategory: CatPinyin, isoTitle: "小鹤音形", isoShortTitle: "小鹤音形", isoTag: "双拼+鹤形", isoDesc: "双拼 + 鹤形辅助码 · 定长/整句" });
-    vecPush(v, InputSchemaOption { isoId: 86, isoCategory: CatWubi, isoTitle: "86 版五笔", isoShortTitle: "86 版", isoTag: "经典五笔", isoDesc: "王永民经典版 · 通用度最广" });
-    vecPush(v, InputSchemaOption { isoId: 98, isoCategory: CatWubi, isoTitle: "98 版五笔", isoShortTitle: "98 版", isoTag: "规范码元", isoDesc: "码元规范化 · 拆分更科学" });
-    vecPush(v, InputSchemaOption { isoId: 6, isoCategory: CatWubi, isoTitle: "新世纪五笔", isoShortTitle: "新世纪", isoTag: "06 国标", isoDesc: "2006 第三代国家规范码表" });
-    vecPush(v, InputSchemaOption { isoId: 33, isoCategory: CatCangjie, isoTitle: "仓颉三代", isoShortTitle: "三代", isoTag: "经典三代", isoDesc: "传统三代码表 · 港澳台经典通用" });
-    vecPush(v, InputSchemaOption { isoId: 35, isoCategory: CatCangjie, isoTitle: "仓颉五代", isoShortTitle: "五代", isoTag: "标准五代", isoDesc: "朱邦复第五代标准 · 完整字集" });
-    vecPush(v, InputSchemaOption { isoId: 36, isoCategory: CatCangjie, isoTitle: "仓颉六代", isoShortTitle: "六代", isoTag: "苍颉六代", isoDesc: "第六代苍颉检字法 · 扩展全字集" });
+    vecPush(v, mkSchemaOpt(20, CatPinyin, "全拼", "全拼", "整句简拼", "整句连打 · 声母简拼 · 触点纠错"));
+    vecPush(v, mkSchemaOpt(21, CatPinyin, "小鹤双拼", "小鹤双拼", "双拼整句", "小鹤双拼键位 · 整句连打 · 触点纠错"));
+    vecPush(v, mkSchemaOpt(10, CatPinyin, "小鹤音形", "小鹤音形", "双拼+鹤形", "双拼 + 鹤形辅助码 · 定长/整句"));
+    vecPush(v, mkSchemaOpt(86, CatWubi, "86 版五笔", "86 版", "经典五笔", "王永民经典版 · 通用度最广"));
+    vecPush(v, mkSchemaOpt(98, CatWubi, "98 版五笔", "98 版", "规范码元", "码元规范化 · 拆分更科学"));
+    vecPush(v, mkSchemaOpt(6, CatWubi, "新世纪五笔", "新世纪", "06 国标", "2006 第三代国家规范码表"));
+    vecPush(v, mkSchemaOpt(33, CatCangjie, "仓颉三代", "三代", "经典三代", "传统三代码表 · 港澳台经典通用"));
+    vecPush(v, mkSchemaOpt(35, CatCangjie, "仓颉五代", "五代", "标准五代", "朱邦复第五代标准 · 完整字集"));
+    vecPush(v, mkSchemaOpt(36, CatCangjie, "仓颉六代", "六代", "苍颉六代", "第六代苍颉检字法 · 扩展全字集"));
     v
 }
 
@@ -393,10 +293,7 @@ pub def schemaOptionsForCategory(cat: InputSchemaCategory): Vec InputSchemaOptio
     let out: Vec InputSchemaOption = vecWithCap(3);
     let i = cellNew(0);
     while (cellGet(i) < vecLen(all)) {
-        match vecGet(all, cellGet(i)) {
-            Some(item) if (item.isoCategory == cat) -> vecPush(out, item),
-            _ -> (),
-        };
+        match vecGet(all, cellGet(i)) { Some(item) if (item.isoCategory == cat) -> vecPush(out, item), _ -> () };
         cellSet(i, cellGet(i) + 1)
     };
     out
@@ -404,42 +301,28 @@ pub def schemaOptionsForCategory(cat: InputSchemaCategory): Vec InputSchemaOptio
 
 pub def schemaOptionForId(sid: Int): Option InputSchemaOption = {
     let all = allSchemaOptions();
-    let n = vecLen(all);
     let i = cellNew(0);
     let res: Cell (Option InputSchemaOption) = cellNew(None);
-    while (cellGet(i) < n && match cellGet(res) { None -> true, Some(_) -> false }) {
-        match vecGet(all, cellGet(i)) {
-            Some(item) if (item.isoId == sid) -> cellSet(res, Some(item)),
-            _ -> (),
-        };
+    while (cellGet(i) < vecLen(all) && match cellGet(res) { None -> true, Some(_) -> false }) {
+        match vecGet(all, cellGet(i)) { Some(item) if (item.isoId == sid) -> cellSet(res, Some(item)), _ -> () };
         cellSet(i, cellGet(i) + 1)
     };
     cellGet(res)
 }
 
-pub def configIsPinyinFamily(cfg: JuxuConfig): Bool =
-    schemaIsPinyin(cfg.schema)
-
-pub def configIsCangjieFamily(cfg: JuxuConfig): Bool =
-    schemaIsCangjie(cfg.schema)
-
-pub def configIsWubiFamily(cfg: JuxuConfig): Bool =
-    schemaIsWubi(cfg.schema)
-
-pub def configSchemaCategory(cfg: JuxuConfig): InputSchemaCategory =
-    categoryForSchema(cfg.schema)
+pub def configIsPinyinFamily(cfg: JuxuConfig): Bool = schemaIsPinyin(cfg.schema)
+pub def configIsCangjieFamily(cfg: JuxuConfig): Bool = schemaIsCangjie(cfg.schema)
+pub def configIsWubiFamily(cfg: JuxuConfig): Bool = schemaIsWubi(cfg.schema)
+pub def configSchemaCategory(cfg: JuxuConfig): InputSchemaCategory = categoryForSchema(cfg.schema)
 
 // ============================================================================
-// Algebraic Config Patches (single point of `MkJuxuConfig` / `MkTypoConfig` reconstruction)
+// Algebraic Config Patches
 // ============================================================================
 
 pub data TypoPatch {
-    SetTypoEnabled(Bool),
-    SetTypoTouchHitboxAdapt(Bool),
-    SetTypoPromoteThreshold(Float),
-    SetTypoSuggestThreshold(Float),
-    SetTypoSuppressAutoCommit(Bool),
-    SetTypoMissedSpace(Bool),
+    SetTypoEnabled(Bool), SetTypoTouchHitboxAdapt(Bool),
+    SetTypoPromoteThreshold(Float), SetTypoSuggestThreshold(Float),
+    SetTypoSuppressAutoCommit(Bool), SetTypoMissedSpace(Bool),
 }
 
 pub def applyTypoPatch(t: TypoConfig, patch: TypoPatch): TypoConfig =
@@ -453,42 +336,18 @@ pub def applyTypoPatch(t: TypoConfig, patch: TypoPatch): TypoConfig =
     }
 
 pub data ConfigPatch {
-    SetSchema(InputSchema),
-    SetFourthCodeAutoCommit(Bool),
-    SetFifthCodePushCommit(Bool),
-    SetFourthEmptyBehavior(FourthEmptyBehavior),
-    SetShortestCodeFirst(Bool),
-    SetStrictShortcode(Bool),
-    SetSpaceless(Bool),
-    SetShowShortcodeHint(Bool),
-    SetShowCompletionHint(Bool),
-    SetDynamicWordFreq(Bool),
-    SetDynamicCharFreq(Bool),
-    SetAutoPhrase(Bool),
-    SetAutoPhraseThreshold(Int),
-    SetZOmnipotent(Bool),
-    SetSemicolonQuoteSelect(Bool),
-    SetSmartPunctuation(Bool),
-    SetAutoSpaceZhEn(Bool),
-    SetAutoSpaceDigits(Bool),
-    SetClipboardSuggestion(Bool),
-    SetCangjieKeycapRadicals(Bool),
-    SetWubiKeycapRadicals(Bool),
-    SetKeySwipeUpInput(Bool),
-    SetSpaceCommaKey(Bool),
-    SetKeyLongPressAlternates(Bool),
-    SetBackspaceSwipeClear(Bool),
-    SetKeyboardHoldCursor(Bool),
-    SetEnableRareCharset(Bool),
-    SetPinyinInitialAbbr(Bool),
-    SetPinyinT9Layout(Bool),
-    SetShiftToggleMode(ShiftToggleMode),
-    SetPageSize(Int),
-    SetOrientation(CandidateOrientation),
-    SetEvalLogging(Bool),
-    SetEmojiCandidates(Bool),
-    PatchTypo(TypoPatch),
-    SetTypo(TypoConfig),
+    SetSchema(InputSchema), SetFourthCodeAutoCommit(Bool), SetFifthCodePushCommit(Bool),
+    SetFourthEmptyBehavior(FourthEmptyBehavior), SetShortestCodeFirst(Bool), SetStrictShortcode(Bool),
+    SetSpaceless(Bool), SetShowShortcodeHint(Bool), SetShowCompletionHint(Bool),
+    SetDynamicWordFreq(Bool), SetDynamicCharFreq(Bool), SetAutoPhrase(Bool), SetAutoPhraseThreshold(Int),
+    SetZOmnipotent(Bool), SetSemicolonQuoteSelect(Bool), SetSmartPunctuation(Bool),
+    SetAutoSpaceZhEn(Bool), SetAutoSpaceDigits(Bool), SetClipboardSuggestion(Bool),
+    SetCangjieKeycapRadicals(Bool), SetWubiKeycapRadicals(Bool), SetKeySwipeUpInput(Bool),
+    SetSpaceCommaKey(Bool), SetKeyLongPressAlternates(Bool), SetBackspaceSwipeClear(Bool),
+    SetKeyboardHoldCursor(Bool), SetEnableRareCharset(Bool), SetPinyinInitialAbbr(Bool),
+    SetPinyinT9Layout(Bool), SetShiftToggleMode(ShiftToggleMode), SetPageSize(Int),
+    SetOrientation(CandidateOrientation), SetEvalLogging(Bool), SetEmojiCandidates(Bool),
+    PatchTypo(TypoPatch), SetTypo(TypoConfig),
 }
 
 pub def applyConfigPatch(c: JuxuConfig, patch: ConfigPatch): JuxuConfig =
@@ -527,9 +386,5 @@ pub def applyConfigPatch(c: JuxuConfig, patch: ConfigPatch): JuxuConfig =
         orientation: match patch { SetOrientation(v) -> v, _ -> c.orientation },
         evalLogging: match patch { SetEvalLogging(v) -> v, _ -> c.evalLogging },
         emojiCandidates: match patch { SetEmojiCandidates(v) -> v, _ -> c.emojiCandidates },
-        typo: match patch {
-            PatchTypo(tp) -> applyTypoPatch(c.typo, tp),
-            SetTypo(t) -> t,
-            _ -> c.typo,
-        },
+        typo: match patch { PatchTypo(tp) -> applyTypoPatch(c.typo, tp), SetTypo(t) -> t, _ -> c.typo },
     }

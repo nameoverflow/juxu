@@ -1,9 +1,4 @@
-/// Complete 1:1 port of `Shared/JuxuBridge.swift` (1,352 lines):
-/// - Lazy single-active-schema `.wbdict`/`.pydict` mmap management (`retainOnlySchemaDict`)
-/// - `.appex` parent `../../dicts` lookup + lazy `emoji.tsv` loading
-/// - macOS `~/.juxu.toml` / `~/.priswubi.toml` & `PrisWubi` legacy migration
-/// - iOS App Group (`group.im.juxu.shared`) + Keychain (`input-settings`, `touch-profile`, `user-data-zlib`, `eval-log-ring`)
-/// - Serial background persistence queue with debounced iOS Keychain flushes & log rotation.
+/// Shared session controller: dictionary mmap management, config/user persistence, and iOS Keychain sync.
 
 use std.option.{Option, Some, None}
 use std.result.{Ok, Err}
@@ -25,12 +20,12 @@ use juxu_core.{
     JuxuEngine,
     InputSchema, Wubi86, Wubi98, Wubi06, Xiaohe, Pinyin, XiaoheShuangpin,
     Cangjie3, Cangjie5, Cangjie6,
-    JuxuConfig, defaultConfig, schemaId, schemaFromId,
+    JuxuConfig, schemaId, schemaFromId,
     DictKind, SchemaDict, PinyinDict, EnglishDict, EmojiTable, AuxModel,
-    ConfigFormat, Toml, Json,
+    ConfigFormat, Toml,
     PageDir, PagePrev, PageNext,
     InputEvent, Key, Touch, T9Touch, LockT9Syllable, SelectPage, SelectAbs, TurnPage, ToggleAscii, CommitPending,
-    KeyInput, RawKey,
+    RawKey,
     Candidate, UserPhraseInfo, KeyTouchSample, TouchKeyOffset, touchKeyOffsetZero,
     EngineSnapshot,
     engineNew, loadDict, retainOnlySchemaDict, hasActiveDict,
@@ -51,7 +46,7 @@ use models.{
 use text_formatting.{
     PunctuationPairingTracker, punctuationTrackerNew, punctuationTrackerReset,
     AutoSpaceContextTracker, autoSpaceTrackerNew, autoSpaceTrackerInvalidate,
-    AutoSpaceOptions, defaultAutoSpaceOptions, autoSpaceOptionsFromConfig,
+    AutoSpaceOptions, autoSpaceOptionsFromConfig,
 }
 use keychain.{
     kcAccountSettings,
@@ -103,69 +98,44 @@ pub data JuxuSession {
 
 def gSharedSession: Cell (Option JuxuSession) = cellNew(None)
 
-def detectIsIosPlatform(): Bool =
-    isIosPlatform()
-
-def detectIsAppExtension(): Bool =
-    strEndsWith(mainBundlePath(), ".appex")
-
 def schemaBitMask(schema: InputSchema): Int =
     match schema {
-        Wubi86 -> 1,
-        Wubi98 -> 2,
-        Wubi06 -> 4,
-        Xiaohe -> 8,
-        Cangjie3 -> 16,
-        Cangjie5 -> 32,
-        Cangjie6 -> 64,
-        Pinyin -> 0,
-        XiaoheShuangpin -> 0,
+        Wubi86 -> 1, Wubi98 -> 2, Wubi06 -> 4, Xiaohe -> 8,
+        Cangjie3 -> 16, Cangjie5 -> 32, Cangjie6 -> 64,
+        Pinyin -> 0, XiaoheShuangpin -> 0,
     }
 
 def schemaDictFilename(schema: InputSchema): String =
     match schema {
-        Wubi98 -> "wubi98.wbdict",
-        Wubi06 -> "wubi06.wbdict",
-        Xiaohe -> "xiaohe.wbdict",
-        Cangjie3 -> "cangjie3.wbdict",
-        Cangjie5 -> "cangjie5.wbdict",
-        Cangjie6 -> "cangjie6.wbdict",
+        Wubi98 -> "wubi98.wbdict", Wubi06 -> "wubi06.wbdict", Xiaohe -> "xiaohe.wbdict",
+        Cangjie3 -> "cangjie3.wbdict", Cangjie5 -> "cangjie5.wbdict", Cangjie6 -> "cangjie6.wbdict",
         _ -> "wubi86.wbdict",
     }
-
-def resolveIosDocumentsDir(): String =
-    iosDocumentsDir()
-
-def resolveIosAppGroupDir(): Option String =
-    iosAppGroupDir(appGroupIdentifier())
 
 def copyFileIfMissing(src: String, dst: String): Void =
     if (fileExists(src) && !fileExists(dst)) {
         match readFile(src) {
-            Ok(content) -> {
-                let _ = writeFileAtomic(dst, content);
-                ()
-            },
+            Ok(content) -> { let _ = writeFileAtomic(dst, content); () },
             Err(_) -> (),
         }
-    } else ()
+    }
+
+def readFileOrEmpty(path: String): String =
+    if (strLen(path) > 0 && fileExists(path)) {
+        match readFile(path) { Ok(c) -> c, Err(_) -> "" }
+    } else ""
+
+def setDataDirPaths(s: JuxuSession, dir: String): Void = {
+    cellSet(s.configPath, pathJoin(dir, "config.toml"));
+    cellSet(s.userDataPath, pathJoin(dir, "user_data.tsv"));
+    cellSet(s.evalLogPath, pathJoin(dir, "eval_log.jsonl"))
+}
 
 def configureDefaultPaths(s: JuxuSession, inMem: Bool): Void =
     if (cellGet(s.isIosPlatform)) {
-        match resolveIosAppGroupDir() {
-            Some(grpDir) -> {
-                cellSet(s.configPath, pathJoin(grpDir, "config.toml"));
-                cellSet(s.userDataPath, pathJoin(grpDir, "user_data.tsv"));
-                cellSet(s.evalLogPath, pathJoin(grpDir, "eval_log.jsonl"));
-                cellSet(s.hasSharedContainerAccess, true)
-            },
-            None -> {
-                let docs = resolveIosDocumentsDir();
-                cellSet(s.configPath, pathJoin(docs, "config.toml"));
-                cellSet(s.userDataPath, pathJoin(docs, "user_data.tsv"));
-                cellSet(s.evalLogPath, pathJoin(docs, "eval_log.jsonl"));
-                cellSet(s.hasSharedContainerAccess, false)
-            },
+        match iosAppGroupDir(appGroupIdentifier()) {
+            Some(grpDir) -> { setDataDirPaths(s, grpDir); cellSet(s.hasSharedContainerAccess, true) },
+            None -> { setDataDirPaths(s, iosDocumentsDir()); cellSet(s.hasSharedContainerAccess, false) },
         }
     } else {
         let home = appleHomeDirectory();
@@ -174,34 +144,25 @@ def configureDefaultPaths(s: JuxuSession, inMem: Bool): Void =
         let appSupport = pathJoin(home, "Library/Application Support/Juxu");
         let legacyAppSupport = pathJoin(home, "Library/Application Support/PrisWubi");
         if (!inMem) {
-            if (!isDir(appSupport) && isDir(legacyAppSupport)) {
-                let _ = mkdirAll(appSupport);
+            let needMigrate = !isDir(appSupport) && isDir(legacyAppSupport);
+            let _ = mkdirAll(appSupport);
+            if (needMigrate) {
                 copyFileIfMissing(pathJoin(legacyAppSupport, "config.toml"), pathJoin(appSupport, "config.toml"));
                 copyFileIfMissing(pathJoin(legacyAppSupport, "user_data.tsv"), pathJoin(appSupport, "user_data.tsv"))
-            } else {
-                let _ = mkdirAll(appSupport);
-                ()
             }
-        } else ();
-        let cfgP =
-            if (fileExists(dotfile)) dotfile
-            else if (fileExists(legacyDotfile)) legacyDotfile
-            else pathJoin(appSupport, "config.toml");
-        cellSet(s.configPath, cfgP);
-        cellSet(s.userDataPath, pathJoin(appSupport, "user_data.tsv"));
-        cellSet(s.evalLogPath, pathJoin(appSupport, "eval_log.jsonl"));
+        };
+        setDataDirPaths(s, appSupport);
+        if (fileExists(dotfile)) cellSet(s.configPath, dotfile)
+        else if (fileExists(legacyDotfile)) cellSet(s.configPath, legacyDotfile);
         cellSet(s.hasSharedContainerAccess, true)
     }
 
 def safeMtimeMs(path: String): Int64 =
     if (strLen(path) == 0 || !fileExists(path)) intToI64(0)
-    else match fileMtimeMs(path) {
-        Ok(ms) -> ms,
-        Err(_) -> intToI64(0),
-    }
+    else match fileMtimeMs(path) { Ok(ms) -> ms, Err(_) -> intToI64(0) }
 
 // ============================================================================
-// Persistence Worker Helpers (File I/O + Eval Ring + Keychain Zlib)
+// Persistence Worker Helpers
 // ============================================================================
 
 def writeUserDataFileDirect(path: String, tsv: String): Int64 =
@@ -217,7 +178,7 @@ def flushIosEvalRingDirect(s: JuxuSession): Void =
         cellSet(s.iosEvalRingDirty, false);
         let _ = keychainWriteEvalRingLines(s.iosEvalRingLines);
         ()
-    } else ()
+    }
 
 def flushIosUserDataDirect(s: JuxuSession): Void = {
     let tsv = cellGet(s.pendingUserDataTsv);
@@ -225,7 +186,22 @@ def flushIosUserDataDirect(s: JuxuSession): Void = {
         cellSet(s.pendingUserDataTsv, "");
         let _ = keychainWriteSharedUserData(tsv);
         ()
-    } else ()
+    }
+}
+
+def flushIosQueuesDirect(s: JuxuSession): Void = {
+    cellSet(s.pendingRingFlushArmed, false);
+    flushIosEvalRingDirect(s);
+    cellSet(s.pendingUserDataFlushArmed, false);
+    flushIosUserDataDirect(s)
+}
+
+def vecAppendSlice(dst: Vec String, src: Vec String, start: Int): Void = {
+    let i = cellNew(start);
+    while (cellGet(i) < vecLen(src)) {
+        vecPush(dst, vecGetOr(src, cellGet(i), ""));
+        cellSet(i, cellGet(i) + 1)
+    }
 }
 
 def appendEvalLogOnQueue(s: JuxuSession, batch: String): Void = {
@@ -234,174 +210,126 @@ def appendEvalLogOnQueue(s: JuxuSession, batch: String): Void = {
         let dir = pathDirname(logPath);
         let _ = mkdirAll(dir);
         let maxBytes = if (cellGet(s.isAppExtension)) 524288 else 8388608;
-        let existing = if (fileExists(logPath)) {
-            match readFile(logPath) { Ok(c) -> c, Err(_) -> "" }
-        } else "";
+        let existing = readFileOrEmpty(logPath);
         let baseContent =
             if (strLen(existing) > maxBytes) {
                 let prevPath = pathJoin(dir, "eval_log.prev.jsonl");
                 let _ = removeFile(prevPath);
-                if (cellGet(s.isAppExtension)) {
-                    let _ = removeFile(logPath);
-                    ""
-                } else {
-                    let _ = renameFile(logPath, prevPath);
-                    ""
-                }
+                if (cellGet(s.isAppExtension)) { let _ = removeFile(logPath); () } else { let _ = renameFile(logPath, prevPath); () };
+                ""
             } else existing;
-        let nextContent = baseContent + batch + "\n";
-        let _ = writeFileAtomicMode(logPath, nextContent, 0o600);
+        let _ = writeFileAtomicMode(logPath, baseContent + batch + "\n", 0o600);
         ()
-    } else ();
-
+    };
     if (cellGet(s.isIosPlatform)) {
         if (!cellGet(s.iosEvalRingLoaded)) {
-            let loaded = keychainDecodeEvalRingLines();
             vecClear(s.iosEvalRingLines);
-            let k = cellNew(0);
-            while (cellGet(k) < vecLen(loaded)) {
-                vecPush(s.iosEvalRingLines, vecGetOr(loaded, cellGet(k), ""));
-                cellSet(k, cellGet(k) + 1)
-            };
+            vecAppendSlice(s.iosEvalRingLines, keychainDecodeEvalRingLines(), 0);
             cellSet(s.iosEvalRingLoaded, true)
-        } else ();
+        };
         let added = splitNonEmptyLines(batch);
         if (vecLen(added) > 0) {
-            let total = vecLen(s.iosEvalRingLines) + vecLen(added);
+            let oldN = vecLen(s.iosEvalRingLines);
+            let total = oldN + vecLen(added);
             let keepOldStart = if (total > 400) total - 400 else 0;
             let merged: Vec String = vecWithCap(if (total > 400) 400 else total);
-            let oldN = vecLen(s.iosEvalRingLines);
-            let i = cellNew(if (keepOldStart < oldN) keepOldStart else oldN);
-            while (cellGet(i) < oldN) {
-                vecPush(merged, vecGetOr(s.iosEvalRingLines, cellGet(i), ""));
-                cellSet(i, cellGet(i) + 1)
-            };
-            let addStart = if (keepOldStart > oldN) keepOldStart - oldN else 0;
-            let j = cellNew(addStart);
-            while (cellGet(j) < vecLen(added)) {
-                vecPush(merged, vecGetOr(added, cellGet(j), ""));
-                cellSet(j, cellGet(j) + 1)
-            };
+            vecAppendSlice(merged, s.iosEvalRingLines, if (keepOldStart < oldN) keepOldStart else oldN);
+            vecAppendSlice(merged, added, if (keepOldStart > oldN) keepOldStart - oldN else 0);
             vecClear(s.iosEvalRingLines);
-            let m = cellNew(0);
-            while (cellGet(m) < vecLen(merged)) {
-                vecPush(s.iosEvalRingLines, vecGetOr(merged, cellGet(m), ""));
-                cellSet(m, cellGet(m) + 1)
-            };
+            vecAppendSlice(s.iosEvalRingLines, merged, 0);
             cellSet(s.iosEvalRingDirty, true);
             if (!cellGet(s.pendingRingFlushArmed)) {
                 cellSet(s.pendingRingFlushArmed, true);
-                dispatchMainAfterMs(1200, () -> {
-                    serialQueueAsync(s.persistenceQueue, () -> {
-                        cellSet(s.pendingRingFlushArmed, false);
-                        flushIosEvalRingDirect(s)
-                    })
-                })
-            } else ()
-        } else ()
-    } else ()
+                dispatchMainAfterMs(1200, () -> serialQueueAsync(s.persistenceQueue, () -> {
+                    cellSet(s.pendingRingFlushArmed, false);
+                    flushIosEvalRingDirect(s)
+                }))
+            }
+        }
+    }
 }
 
 def drainEvalLogIfNeeded(s: JuxuSession): Void = {
     let batch = drainEvalLogJsonl(s.engine);
     if (!cellGet(s.inMemoryOnly) && !cellGet(s.suppressEvalLogging) && strLen(batch) > 0) {
-        serialQueueAsync(s.persistenceQueue, () -> {
-            appendEvalLogOnQueue(s, batch)
-        })
-    } else ()
+        serialQueueAsync(s.persistenceQueue, () -> appendEvalLogOnQueue(s, batch))
+    }
 }
 
 // ============================================================================
-// Dictionary Discovery & Lazy Active-Schema Loading (`JuxuBridge.loadDictionaries` / `ensureDictionaryLoaded`)
+// Dictionary Discovery & Lazy Active-Schema Loading
 // ============================================================================
+
+def loadAuxDictIfNeeded(s: JuxuSession, dir: String): Void =
+    if (!cellGet(s.auxDictLoaded)) {
+        let pAux = pathJoin(dir, "wubi_aux.wbaux");
+        if (fileExists(pAux)) {
+            match loadDict(s.engine, AuxModel, pAux) {
+                Ok(_) -> cellSet(s.auxDictLoaded, true),
+                Err(_) -> (),
+            }
+        }
+    }
 
 pub def bridgeDiscoverDicts(s: JuxuSession, overrideDirOpt: Option String): Void = {
     let candidates: Vec String = vecWithCap(6);
-    match overrideDirOpt {
-        Some(ov) if (strLen(ov) > 0) -> vecPush(candidates, ov),
-        _ -> (),
-    };
+    match overrideDirOpt { Some(ov) if (strLen(ov) > 0) -> vecPush(candidates, ov), _ -> () };
     let bundleP = mainBundlePath();
     if (strLen(bundleP) > 0) {
-        // On iOS App Extensions (`JuxuApp.app/PlugIns/JuxuKeyboard.appex`), prefer containing app's `../../dicts` first!
         let parent2 = pathDirname(pathDirname(bundleP));
         if (strLen(parent2) > 0) {
             vecPush(candidates, pathJoin(parent2, "dicts"));
             vecPush(candidates, pathJoin(parent2, "Dicts"))
-        } else ()
-    } else ();
+        }
+    };
     let resP = mainBundleResourcePath();
     if (strLen(resP) > 0) {
         vecPush(candidates, pathJoin(resP, "dicts"));
         vecPush(candidates, pathJoin(resP, "Dicts"));
         vecPush(candidates, resP)
-    } else ();
+    };
     vecPush(candidates, "resources/dicts");
     vecPush(candidates, "../resources/dicts");
 
-    let n = vecLen(candidates);
     let i = cellNew(0);
     let found = cellNew(false);
-    while (cellGet(i) < n && !cellGet(found)) {
+    while (cellGet(i) < vecLen(candidates) && !cellGet(found)) {
         let dir = vecGetOr(candidates, cellGet(i), "");
         if (strLen(dir) > 0 && fileExists(pathJoin(dir, "wubi86.wbdict"))) {
             cellSet(s.dictDir, dir);
             cellSet(found, true);
-            if (!cellGet(s.auxDictLoaded)) {
-                let pAux = pathJoin(dir, "wubi_aux.wbaux");
-                if (fileExists(pAux)) {
-                    match loadDict(s.engine, AuxModel, pAux) {
-                        Ok(_) -> cellSet(s.auxDictLoaded, true),
-                        Err(_) -> (),
-                    }
-                } else ()
-            } else ();
+            loadAuxDictIfNeeded(s, dir);
             let pEn = pathJoin(dir, "english.endict");
-            if (fileExists(pEn)) {
-                let _ = loadDict(s.engine, EnglishDict, pEn);
-                ()
-            } else ()
-        } else ();
+            if (fileExists(pEn)) { let _ = loadDict(s.engine, EnglishDict, pEn); () }
+        };
         cellSet(i, cellGet(i) + 1)
     }
 }
 
 def ensureEmojiTableLoaded(s: JuxuSession): Void = {
-    let cfg = cellGet(s.jsConfig);
     let dir = cellGet(s.dictDir);
-    if (cfg.emojiCandidates && !cellGet(s.emojiTableLoaded) && strLen(dir) > 0) {
+    if (cellGet(s.jsConfig).emojiCandidates && !cellGet(s.emojiTableLoaded) && strLen(dir) > 0) {
         let pEmoji = pathJoin(dir, "emoji.tsv");
         if (fileExists(pEmoji)) {
             match loadDict(s.engine, EmojiTable, pEmoji) {
                 Ok(_) -> cellSet(s.emojiTableLoaded, true),
                 Err(_) -> (),
             }
-        } else ()
-    } else ()
+        }
+    }
 }
 
 pub def bridgeEnsureDictionaryLoaded(s: JuxuSession, sid: Int): Void = {
-    if (strLen(cellGet(s.dictDir)) == 0) {
-        bridgeDiscoverDicts(s, None)
-    } else ();
+    if (strLen(cellGet(s.dictDir)) == 0) bridgeDiscoverDicts(s, None);
     let dir = cellGet(s.dictDir);
     if (strLen(dir) > 0) {
-        if (!cellGet(s.auxDictLoaded)) {
-            let pAux = pathJoin(dir, "wubi_aux.wbaux");
-            if (fileExists(pAux)) {
-                match loadDict(s.engine, AuxModel, pAux) {
-                    Ok(_) -> cellSet(s.auxDictLoaded, true),
-                    Err(_) -> (),
-                }
-            } else ()
-        } else ();
-
+        loadAuxDictIfNeeded(s, dir);
         let schema = schemaFromId(sid);
         if (sid == 20 || sid == 21) {
             if (cellGet(s.loadedSchemaMask) != 0) {
                 retainOnlySchemaDict(s.engine, schema);
                 cellSet(s.loadedSchemaMask, 0)
-            } else ();
+            };
             if (!cellGet(s.pinyinDictLoaded) || !hasActiveDict(s.engine)) {
                 let pPy = pathJoin(dir, "pinyin.pydict");
                 if (fileExists(pPy)) {
@@ -409,8 +337,8 @@ pub def bridgeEnsureDictionaryLoaded(s: JuxuSession, sid: Int): Void = {
                         Ok(_) -> cellSet(s.pinyinDictLoaded, true),
                         Err(_) -> (),
                     }
-                } else ()
-            } else ()
+                }
+            }
         } else {
             let bit = schemaBitMask(schema);
             let curMask = cellGet(s.loadedSchemaMask);
@@ -418,7 +346,7 @@ pub def bridgeEnsureDictionaryLoaded(s: JuxuSession, sid: Int): Void = {
                 retainOnlySchemaDict(s.engine, schema);
                 cellSet(s.pinyinDictLoaded, false);
                 cellSet(s.loadedSchemaMask, if ((curMask & bit) != 0) bit else 0)
-            } else ();
+            };
             let newMask = cellGet(s.loadedSchemaMask);
             if ((newMask & bit) == 0 || (schemaId(getSchema(s.engine)) == sid && !hasActiveDict(s.engine))) {
                 let pDict = pathJoin(dir, schemaDictFilename(schema));
@@ -427,10 +355,10 @@ pub def bridgeEnsureDictionaryLoaded(s: JuxuSession, sid: Int): Void = {
                         Ok(_) -> cellSet(s.loadedSchemaMask, newMask | bit),
                         Err(_) -> (),
                     }
-                } else ()
-            } else ()
+                }
+            }
         }
-    } else ()
+    }
 }
 
 // ============================================================================
@@ -438,13 +366,8 @@ pub def bridgeEnsureDictionaryLoaded(s: JuxuSession, sid: Int): Void = {
 // ============================================================================
 
 def applySnapToSession(s: JuxuSession, snap: EngineSnapshot): JuxuActionState = {
-    let includeTouch = match snap.action {
-        Some(a) -> strLen(a.commitText) > 0,
-        None -> true,
-    };
-    let freshTouchOpt =
-        if (includeTouch && snap.calibratedKeyCount > 0) Some(touchProfile(s.engine))
-        else None;
+    let includeTouch = match snap.action { Some(a) -> strLen(a.commitText) > 0, None -> true };
+    let freshTouchOpt = if (includeTouch && snap.calibratedKeyCount > 0) Some(touchProfile(s.engine)) else None;
     let nextSt = snapshotToActionState(snap, freshTouchOpt, cellGet(s.jsState));
     cellSet(s.jsState, nextSt);
     nextSt
@@ -469,11 +392,7 @@ def extractTouchOffsets(samples: Vec KeyTouchSample): Vec TouchKeyOffset = {
     let offsets: Vec TouchKeyOffset = vecWithCap(26);
     let i = cellNew(0);
     while (cellGet(i) < 26) {
-        let off = match vecGet(samples, cellGet(i)) {
-            Some(ks) -> ks.offset,
-            None -> touchKeyOffsetZero(),
-        };
-        vecPush(offsets, off);
+        vecPush(offsets, match vecGet(samples, cellGet(i)) { Some(ks) -> ks.offset, None -> touchKeyOffsetZero() });
         cellSet(i, cellGet(i) + 1)
     };
     offsets
@@ -485,17 +404,14 @@ def adoptSharedTouchSamples(s: JuxuSession, samples: Vec KeyTouchSample): Void =
     if (vecLen(samples) == 26 && jsonStr != touchProfileToJson(touchProfile(s.engine))) {
         let _ = setTouchProfile(s.engine, extractTouchOffsets(samples));
         ()
-    } else ()
+    }
 }
 
 def hasAnyTouchSamples(samples: Vec KeyTouchSample): Bool = {
     let i = cellNew(0);
     let any = cellNew(false);
     while (cellGet(i) < vecLen(samples) && !cellGet(any)) {
-        match vecGet(samples, cellGet(i)) {
-            Some(ks) if (ks.offset.samples > 0) -> cellSet(any, true),
-            _ -> (),
-        };
+        match vecGet(samples, cellGet(i)) { Some(ks) if (ks.offset.samples > 0) -> cellSet(any, true), _ -> () };
         cellSet(i, cellGet(i) + 1)
     };
     cellGet(any)
@@ -507,26 +423,19 @@ def publishTouchProfileSync(s: JuxuSession, isReset: Bool): Void =
         let jsonStr = touchProfileToJson(prof);
         let known = cellGet(s.lastSharedTouchJson);
         if (vecLen(prof) == 26 && (isReset || (jsonStr != known && hasAnyTouchSamples(prof)))) {
-            if (!isReset) {
-                match keychainReadTouchProfile() {
-                    Some(remote) -> {
-                        let remoteJson = touchProfileToJson(remote);
-                        if (strLen(known) > 0 && remoteJson != known) {
-                            adoptSharedTouchSamples(s, remote)
-                        } else if (keychainWriteTouchProfile(prof)) {
-                            cellSet(s.lastSharedTouchJson, jsonStr)
-                        } else ()
-                    },
-                    None ->
-                        if (keychainWriteTouchProfile(prof)) {
-                            cellSet(s.lastSharedTouchJson, jsonStr)
-                        } else (),
-                }
-            } else if (keychainWriteTouchProfile(prof)) {
-                cellSet(s.lastSharedTouchJson, jsonStr)
-            } else ()
-        } else ()
-    } else ()
+            let adoptedRemote =
+                if (!isReset) {
+                    match keychainReadTouchProfile() {
+                        Some(remote) if (strLen(known) > 0 && touchProfileToJson(remote) != known) -> {
+                            adoptSharedTouchSamples(s, remote);
+                            true
+                        },
+                        _ -> false,
+                    }
+                } else false;
+            if (!adoptedRemote && keychainWriteTouchProfile(prof)) cellSet(s.lastSharedTouchJson, jsonStr)
+        }
+    }
 
 def loadSharedTouchProfileOnInit(s: JuxuSession): Void =
     if (!cellGet(s.inMemoryOnly) && cellGet(s.isIosPlatform)) {
@@ -534,10 +443,18 @@ def loadSharedTouchProfileOnInit(s: JuxuSession): Void =
             Some(prof) -> adoptSharedTouchSamples(s, prof),
             None -> publishTouchProfileSync(s, false),
         }
-    } else ()
+    }
+
+def syncConfigToSession(s: JuxuSession): Void = {
+    let cfg = getConfig(s.engine);
+    cellSet(s.jsConfig, cfg);
+    cellSet(s.autoSpace, autoSpaceOptionsFromConfig(cfg));
+    bridgeEnsureDictionaryLoaded(s, schemaId(cfg.schema));
+    ensureEmojiTableLoaded(s)
+}
 
 // ============================================================================
-// Initialization & Config/User Synchronization (`JuxuBridge.init` / `loadConfigAndUser`)
+// Initialization & Config/User Synchronization
 // ============================================================================
 
 pub def bridgeLoadConfigAndUser(s: JuxuSession, refreshPublishedLists: Bool): Void = {
@@ -545,110 +462,75 @@ pub def bridgeLoadConfigAndUser(s: JuxuSession, refreshPublishedLists: Bool): Vo
     let cfgPath = cellGet(s.configPath);
     let usrPath = cellGet(s.userDataPath);
     if (!inMem && strLen(cfgPath) > 0) {
-        if (fileExists(cfgPath)) {
-            let _ = loadConfig(s.engine, cfgPath);
-            ()
-        } else {
-            let _ = mkdirAll(pathDirname(cfgPath));
-            let _ = saveConfig(s.engine, cfgPath);
-            ()
-        }
-    } else ();
-
+        if (fileExists(cfgPath)) { let _ = loadConfig(s.engine, cfgPath); () }
+        else { let _ = mkdirAll(pathDirname(cfgPath)); let _ = saveConfig(s.engine, cfgPath); () }
+    };
     if (cellGet(s.isIosPlatform) && !inMem) {
         match keychainReadString(kcAccountSettings()) {
             Some(sharedToml) if (strLen(sharedToml) > 0) -> {
                 cellSet(s.lastSharedPrefsRaw, sharedToml);
                 applyConfig(s.engine, Toml, sharedToml);
-                if (cellGet(s.isAppExtension) && strLen(cfgPath) > 0) {
-                    let _ = saveConfig(s.engine, cfgPath);
-                    ()
-                } else ()
+                if (cellGet(s.isAppExtension) && strLen(cfgPath) > 0) { let _ = saveConfig(s.engine, cfgPath); () }
             },
             _ -> cellSet(s.lastSharedPrefsRaw, ""),
         };
         if (!cellGet(s.isAppExtension)) {
             loadSharedTouchProfileOnInit(s);
             cellSet(s.lastAppearanceCheckUptime, systemUptimeSeconds())
-        } else {
-            cellSet(s.lastAppearanceCheckUptime, 0.0)
-        }
-    } else ();
+        } else cellSet(s.lastAppearanceCheckUptime, 0.0)
+    };
 
-    let cfg = getConfig(s.engine);
-    cellSet(s.jsConfig, cfg);
-    cellSet(s.autoSpace, autoSpaceOptionsFromConfig(cfg));
-    bridgeEnsureDictionaryLoaded(s, schemaId(cfg.schema));
-    ensureEmojiTableLoaded(s);
+    syncConfigToSession(s);
 
     if (!inMem && strLen(usrPath) > 0 && fileExists(usrPath)) {
         let mtime = safeMtimeMs(usrPath);
         let prevMtime = cellGet(s.lastLoadedUserDataMtimeMs);
         if (prevMtime == intToI64(0) || mtime == intToI64(0) || mtime != prevMtime) {
-            match loadUserData(s.engine, usrPath) {
-                Ok(_) -> cellSet(s.lastLoadedUserDataMtimeMs, mtime),
-                Err(_) -> (),
-            }
-        } else ()
-    } else ();
+            match loadUserData(s.engine, usrPath) { Ok(_) -> cellSet(s.lastLoadedUserDataMtimeMs, mtime), Err(_) -> () }
+        }
+    };
 
     if (cellGet(s.isIosPlatform) && !inMem && !cellGet(s.hasSharedContainerAccess)) {
         let localSeq = userDataSeq(s.engine);
-        if (cellGet(s.isAppExtension)) {
-            cellSet(s.lastSharedUserDataSeq, localSeq)
-        } else {
+        if (cellGet(s.isAppExtension)) cellSet(s.lastSharedUserDataSeq, localSeq)
+        else {
             let sharedCell: Cell (Option (Int64, String)) = cellNew(None);
-            serialQueueSync(s.persistenceQueue, () -> {
-                cellSet(sharedCell, keychainDecodeSharedUserData())
-            });
+            serialQueueSync(s.persistenceQueue, () -> cellSet(sharedCell, keychainDecodeSharedUserData()));
+            let pushLocal = () -> {
+                let tsv = exportUserDataTsv(s.engine);
+                serialQueueAsync(s.persistenceQueue, () -> { let _ = keychainWriteSharedUserData(tsv); () })
+            };
             match cellGet(sharedCell) {
-                Some((sSeq, sTsv)) ->
-                    if (sSeq > localSeq) {
-                        importUserDataTsv(s.engine, sTsv);
-                        cellSet(s.lastSharedUserDataSeq, sSeq);
-                        let exported = exportUserDataTsv(s.engine);
-                        let savedMtime = cellNew(intToI64(0));
-                        serialQueueSync(s.persistenceQueue, () -> {
-                            cellSet(savedMtime, writeUserDataFileDirect(usrPath, exported))
-                        });
-                        cellSet(s.lastLoadedUserDataMtimeMs, cellGet(savedMtime))
-                    } else {
-                        cellSet(s.lastSharedUserDataSeq, if (localSeq > sSeq) localSeq else sSeq);
-                        if (localSeq > sSeq && localSeq > intToI64(1)) {
-                            let tsv = exportUserDataTsv(s.engine);
-                            serialQueueAsync(s.persistenceQueue, () -> {
-                                let _ = keychainWriteSharedUserData(tsv);
-                                ()
-                            })
-                        } else ()
-                    },
-                None ->
-                    if (localSeq > intToI64(1)) {
-                        cellSet(s.lastSharedUserDataSeq, localSeq);
-                        let tsv = exportUserDataTsv(s.engine);
-                        serialQueueAsync(s.persistenceQueue, () -> {
-                            let _ = keychainWriteSharedUserData(tsv);
-                            ()
-                        })
-                    } else (),
+                Some((sSeq, sTsv)) if (sSeq > localSeq) -> {
+                    importUserDataTsv(s.engine, sTsv);
+                    cellSet(s.lastSharedUserDataSeq, sSeq);
+                    let exported = exportUserDataTsv(s.engine);
+                    let savedMtime = cellNew(intToI64(0));
+                    serialQueueSync(s.persistenceQueue, () -> cellSet(savedMtime, writeUserDataFileDirect(usrPath, exported)));
+                    cellSet(s.lastLoadedUserDataMtimeMs, cellGet(savedMtime))
+                },
+                Some((sSeq, _)) -> {
+                    cellSet(s.lastSharedUserDataSeq, if (localSeq > sSeq) localSeq else sSeq);
+                    if (localSeq > sSeq && localSeq > intToI64(1)) pushLocal()
+                },
+                None -> if (localSeq > intToI64(1)) { cellSet(s.lastSharedUserDataSeq, localSeq); pushLocal() },
             }
         }
-    } else ();
+    };
 
     let _ = bridgeRefreshState(s);
     if (refreshPublishedLists) {
         let _ = bridgeRefreshUserPhrases(s);
         let _ = bridgeRefreshTouchProfile(s);
         ()
-    } else ()
+    }
 }
 
-/// Create a full `JuxuSession` (`JuxuBridge.init(customDictsDir:inMemoryOnly:)`).
 pub def bridgeNew(customDictsDirOpt: Option String, inMemoryOnly: Bool): JuxuSession = {
     let eng = engineNew();
     let cfg = getConfig(eng);
-    let isIos = detectIsIosPlatform();
-    let isExt = detectIsAppExtension();
+    let isIos = isIosPlatform();
+    let isExt = strEndsWith(mainBundlePath(), ".appex");
     let s = JuxuSession {
         engine: eng,
         punctuation: punctuationTrackerNew(),
@@ -688,32 +570,23 @@ pub def bridgeNew(customDictsDirOpt: Option String, inMemoryOnly: Bool): JuxuSes
     };
     configureDefaultPaths(s, inMemoryOnly);
     bridgeDiscoverDicts(s, customDictsDirOpt);
-    if (!inMemoryOnly) {
-        bridgeLoadConfigAndUser(s, !isExt)
-    } else {
+    if (!inMemoryOnly) bridgeLoadConfigAndUser(s, !isExt)
+    else {
         bridgeEnsureDictionaryLoaded(s, schemaId(cfg.schema));
         let _ = bridgeRefreshState(s);
-        if (!isExt) {
-            let _ = bridgeRefreshTouchProfile(s);
-            ()
-        } else ()
+        if (!isExt) { let _ = bridgeRefreshTouchProfile(s); () }
     };
     s
 }
 
-/// Process-wide singleton `JuxuBridge.shared`.
 pub def bridgeShared(): JuxuSession =
     match cellGet(gSharedSession) {
         Some(s) -> s,
-        None -> {
-            let s = bridgeNew(None, false);
-            cellSet(gSharedSession, Some(s));
-            s
-        },
+        None -> { let s = bridgeNew(None, false); cellSet(gSharedSession, Some(s)); s },
     }
 
 // ============================================================================
-// Preferences, Schema Switching & Persistence (`applyAndSavePreferences`, `flushUserData*`)
+// Preferences, Schema Switching & Persistence
 // ============================================================================
 
 pub def bridgeApplyAndSaveConfig(s: JuxuSession, newCfg: JuxuConfig, persist: Bool): Void = {
@@ -724,18 +597,14 @@ pub def bridgeApplyAndSaveConfig(s: JuxuSession, newCfg: JuxuConfig, persist: Bo
     ensureEmojiTableLoaded(s);
     if (persist && !cellGet(s.inMemoryOnly)) {
         let cfgP = cellGet(s.configPath);
-        if (strLen(cfgP) > 0) {
-            let _ = mkdirAll(pathDirname(cfgP));
-            let _ = saveConfig(s.engine, cfgP);
-            ()
-        } else ();
+        if (strLen(cfgP) > 0) { let _ = mkdirAll(pathDirname(cfgP)); let _ = saveConfig(s.engine, cfgP); () };
         if (cellGet(s.isIosPlatform)) {
             let toml = exportConfig(s.engine, Toml);
             cellSet(s.lastSharedPrefsRaw, toml);
             let _ = keychainWriteString(kcAccountSettings(), toml);
             ()
-        } else ()
-    } else ();
+        }
+    };
     let _ = bridgeRefreshState(s);
     let _ = bridgeRefreshUserPhrases(s);
     ()
@@ -749,13 +618,8 @@ pub def bridgeSwitchSchema(s: JuxuSession, sid: Int, persist: Bool): Void =
 
 pub def bridgeFlushPendingPersistence(s: JuxuSession): Void =
     if (!cellGet(s.inMemoryOnly) && cellGet(s.isIosPlatform)) {
-        serialQueueAsync(s.persistenceQueue, () -> {
-            cellSet(s.pendingRingFlushArmed, false);
-            flushIosEvalRingDirect(s);
-            cellSet(s.pendingUserDataFlushArmed, false);
-            flushIosUserDataDirect(s)
-        })
-    } else ()
+        serialQueueAsync(s.persistenceQueue, () -> flushIosQueuesDirect(s))
+    }
 
 pub def bridgeFlushUserDataIfNeeded(s: JuxuSession, refreshPublishedLists: Bool): Void = {
     drainEvalLogIfNeeded(s);
@@ -763,10 +627,9 @@ pub def bridgeFlushUserDataIfNeeded(s: JuxuSession, refreshPublishedLists: Bool)
         cellSet(s.userDataSaveGen, cellGet(s.userDataSaveGen) + intToI64(1));
         let tsv = exportUserDataTsv(s.engine);
         let isIos = cellGet(s.isIosPlatform);
-        let inMem = cellGet(s.inMemoryOnly);
-        if (isIos) publishTouchProfileSync(s, false) else ();
+        if (isIos) publishTouchProfileSync(s, false);
         let usrP = cellGet(s.userDataPath);
-        if (!inMem) {
+        if (!cellGet(s.inMemoryOnly)) {
             let savedMtime = cellNew(intToI64(0));
             serialQueueSync(s.persistenceQueue, () -> {
                 cellSet(savedMtime, writeUserDataFileDirect(usrP, tsv));
@@ -775,35 +638,25 @@ pub def bridgeFlushUserDataIfNeeded(s: JuxuSession, refreshPublishedLists: Bool)
                     cellSet(s.pendingUserDataTsv, "");
                     let _ = keychainWriteSharedUserData(tsv);
                     ()
-                } else ()
+                }
             });
             cellSet(s.lastLoadedUserDataMtimeMs, cellGet(savedMtime));
-            if (isIos && !cellGet(s.hasSharedContainerAccess)) {
-                cellSet(s.lastSharedUserDataSeq, userDataSeq(s.engine))
-            } else ()
-        } else ();
+            if (isIos && !cellGet(s.hasSharedContainerAccess)) cellSet(s.lastSharedUserDataSeq, userDataSeq(s.engine))
+        };
         if (refreshPublishedLists) {
             let _ = bridgeRefreshUserPhrases(s);
             let _ = bridgeRefreshTouchProfile(s);
             ()
-        } else ()
-    } else ();
+        }
+    };
     if (!cellGet(s.inMemoryOnly)) {
-        serialQueueSync(s.persistenceQueue, () -> {
-            if (cellGet(s.isIosPlatform)) {
-                cellSet(s.pendingRingFlushArmed, false);
-                flushIosEvalRingDirect(s);
-                cellSet(s.pendingUserDataFlushArmed, false);
-                flushIosUserDataDirect(s)
-            } else ()
-        })
-    } else ()
+        serialQueueSync(s.persistenceQueue, () -> if (cellGet(s.isIosPlatform)) flushIosQueuesDirect(s))
+    }
 }
 
 pub def bridgeFlushUserDataSync(s: JuxuSession): Void =
     bridgeFlushUserDataIfNeeded(s, false)
 
-/// Non-blocking user-data + touch-profile persistence for live typing commits (`JuxuBridge.flushUserDataAsync`).
 pub def bridgeFlushUserDataAsync(s: JuxuSession): Void =
     if (!cellGet(s.inMemoryOnly) && isUserDirty(s.engine)) {
         let gen = cellGet(s.userDataSaveGen) + intToI64(1);
@@ -819,23 +672,19 @@ pub def bridgeFlushUserDataAsync(s: JuxuSession): Void =
             let knownJson = cellGet(s.lastSharedTouchJson);
             if (vecLen(prof) == 26 && profJson != knownJson && hasAnyTouchSamples(prof)) {
                 serialQueueAsync(s.persistenceQueue, () -> {
-                    match keychainReadTouchProfile() {
-                        Some(remote) -> {
-                            let rJson = touchProfileToJson(remote);
-                            if (strLen(knownJson) > 0 && rJson != knownJson) {
-                                dispatchMainAsync(() -> { adoptSharedTouchSamples(s, remote) })
-                            } else if (keychainWriteTouchProfile(prof)) {
-                                dispatchMainAsync(() -> { cellSet(s.lastSharedTouchJson, profJson) })
-                            } else ()
+                    let adopted = match keychainReadTouchProfile() {
+                        Some(remote) if (strLen(knownJson) > 0 && touchProfileToJson(remote) != knownJson) -> {
+                            dispatchMainAsync(() -> adoptSharedTouchSamples(s, remote));
+                            true
                         },
-                        None ->
-                            if (keychainWriteTouchProfile(prof)) {
-                                dispatchMainAsync(() -> { cellSet(s.lastSharedTouchJson, profJson) })
-                            } else (),
+                        _ -> false,
+                    };
+                    if (!adopted && keychainWriteTouchProfile(prof)) {
+                        dispatchMainAsync(() -> cellSet(s.lastSharedTouchJson, profJson))
                     }
                 })
-            } else ()
-        } else ();
+            }
+        };
 
         serialQueueAsync(s.persistenceQueue, () -> {
             let mtime = writeUserDataFileDirect(usrP, tsv);
@@ -843,30 +692,24 @@ pub def bridgeFlushUserDataAsync(s: JuxuSession): Void =
                 cellSet(s.pendingUserDataTsv, tsv);
                 if (!cellGet(s.pendingUserDataFlushArmed)) {
                     cellSet(s.pendingUserDataFlushArmed, true);
-                    let delayMs = if (isExt) 4000 else 1500;
-                    dispatchMainAfterMs(delayMs, () -> {
-                        serialQueueAsync(s.persistenceQueue, () -> {
-                            cellSet(s.pendingUserDataFlushArmed, false);
-                            flushIosUserDataDirect(s)
-                        })
-                    })
-                } else ()
-            } else ();
+                    dispatchMainAfterMs(if (isExt) 4000 else 1500, () -> serialQueueAsync(s.persistenceQueue, () -> {
+                        cellSet(s.pendingUserDataFlushArmed, false);
+                        flushIosUserDataDirect(s)
+                    }))
+                }
+            };
             dispatchMainAsync(() -> {
                 if (cellGet(s.userDataSaveGen) == gen) {
                     cellSet(s.lastLoadedUserDataMtimeMs, mtime);
                     if (isIos) {
                         let curSeq = userDataSeq(s.engine);
-                        if (curSeq > cellGet(s.lastSharedUserDataSeq)) {
-                            cellSet(s.lastSharedUserDataSeq, curSeq)
-                        } else ()
-                    } else ()
-                } else ()
+                        if (curSeq > cellGet(s.lastSharedUserDataSeq)) cellSet(s.lastSharedUserDataSeq, curSeq)
+                    }
+                }
             })
         })
-    } else ()
+    }
 
-/// Non-blocking appearance check on iOS `viewWillAppear` (`JuxuBridge.reloadConfigAndUserOnAppear`).
 pub def bridgeReloadConfigAndUserOnAppear(s: JuxuSession, onApplied: () -> Void): Void =
     if (!cellGet(s.inMemoryOnly) && cellGet(s.isIosPlatform)) {
         let now = systemUptimeSeconds();
@@ -906,218 +749,109 @@ pub def bridgeReloadConfigAndUserOnAppear(s: JuxuSession, onApplied: () -> Void)
                             if (cellGet(s.isAppExtension) && strLen(cellGet(s.configPath)) > 0) {
                                 let _ = saveConfig(s.engine, cellGet(s.configPath));
                                 ()
-                            } else ();
-                            let cfg = getConfig(s.engine);
-                            cellSet(s.jsConfig, cfg);
-                            cellSet(s.autoSpace, autoSpaceOptionsFromConfig(cfg));
-                            bridgeEnsureDictionaryLoaded(s, schemaId(cfg.schema));
-                            ensureEmojiTableLoaded(s);
+                            };
+                            syncConfigToSession(s);
                             cellSet(changed, true)
-                        } else ()
-                    } else ();
-
+                        }
+                    };
                     match touchOpt {
-                        Some(tProf) -> {
-                            let tJson = touchProfileToJson(tProf);
-                            if (tJson != cellGet(s.lastSharedTouchJson)) {
-                                adoptSharedTouchSamples(s, tProf);
-                                cellSet(changed, true)
-                            } else ()
+                        Some(tProf) if (touchProfileToJson(tProf) != cellGet(s.lastSharedTouchJson)) -> {
+                            adoptSharedTouchSamples(s, tProf);
+                            cellSet(changed, true)
                         },
-                        None -> (),
+                        _ -> (),
                     };
-
                     match newerUserOpt {
-                        Some((sSeq, sTsv)) ->
-                            if (!isUserDirty(s.engine) && sSeq > userDataSeq(s.engine)) {
-                                importUserDataTsv(s.engine, sTsv);
-                                cellSet(s.lastSharedUserDataSeq, sSeq);
-                                let gen = cellGet(s.userDataSaveGen) + intToI64(1);
-                                cellSet(s.userDataSaveGen, gen);
-                                let exported = exportUserDataTsv(s.engine);
-                                serialQueueAsync(s.persistenceQueue, () -> {
-                                    let savedM = writeUserDataFileDirect(usrP, exported);
-                                    dispatchMainAsync(() -> {
-                                        if (cellGet(s.userDataSaveGen) == gen) {
-                                            cellSet(s.lastLoadedUserDataMtimeMs, savedM)
-                                        } else ()
-                                    })
-                                });
-                                if (!cellGet(s.isAppExtension)) {
-                                    let _ = bridgeRefreshUserPhrases(s);
-                                    ()
-                                } else ();
-                                cellSet(changed, true)
-                            } else (),
-                        None ->
-                            if (mtime > intToI64(0) && !isUserDirty(s.engine) && cellGet(s.lastLoadedUserDataMtimeMs) != mtime) {
-                                match loadUserData(s.engine, usrP) {
-                                    Ok(_) -> {
-                                        cellSet(s.lastLoadedUserDataMtimeMs, mtime);
-                                        let curS = userDataSeq(s.engine);
-                                        if (curS > cellGet(s.lastSharedUserDataSeq)) {
-                                            cellSet(s.lastSharedUserDataSeq, curS)
-                                        } else ();
-                                        cellSet(changed, true)
-                                    },
-                                    Err(_) -> (),
-                                }
-                            } else (),
+                        Some((sSeq, sTsv)) if (!isUserDirty(s.engine) && sSeq > userDataSeq(s.engine)) -> {
+                            importUserDataTsv(s.engine, sTsv);
+                            cellSet(s.lastSharedUserDataSeq, sSeq);
+                            let gen = cellGet(s.userDataSaveGen) + intToI64(1);
+                            cellSet(s.userDataSaveGen, gen);
+                            let exported = exportUserDataTsv(s.engine);
+                            serialQueueAsync(s.persistenceQueue, () -> {
+                                let savedM = writeUserDataFileDirect(usrP, exported);
+                                dispatchMainAsync(() -> if (cellGet(s.userDataSaveGen) == gen) cellSet(s.lastLoadedUserDataMtimeMs, savedM))
+                            });
+                            if (!cellGet(s.isAppExtension)) { let _ = bridgeRefreshUserPhrases(s); () };
+                            cellSet(changed, true)
+                        },
+                        None if (mtime > intToI64(0) && !isUserDirty(s.engine) && cellGet(s.lastLoadedUserDataMtimeMs) != mtime) ->
+                            match loadUserData(s.engine, usrP) {
+                                Ok(_) -> {
+                                    cellSet(s.lastLoadedUserDataMtimeMs, mtime);
+                                    let curS = userDataSeq(s.engine);
+                                    if (curS > cellGet(s.lastSharedUserDataSeq)) cellSet(s.lastSharedUserDataSeq, curS);
+                                    cellSet(changed, true)
+                                },
+                                Err(_) -> (),
+                            },
+                        _ -> (),
                     };
-
                     if (cellGet(changed)) {
                         let _ = bridgeRefreshState(s);
                         onApplied()
-                    } else ()
+                    }
                 })
             })
-        } else ()
-    } else ()
+        }
+    }
 
 // ============================================================================
-// Virtual Keyboard Layout & Input Operations (`JuxuBridge` methods)
+// Virtual Keyboard Layout & Input Operations
 // ============================================================================
 
-pub def bridgeSetKeyLayout52(
-    s: JuxuSession,
-    centers52: Vec Float,
-    originX: Float,
-    originY: Float,
-    pitchX: Float,
-    pitchY: Float
-): Void =
-    if (vecLen(centers52) == 52) {
-        let pairs: Vec (Float, Float) = vecWithCap(26);
-        let i = cellNew(0);
-        while (cellGet(i) < 26) {
-            let idx = cellGet(i);
-            vecPush(pairs, (vecGetOr(centers52, idx * 2, 0.0), vecGetOr(centers52, idx * 2 + 1, 0.0)));
-            cellSet(i, idx + 1)
-        };
-        setKeyLayout(s.engine, Some(pairs), originX, originY, pitchX, pitchY)
-    } else ()
+def flatCoordsToPairs(flat: Vec Float, count: Int): Vec (Float, Float) = {
+    let pairs: Vec (Float, Float) = vecWithCap(count);
+    let i = cellNew(0);
+    while (cellGet(i) < count) {
+        let idx = cellGet(i);
+        vecPush(pairs, (vecGetOr(flat, idx * 2, 0.0), vecGetOr(flat, idx * 2 + 1, 0.0)));
+        cellSet(i, idx + 1)
+    };
+    pairs
+}
 
-pub def bridgeSetT9Layout16(
-    s: JuxuSession,
-    centers16: Vec Float,
-    originX: Float,
-    originY: Float,
-    pitchX: Float,
-    pitchY: Float
-): Void =
-    if (vecLen(centers16) == 16) {
-        let pairs: Vec (Float, Float) = vecWithCap(8);
-        let i = cellNew(0);
-        while (cellGet(i) < 8) {
-            let idx = cellGet(i);
-            vecPush(pairs, (vecGetOr(centers16, idx * 2, 0.0), vecGetOr(centers16, idx * 2 + 1, 0.0)));
-            cellSet(i, idx + 1)
-        };
-        setT9Layout(s.engine, Some(pairs), originX, originY, pitchX, pitchY)
-    } else ()
+pub def bridgeSetKeyLayout52(s: JuxuSession, centers52: Vec Float, originX: Float, originY: Float, pitchX: Float, pitchY: Float): Void =
+    if (vecLen(centers52) == 52) setKeyLayout(s.engine, Some(flatCoordsToPairs(centers52, 26)), originX, originY, pitchX, pitchY)
+
+pub def bridgeSetT9Layout16(s: JuxuSession, centers16: Vec Float, originX: Float, originY: Float, pitchX: Float, pitchY: Float): Void =
+    if (vecLen(centers16) == 16) setT9Layout(s.engine, Some(flatCoordsToPairs(centers16, 8)), originX, originY, pitchX, pitchY)
 
 def ensureActiveDictReady(s: JuxuSession): Void =
-    if (!hasActiveDict(s.engine)) {
-        bridgeEnsureDictionaryLoaded(s, schemaId(getSchema(s.engine)))
-    } else ()
+    if (!hasActiveDict(s.engine)) bridgeEnsureDictionaryLoaded(s, schemaId(getSchema(s.engine)))
 
-pub def bridgeHandleKey(
-    s: JuxuSession,
-    keyCode: Int,
-    scalar: Int,
-    hasCmdOrCtrl: Bool,
-    timestampMs: Int64
-): JuxuActionState = {
-    ensureActiveDictReady(s);
-    let snap = step(s.engine, Key {
-        key: RawKey { keycode: keyCode, scalar: scalar },
-        hasCmdOrCtrl: hasCmdOrCtrl,
-        atMs: timestampMs,
-    });
-    let st = applySnapToSession(s, snap);
+def stepAndDrain(s: JuxuSession, ensureDict: Bool, ev: InputEvent): JuxuActionState = {
+    if (ensureDict) ensureActiveDictReady(s);
+    let st = applySnapToSession(s, step(s.engine, ev));
     drainEvalLogIfNeeded(s);
     st
 }
 
-pub def bridgePushTouch(
-    s: JuxuSession,
-    reportedAscii: Int,
-    x: Float,
-    y: Float,
-    isNormalized: Bool,
-    timestampMs: Int64
-): JuxuActionState = {
-    ensureActiveDictReady(s);
-    let snap = step(s.engine, Touch {
-        ascii: reportedAscii,
-        x: x,
-        y: y,
-        normalized: isNormalized,
-        atMs: timestampMs,
-    });
-    let st = applySnapToSession(s, snap);
-    drainEvalLogIfNeeded(s);
-    st
-}
+pub def bridgeHandleKey(s: JuxuSession, keyCode: Int, scalar: Int, hasCmdOrCtrl: Bool, timestampMs: Int64): JuxuActionState =
+    stepAndDrain(s, true, Key { key: RawKey { keycode: keyCode, scalar: scalar }, hasCmdOrCtrl: hasCmdOrCtrl, atMs: timestampMs })
 
-pub def bridgePushT9Touch(
-    s: JuxuSession,
-    reportedDigit: Int,
-    x: Float,
-    y: Float,
-    isNormalized: Bool,
-    timestampMs: Int64
-): JuxuActionState = {
-    ensureActiveDictReady(s);
-    let snap = step(s.engine, T9Touch {
-        digit: reportedDigit,
-        x: x,
-        y: y,
-        normalized: isNormalized,
-        atMs: timestampMs,
-    });
-    let st = applySnapToSession(s, snap);
-    drainEvalLogIfNeeded(s);
-    st
-}
+pub def bridgePushTouch(s: JuxuSession, reportedAscii: Int, x: Float, y: Float, isNormalized: Bool, timestampMs: Int64): JuxuActionState =
+    stepAndDrain(s, true, Touch { ascii: reportedAscii, x: x, y: y, normalized: isNormalized, atMs: timestampMs })
+
+pub def bridgePushT9Touch(s: JuxuSession, reportedDigit: Int, x: Float, y: Float, isNormalized: Bool, timestampMs: Int64): JuxuActionState =
+    stepAndDrain(s, true, T9Touch { digit: reportedDigit, x: x, y: y, normalized: isNormalized, atMs: timestampMs })
 
 pub def bridgeLockT9Syllable(s: JuxuSession, syllable: String): JuxuActionState =
     applySnapToSession(s, step(s.engine, LockT9Syllable(syllable)))
 
-pub def bridgeSelectCandidate(s: JuxuSession, pageRelIndex: Int, timestampMs: Int64): JuxuActionState = {
-    let idx = if (pageRelIndex < 0) 0 else pageRelIndex;
-    let st = applySnapToSession(s, step(s.engine, SelectPage { index: idx, atMs: timestampMs }));
-    drainEvalLogIfNeeded(s);
-    st
-}
+pub def bridgeSelectCandidate(s: JuxuSession, pageRelIndex: Int, timestampMs: Int64): JuxuActionState =
+    stepAndDrain(s, false, SelectPage { index: if (pageRelIndex < 0) 0 else pageRelIndex, atMs: timestampMs })
 
-pub def bridgeSelectAbsCandidate(s: JuxuSession, absIndex: Int, timestampMs: Int64): JuxuActionState = {
-    let idx = if (absIndex < 0) 0 else absIndex;
-    let st = applySnapToSession(s, step(s.engine, SelectAbs { index: idx, atMs: timestampMs }));
-    drainEvalLogIfNeeded(s);
-    st
-}
+pub def bridgeSelectAbsCandidate(s: JuxuSession, absIndex: Int, timestampMs: Int64): JuxuActionState =
+    stepAndDrain(s, false, SelectAbs { index: if (absIndex < 0) 0 else absIndex, atMs: timestampMs })
 
-pub def bridgeCommitPending(s: JuxuSession, timestampMs: Int64): JuxuActionState = {
-    ensureActiveDictReady(s);
-    let st = applySnapToSession(s, step(s.engine, CommitPending(timestampMs)));
-    drainEvalLogIfNeeded(s);
-    st
-}
+pub def bridgeCommitPending(s: JuxuSession, timestampMs: Int64): JuxuActionState =
+    stepAndDrain(s, true, CommitPending(timestampMs))
 
-pub def bridgeResetQuoteState(s: JuxuSession): Void =
-    resetQuoteState(s.engine)
-
-pub def bridgeAllCandidates(s: JuxuSession, maxCount: Int): Vec Candidate =
-    allCandidates(s.engine, if (maxCount < 1) 1 else maxCount)
-
-pub def bridgeTurnPage(s: JuxuSession, delta: Int): JuxuActionState = {
-    let dir = if (delta < 0) PagePrev else PageNext;
-    applySnapToSession(s, step(s.engine, TurnPage(dir)))
-}
-
-pub def bridgeToggleAsciiMode(s: JuxuSession): JuxuActionState =
-    applySnapToSession(s, step(s.engine, ToggleAscii))
+pub def bridgeResetQuoteState(s: JuxuSession): Void = resetQuoteState(s.engine)
+pub def bridgeAllCandidates(s: JuxuSession, maxCount: Int): Vec Candidate = allCandidates(s.engine, if (maxCount < 1) 1 else maxCount)
+pub def bridgeTurnPage(s: JuxuSession, delta: Int): JuxuActionState = applySnapToSession(s, step(s.engine, TurnPage(if (delta < 0) PagePrev else PageNext)))
+pub def bridgeToggleAsciiMode(s: JuxuSession): JuxuActionState = applySnapToSession(s, step(s.engine, ToggleAscii))
 
 pub def bridgeClearComposition(s: JuxuSession): Void = {
     clear(s.engine);
@@ -1143,40 +877,31 @@ pub def bridgeNotifyPostCommitBackspace(s: JuxuSession, timestampMs: Int64): Voi
     drainEvalLogIfNeeded(s)
 }
 
-pub def bridgeSetContext(s: JuxuSession, text: String): Void =
-    setContext(s.engine, text)
-
-pub def bridgeAcceptPrediction(s: JuxuSession, text: String, timestampMs: Int64): Void =
-    acceptPrediction(s.engine, text, timestampMs)
-
-pub def bridgePredictNextWords(s: JuxuSession, maxCount: Int): Vec String =
-    predictNext(s.engine, if (maxCount < 1) 1 else maxCount)
+pub def bridgeSetContext(s: JuxuSession, text: String): Void = setContext(s.engine, text)
+pub def bridgeAcceptPrediction(s: JuxuSession, text: String, timestampMs: Int64): Void = acceptPrediction(s.engine, text, timestampMs)
+pub def bridgePredictNextWords(s: JuxuSession, maxCount: Int): Vec String = predictNext(s.engine, if (maxCount < 1) 1 else maxCount)
 
 // ============================================================================
 // User Phrases, Touch Calibration & Eval Log Management
 // ============================================================================
 
+def syncSharedUserDataBeforeEdit(s: JuxuSession, persist: Bool): Void =
+    if (persist && cellGet(s.isIosPlatform) && !cellGet(s.inMemoryOnly) && !cellGet(s.hasSharedContainerAccess)) {
+        let sharedCell: Cell (Option (Int64, String)) = cellNew(None);
+        serialQueueSync(s.persistenceQueue, () -> cellSet(sharedCell, keychainDecodeSharedUserData()));
+        match cellGet(sharedCell) {
+            Some((sSeq, sTsv)) if (sSeq > userDataSeq(s.engine)) -> importUserDataTsv(s.engine, sTsv),
+            _ -> (),
+        }
+    }
+
 pub def bridgeAddUserPhrase(s: JuxuSession, text: String, persist: Bool): String = {
     let trimmed = strTrim(text);
     if (utf8ScalarCount(trimmed) < 2) ""
     else {
-        if (persist && cellGet(s.isIosPlatform) && !cellGet(s.inMemoryOnly) && !cellGet(s.hasSharedContainerAccess)) {
-            let sharedCell: Cell (Option (Int64, String)) = cellNew(None);
-            serialQueueSync(s.persistenceQueue, () -> {
-                cellSet(sharedCell, keychainDecodeSharedUserData())
-            });
-            match cellGet(sharedCell) {
-                Some((sSeq, sTsv)) if (sSeq > userDataSeq(s.engine)) -> importUserDataTsv(s.engine, sTsv),
-                _ -> (),
-            }
-        } else ();
-        let code = match addUserPhrase(s.engine, trimmed) {
-            Some(c) -> c,
-            None -> "",
-        };
-        if (strLen(code) > 0 && persist) {
-            bridgeFlushUserDataIfNeeded(s, true)
-        } else ();
+        syncSharedUserDataBeforeEdit(s, persist);
+        let code = match addUserPhrase(s.engine, trimmed) { Some(c) -> c, None -> "" };
+        if (strLen(code) > 0 && persist) bridgeFlushUserDataIfNeeded(s, true);
         let _ = bridgeRefreshState(s);
         let _ = bridgeRefreshUserPhrases(s);
         code
@@ -1184,20 +909,9 @@ pub def bridgeAddUserPhrase(s: JuxuSession, text: String, persist: Bool): String
 }
 
 pub def bridgeRemoveUserPhrase(s: JuxuSession, text: String, persist: Bool): Void = {
-    if (persist && cellGet(s.isIosPlatform) && !cellGet(s.inMemoryOnly) && !cellGet(s.hasSharedContainerAccess)) {
-        let sharedCell: Cell (Option (Int64, String)) = cellNew(None);
-        serialQueueSync(s.persistenceQueue, () -> {
-            cellSet(sharedCell, keychainDecodeSharedUserData())
-        });
-        match cellGet(sharedCell) {
-            Some((sSeq, sTsv)) if (sSeq > userDataSeq(s.engine)) -> importUserDataTsv(s.engine, sTsv),
-            _ -> (),
-        }
-    } else ();
+    syncSharedUserDataBeforeEdit(s, persist);
     let _ = removeUserPhrase(s.engine, text);
-    if (persist) {
-        bridgeFlushUserDataIfNeeded(s, true)
-    } else ();
+    if (persist) bridgeFlushUserDataIfNeeded(s, true);
     let _ = bridgeRefreshState(s);
     let _ = bridgeRefreshUserPhrases(s);
     ()
@@ -1206,9 +920,9 @@ pub def bridgeRemoveUserPhrase(s: JuxuSession, text: String, persist: Bool): Voi
 pub def bridgeResetTouchCalibration(s: JuxuSession, persist: Bool): Void = {
     resetTouchProfile(s.engine);
     if (persist) {
-        if (cellGet(s.isIosPlatform)) publishTouchProfileSync(s, true) else ();
+        if (cellGet(s.isIosPlatform)) publishTouchProfileSync(s, true);
         bridgeFlushUserDataIfNeeded(s, true)
-    } else ();
+    };
     let _ = bridgeRefreshState(s);
     let _ = bridgeRefreshTouchProfile(s);
     ()
@@ -1220,7 +934,7 @@ pub def bridgeApplyTouchCalibrations(s: JuxuSession, samples: Vec KeyTouchSample
         let _ = bridgeRefreshState(s);
         let _ = bridgeRefreshTouchProfile(s);
         ()
-    } else ()
+    }
 
 pub def bridgeReloadTouchCalibration(s: JuxuSession): Void = {
     loadSharedTouchProfileOnInit(s);
@@ -1237,25 +951,10 @@ pub def bridgeReadEvalLogText(s: JuxuSession): String =
             if (cellGet(s.isIosPlatform)) {
                 cellSet(s.pendingRingFlushArmed, false);
                 flushIosEvalRingDirect(s);
-                if (cellGet(s.iosEvalRingLoaded) && vecLen(s.iosEvalRingLines) > 0) {
-                    cellSet(outCell, joinLines(s.iosEvalRingLines) + "\n")
-                } else {
-                    let ring = keychainDecodeEvalRingLines();
-                    if (vecLen(ring) > 0) {
-                        cellSet(outCell, joinLines(ring) + "\n")
-                    } else {
-                        let p = cellGet(s.evalLogPath);
-                        if (strLen(p) > 0 && fileExists(p)) {
-                            match readFile(p) { Ok(c) -> cellSet(outCell, c), Err(_) -> () }
-                        } else ()
-                    }
-                }
-            } else {
-                let p = cellGet(s.evalLogPath);
-                if (strLen(p) > 0 && fileExists(p)) {
-                    match readFile(p) { Ok(c) -> cellSet(outCell, c), Err(_) -> () }
-                } else ()
-            }
+                let lines = if (cellGet(s.iosEvalRingLoaded) && vecLen(s.iosEvalRingLines) > 0) s.iosEvalRingLines
+                    else keychainDecodeEvalRingLines();
+                cellSet(outCell, if (vecLen(lines) > 0) joinLines(lines) + "\n" else readFileOrEmpty(cellGet(s.evalLogPath)))
+            } else cellSet(outCell, readFileOrEmpty(cellGet(s.evalLogPath)))
         });
         cellGet(outCell)
     }
@@ -1272,10 +971,7 @@ pub def bridgeExportEvalLogFilePath(s: JuxuSession): Option String =
         if (strLen(text) == 0) None
         else {
             let outPath = pathJoin(appleTemporaryDirectory(), "juxu_ios_eval_log.jsonl");
-            match writeFileAtomic(outPath, text) {
-                Ok(_) -> Some(outPath),
-                Err(_) -> None,
-            }
+            match writeFileAtomic(outPath, text) { Ok(_) -> Some(outPath), Err(_) -> None }
         }
     } else {
         serialQueueSync(s.persistenceQueue, () -> ());
@@ -1293,15 +989,15 @@ pub def bridgeClearEvalLog(s: JuxuSession): Void = {
                 cellSet(s.iosEvalRingDirty, false);
                 let _ = keychainWriteEvalRingLines(vecNew());
                 ()
-            } else ();
+            };
             let p = cellGet(s.evalLogPath);
             if (strLen(p) > 0) {
                 let _ = removeFile(p);
                 let _ = removeFile(pathJoin(pathDirname(p), "eval_log.prev.jsonl"));
                 ()
-            } else ()
+            }
         })
-    } else ();
+    };
     cellSet(s.evalLogSummary, emptyEvalLogSummary())
 }
 
@@ -1309,8 +1005,7 @@ pub def bridgeClearEvalLog(s: JuxuSession): Void = {
 // Backward-Compatible `session*` Helpers
 // ============================================================================
 
-pub def sessionNew(): JuxuSession =
-    bridgeNew(None, true)
+pub def sessionNew(): JuxuSession = bridgeNew(None, true)
 
 pub def sessionLoadDictsFromDir(s: JuxuSession, dir: String): Int = {
     bridgeDiscoverDicts(s, Some(dir));
@@ -1322,9 +1017,7 @@ pub def sessionLoadDictsFromDir(s: JuxuSession, dir: String): Int = {
 pub def sessionLoadPersistence(s: JuxuSession, dataDir: String): Void = {
     let _ = mkdirAll(dataDir);
     cellSet(s.inMemoryOnly, false);
-    cellSet(s.configPath, pathJoin(dataDir, "config.toml"));
-    cellSet(s.userDataPath, pathJoin(dataDir, "user_data.tsv"));
-    cellSet(s.evalLogPath, pathJoin(dataDir, "eval_log.jsonl"));
+    setDataDirPaths(s, dataDir);
     bridgeLoadConfigAndUser(s, true)
 }
 
@@ -1336,12 +1029,7 @@ pub def sessionFlushUserData(s: JuxuSession): Bool = {
 
 pub def sessionSaveConfig(s: JuxuSession): Bool = {
     let p = cellGet(s.configPath);
-    if (strLen(p) > 0) {
-        match saveConfig(s.engine, p) {
-            Ok(_) -> true,
-            Err(_) -> false,
-        }
-    } else false
+    strLen(p) > 0 && match saveConfig(s.engine, p) { Ok(_) -> true, Err(_) -> false }
 }
 
 pub def sessionStep(s: JuxuSession, ev: InputEvent): EngineSnapshot = {

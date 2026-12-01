@@ -1,7 +1,4 @@
-/// Complete 1:1 port of `Shared/TextFormatting.swift` (645 lines):
-/// - `PunctuationPairing` & `PunctuationPairingTracker` (including `cursorStaysInPairs`)
-/// - `AutoSpaceFormatter` (including CJK URLs, `C++`/`C#`, `50%`, mixed alphanumeric `iPhone17`, `splitInternal`, `suppressLeading`)
-/// - `AutoSpaceContextTracker` (authoritative macOS & optimistic stale-XPC iOS delta tracking + backspace auto-space suppression).
+/// Punctuation pairing, CJK/Latin auto-spacing, and optimistic host context tracking.
 
 use std.option.{Option, Some, None}
 use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecPop, vecGetOr, vecClear}
@@ -22,52 +19,27 @@ pub use apple_geom.{isUnicodeWhitespaceScalar}
 // Unicode Whitespace & Character Classification
 // ============================================================================
 
-data CharClass : Eq {
-    CCjk,
-    CAsciiLetter,
-    CAsciiDigit,
-    CWhitespace,
-    COther,
-}
+data CharClass : Eq { CCjk, CAsciiLetter, CAsciiDigit, CWhitespace, COther }
 
 def classifyScalar(v: Int): CharClass =
-    if (isUnicodeWhitespaceScalar(v) || v == 0x200B || v == 0x200C || v == 0x200D || v == 0xFEFF) {
-        CWhitespace
-    } else if (v >= 0x30 && v <= 0x39) {
-        CAsciiDigit
-    } else if ((v >= 0x41 && v <= 0x5A)
-        || (v >= 0x61 && v <= 0x7A)
-        || (v >= 0x00C0 && v <= 0x00D6)
-        || (v >= 0x00D8 && v <= 0x00F6)
-        || (v >= 0x00F8 && v <= 0x024F)
-        || (v >= 0x1E00 && v <= 0x1EFF)) {
-        CAsciiLetter
-    } else if ((v >= 0x4E00 && v <= 0x9FFF)
-        || (v >= 0x3400 && v <= 0x4DBF)
-        || (v >= 0x20000 && v <= 0x2A6DF)
-        || (v >= 0x2A700 && v <= 0x2EBEF)
-        || (v >= 0x30000 && v <= 0x323AF)
-        || (v >= 0xF900 && v <= 0xFAFF)
-        || (v >= 0x2F800 && v <= 0x2FA1F)
-        || (v >= 0x2E80 && v <= 0x2EFF)
-        || (v >= 0x2F00 && v <= 0x2FDF)
-        || (v >= 0x3100 && v <= 0x312F)
-        || (v >= 0x31A0 && v <= 0x31BF)
-        || v == 0x3007) {
-        CCjk
-    } else {
-        COther
-    }
+    if (isUnicodeWhitespaceScalar(v) || v == 0x200B || v == 0x200C || v == 0x200D || v == 0xFEFF) CWhitespace
+    else if (v >= 0x30 && v <= 0x39) CAsciiDigit
+    else if ((v >= 0x41 && v <= 0x5A) || (v >= 0x61 && v <= 0x7A)
+        || (v >= 0x00C0 && v <= 0x00D6) || (v >= 0x00D8 && v <= 0x00F6)
+        || (v >= 0x00F8 && v <= 0x024F) || (v >= 0x1E00 && v <= 0x1EFF)) CAsciiLetter
+    else if ((v >= 0x4E00 && v <= 0x9FFF) || (v >= 0x3400 && v <= 0x4DBF)
+        || (v >= 0x20000 && v <= 0x2A6DF) || (v >= 0x2A700 && v <= 0x2EBEF)
+        || (v >= 0x30000 && v <= 0x323AF) || (v >= 0xF900 && v <= 0xFAFF)
+        || (v >= 0x2F800 && v <= 0x2FA1F) || (v >= 0x2E80 && v <= 0x2EFF)
+        || (v >= 0x2F00 && v <= 0x2FDF) || (v >= 0x3100 && v <= 0x312F)
+        || (v >= 0x31A0 && v <= 0x31BF) || v == 0x3007) CCjk
+    else COther
 
 // ============================================================================
 // Chinese Punctuation Pairing & Tracker
 // ============================================================================
 
-pub data PunctuationAction : Eq {
-    Plain,
-    InsertPair(String),
-    SkipClose,
-}
+pub data PunctuationAction : Eq { Plain, InsertPair(String), SkipClose }
 
 pub def closerForOpen(openSym: String): Option String =
     if (openSym == "“") Some("”")
@@ -87,11 +59,9 @@ def isCloserSymbol(sym: String): Bool =
 
 def isSafeFollowerChar(ch: String): Bool = {
     let (cp, len) = utf8FirstScalar(ch);
-    if (len == 0) true
-    else if (isUnicodeWhitespaceScalar(cp)) true
-    else ch == "，" || ch == "。" || ch == "！" || ch == "？" || ch == "；" || ch == "：" || ch == "、"
-        || ch == "）" || ch == "》" || ch == "〉" || ch == "】" || ch == "〕" || ch == "」" || ch == "』"
-        || ch == "”" || ch == "’"
+    len == 0 || isUnicodeWhitespaceScalar(cp)
+        || ch == "，" || ch == "。" || ch == "！" || ch == "？" || ch == "；" || ch == "：" || ch == "、"
+        || isCloserSymbol(ch)
         || ch == "," || ch == "." || ch == "!" || ch == "?" || ch == ";" || ch == ":"
         || ch == ")" || ch == "]" || ch == "}"
 }
@@ -104,9 +74,8 @@ pub def punctuationAction(symbol: String, after: String, openClosers: Vec String
         },
         None -> {
             let n = vecLen(openClosers);
-            if (isCloserSymbol(symbol) && n > 0 && vecGetOr(openClosers, n - 1, "") == symbol && firstCharStr(after) == symbol) {
-                SkipClose
-            } else Plain
+            if (isCloserSymbol(symbol) && n > 0 && vecGetOr(openClosers, n - 1, "") == symbol && firstCharStr(after) == symbol) SkipClose
+            else Plain
         },
     }
 
@@ -115,8 +84,7 @@ pub def punctuationShouldDeletePair(before: String, after: String, openClosers: 
     if (n == 0) false
     else {
         let close = vecGetOr(openClosers, n - 1, "");
-        let openSym = lastCharStr(before);
-        match closerForOpen(openSym) {
+        match closerForOpen(lastCharStr(before)) {
             Some(expected) -> expected == close && firstCharStr(after) == close,
             None -> false,
         }
@@ -125,12 +93,9 @@ pub def punctuationShouldDeletePair(before: String, after: String, openClosers: 
 
 pub def punctuationPruned(openClosers: Vec String, after: String): Bool = {
     let n = vecLen(openClosers);
-    if (n == 0) true
-    else firstCharStr(after) == vecGetOr(openClosers, n - 1, "")
+    n == 0 || firstCharStr(after) == vecGetOr(openClosers, n - 1, "")
 }
 
-/// True while the text right of the cursor is still the tracked closers (innermost first)
-/// followed by what was there when the first pair opened (`PunctuationPairing.cursorStaysInPairs`).
 pub def punctuationCursorStaysInPairs(openClosers: Vec String, tail: String, after: String): Bool = {
     let n = vecLen(openClosers);
     if (n == 0) true
@@ -150,16 +115,10 @@ pub def punctuationCursorStaysInPairs(openClosers: Vec String, tail: String, aft
     }
 }
 
-pub data PunctuationPairingTracker {
-    openClosers: Vec String,
-    openPairTail: Cell String,
-}
+pub data PunctuationPairingTracker { openClosers: Vec String, openPairTail: Cell String }
 
 pub def punctuationTrackerNew(): PunctuationPairingTracker =
-    PunctuationPairingTracker {
-        openClosers: vecNew(),
-        openPairTail: cellNew(""),
-    }
+    PunctuationPairingTracker { openClosers: vecNew(), openPairTail: cellNew("") }
 
 pub def punctuationTrackerReset(t: PunctuationPairingTracker): Void = {
     vecClear(t.openClosers);
@@ -167,15 +126,9 @@ pub def punctuationTrackerReset(t: PunctuationPairingTracker): Void = {
 }
 
 pub def punctuationTrackerPrune(t: PunctuationPairingTracker, after: String): Void = {
-    if (!punctuationPruned(t.openClosers, after)) {
-        vecClear(t.openClosers)
-    } else ();
-    if (!punctuationCursorStaysInPairs(t.openClosers, cellGet(t.openPairTail), after)) {
-        vecClear(t.openClosers)
-    } else ();
-    if (vecLen(t.openClosers) == 0) {
-        cellSet(t.openPairTail, "")
-    } else ()
+    if (!punctuationPruned(t.openClosers, after)) vecClear(t.openClosers);
+    if (!punctuationCursorStaysInPairs(t.openClosers, cellGet(t.openPairTail), after)) vecClear(t.openClosers);
+    if (vecLen(t.openClosers) == 0) cellSet(t.openPairTail, "")
 }
 
 pub def punctuationTrackerHandleSymbol(t: PunctuationPairingTracker, symbol: String, after: String): PunctuationAction = {
@@ -183,12 +136,12 @@ pub def punctuationTrackerHandleSymbol(t: PunctuationPairingTracker, symbol: Str
     let act = punctuationAction(symbol, after, t.openClosers);
     match act {
         InsertPair(close) -> {
-            if (vecLen(t.openClosers) == 0) cellSet(t.openPairTail, after) else ();
+            if (vecLen(t.openClosers) == 0) cellSet(t.openPairTail, after);
             vecPush(t.openClosers, close)
         },
         SkipClose -> {
             let _ = vecPop(t.openClosers);
-            if (vecLen(t.openClosers) == 0) cellSet(t.openPairTail, "") else ()
+            if (vecLen(t.openClosers) == 0) cellSet(t.openPairTail, "")
         },
         Plain -> (),
     };
@@ -201,7 +154,7 @@ pub def punctuationTrackerConsumeBackspacePair(t: PunctuationPairingTracker, bef
         punctuationTrackerPrune(t, after);
         if (punctuationShouldDeletePair(before, after, t.openClosers)) {
             let _ = vecPop(t.openClosers);
-            if (vecLen(t.openClosers) == 0) cellSet(t.openPairTail, "") else ();
+            if (vecLen(t.openClosers) == 0) cellSet(t.openPairTail, "");
             true
         } else false
     }
@@ -210,51 +163,26 @@ pub def punctuationTrackerConsumeBackspacePair(t: PunctuationPairingTracker, bef
 // Chinese / English Auto-Spacing Engine (`AutoSpaceFormatter`)
 // ============================================================================
 
-pub data AutoSpaceOptions : Eq {
-    asoEnabled: Bool,
-    asoSpaceDigits: Bool,
-}
+pub data AutoSpaceOptions : Eq { asoEnabled: Bool, asoSpaceDigits: Bool }
 
 pub def defaultAutoSpaceOptions(): AutoSpaceOptions =
     AutoSpaceOptions { asoEnabled: true, asoSpaceDigits: true }
 
 pub def autoSpaceOptionsFromConfig(cfg: JuxuConfig): AutoSpaceOptions =
-    AutoSpaceOptions {
-        asoEnabled: cfg.autoSpaceZhEn,
-        asoSpaceDigits: cfg.autoSpaceDigits,
-    }
+    AutoSpaceOptions { asoEnabled: cfg.autoSpaceZhEn, asoSpaceDigits: cfg.autoSpaceDigits }
 
-def trailingAlnumContainsLetter(s: String): Bool = {
-    let scs = utf8ToScalars(s);
-    let i = cellNew(vecLen(scs) - 1);
-    let hasLetter = cellNew(false);
-    let stop = cellNew(false);
-    while (cellGet(i) >= 0 && !cellGet(stop)) {
-        let c = classifyScalar(vecGetOr(scs, cellGet(i), 0));
-        if (c == CAsciiLetter) {
-            cellSet(hasLetter, true)
-        } else if (c != CAsciiDigit) {
-            cellSet(stop, true)
-        } else ();
-        cellSet(i, cellGet(i) - 1)
-    };
-    cellGet(hasLetter)
-}
-
-def leadingAlnumContainsLetter(s: String): Bool = {
+def alnumRunContainsLetter(s: String, fromEnd: Bool): Bool = {
     let scs = utf8ToScalars(s);
     let n = vecLen(scs);
-    let i = cellNew(0);
+    let i = cellNew(if (fromEnd) n - 1 else 0);
+    let step = if (fromEnd) -1 else 1;
     let found = cellNew(false);
     let stop = cellNew(false);
-    while (cellGet(i) < n && !cellGet(found) && !cellGet(stop)) {
+    while (cellGet(i) >= 0 && cellGet(i) < n && !cellGet(found) && !cellGet(stop)) {
         let c = classifyScalar(vecGetOr(scs, cellGet(i), 0));
-        if (c == CAsciiLetter) {
-            cellSet(found, true)
-        } else if (c != CAsciiDigit) {
-            cellSet(stop, true)
-        } else ();
-        cellSet(i, cellGet(i) + 1)
+        if (c == CAsciiLetter) cellSet(found, true)
+        else if (c != CAsciiDigit) cellSet(stop, true);
+        cellSet(i, cellGet(i) + step)
     };
     cellGet(found)
 }
@@ -267,9 +195,7 @@ def findSchemeColonSlashSlash(token: String): Option Int = {
         let res: Cell (Option Int) = cellNew(None);
         while (cellGet(i) <= n - 3 && match cellGet(res) { None -> true, Some(_) -> false }) {
             let idx = cellGet(i);
-            if (strSlice(token, idx, idx + 3) == "://") {
-                cellSet(res, Some(idx))
-            } else ();
+            if (strSlice(token, idx, idx + 3) == "://") cellSet(res, Some(idx));
             cellSet(i, idx + 1)
         };
         cellGet(res)
@@ -280,51 +206,37 @@ def isInsideCJKURL(before: String): Bool = {
     let scs = utf8ToScalars(before);
     let n = vecLen(scs);
     let startIdx = cellNew(n);
-    let stop = cellNew(false);
-    while (cellGet(startIdx) > 0 && !cellGet(stop)) {
-        let prev = vecGetOr(scs, cellGet(startIdx) - 1, 0);
-        if (classifyScalar(prev) == CWhitespace) {
-            cellSet(stop, true)
-        } else {
-            cellSet(startIdx, cellGet(startIdx) - 1)
-        }
+    while (cellGet(startIdx) > 0 && classifyScalar(vecGetOr(scs, cellGet(startIdx) - 1, 0)) != CWhitespace) {
+        cellSet(startIdx, cellGet(startIdx) - 1)
     };
     let sIdx = cellGet(startIdx);
     if (sIdx >= n) false
     else {
         let token = scalarsToUtf8(scs, sIdx, n);
         match findSchemeColonSlashSlash(token) {
-            None -> false,
-            Some(colonByte) ->
-                if (colonByte == 0) false
+            Some(colonByte) if (colonByte > 0) -> {
+                let schemeOk = cellNew(true);
+                let k = cellNew(0);
+                while (cellGet(k) < colonByte && cellGet(schemeOk)) {
+                    let b = strByteAt(token, cellGet(k));
+                    let valid = (b >= 0x41 && b <= 0x5A) || (b >= 0x61 && b <= 0x7A)
+                        || (b >= 0x30 && b <= 0x39) || b == 0x2B || b == 0x2D || b == 0x2E;
+                    if (!valid) cellSet(schemeOk, false);
+                    cellSet(k, cellGet(k) + 1)
+                };
+                if (!cellGet(schemeOk)) false
                 else {
-                    let schemeOk = cellNew(true);
-                    let k = cellNew(0);
-                    while (cellGet(k) < colonByte && cellGet(schemeOk)) {
-                        let b = strByteAt(token, cellGet(k));
-                        let valid = (b >= 0x41 && b <= 0x5A)
-                            || (b >= 0x61 && b <= 0x7A)
-                            || (b >= 0x30 && b <= 0x39)
-                            || b == 0x2B || b == 0x2D || b == 0x2E;
-                        if (!valid) cellSet(schemeOk, false) else ();
-                        cellSet(k, cellGet(k) + 1)
+                    let afterScs = utf8ToScalars(strSlice(token, colonByte + 3, strLen(token)));
+                    let j = cellNew(0);
+                    let hasCjk = cellNew(false);
+                    while (cellGet(j) < vecLen(afterScs) && !cellGet(hasCjk)) {
+                        if (classifyScalar(vecGetOr(afterScs, cellGet(j), 0)) == CCjk) cellSet(hasCjk, true);
+                        cellSet(j, cellGet(j) + 1)
                     };
-                    if (!cellGet(schemeOk)) false
-                    else {
-                        let afterScheme = strSlice(token, colonByte + 3, strLen(token));
-                        let afterScs = utf8ToScalars(afterScheme);
-                        let m = vecLen(afterScs);
-                        let j = cellNew(0);
-                        let hasCjk = cellNew(false);
-                        while (cellGet(j) < m && !cellGet(hasCjk)) {
-                            if (classifyScalar(vecGetOr(afterScs, cellGet(j), 0)) == CCjk) {
-                                cellSet(hasCjk, true)
-                            } else ();
-                            cellSet(j, cellGet(j) + 1)
-                        };
-                        cellGet(hasCjk)
-                    }
-                },
+                    cellGet(hasCjk)
+                }
+            },
+            _ -> false,
         }
     }
 }
@@ -332,14 +244,9 @@ def isInsideCJKURL(before: String): Bool = {
 def endsWithSpacedLanguageToken(before: String): Bool = {
     let scs = utf8ToScalars(before);
     let n = vecLen(scs);
-    // e.g. `C++`, `g++`
-    let plusPlus =
-        if (n >= 3 && vecGetOr(scs, n - 1, 0) == 43 && vecGetOr(scs, n - 2, 0) == 43) {
-            classifyScalar(vecGetOr(scs, n - 3, 0)) == CAsciiLetter
-        } else false;
-    if (plusPlus) true
+    if (n >= 3 && vecGetOr(scs, n - 1, 0) == 43 && vecGetOr(scs, n - 2, 0) == 43
+        && classifyScalar(vecGetOr(scs, n - 3, 0)) == CAsciiLetter) true
     else if (n >= 2 && vecGetOr(scs, n - 1, 0) == 35) {
-        // e.g. `C#`, `F#` (not `#tag` or `##`)
         let prev = vecGetOr(scs, n - 2, 0);
         if (prev == 67 || prev == 99 || prev == 70 || prev == 102) {
             if (n == 2) true
@@ -363,17 +270,10 @@ def endsWithNumberPercent(before: String): Bool = {
         let done = cellNew(false);
         while (cellGet(i) >= 0 && !cellGet(done) && !cellGet(rejected)) {
             let s = vecGetOr(scs, cellGet(i), 0);
-            if (classifyScalar(s) == CAsciiDigit) {
-                cellSet(sawDigit, true)
-            } else if (s == 46 && cellGet(sawDigit)) {
-                // Allow decimals like 99.9%
-                ()
-            } else if (s == 37) {
-                // Reject %50% patterns
-                cellSet(rejected, true)
-            } else {
-                cellSet(done, true)
-            };
+            if (classifyScalar(s) == CAsciiDigit) cellSet(sawDigit, true)
+            else if (s == 46 && cellGet(sawDigit)) ()
+            else if (s == 37) cellSet(rejected, true)
+            else cellSet(done, true);
             cellSet(i, cellGet(i) - 1)
         };
         !cellGet(rejected) && cellGet(sawDigit)
@@ -385,13 +285,10 @@ pub def isAutoSpaceRightTrigger(text: String, opts: AutoSpaceOptions): Bool =
     else {
         let (firstCp, _) = utf8FirstScalar(text);
         let c = classifyScalar(firstCp);
-        if (c == CCjk || c == CAsciiLetter) true
-        else if (c == CAsciiDigit) {
-            if (opts.asoSpaceDigits) true else leadingAlnumContainsLetter(text)
-        } else false
+        c == CCjk || c == CAsciiLetter
+            || (c == CAsciiDigit && (opts.asoSpaceDigits || alnumRunContainsLetter(text, false)))
     }
 
-/// Decide whether a leading ASCII space should be inserted between `before` and `inserting`.
 pub def shouldInsertLeadingSpace(before: String, inserting: String, opts: AutoSpaceOptions): Bool =
     if (!opts.asoEnabled || strLen(before) == 0 || strLen(inserting) == 0) false
     else {
@@ -401,20 +298,14 @@ pub def shouldInsertLeadingSpace(before: String, inserting: String, opts: AutoSp
         let rc = classifyScalar(rightCp);
         if (lc == CWhitespace || rc == CWhitespace) false
         else if ((rc == CAsciiLetter || rc == CAsciiDigit) && isInsideCJKURL(before)) false
-        else if (lc == CCjk && rc == CAsciiLetter) true
-        else if (lc == CAsciiLetter && rc == CCjk) true
-        else if (lc == CCjk && rc == CAsciiDigit) {
-            opts.asoSpaceDigits || leadingAlnumContainsLetter(inserting)
-        } else if (lc == CAsciiDigit && rc == CCjk) {
-            opts.asoSpaceDigits || trailingAlnumContainsLetter(before)
-        } else if (rc == CCjk && lc == COther) {
-            if (endsWithSpacedLanguageToken(before)) true
-            else if (opts.asoSpaceDigits && endsWithNumberPercent(before)) true
-            else false
+        else if ((lc == CCjk && rc == CAsciiLetter) || (lc == CAsciiLetter && rc == CCjk)) true
+        else if (lc == CCjk && rc == CAsciiDigit) opts.asoSpaceDigits || alnumRunContainsLetter(inserting, false)
+        else if (lc == CAsciiDigit && rc == CCjk) opts.asoSpaceDigits || alnumRunContainsLetter(before, true)
+        else if (rc == CCjk && lc == COther) {
+            endsWithSpacedLanguageToken(before) || (opts.asoSpaceDigits && endsWithNumberPercent(before))
         } else false
     }
 
-/// Full `AutoSpaceFormatter.format`: returns `(formattedText, lastAutoSpaceAnchor)`.
 pub def formatAutoSpaceFull(
     before: String,
     inserting: String,
@@ -424,42 +315,36 @@ pub def formatAutoSpaceFull(
 ): (String, Option String) =
     if (strLen(inserting) == 0 || !opts.asoEnabled) (inserting, None)
     else if (!splitInternal) {
-        let addLead = !suppressLeading && shouldInsertLeadingSpace(before, inserting, opts);
-        if (addLead) (" " + inserting, Some(before))
+        if (!suppressLeading && shouldInsertLeadingSpace(before, inserting, opts)) (" " + inserting, Some(before))
         else (inserting, None)
     } else {
         let acc = cellNew(tailScalars(before, 64));
         let out = bufWithCap(strLen(inserting) + 4);
         let lastAnchor: Cell (Option String) = cellNew(None);
         let scs = utf8ToScalars(inserting);
-        let n = vecLen(scs);
         let idx = cellNew(0);
-        while (cellGet(idx) < n) {
+        while (cellGet(idx) < vecLen(scs)) {
             let i = cellGet(idx);
             let s = scalarToString(vecGetOr(scs, i, 0));
-            let suppressHere = (i == 0) && suppressLeading;
             let curAcc = cellGet(acc);
-            if (!suppressHere && shouldInsertLeadingSpace(curAcc, s, opts)) {
+            if (!(i == 0 && suppressLeading) && shouldInsertLeadingSpace(curAcc, s, opts)) {
                 cellSet(lastAnchor, Some(curAcc));
                 bufPushByte(out, 32);
                 cellSet(acc, curAcc + " " + s)
-            } else {
-                cellSet(acc, curAcc + s)
-            };
+            } else cellSet(acc, curAcc + s);
             bufPushStr(out, s);
             cellSet(idx, i + 1)
         };
         (bufToString(out), cellGet(lastAnchor))
     }
 
-/// Convenience leading-only formatter.
 pub def formatAutoSpace(before: String, inserting: String, opts: AutoSpaceOptions): String = {
     let (formatted, _) = formatAutoSpaceFull(before, inserting, false, false, opts);
     formatted
 }
 
 // ============================================================================
-// AutoSpaceContextTracker (`Shared/TextFormatting.swift` lines 382-645)
+// AutoSpaceContextTracker
 // ============================================================================
 
 pub data AutoSpaceContextTracker {
@@ -485,14 +370,18 @@ pub def autoSpaceTrackerNew(): AutoSpaceContextTracker =
         suppressedAnchorTail: cellNew(None),
     }
 
+def clearPendingAutoSpace(t: AutoSpaceContextTracker): Void = {
+    cellSet(t.lastAutoSpaceAnchorTail, None);
+    cellSet(t.pendingAutoSpaceActive, false);
+    cellSet(t.commitsSinceAutoSpace, 0)
+}
+
 pub def autoSpaceTrackerInvalidate(t: AutoSpaceContextTracker): Void = {
     cellSet(t.shadowBefore, "");
     cellSet(t.lastObservedHostBefore, None);
     cellSet(t.optimisticInserted, "");
     cellSet(t.optimisticDeleteCount, 0);
-    cellSet(t.lastAutoSpaceAnchorTail, None);
-    cellSet(t.pendingAutoSpaceActive, false);
-    cellSet(t.commitsSinceAutoSpace, 0);
+    clearPendingAutoSpace(t);
     cellSet(t.suppressedAnchorTail, None)
 }
 
@@ -506,6 +395,78 @@ def applyOptimisticDelta(t: AutoSpaceContextTracker, base: String): String = {
     if (strLen(ins) > 0) trimmed + ins else trimmed
 }
 
+def resetOptimisticToHost(t: AutoSpaceContextTracker, host: String): String = {
+    cellSet(t.lastObservedHostBefore, Some(host));
+    cellSet(t.optimisticInserted, "");
+    cellSet(t.optimisticDeleteCount, 0);
+    cellSet(t.shadowBefore, tailScalars(host, 64));
+    host
+}
+
+def reconcileOptimisticHost(
+    t: AutoSpaceContextTracker,
+    prevHost: String,
+    currentHost: String,
+    clearOnExternalMove: Bool
+): String = {
+    let expected = applyOptimisticDelta(t, prevHost);
+    if (currentHost == expected) resetOptimisticToHost(t, currentHost)
+    else {
+        let optIns = cellGet(t.optimisticInserted);
+        let optDel = cellGet(t.optimisticDeleteCount);
+        if (optDel == 0 && strStartsWith(currentHost, prevHost)) {
+            let caughtUp = strSlice(currentHost, strLen(prevHost), strLen(currentHost));
+            if (strLen(caughtUp) > 0 && strStartsWith(optIns, caughtUp)) {
+                cellSet(t.optimisticInserted, strSlice(optIns, strLen(caughtUp), strLen(optIns)));
+                cellSet(t.lastObservedHostBefore, Some(currentHost));
+                let merged = applyOptimisticDelta(t, currentHost);
+                cellSet(t.shadowBefore, tailScalars(merged, 64));
+                merged
+            } else resetOptimisticToHost(t, currentHost)
+        } else {
+            if (clearOnExternalMove && strLen(optIns) == 0 && optDel == 0 && currentHost != prevHost) {
+                clearPendingAutoSpace(t);
+                cellSet(t.suppressedAnchorTail, None)
+            };
+            resetOptimisticToHost(t, currentHost)
+        }
+    }
+}
+
+def decayPendingAutoSpace(t: AutoSpaceContextTracker, text: String): Void =
+    if (cellGet(t.pendingAutoSpaceActive)) {
+        let (firstCp, _) = utf8FirstScalar(text);
+        if (isUnicodeWhitespaceScalar(firstCp)) clearPendingAutoSpace(t)
+        else {
+            let nextCnt = cellGet(t.commitsSinceAutoSpace) + 1;
+            cellSet(t.commitsSinceAutoSpace, nextCnt);
+            if (nextCnt > 2) {
+                cellSet(t.pendingAutoSpaceActive, false);
+                cellSet(t.lastAutoSpaceAnchorTail, None)
+            }
+        }
+    }
+
+def ensureLastObservedHost(t: AutoSpaceContextTracker, hostBeforeOpt: Option String): Void =
+    match cellGet(t.lastObservedHostBefore) {
+        Some(_) -> (),
+        None -> cellSet(t.lastObservedHostBefore, Some(match hostBeforeOpt { Some(h) -> h, None -> "" })),
+    }
+
+def recordAppend(
+    t: AutoSpaceContextTracker,
+    before: String,
+    appended: String,
+    hostBeforeOpt: Option String,
+    hostBeforeIsAuthoritative: Bool
+): Void = {
+    cellSet(t.shadowBefore, tailScalars(before + appended, 64));
+    if (!hostBeforeIsAuthoritative) {
+        ensureLastObservedHost(t, hostBeforeOpt);
+        cellSet(t.optimisticInserted, cellGet(t.optimisticInserted) + appended)
+    }
+}
+
 pub def autoSpaceTrackerEffectiveBefore(
     t: AutoSpaceContextTracker,
     hostBeforeOpt: Option String,
@@ -513,58 +474,16 @@ pub def autoSpaceTrackerEffectiveBefore(
 ): String =
     if (hostBeforeIsAuthoritative) {
         match hostBeforeOpt {
-            Some(host) -> {
-                cellSet(t.shadowBefore, tailScalars(host, 64));
-                host
-            },
+            Some(host) -> { cellSet(t.shadowBefore, tailScalars(host, 64)); host },
             None -> cellGet(t.shadowBefore),
         }
     } else {
         let currentHost = match hostBeforeOpt { Some(h) -> h, None -> "" };
         match cellGet(t.lastObservedHostBefore) {
-            Some(prevHost) -> {
-                if (currentHost == prevHost) {
-                    applyOptimisticDelta(t, currentHost)
-                } else {
-                    let expected = applyOptimisticDelta(t, prevHost);
-                    if (currentHost == expected) {
-                        cellSet(t.lastObservedHostBefore, Some(currentHost));
-                        cellSet(t.optimisticInserted, "");
-                        cellSet(t.optimisticDeleteCount, 0);
-                        cellSet(t.shadowBefore, tailScalars(currentHost, 64));
-                        currentHost
-                    } else if (cellGet(t.optimisticDeleteCount) == 0 && strStartsWith(currentHost, prevHost)) {
-                        let caughtUp = strSlice(currentHost, strLen(prevHost), strLen(currentHost));
-                        let optIns = cellGet(t.optimisticInserted);
-                        if (strLen(caughtUp) > 0 && strStartsWith(optIns, caughtUp)) {
-                            cellSet(t.optimisticInserted, strSlice(optIns, strLen(caughtUp), strLen(optIns)));
-                            cellSet(t.lastObservedHostBefore, Some(currentHost));
-                            let merged = applyOptimisticDelta(t, currentHost);
-                            cellSet(t.shadowBefore, tailScalars(merged, 64));
-                            merged
-                        } else {
-                            cellSet(t.lastObservedHostBefore, Some(currentHost));
-                            cellSet(t.optimisticInserted, "");
-                            cellSet(t.optimisticDeleteCount, 0);
-                            cellSet(t.shadowBefore, tailScalars(currentHost, 64));
-                            currentHost
-                        }
-                    } else {
-                        cellSet(t.lastObservedHostBefore, Some(currentHost));
-                        cellSet(t.optimisticInserted, "");
-                        cellSet(t.optimisticDeleteCount, 0);
-                        cellSet(t.shadowBefore, tailScalars(currentHost, 64));
-                        currentHost
-                    }
-                }
-            },
-            None -> {
-                cellSet(t.lastObservedHostBefore, Some(currentHost));
-                cellSet(t.optimisticInserted, "");
-                cellSet(t.optimisticDeleteCount, 0);
-                cellSet(t.shadowBefore, tailScalars(currentHost, 64));
-                currentHost
-            },
+            Some(prevHost) ->
+                if (currentHost == prevHost) applyOptimisticDelta(t, currentHost)
+                else reconcileOptimisticHost(t, prevHost, currentHost, false),
+            None -> resetOptimisticToHost(t, currentHost),
         }
     }
 
@@ -589,39 +508,15 @@ pub def autoSpaceTrackerPrepareCommit(
         };
         let (formatted, anchorOpt) = formatAutoSpaceFull(before, text, splitInternal, suppressLeading, opts);
         cellSet(t.suppressedAnchorTail, None);
-
         match anchorOpt {
             Some(anchor) -> {
                 cellSet(t.lastAutoSpaceAnchorTail, Some(tailScalars(anchor, 16)));
                 cellSet(t.pendingAutoSpaceActive, true);
                 cellSet(t.commitsSinceAutoSpace, 1)
             },
-            None ->
-                if (cellGet(t.pendingAutoSpaceActive)) {
-                    let (firstCp, _) = utf8FirstScalar(text);
-                    if (isUnicodeWhitespaceScalar(firstCp)) {
-                        cellSet(t.pendingAutoSpaceActive, false);
-                        cellSet(t.lastAutoSpaceAnchorTail, None);
-                        cellSet(t.commitsSinceAutoSpace, 0)
-                    } else {
-                        let nextCnt = cellGet(t.commitsSinceAutoSpace) + 1;
-                        cellSet(t.commitsSinceAutoSpace, nextCnt);
-                        if (nextCnt > 2) {
-                            cellSet(t.pendingAutoSpaceActive, false);
-                            cellSet(t.lastAutoSpaceAnchorTail, None)
-                        } else ()
-                    }
-                } else (),
+            None -> decayPendingAutoSpace(t, text),
         };
-
-        cellSet(t.shadowBefore, tailScalars(before + formatted, 64));
-        if (!hostBeforeIsAuthoritative) {
-            match cellGet(t.lastObservedHostBefore) {
-                Some(_) -> (),
-                None -> cellSet(t.lastObservedHostBefore, Some(match hostBeforeOpt { Some(h) -> h, None -> "" })),
-            };
-            cellSet(t.optimisticInserted, cellGet(t.optimisticInserted) + formatted)
-        } else ();
+        recordAppend(t, before, formatted, hostBeforeOpt, hostBeforeIsAuthoritative);
         formatted
     }
 
@@ -632,36 +527,14 @@ pub def autoSpaceTrackerRecordPassthrough(
     hostBeforeIsAuthoritative: Bool,
     overrideBeforeOpt: Option String
 ): Void =
-    if (strLen(text) == 0) ()
-    else {
+    if (strLen(text) > 0) {
         let before = match overrideBeforeOpt {
             Some(ov) -> ov,
             None -> autoSpaceTrackerEffectiveBefore(t, hostBeforeOpt, hostBeforeIsAuthoritative),
         };
         cellSet(t.suppressedAnchorTail, None);
-        if (cellGet(t.pendingAutoSpaceActive)) {
-            let (firstCp, _) = utf8FirstScalar(text);
-            if (isUnicodeWhitespaceScalar(firstCp)) {
-                cellSet(t.pendingAutoSpaceActive, false);
-                cellSet(t.lastAutoSpaceAnchorTail, None);
-                cellSet(t.commitsSinceAutoSpace, 0)
-            } else {
-                let nextCnt = cellGet(t.commitsSinceAutoSpace) + 1;
-                cellSet(t.commitsSinceAutoSpace, nextCnt);
-                if (nextCnt > 2) {
-                    cellSet(t.pendingAutoSpaceActive, false);
-                    cellSet(t.lastAutoSpaceAnchorTail, None)
-                } else ()
-            }
-        } else ();
-        cellSet(t.shadowBefore, tailScalars(before + text, 64));
-        if (!hostBeforeIsAuthoritative) {
-            match cellGet(t.lastObservedHostBefore) {
-                Some(_) -> (),
-                None -> cellSet(t.lastObservedHostBefore, Some(match hostBeforeOpt { Some(h) -> h, None -> "" })),
-            };
-            cellSet(t.optimisticInserted, cellGet(t.optimisticInserted) + text)
-        } else ()
+        decayPendingAutoSpace(t, text);
+        recordAppend(t, before, text, hostBeforeOpt, hostBeforeIsAuthoritative)
     }
 
 pub def autoSpaceTrackerWillDeleteBackward(
@@ -677,40 +550,26 @@ pub def autoSpaceTrackerWillDeleteBackward(
         let (lastCp, _) = utf8LastScalar(before);
         let remaining = dropLastScalars(before, 1);
         let shouldSuppress =
-            if (lastCp == 32 && cellGet(t.pendingAutoSpaceActive) && cellGet(t.commitsSinceAutoSpace) <= 2) {
-                match cellGet(t.lastAutoSpaceAnchorTail) {
-                    Some(anchor) -> strLen(anchor) > 0 && strEndsWith(remaining, anchor),
-                    None -> false,
-                }
-            } else false;
+            lastCp == 32 && cellGet(t.pendingAutoSpaceActive) && cellGet(t.commitsSinceAutoSpace) <= 2
+            && match cellGet(t.lastAutoSpaceAnchorTail) {
+                Some(anchor) -> strLen(anchor) > 0 && strEndsWith(remaining, anchor),
+                None -> false,
+            };
         if (shouldSuppress) {
             cellSet(t.suppressedAnchorTail, cellGet(t.lastAutoSpaceAnchorTail));
-            cellSet(t.pendingAutoSpaceActive, false);
-            cellSet(t.lastAutoSpaceAnchorTail, None);
-            cellSet(t.commitsSinceAutoSpace, 0)
-        } else {
-            cellSet(t.suppressedAnchorTail, None)
-        };
+            clearPendingAutoSpace(t)
+        } else cellSet(t.suppressedAnchorTail, None);
         cellSet(t.shadowBefore, tailScalars(remaining, 64));
         if (!hostBeforeIsAuthoritative) {
-            match cellGet(t.lastObservedHostBefore) {
-                Some(_) -> (),
-                None -> cellSet(t.lastObservedHostBefore, Some(match hostBeforeOpt { Some(h) -> h, None -> "" })),
-            };
+            ensureLastObservedHost(t, hostBeforeOpt);
             let optIns = cellGet(t.optimisticInserted);
-            if (strLen(optIns) > 0) {
-                cellSet(t.optimisticInserted, dropLastScalars(optIns, 1))
-            } else {
-                cellSet(t.optimisticDeleteCount, cellGet(t.optimisticDeleteCount) + 1)
-            }
-        } else ()
+            if (strLen(optIns) > 0) cellSet(t.optimisticInserted, dropLastScalars(optIns, 1))
+            else cellSet(t.optimisticDeleteCount, cellGet(t.optimisticDeleteCount) + 1)
+        }
     }
 }
 
-pub def autoSpaceTrackerReconcileExternal(
-    t: AutoSpaceContextTracker,
-    hostBeforeOpt: Option String
-): Void = {
+pub def autoSpaceTrackerReconcileExternal(t: AutoSpaceContextTracker, hostBeforeOpt: Option String): Void = {
     let current = match hostBeforeOpt { Some(h) -> h, None -> "" };
     match cellGet(t.lastObservedHostBefore) {
         None -> {
@@ -718,42 +577,10 @@ pub def autoSpaceTrackerReconcileExternal(
             cellSet(t.shadowBefore, tailScalars(current, 64))
         },
         Some(prevHost) -> {
-            let optIns = cellGet(t.optimisticInserted);
-            let optDel = cellGet(t.optimisticDeleteCount);
-            if ((strLen(optIns) > 0 || optDel > 0) && current == prevHost) {
+            let hasPending = strLen(cellGet(t.optimisticInserted)) > 0 || cellGet(t.optimisticDeleteCount) > 0;
+            if (!(hasPending && current == prevHost)) {
+                let _ = reconcileOptimisticHost(t, prevHost, current, true);
                 ()
-            } else {
-                let expected = applyOptimisticDelta(t, prevHost);
-                if (current == expected) {
-                    cellSet(t.lastObservedHostBefore, Some(current));
-                    cellSet(t.optimisticInserted, "");
-                    cellSet(t.optimisticDeleteCount, 0);
-                    cellSet(t.shadowBefore, tailScalars(current, 64))
-                } else if (optDel == 0 && strStartsWith(current, prevHost)) {
-                    let caughtUp = strSlice(current, strLen(prevHost), strLen(current));
-                    if (strLen(caughtUp) > 0 && strStartsWith(optIns, caughtUp)) {
-                        cellSet(t.optimisticInserted, strSlice(optIns, strLen(caughtUp), strLen(optIns)));
-                        cellSet(t.lastObservedHostBefore, Some(current));
-                        let merged = applyOptimisticDelta(t, current);
-                        cellSet(t.shadowBefore, tailScalars(merged, 64))
-                    } else {
-                        cellSet(t.lastObservedHostBefore, Some(current));
-                        cellSet(t.optimisticInserted, "");
-                        cellSet(t.optimisticDeleteCount, 0);
-                        cellSet(t.shadowBefore, tailScalars(current, 64))
-                    }
-                } else {
-                    if (strLen(optIns) == 0 && optDel == 0 && current != prevHost) {
-                        cellSet(t.lastAutoSpaceAnchorTail, None);
-                        cellSet(t.pendingAutoSpaceActive, false);
-                        cellSet(t.commitsSinceAutoSpace, 0);
-                        cellSet(t.suppressedAnchorTail, None)
-                    } else ();
-                    cellSet(t.lastObservedHostBefore, Some(current));
-                    cellSet(t.optimisticInserted, "");
-                    cellSet(t.optimisticDeleteCount, 0);
-                    cellSet(t.shadowBefore, tailScalars(current, 64))
-                }
             }
         },
     }
