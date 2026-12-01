@@ -1,10 +1,9 @@
-/// Tab 3 (`IOSHostTab.lexicon` — `"个人词库"`):
-/// 1:1 port of `HostAppViews.swift` lines 95-100 & 601-672 + `SharedUserPhraseCodePill`.
+/// Tab 3 (`IOSHostTab.lexicon` — `"个人词库"`).
 
 use std.option.{Option, Some, None}
-use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGetOr, vecClear}
+use std.vec.{Vec, vecNew, vecLen, vecPush, vecGetOr, vecClear}
 use std.str.{intToStr}
-use juxu_core.{UserPhraseInfo, UserPhrase}
+use juxu_core.{UserPhraseInfo}
 use juxu_core.user_data.{MkUserPhrase}
 use juxu_shared.{
     ConfigPatch, SetAutoPhrase, SetDynamicWordFreq, SetDynamicCharFreq,
@@ -15,478 +14,249 @@ use juxu_shared.{
 use uikit_kit.{
     ViewHandle, VCHandle,
     vhNull, vhIsNull, vhCreatePlainView, vhCreateSettingsCard, vhCreateDivider, vhCreateLabel,
-    vhCreateSymbolImageView, vhCreatePlainButton, vhCreateSwitch,
+    vhCreateSymbolImageView, vhCreatePlainButton,
     vhCreateTextField, TextFieldCallbacks, vhGetText, vhSetText,
-    vhCreateScrollContainer, vhSetScrollContentSize, vhLayoutToggleRow,
+    vhSetScrollContentSize, vhLayoutToggleRow,
     vhAddTapGesture, vhAddSwipeLeftGesture, observeKeyboardForScroll,
     vhAddSubview, vhRemoveAllSubviews, vhSetFrame, vhBounds,
     vhSetBackgroundColor, vhApplyContinuousCorner, vhSetCornerRadius,
     vhSetHidden, vhMeasureSize, vhSetLabelText, vhSetTextAlignment,
     vhSetButtonTitle, vhSetButtonDisabledColor, vhSetButtonEnabled,
-    vhSetUserInteractionEnabled, vhSetAccessibility, vhSetSwitchOn,
-    vcView, HostedVCCallbacks, registerHostedVCClass,
+    vhSetAccessibility, vhSetSwitchOn, vcView, HostedVCCallbacks, registerHostedVCClass,
     dismissAllKeyboards, trimUnicodeWhitespace,
-    chSystemBackground, chLabel, chSecondaryLabel, chTertiaryLabel,
-    chAccent, chTeal, chWhite, chClear, chPrimary06, chPrimary08,
+    chLabel, chSecondaryLabel, chTertiaryLabel, chAccent, chTeal, chWhite, chClear, chPrimary06, chPrimary08,
     fontWeightRegular, fontWeightMedium, fontWeightSemibold,
     fhSystem, fhMonospaced, hairlineHeight, roundPx,
 }
+use custom_views.{initTabScrollView, ToggleRowViews, addToggleRowToCard, addDividerToCard, layoutToggleAndDiv, makeNonInteractiveChild}
 
 data PhraseRowViews {
-    prvDiv: ViewHandle,
-    prvRowBox: ViewHandle,
-    prvTextLbl: ViewHandle,
-    prvCodePillBox: ViewHandle,
-    prvCodeLbl: ViewHandle,
-    prvAutoLbl: ViewHandle,
-    prvHasAuto: Bool,
-    prvCountLbl: ViewHandle,
-    prvDelBtn: ViewHandle,
-    prvDelSym: ViewHandle,
-    prvPhraseText: String,
+    prvDiv: ViewHandle, prvRowBox: ViewHandle, prvTextLbl: ViewHandle,
+    prvCodePillBox: ViewHandle, prvCodeLbl: ViewHandle, prvAutoLbl: ViewHandle, prvHasAuto: Bool,
+    prvCountLbl: ViewHandle, prvDelBtn: ViewHandle, prvDelSym: ViewHandle,
 }
 
 data LexiconTabUi {
-    lxuVc: VCHandle,
-    lxuScroll: ViewHandle,
-    // Card 1: 3 switches
-    lxuCard1: ViewHandle,
-    lxuSw1Title: ViewHandle, lxuSw1Sub: ViewHandle, lxuSw1: ViewHandle,
-    lxuDiv1: ViewHandle,
-    lxuSw2Title: ViewHandle, lxuSw2Sub: ViewHandle, lxuSw2: ViewHandle,
-    lxuDiv2: ViewHandle,
-    lxuSw3Title: ViewHandle, lxuSw3Sub: ViewHandle, lxuSw3: ViewHandle,
-    // Card 2: Personal phrases
-    lxuCard2: ViewHandle,
-    lxuHdrLbl: ViewHandle,
-    lxuWordField: ViewHandle,
-    lxuAddBtn: ViewHandle,
-    lxuFeedbackLbl: ViewHandle,
-    lxuRowsContainer: ViewHandle,
-    lxuPhraseRows: Vec PhraseRowViews,
-    // State
-    lxuWordFocused: Cell Bool,
-    lxuFeedbackText: Cell String,
+    lxuVc: VCHandle, lxuScroll: ViewHandle,
+    lxuCard1: ViewHandle, lxuSw1: ToggleRowViews, lxuDiv1: ViewHandle, lxuSw2: ToggleRowViews, lxuDiv2: ViewHandle, lxuSw3: ToggleRowViews,
+    lxuCard2: ViewHandle, lxuHdrLbl: ViewHandle, lxuWordField: ViewHandle, lxuAddBtn: ViewHandle,
+    lxuFeedbackLbl: ViewHandle, lxuRowsContainer: ViewHandle, lxuPhraseRows: Vec PhraseRowViews,
+    lxuWordFocused: Cell Bool, lxuFeedbackText: Cell String,
 }
 
 def gLexiconUi: Cell (Option LexiconTabUi) = cellNew(None)
 
-def patchForLexiconTag(tag: Int, v: Bool): Option ConfigPatch =
-    if (tag == 1) Some(SetAutoPhrase(v))
-    else if (tag == 2) Some(SetDynamicWordFreq(v))
-    else if (tag == 3) Some(SetDynamicCharFreq(v))
-    else None
-
 def syncAddButtonState(ui: LexiconTabUi): Void = {
-    let raw = vhGetText(ui.lxuWordField);
-    let trimmed = trimUnicodeWhitespace(raw);
-    let canAdd = utf8ScalarCount(trimmed) >= 2;
+    let canAdd = utf8ScalarCount(trimUnicodeWhitespace(vhGetText(ui.lxuWordField))) >= 2;
     vhSetButtonEnabled(ui.lxuAddBtn, canAdd);
     vhSetBackgroundColor(ui.lxuAddBtn, if (canAdd) chAccent() else chPrimary08())
 }
 
 pub def dismissLexiconKeyboardState(): Void = {
-    match cellGet(gLexiconUi) {
-        Some(ui) -> cellSet(ui.lxuWordFocused, false),
-        None -> (),
-    };
+    match cellGet(gLexiconUi) { Some(ui) -> cellSet(ui.lxuWordFocused, false), None -> () };
     dismissAllKeyboards()
 }
 
 def deletePhraseByText(ui: LexiconTabUi, phraseText: String): Void =
     if (strLen(phraseText) > 0) {
-        let s = bridgeShared();
-        bridgeRemoveUserPhrase(s, phraseText, true);
-        rebuildPhraseRows(ui);
-        layoutLexiconTab(ui)
-    } else ()
+        bridgeRemoveUserPhrase(bridgeShared(), phraseText, true);
+        rebuildPhraseRows(ui); layoutLexiconTab(ui)
+    }
 
 def rebuildPhraseRows(ui: LexiconTabUi): Void = {
     vhRemoveAllSubviews(ui.lxuRowsContainer);
     vecClear(ui.lxuPhraseRows);
-
-    let s = bridgeShared();
-    let phrases = cellGet(s.userPhrases);
-    let total = vecLen(phrases);
-    let limit = if (total < 20) total else 20;
-    let dummyPhrase = UserPhraseInfo {
-        phrase: MkUserPhrase { text: "", count: 0, lastSeq: intToI64(0), autoComposed: false },
-        encodedCode: "",
-    };
-
+    let phrases = cellGet((bridgeShared()).userPhrases);
+    let limit = if (vecLen(phrases) < 20) vecLen(phrases) else 20;
+    let dummy = UserPhraseInfo { phrase: MkUserPhrase { text: "", count: 0, lastSeq: intToI64(0), autoComposed: false }, encodedCode: "" };
     let i = cellNew(0);
     while (cellGet(i) < limit) {
-        let idx = cellGet(i);
-        let info = vecGetOr(phrases, idx, dummyPhrase);
+        let info = vecGetOr(phrases, cellGet(i), dummy);
         let pText = info.phrase.text;
-
         let div = vhCreateDivider();
         let rowBox = vhCreatePlainView(cgRect(0.0, 0.0, 260.0, 30.0));
         vhSetBackgroundColor(rowBox, chClear());
-
-        // Left-swipe gesture for swipe-to-delete
         vhAddSwipeLeftGesture(rowBox, () -> deletePhraseByText(ui, pText));
-
         let textLbl = vhCreateLabel(pText, fhSystem(15.0, fontWeightMedium()), chLabel(), 1);
-
         let codePillBox = vhCreatePlainView(cgRect(0.0, 0.0, 44.0, 18.0));
         vhSetBackgroundColor(codePillBox, chPrimary06());
         let codeLbl = vhCreateLabel(info.encodedCode, fhMonospaced(11.5, fontWeightRegular()), chSecondaryLabel(), 1);
         vhAddSubview(codePillBox, codeLbl);
-
-        let autoLbl =
-            if (info.phrase.autoComposed) {
-                let al = vhCreateLabel("自动组词", fhSystem(10.0, fontWeightRegular()), chTeal(), 1);
-                vhAddSubview(rowBox, al);
-                al
-            } else vhNull();
-
+        let autoLbl = if (info.phrase.autoComposed) {
+            let al = vhCreateLabel("自动组词", fhSystem(10.0, fontWeightRegular()), chTeal(), 1);
+            vhAddSubview(rowBox, al); al
+        } else vhNull();
         let countLbl = vhCreateLabel(intToStr(info.phrase.count) + " 次", fhSystem(12.0, fontWeightRegular()), chSecondaryLabel(), 1);
         vhSetTextAlignment(countLbl, 2);
-
         let delBtn = vhCreatePlainButton(cgRect(0.0, 0.0, 22.0, 22.0), () -> deletePhraseByText(ui, pText));
         vhSetAccessibility(delBtn, true, "", "删除 " + pText, "");
-
-        let delSym = vhCreateSymbolImageView("xmark.circle.fill", 13.5, 4, chTertiaryLabel());
-        vhSetUserInteractionEnabled(delSym, false);
-        vhSetAccessibility(delSym, false, "", "", "");
+        let delSym = makeNonInteractiveChild(vhCreateSymbolImageView("xmark.circle.fill", 13.5, 4, chTertiaryLabel()));
         vhAddSubview(delBtn, delSym);
-
-        vhAddSubview(rowBox, textLbl);
-        vhAddSubview(rowBox, codePillBox);
-        vhAddSubview(rowBox, countLbl);
-        vhAddSubview(rowBox, delBtn);
-
-        vhAddSubview(ui.lxuRowsContainer, div);
-        vhAddSubview(ui.lxuRowsContainer, rowBox);
-
+        vhAddSubview(rowBox, textLbl); vhAddSubview(rowBox, codePillBox); vhAddSubview(rowBox, countLbl); vhAddSubview(rowBox, delBtn);
+        vhAddSubview(ui.lxuRowsContainer, div); vhAddSubview(ui.lxuRowsContainer, rowBox);
         vecPush(ui.lxuPhraseRows, PhraseRowViews {
-            prvDiv: div,
-            prvRowBox: rowBox,
-            prvTextLbl: textLbl,
-            prvCodePillBox: codePillBox,
-            prvCodeLbl: codeLbl,
-            prvAutoLbl: autoLbl,
-            prvHasAuto: info.phrase.autoComposed,
-            prvCountLbl: countLbl,
-            prvDelBtn: delBtn,
-            prvDelSym: delSym,
-            prvPhraseText: pText,
+            prvDiv: div, prvRowBox: rowBox, prvTextLbl: textLbl, prvCodePillBox: codePillBox, prvCodeLbl: codeLbl,
+            prvAutoLbl: autoLbl, prvHasAuto: info.phrase.autoComposed, prvCountLbl: countLbl, prvDelBtn: delBtn, prvDelSym: delSym,
         });
-        cellSet(i, idx + 1)
+        cellSet(i, cellGet(i) + 1)
     }
 }
 
 def syncLexiconFromSession(ui: LexiconTabUi): Void = {
-    let s = bridgeShared();
-    let cfg = cellGet(s.jsConfig);
-    vhSetSwitchOn(ui.lxuSw1, cfg.autoPhrase);
-    vhSetSwitchOn(ui.lxuSw2, cfg.dynamicWordFreq);
-    vhSetSwitchOn(ui.lxuSw3, cfg.dynamicCharFreq);
+    let cfg = cellGet((bridgeShared()).jsConfig);
+    vhSetSwitchOn(ui.lxuSw1.trSwitch, cfg.autoPhrase);
+    vhSetSwitchOn(ui.lxuSw2.trSwitch, cfg.dynamicWordFreq);
+    vhSetSwitchOn(ui.lxuSw3.trSwitch, cfg.dynamicCharFreq);
     syncAddButtonState(ui);
-
     let fb = cellGet(ui.lxuFeedbackText);
-    vhSetLabelText(ui.lxuFeedbackLbl, fb);
-    vhSetHidden(ui.lxuFeedbackLbl, strLen(fb) == 0);
-
-    rebuildPhraseRows(ui);
-    layoutLexiconTab(ui)
+    vhSetLabelText(ui.lxuFeedbackLbl, fb); vhSetHidden(ui.lxuFeedbackLbl, strLen(fb) == 0);
+    rebuildPhraseRows(ui); layoutLexiconTab(ui)
 }
 
-pub def syncLexiconTabUiOnly(): Void =
-    match cellGet(gLexiconUi) {
-        Some(ui) -> syncLexiconFromSession(ui),
-        None -> (),
-    }
-
-pub def refreshLexiconTab(): Void =
-    match cellGet(gLexiconUi) {
-        Some(ui) -> {
-            let s = bridgeShared();
-            bridgeLoadConfigAndUser(s, true);
-            syncLexiconFromSession(ui)
-        },
-        None -> (),
-    }
+pub def syncLexiconTabUiOnly(): Void = match cellGet(gLexiconUi) { Some(ui) -> syncLexiconFromSession(ui), None -> () }
+pub def refreshLexiconTab(): Void = match cellGet(gLexiconUi) {
+    Some(ui) -> { bridgeLoadConfigAndUser(bridgeShared(), true); syncLexiconFromSession(ui) }, None -> (),
+}
 
 def layoutLexiconTab(ui: LexiconTabUi): Void = {
-    let view = vcView(ui.lxuVc);
-    let bounds = vhBounds(view);
-    let viewW = bounds.size.width;
+    let viewW = (vhBounds(vcView(ui.lxuVc))).size.width;
     if (viewW > 40.0) {
         let outerPad = 16.0;
-        let contentW = viewW - outerPad * 2.0;
+        let contentW = viewW - 32.0;
         let cardPad = 14.0;
-        let innerW = contentW - cardPad * 2.0;
+        let innerW = contentW - 28.0;
         let hh = hairlineHeight();
 
-        // Card 1: 3 Switches (`spacing: 12`)
-        let y1 = vhLayoutToggleRow(ui.lxuSw1Title, ui.lxuSw1Sub, ui.lxuSw1, cardPad, cardPad, innerW);
-        let d1Y = y1 + 12.0;
-        vhSetFrame(ui.lxuDiv1, cgRect(cardPad, d1Y, innerW, hh));
-
-        let y2 = vhLayoutToggleRow(ui.lxuSw2Title, ui.lxuSw2Sub, ui.lxuSw2, cardPad, d1Y + hh + 12.0, innerW);
-        let d2Y = y2 + 12.0;
-        vhSetFrame(ui.lxuDiv2, cgRect(cardPad, d2Y, innerW, hh));
-
-        let y3 = vhLayoutToggleRow(ui.lxuSw3Title, ui.lxuSw3Sub, ui.lxuSw3, cardPad, d2Y + hh + 12.0, innerW);
-        let c1H = y3 + cardPad;
+        let y2 = layoutToggleAndDiv(ui.lxuSw1, ui.lxuDiv1, cardPad, cardPad, innerW, 12.0);
+        let y3 = layoutToggleAndDiv(ui.lxuSw2, ui.lxuDiv2, cardPad, y2, innerW, 12.0);
+        let c1H = vhLayoutToggleRow(ui.lxuSw3.trTitle, ui.lxuSw3.trSub, ui.lxuSw3.trSwitch, cardPad, y3, innerW) + cardPad;
         vhSetFrame(ui.lxuCard1, cgRect(outerPad, outerPad, contentW, c1H));
 
-        // Card 2: Personal Phrases (`spacing: 10`)
         let c2Y = outerPad + c1H + 14.0;
         let hdrSz = vhMeasureSize(ui.lxuHdrLbl, innerW);
         vhSetFrame(ui.lxuHdrLbl, cgRect(cardPad, cardPad, innerW, hdrSz.height));
-
         let inpY = cardPad + hdrSz.height + 10.0;
-        let addW = 62.0;
-        let inpH = 34.0;
-        let tfW = innerW - addW - 8.0;
-        vhSetFrame(ui.lxuWordField, cgRect(cardPad, inpY, tfW, inpH));
-        vhSetFrame(ui.lxuAddBtn, cgRect(cardPad + tfW + 8.0, inpY, addW, inpH));
+        let tfW = innerW - 70.0;
+        vhSetFrame(ui.lxuWordField, cgRect(cardPad, inpY, tfW, 34.0));
+        vhSetFrame(ui.lxuAddBtn, cgRect(cardPad + tfW + 8.0, inpY, 62.0, 34.0));
 
-        let curY = cellNew(inpY + inpH);
-        let fb = cellGet(ui.lxuFeedbackText);
-        if (strLen(fb) > 0) {
+        let curY = cellNew(inpY + 34.0);
+        if (strLen(cellGet(ui.lxuFeedbackText)) > 0) {
             let fbSz = vhMeasureSize(ui.lxuFeedbackLbl, innerW);
             vhSetFrame(ui.lxuFeedbackLbl, cgRect(cardPad, cellGet(curY) + 10.0, innerW, fbSz.height));
             cellSet(curY, cellGet(curY) + 10.0 + fbSz.height)
-        } else ();
-
+        };
         let rowsN = vecLen(ui.lxuPhraseRows);
+        vhSetHidden(ui.lxuRowsContainer, rowsN == 0);
         if (rowsN > 0) {
             let rowsStart = cellGet(curY) + 10.0;
             let rCurY = cellNew(0.0);
-            let dummyRow = PhraseRowViews {
-                prvDiv: vhNull(), prvRowBox: vhNull(), prvTextLbl: vhNull(),
-                prvCodePillBox: vhNull(), prvCodeLbl: vhNull(), prvAutoLbl: vhNull(),
-                prvHasAuto: false, prvCountLbl: vhNull(), prvDelBtn: vhNull(),
-                prvDelSym: vhNull(), prvPhraseText: "",
+            let dummy = PhraseRowViews {
+                prvDiv: vhNull(), prvRowBox: vhNull(), prvTextLbl: vhNull(), prvCodePillBox: vhNull(),
+                prvCodeLbl: vhNull(), prvAutoLbl: vhNull(), prvHasAuto: false, prvCountLbl: vhNull(), prvDelBtn: vhNull(), prvDelSym: vhNull(),
             };
             let i = cellNew(0);
             while (cellGet(i) < rowsN) {
                 let idx = cellGet(i);
-                if (idx > 0) {
-                    cellSet(rCurY, cellGet(rCurY) + 10.0)
-                } else ();
-                let rItem = vecGetOr(ui.lxuPhraseRows, idx, dummyRow);
-                vhSetFrame(rItem.prvDiv, cgRect(0.0, cellGet(rCurY), innerW, hh));
+                if (idx > 0) cellSet(rCurY, cellGet(rCurY) + 10.0);
+                let r = vecGetOr(ui.lxuPhraseRows, idx, dummy);
+                vhSetFrame(r.prvDiv, cgRect(0.0, cellGet(rCurY), innerW, hh));
                 let rowTop = cellGet(rCurY) + hh + 10.0;
-                let rowH = 24.0;
-                vhSetFrame(rItem.prvRowBox, cgRect(0.0, rowTop, innerW, rowH));
-
-                let delSz = 22.0;
-                vhSetFrame(rItem.prvDelBtn, cgRect(innerW - delSz, roundPx((rowH - delSz) * 0.5), delSz, delSz));
-                vhSetFrame(rItem.prvDelSym, cgRect(3.0, 3.0, 16.0, 16.0));
-
-                let cntSz = vhMeasureSize(rItem.prvCountLbl, 80.0);
-                let cntX = innerW - delSz - 6.0 - cntSz.width;
-                vhSetFrame(
-                    rItem.prvCountLbl,
-                    cgRect(cntX, roundPx((rowH - cntSz.height) * 0.5), cntSz.width, cntSz.height)
-                );
-
-                let codeSz = vhMeasureSize(rItem.prvCodeLbl, 100.0);
+                vhSetFrame(r.prvRowBox, cgRect(0.0, rowTop, innerW, 24.0));
+                vhSetFrame(r.prvDelBtn, cgRect(innerW - 22.0, 1.0, 22.0, 22.0));
+                vhSetFrame(r.prvDelSym, cgRect(3.0, 3.0, 16.0, 16.0));
+                let cntSz = vhMeasureSize(r.prvCountLbl, 80.0);
+                let cntX = innerW - 28.0 - cntSz.width;
+                vhSetFrame(r.prvCountLbl, cgRect(cntX, roundPx((24.0 - cntSz.height) * 0.5), cntSz.width, cntSz.height));
+                let codeSz = vhMeasureSize(r.prvCodeLbl, 100.0);
                 let pillW = codeSz.width + 12.0;
                 let pillH = codeSz.height + 3.0;
-                let autoW =
-                    if (rItem.prvHasAuto && !vhIsNull(rItem.prvAutoLbl)) {
-                        vhMeasureSize(rItem.prvAutoLbl, 64.0).width + 6.0
-                    } else 0.0;
-                let maxPhraseW = cntX - pillW - autoW - 14.0;
-                let rawTxtSz = vhMeasureSize(rItem.prvTextLbl, if (maxPhraseW > 30.0) maxPhraseW else 30.0);
-                let txtW = if (rawTxtSz.width < maxPhraseW) rawTxtSz.width else maxPhraseW;
-                vhSetFrame(
-                    rItem.prvTextLbl,
-                    cgRect(0.0, roundPx((rowH - rawTxtSz.height) * 0.5), txtW, rawTxtSz.height)
-                );
-
+                let autoW = if (r.prvHasAuto && !vhIsNull(r.prvAutoLbl)) vhMeasureSize(r.prvAutoLbl, 64.0).width + 6.0 else 0.0;
+                let maxW = cntX - pillW - autoW - 14.0;
+                let rawSz = vhMeasureSize(r.prvTextLbl, if (maxW > 30.0) maxW else 30.0);
+                let txtW = if (rawSz.width < maxW) rawSz.width else maxW;
+                vhSetFrame(r.prvTextLbl, cgRect(0.0, roundPx((24.0 - rawSz.height) * 0.5), txtW, rawSz.height));
                 let pillX = txtW + 6.0;
-                vhSetFrame(
-                    rItem.prvCodePillBox,
-                    cgRect(pillX, roundPx((rowH - pillH) * 0.5), pillW, pillH)
-                );
-                vhSetCornerRadius(rItem.prvCodePillBox, pillH * 0.5, false);
-                vhSetFrame(rItem.prvCodeLbl, cgRect(6.0, 1.5, codeSz.width, codeSz.height));
-
-                if (rItem.prvHasAuto && !vhIsNull(rItem.prvAutoLbl)) {
-                    let aSz = vhMeasureSize(rItem.prvAutoLbl, 64.0);
-                    vhSetFrame(
-                        rItem.prvAutoLbl,
-                        cgRect(pillX + pillW + 6.0, roundPx((rowH - aSz.height) * 0.5), aSz.width, aSz.height)
-                    )
-                } else ();
-
-                cellSet(rCurY, rowTop + rowH);
+                vhSetFrame(r.prvCodePillBox, cgRect(pillX, roundPx((24.0 - pillH) * 0.5), pillW, pillH));
+                vhSetCornerRadius(r.prvCodePillBox, pillH * 0.5, false);
+                vhSetFrame(r.prvCodeLbl, cgRect(6.0, 1.5, codeSz.width, codeSz.height));
+                if (r.prvHasAuto && !vhIsNull(r.prvAutoLbl)) {
+                    let aSz = vhMeasureSize(r.prvAutoLbl, 64.0);
+                    vhSetFrame(r.prvAutoLbl, cgRect(pillX + pillW + 6.0, roundPx((24.0 - aSz.height) * 0.5), aSz.width, aSz.height))
+                };
+                cellSet(rCurY, rowTop + 24.0);
                 cellSet(i, idx + 1)
             };
-            vhSetHidden(ui.lxuRowsContainer, false);
             vhSetFrame(ui.lxuRowsContainer, cgRect(cardPad, rowsStart, innerW, cellGet(rCurY)));
             cellSet(curY, rowsStart + cellGet(rCurY))
-        } else {
-            vhSetHidden(ui.lxuRowsContainer, true)
         };
-
         let c2H = cellGet(curY) + cardPad;
         vhSetFrame(ui.lxuCard2, cgRect(outerPad, c2Y, contentW, c2H));
-
-        let totalH = c2Y + c2H + outerPad;
-        vhSetScrollContentSize(ui.lxuScroll, cgSize(viewW, totalH))
-    } else ()
+        vhSetScrollContentSize(ui.lxuScroll, cgSize(viewW, c2Y + c2H + outerPad))
+    }
 }
 
-def onSwitchChanged(tag: Int, isOn: Bool): Void =
-    match patchForLexiconTag(tag, isOn) {
-        Some(patch) -> bridgePatchConfig(bridgeShared(), patch, true),
-        None -> (),
-    }
+def lexiconVcViewDidLoad(vc: VCHandle): Void = {
+    let cfg = cellGet((bridgeShared()).jsConfig);
+    let (view, sv) = initTabScrollView(vc, true);
+    vhAddTapGesture(sv, false, () -> match cellGet(gLexiconUi) { Some(ui) -> if (cellGet(ui.lxuWordFocused)) dismissLexiconKeyboardState(), None -> () });
 
-def onAddTap(): Void =
-    match cellGet(gLexiconUi) {
+    let card1 = vhCreateSettingsCard();
+    let patchBool = (mk: Bool -> ConfigPatch) -> (v: Bool) -> bridgePatchConfig(bridgeShared(), mk(v), true);
+    let sw1 = addToggleRowToCard(card1, "连打单字自动组词", "重复连打双字/三字组合后自动加入个人词库", cfg.autoPhrase, patchBool(SetAutoPhrase));
+    let div1 = addDividerToCard(card1);
+    let sw2 = addToggleRowToCard(card1, "词组动态调频", "常用词组与上下文高频搭配自动前移", cfg.dynamicWordFreq, patchBool(SetDynamicWordFreq));
+    let div2 = addDividerToCard(card1);
+    let sw3 = addToggleRowToCard(card1, "单字动态调频", "建议关闭以保持单字重码顺序稳定", cfg.dynamicCharFreq, patchBool(SetDynamicCharFreq));
+    vhAddSubview(sv, card1);
+
+    let card2 = vhCreateSettingsCard();
+    let hdrLbl = vhCreateLabel("跨版本个人词条（切 86/98/新世纪自动重算编码）", fhSystem(14.0, fontWeightSemibold()), chLabel(), 0);
+    let wordField = vhCreateTextField("输入新词条，如：句序", None, TextFieldCallbacks {
+        tfOnBeginEditing: (_v) -> match cellGet(gLexiconUi) { Some(ui) -> cellSet(ui.lxuWordFocused, true), None -> () },
+        tfOnEndEditing: (_v) -> match cellGet(gLexiconUi) { Some(ui) -> cellSet(ui.lxuWordFocused, false), None -> () },
+        tfOnChanged: (_v) -> match cellGet(gLexiconUi) { Some(ui) -> syncAddButtonState(ui), None -> () },
+        tfOnShouldReturn: (_v) -> { dismissLexiconKeyboardState(); true },
+    });
+    let addBtn = vhCreatePlainButton(cgRect(0.0, 0.0, 62.0, 34.0), () -> match cellGet(gLexiconUi) {
         Some(ui) -> {
             let raw = vhGetText(ui.lxuWordField);
-            let s = bridgeShared();
-            let code = bridgeAddUserPhrase(s, raw, true);
+            let code = bridgeAddUserPhrase(bridgeShared(), raw, true);
             if (strLen(code) > 0) {
                 cellSet(ui.lxuFeedbackText, "✓ 已添加「" + raw + "」(" + code + ")");
                 vhSetLabelText(ui.lxuFeedbackLbl, cellGet(ui.lxuFeedbackText));
-                vhSetHidden(ui.lxuFeedbackLbl, false);
-                vhSetText(ui.lxuWordField, "");
-                syncAddButtonState(ui);
-                dismissLexiconKeyboardState();
-                rebuildPhraseRows(ui);
-                layoutLexiconTab(ui)
-            } else ()
+                vhSetHidden(ui.lxuFeedbackLbl, false); vhSetText(ui.lxuWordField, "");
+                syncAddButtonState(ui); dismissLexiconKeyboardState(); rebuildPhraseRows(ui); layoutLexiconTab(ui)
+            }
         },
         None -> (),
-    }
-
-def lexiconVcViewDidLoad(vc: VCHandle): Void = {
-    let s = bridgeShared();
-    let cfg = cellGet(s.jsConfig);
-
-    let view = vcView(vc);
-    vhSetBackgroundColor(view, chSystemBackground());
-
-    let sv = vhCreateScrollContainer(true);
-    vhSetFrame(sv, vhBounds(view));
-    vhAddSubview(view, sv);
-
-    vhAddTapGesture(sv, false, () -> match cellGet(gLexiconUi) {
-        Some(ui) -> if (cellGet(ui.lxuWordFocused)) dismissLexiconKeyboardState() else (),
-        None -> (),
     });
-
-    // Card 1: 3 Switches
-    let card1 = vhCreateSettingsCard();
-    let sw1T = vhCreateLabel("连打单字自动组词", fhSystem(14.5, fontWeightMedium()), chLabel(), 0);
-    let sw1S = vhCreateLabel("重复连打双字/三字组合后自动加入个人词库", fhSystem(11.5, fontWeightRegular()), chSecondaryLabel(), 0);
-    let sw1 = vhCreateSwitch("连打单字自动组词", cfg.autoPhrase, (v: Bool) -> onSwitchChanged(1, v));
-    let div1 = vhCreateDivider();
-
-    let sw2T = vhCreateLabel("词组动态调频", fhSystem(14.5, fontWeightMedium()), chLabel(), 0);
-    let sw2S = vhCreateLabel("常用词组与上下文高频搭配自动前移", fhSystem(11.5, fontWeightRegular()), chSecondaryLabel(), 0);
-    let sw2 = vhCreateSwitch("词组动态调频", cfg.dynamicWordFreq, (v: Bool) -> onSwitchChanged(2, v));
-    let div2 = vhCreateDivider();
-
-    let sw3T = vhCreateLabel("单字动态调频", fhSystem(14.5, fontWeightMedium()), chLabel(), 0);
-    let sw3S = vhCreateLabel("建议关闭以保持单字重码顺序稳定", fhSystem(11.5, fontWeightRegular()), chSecondaryLabel(), 0);
-    let sw3 = vhCreateSwitch("单字动态调频", cfg.dynamicCharFreq, (v: Bool) -> onSwitchChanged(3, v));
-
-    vhAddSubview(card1, sw1T);
-    vhAddSubview(card1, sw1S);
-    vhAddSubview(card1, sw1);
-    vhAddSubview(card1, div1);
-    vhAddSubview(card1, sw2T);
-    vhAddSubview(card1, sw2S);
-    vhAddSubview(card1, sw2);
-    vhAddSubview(card1, div2);
-    vhAddSubview(card1, sw3T);
-    vhAddSubview(card1, sw3S);
-    vhAddSubview(card1, sw3);
-    vhAddSubview(sv, card1);
-
-    // Card 2: Personal Phrase Manager
-    let card2 = vhCreateSettingsCard();
-    let hdrLbl = vhCreateLabel(
-        "跨版本个人词条（切 86/98/新世纪自动重算编码）",
-        fhSystem(14.0, fontWeightSemibold()),
-        chLabel(),
-        0
-    );
-    let wordField = vhCreateTextField(
-        "输入新词条，如：句序",
-        None,
-        TextFieldCallbacks {
-            tfOnBeginEditing: (_v: ViewHandle) -> match cellGet(gLexiconUi) {
-                Some(ui) -> cellSet(ui.lxuWordFocused, true),
-                None -> (),
-            },
-            tfOnEndEditing: (_v: ViewHandle) -> match cellGet(gLexiconUi) {
-                Some(ui) -> cellSet(ui.lxuWordFocused, false),
-                None -> (),
-            },
-            tfOnChanged: (_v: ViewHandle) -> match cellGet(gLexiconUi) {
-                Some(ui) -> syncAddButtonState(ui),
-                None -> (),
-            },
-            tfOnShouldReturn: (_v: ViewHandle) -> {
-                dismissLexiconKeyboardState();
-                true
-            },
-        }
-    );
-    let addBtn = vhCreatePlainButton(cgRect(0.0, 0.0, 62.0, 34.0), onAddTap);
     vhApplyContinuousCorner(addBtn, 8.0);
     vhSetButtonTitle(addBtn, "添加", fhSystem(14.0, fontWeightSemibold()), chWhite());
     vhSetButtonDisabledColor(addBtn, chTertiaryLabel());
-
     let fbLbl = vhCreateLabel("", fhSystem(12.0, fontWeightRegular()), chAccent(), 0);
     vhSetHidden(fbLbl, true);
-
     let rowsCont = vhCreatePlainView(cgRect(0.0, 0.0, 260.0, 40.0));
     vhSetBackgroundColor(rowsCont, chClear());
-
-    vhAddSubview(card2, hdrLbl);
-    vhAddSubview(card2, wordField);
-    vhAddSubview(card2, addBtn);
-    vhAddSubview(card2, fbLbl);
-    vhAddSubview(card2, rowsCont);
+    vhAddSubview(card2, hdrLbl); vhAddSubview(card2, wordField); vhAddSubview(card2, addBtn);
+    vhAddSubview(card2, fbLbl); vhAddSubview(card2, rowsCont);
     vhAddSubview(sv, card2);
-
     observeKeyboardForScroll(sv, view, () -> ());
 
     let ui = LexiconTabUi {
-        lxuVc: vc,
-        lxuScroll: sv,
-        lxuCard1: card1,
-        lxuSw1Title: sw1T, lxuSw1Sub: sw1S, lxuSw1: sw1,
-        lxuDiv1: div1,
-        lxuSw2Title: sw2T, lxuSw2Sub: sw2S, lxuSw2: sw2,
-        lxuDiv2: div2,
-        lxuSw3Title: sw3T, lxuSw3Sub: sw3S, lxuSw3: sw3,
-        lxuCard2: card2,
-        lxuHdrLbl: hdrLbl,
-        lxuWordField: wordField,
-        lxuAddBtn: addBtn,
-        lxuFeedbackLbl: fbLbl,
-        lxuRowsContainer: rowsCont,
-        lxuPhraseRows: vecNew(),
-        lxuWordFocused: cellNew(false),
-        lxuFeedbackText: cellNew(""),
+        lxuVc: vc, lxuScroll: sv, lxuCard1: card1, lxuSw1: sw1, lxuDiv1: div1, lxuSw2: sw2, lxuDiv2: div2, lxuSw3: sw3,
+        lxuCard2: card2, lxuHdrLbl: hdrLbl, lxuWordField: wordField, lxuAddBtn: addBtn,
+        lxuFeedbackLbl: fbLbl, lxuRowsContainer: rowsCont, lxuPhraseRows: vecNew(),
+        lxuWordFocused: cellNew(false), lxuFeedbackText: cellNew(""),
     };
     cellSet(gLexiconUi, Some(ui));
     syncLexiconFromSession(ui)
 }
 
-pub def registerLexiconTabClass(): Void =
-    registerHostedVCClass("JuxuLexiconTabVC", HostedVCCallbacks {
-        vcOnDidLoad: lexiconVcViewDidLoad,
-        vcOnWillAppear: (_vc: VCHandle) -> refreshLexiconTab(),
-        vcOnDidAppear: (_vc: VCHandle) -> (),
-        vcOnDidLayout: (_vc: VCHandle) -> match cellGet(gLexiconUi) {
-            Some(ui) -> layoutLexiconTab(ui),
-            None -> (),
-        },
-        vcOnTraitChanged: (_vc: VCHandle) -> (),
-    })
+pub def registerLexiconTabClass(): Void = registerHostedVCClass("JuxuLexiconTabVC", HostedVCCallbacks {
+    vcOnDidLoad: lexiconVcViewDidLoad,
+    vcOnWillAppear: (_vc) -> refreshLexiconTab(),
+    vcOnDidAppear: (_vc) -> (),
+    vcOnDidLayout: (_vc) -> match cellGet(gLexiconUi) { Some(ui) -> layoutLexiconTab(ui), None -> () },
+    vcOnTraitChanged: (_vc) -> (),
+})
