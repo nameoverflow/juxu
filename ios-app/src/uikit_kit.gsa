@@ -568,7 +568,15 @@ def addGesture(v: ViewHandle, grCls: String, onAct: () -> Void, cfg: Ptr -> Void
         msgSendVoid1Ptr1Sel(gr, objcSel("addTarget:action:"), t, objcSel("onAction:"));
         cfg(gr);
         keepOwnedAssoc(gr, t);
-        msgSendVoid1Ptr(v.raw, objcSel("addGestureRecognizer:"), gr)
+        msgSendVoid1Ptr(v.raw, objcSel("addGestureRecognizer:"), gr);
+        objcReleaseRaw(gr)
+    }
+
+/// Add a freshly `alloc/init`-created (+1 retained) child view to `parent` and balance the creator's +1.
+pub def vhAddOwnedSubview(parent: ViewHandle, child: ViewHandle): Void =
+    if (!vhIsNull(parent) && !vhIsNull(child)) {
+        msgSendVoid1Ptr(parent.raw, objcSel("addSubview:"), child.raw);
+        objcReleaseRaw(child.raw)
     }
 
 pub def vhAddTapGesture(v: ViewHandle, cancelsTouchesInView: Bool, onTap: () -> Void): Void =

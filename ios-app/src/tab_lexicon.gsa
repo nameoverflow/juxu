@@ -18,7 +18,7 @@ use uikit_kit.{
     vhCreateTextField, TextFieldCallbacks, vhGetText, vhSetText,
     vhSetScrollContentSize, vhLayoutToggleRow,
     vhAddTapGesture, vhAddSwipeLeftGesture, observeKeyboardForScroll,
-    vhAddSubview, vhRemoveAllSubviews, vhSetFrame, vhBounds,
+    vhAddSubview, vhAddOwnedSubview, vhRemoveAllSubviews, vhSetFrame, vhBounds,
     vhSetBackgroundColor, vhApplyContinuousCorner, vhSetCornerRadius,
     vhSetHidden, vhMeasureSize, vhSetLabelText, vhSetTextAlignment,
     vhSetButtonTitle, vhSetButtonDisabledColor, vhSetButtonEnabled,
@@ -81,19 +81,19 @@ def rebuildPhraseRows(ui: LexiconTabUi): Void = {
         let codePillBox = vhCreatePlainView(cgRect(0.0, 0.0, 44.0, 18.0));
         vhSetBackgroundColor(codePillBox, chPrimary06());
         let codeLbl = vhCreateLabel(info.encodedCode, fhMonospaced(11.5, fontWeightRegular()), chSecondaryLabel(), 1);
-        vhAddSubview(codePillBox, codeLbl);
+        vhAddOwnedSubview(codePillBox, codeLbl);
         let autoLbl = if (info.phrase.autoComposed) {
             let al = vhCreateLabel("自动组词", fhSystem(10.0, fontWeightRegular()), chTeal(), 1);
-            vhAddSubview(rowBox, al); al
+            vhAddOwnedSubview(rowBox, al); al
         } else vhNull();
         let countLbl = vhCreateLabel(intToStr(info.phrase.count) + " 次", fhSystem(12.0, fontWeightRegular()), chSecondaryLabel(), 1);
         vhSetTextAlignment(countLbl, 2);
         let delBtn = vhCreatePlainButton(cgRect(0.0, 0.0, 22.0, 22.0), () -> deletePhraseByText(ui, pText));
         vhSetAccessibility(delBtn, true, "", "删除 " + pText, "");
         let delSym = makeNonInteractiveChild(vhCreateSymbolImageView("xmark.circle.fill", 13.5, 4, chTertiaryLabel()));
-        vhAddSubview(delBtn, delSym);
-        vhAddSubview(rowBox, textLbl); vhAddSubview(rowBox, codePillBox); vhAddSubview(rowBox, countLbl); vhAddSubview(rowBox, delBtn);
-        vhAddSubview(ui.lxuRowsContainer, div); vhAddSubview(ui.lxuRowsContainer, rowBox);
+        vhAddOwnedSubview(delBtn, delSym);
+        vhAddOwnedSubview(rowBox, textLbl); vhAddOwnedSubview(rowBox, codePillBox); vhAddOwnedSubview(rowBox, countLbl); vhAddOwnedSubview(rowBox, delBtn);
+        vhAddOwnedSubview(ui.lxuRowsContainer, div); vhAddOwnedSubview(ui.lxuRowsContainer, rowBox);
         vecPush(ui.lxuPhraseRows, PhraseRowViews {
             prvDiv: div, prvRowBox: rowBox, prvTextLbl: textLbl, prvCodePillBox: codePillBox, prvCodeLbl: codeLbl,
             prvAutoLbl: autoLbl, prvHasAuto: info.phrase.autoComposed, prvCountLbl: countLbl, prvDelBtn: delBtn, prvDelSym: delSym,
