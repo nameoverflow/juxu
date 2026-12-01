@@ -1,6 +1,6 @@
-// Unified pure-Geisha CLI for Juxu Micro-RWKV-7 (`WBLM0003`) corpus packing, training,
-// binary inspection, `.wbaux` patching, and live `juxu-core` verification.
-// Replaces `scripts/corpus_v4.py` and `scripts/train_rwkv7.py`.
+// Unified pure-Geisha CLI for Juxu Micro-RWKV-7 V8 (`WBLM0003`) corpus packing,
+// RWKV-7-World Teacher alignment & Top-K KL cache generation, Muon/AdamW 3-stage training,
+// binary inspection, and `.wbaux` patching.
 
 use std.option.{Option, Some, None}
 use std.result.{Result, Ok, Err}
@@ -8,19 +8,30 @@ use std.vec.{Vec, vecNew, vecPush, vecLen, vecGetOr}
 use std.str.{intToStr, floatToStr, parseInt, parseFloat}
 use sys.env.{args}
 use sys.proc.{exit}
-use model.{ModelConfig, defaultV7Config, smokeConfig}
-use corpus.{packTextFile, defaultCjkCap, defaultExtSize}
+use model.{ModelConfig, defaultV7Config, defaultV8Config, smokeConfig}
+use corpus.{
+    packTextFile, packCorpusV8,
+    defaultCjkCap, defaultExtSize, defaultV8CjkCap, defaultV8ExtSize,
+}
+use vocab_align.{buildRwkvVocabAlign, saveVocabAlign, loadVocabAlign}
+use rwkv7_teacher.{loadRwkv7Teacher, generateTeacherCache}
 use export_wblm.{inspectWblmFile, patchWbaux}
 use trainer.{TrainConfig, resolveDevice, runTraining}
 
 def usage(): Void = {
-    printLn("juxu-train — Pure Geisha Micro-RWKV-7 (WBLM0003) corpus & training toolkit");
+    printLn("juxu-train — Pure Geisha Micro-RWKV-7 V8 (WBLM0003) corpus, distillation & training toolkit");
     printLn("");
     printLn("Usage:");
-    printLn("  juxu-train corpus --input <text> --out-dir <dir> [--min-chars 2] [--max-chars 256] [--max-cjk 8190] [--max-ext 4096]");
-    printLn("  juxu-train train --corpus-dir <dir> --out-dir <dir> [--smoke] [--device auto|cpu|metal|cuda] [--bf16]");
-    printLn("                   [--steps N] [--qat-steps N] [--batch B] [--seq-len T] [--lr F]");
-    printLn("                   [--vocab V] [--rank R] [--d-model D] [--heads H] [--layers L] [--ffn F] [--resume <ckpt>]");
+    printLn("  juxu-train corpus --input <text> --out-dir <dir> [--v8] [--classical-input <text>] [--short-words <text>]");
+    printLn("                    [--classical-ratio 0.04] [--short-words-ratio 0.08] [--pack-chars 230]");
+    printLn("                    [--min-chars 2] [--max-chars 256] [--max-cjk 10238] [--max-ext 4096]");
+    printLn("  juxu-train align-vocab --corpus-dir <dir> --rwkv-vocab <rwkv_vocab_v20230424.txt> --out <teacher_align.bin>");
+    printLn("  juxu-train distill-cache --corpus-dir <dir> --teacher-dir <hf_rwkv7_dir> --align <teacher_align.bin>");
+    printLn("                           --out <teacher_topk.bin> [--topk 32] [--temp 1.0] [--chunk 256] [--max-tokens 0] [--device auto]");
+    printLn("  juxu-train train --corpus-dir <dir> --out-dir <dir> [--v8] [--smoke] [--optim muon|adamw] [--device auto|cpu|metal|cuda] [--bf16]");
+    printLn("                   [--steps N] [--distill-steps N] [--qat-steps N] [--teacher-topk <bin>]");
+    printLn("                   [--kl-alpha 0.5] [--mtp-kl-alpha 0.08] [--kl-temp 1.0] [--mtp-weight 0.08]");
+    printLn("                   [--batch B] [--seq-len T] [--lr F] [--min-lr F] [--resume <ckpt>]");
     printLn("  juxu-train inspect <model.wblm|wubi_aux.wbaux>");
     printLn("  juxu-train patch-aux <wubi_aux.wbaux> <neural_rwkv7.wblm> <out.wbaux>")
 }
@@ -97,11 +108,23 @@ def main(): Void = {
                 printLn("error: corpus requires --input <file> and --out-dir <dir>");
                 exit(1)
             } else {
+                let isV8 = hasFlag(argv, "--v8");
                 let minC = flagInt(argv, "--min-chars", 2);
                 let maxC = flagInt(argv, "--max-chars", 256);
-                let maxCjk = flagInt(argv, "--max-cjk", defaultCjkCap());
-                let maxExt = flagInt(argv, "--max-ext", defaultExtSize());
-                match packTextFile(inPath, outDir, minC, maxC, maxCjk, maxExt) {
+                let packC = flagInt(argv, "--pack-chars", 230);
+                let maxCjk = flagInt(argv, "--max-cjk", if (isV8) defaultV8CjkCap() else defaultCjkCap());
+                let maxExt = flagInt(argv, "--max-ext", if (isV8) defaultV8ExtSize() else defaultExtSize());
+                let clsPath = flagStr(argv, "--classical-input", "");
+                let swPath = flagStr(argv, "--short-words", "");
+                let clsRatio = flagFloat(argv, "--classical-ratio", 0.04);
+                let swRatio = flagFloat(argv, "--short-words-ratio", if (isV8) 0.08 else 0.0);
+                let seed = flagInt(argv, "--seed", 42);
+                let res = if (isV8 || strLen(clsPath) > 0 || strLen(swPath) > 0 || swRatio > 0.0) {
+                    packCorpusV8(inPath, clsPath, swPath, outDir, minC, maxC, packC, maxCjk, maxExt, clsRatio, swRatio, seed)
+                } else {
+                    packTextFile(inPath, outDir, minC, maxC, maxCjk, maxExt)
+                };
+                match res {
                     Ok(info) ->
                         printLn(
                             "[corpus] Packed " + intToStr(info.totalLines) + " lines, "
@@ -115,11 +138,58 @@ def main(): Void = {
                     },
                 }
             }
+        } else if (cmd == "align-vocab") {
+            let corpusDir = flagStr(argv, "--corpus-dir", "");
+            let rwkvVocab = flagStr(argv, "--rwkv-vocab", "");
+            let outPath = flagStr(argv, "--out", "");
+            if (strLen(corpusDir) == 0 || strLen(rwkvVocab) == 0 || strLen(outPath) == 0) {
+                printLn("error: align-vocab requires --corpus-dir, --rwkv-vocab, and --out");
+                exit(1)
+            } else {
+                match buildRwkvVocabAlign(corpusDir, rwkvVocab) {
+                    Err(e) -> { printLn("error: " + e); exit(1) },
+                    Ok(al) ->
+                        match saveVocabAlign(al, outPath) {
+                            Err(e) -> { printLn("error: " + e); exit(1) },
+                            Ok(nb) ->
+                                printLn(
+                                    "[align-vocab] CJK " + intToStr(al.cjkMapped) + "/" + intToStr(al.cjkTotal)
+                                    + ", ASCII " + intToStr(al.extMapped) + "/" + intToStr(al.extTotal)
+                                    + " -> " + outPath + " (" + intToStr(nb) + " bytes)"
+                                ),
+                        },
+                }
+            }
+        } else if (cmd == "distill-cache") {
+            let corpusDir = flagStr(argv, "--corpus-dir", "");
+            let teacherDir = flagStr(argv, "--teacher-dir", "");
+            let alignPath = flagStr(argv, "--align", "");
+            let outPath = flagStr(argv, "--out", "");
+            if (strLen(corpusDir) == 0 || strLen(teacherDir) == 0 || strLen(alignPath) == 0 || strLen(outPath) == 0) {
+                printLn("error: distill-cache requires --corpus-dir, --teacher-dir, --align, and --out");
+                exit(1)
+            } else {
+                let dev = resolveDevice(flagStr(argv, "--device", "auto"));
+                let topK = flagInt(argv, "--topk", 32);
+                let temp = flagFloat(argv, "--temp", 1.0);
+                let chunkLen = flagInt(argv, "--chunk", 256);
+                let maxToks = flagInt(argv, "--max-tokens", 0);
+                match (loadVocabAlign(alignPath), loadRwkv7Teacher(teacherDir, dev)) {
+                    (Err(e), _) -> { printLn("error: " + e); exit(1) },
+                    (_, Err(e)) -> { printLn("error: " + e); exit(1) },
+                    (Ok(al), Ok(teacher)) ->
+                        match generateTeacherCache(teacher, al, corpusDir + "/tokens.bin", outPath, topK, temp, chunkLen, maxToks) {
+                            Err(e) -> { printLn("error: " + e); exit(1) },
+                            Ok(nb) -> printLn("[distill-cache] Wrote " + outPath + " (" + intToStr(nb) + " bytes)"),
+                        },
+                }
+            }
         } else if (cmd == "train") {
             let smoke = hasFlag(argv, "--smoke");
+            let isV8 = hasFlag(argv, "--v8");
             let devName = flagStr(argv, "--device", if (smoke) "cpu" else "auto");
             let dev = resolveDevice(devName);
-            let baseCfg = if (smoke) smokeConfig(dev) else defaultV7Config(dev);
+            let baseCfg = if (smoke) smokeConfig(dev) else if (isV8) defaultV8Config(dev) else defaultV7Config(dev);
             let mCfg = ModelConfig {
                 vocabSize: flagInt(argv, "--vocab", baseCfg.vocabSize),
                 rank: flagInt(argv, "--rank", baseCfg.rank),
@@ -135,17 +205,23 @@ def main(): Void = {
                 corpusDir: corpusDir,
                 outDir: outDir,
                 modelCfg: mCfg,
-                steps: flagInt(argv, "--steps", if (smoke) 12 else 7200),
+                steps: flagInt(argv, "--steps", if (smoke) 10 else 7200),
+                distillSteps: flagInt(argv, "--distill-steps", 0),
                 qatSteps: flagInt(argv, "--qat-steps", if (smoke) 2 else 800),
                 batchSize: flagInt(argv, "--batch", if (smoke) 4 else 64),
                 seqLen: flagInt(argv, "--seq-len", if (smoke) 32 else 128),
-                maxLr: flagFloat(argv, "--lr", if (smoke) 3.0e-3 else 3.0e-3),
+                maxLr: flagFloat(argv, "--lr", 3.0e-3),
                 minLr: flagFloat(argv, "--min-lr", 3.0e-4),
                 warmupSteps: flagInt(argv, "--warmup", if (smoke) 2 else 200),
                 weightDecay: flagFloat(argv, "--weight-decay", 0.01),
                 gradClip: flagFloat(argv, "--grad-clip", 1.0),
-                mtpWeight: flagFloat(argv, "--mtp-weight", 0.15),
+                mtpWeight: flagFloat(argv, "--mtp-weight", 0.08),
                 logzWeight: flagFloat(argv, "--logz-weight", 0.02),
+                teacherTopkPath: flagStr(argv, "--teacher-topk", ""),
+                klAlpha: flagFloat(argv, "--kl-alpha", 0.5),
+                mtpKlAlpha: flagFloat(argv, "--mtp-kl-alpha", 0.08),
+                klTemp: flagFloat(argv, "--kl-temp", 1.0),
+                optim: flagStr(argv, "--optim", if (isV8) "muon" else "adamw"),
                 logEvery: flagInt(argv, "--log-every", if (smoke) 4 else 50),
                 saveEvery: flagInt(argv, "--save-every", if (smoke) 0 else 1000),
                 seed: flagInt(argv, "--seed", 42),

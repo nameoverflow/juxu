@@ -926,8 +926,10 @@ pub def appleKeychainReadBlob(account: String, groupOpt: Option String, service:
     ptrWriteI64Le(outSlot, 0, intToI64(0));
     let status = c_SecItemCopyMatching(q, outSlot);
     if (status == 0) {
-        let p = ptrOffset64(ptrNull(), ptrReadI64Le(outSlot, 0));
-        if (ptrIsNull(p)) None else Some(KeychainBlob { kbRaw: p })
+        match sys.ffi.ptrFromInt(ptrReadI64Le(outSlot, 0)) {
+            None -> None,
+            Some(p) -> Some(KeychainBlob { kbRaw: p }),
+        }
     } else None
 }
 

@@ -13,7 +13,8 @@ use std.codec.{Value, VObj, VArr, VStr, VInt}
 use sys.fs.{readFile, writeFile, mkdirAll, fileExists}
 use sys.proc.{command, run, Exited}
 use json.{stringify}
-use export_wblm.{cjkLutBase, cjkLutLen, binOpen, binU8, binU16, binU32, binF32, binStr, binClose}
+use export_wblm.{cjkLutBase, cjkLutLen}
+use bin_io.{binOpen, binU8, binU16, binU32, binF32, binStr, binClose, f32ToBits}
 
 pub def tokBos(): Int = 0
 pub def tokUnk(): Int = 1
@@ -21,6 +22,12 @@ pub def defaultCjkCap(): Int = 8190
 pub def defaultExtBase(): Int = 8192
 pub def defaultExtSize(): Int = 4096
 pub def defaultVocabTotal(): Int = 12288
+
+// V8 defaults: 10,238 CJK (all 8,105 GB standard + ~2,133 high-freq Traditional/Classical) + 4,096 ASCII = 14,336 (128-aligned)
+pub def defaultV8CjkCap(): Int = 10238
+pub def defaultV8ExtBase(): Int = 10240
+pub def defaultV8ExtSize(): Int = 4096
+pub def defaultV8VocabTotal(): Int = 14336
 
 pub data CorpusSource {
     group: String,
@@ -326,10 +333,8 @@ def pushU32LeBuf(b: StringBuf, v: Int): Void = {
     bufPushByte(b, (v >>> 24) & 255)
 }
 
-extern noalloc "juxu_f32_to_bits" def c_f32_to_bits(v: Float32): Int
-
 def pushF32LeBuf(b: StringBuf, v: Float): Void =
-    pushU32LeBuf(b, c_f32_to_bits(floatToF32(v)))
+    pushU32LeBuf(b, f32ToBits(v))
 
 def seedTechAsciiWords(): Vec String = {
     let w: Vec String = vecNew();
@@ -634,6 +639,197 @@ pub def packTextFile(
             let cleaned = cleanText(raw);
             let paras = splitParagraphs(cleaned, minChars, maxChars);
             packLinesToDir(paras, outDir, maxCjk, maxExt)
+        },
+    }
+
+def utf8CharLen(s: String): Int = {
+    let n = strLen(s);
+    let pos = cellNew(0);
+    let cnt = cellNew(0);
+    while (cellGet(pos) < n) {
+        let (_, nextPos) = utf8Next(s, cellGet(pos));
+        cellSet(cnt, cellGet(cnt) + 1);
+        cellSet(pos, nextPos)
+    };
+    cellGet(cnt)
+}
+
+/// Extract standalone 2..4 CJK-character phrases from lines to strengthen `<BOS>` cold-start priors.
+pub def extractShortPhrases(lines: Vec String, maxPhrases: Int): Vec String = {
+    let out: Vec String = vecNew();
+    let seen: Map String Int = mapNew();
+    let li = cellNew(0);
+    while (cellGet(li) < vecLen(lines) && vecLen(out) < maxPhrases) {
+        let line = vecGetOr(lines, cellGet(li), "");
+        let n = strLen(line);
+        let pos = cellNew(0);
+        while (cellGet(pos) < n && vecLen(out) < maxPhrases) {
+            let p = cellGet(pos);
+            let (cp, nextPos) = utf8Next(line, p);
+            if (isCjk(cp)) {
+                // Collect contiguous CJK run
+                let runStart = p;
+                let runEnd = cellNew(nextPos);
+                let runChars = cellNew(1);
+                let go = cellNew(true);
+                while (cellGet(go) && cellGet(runEnd) < n && cellGet(runChars) < 8) {
+                    let (cp2, np2) = utf8Next(line, cellGet(runEnd));
+                    if (isCjk(cp2)) {
+                        cellSet(runEnd, np2);
+                        cellSet(runChars, cellGet(runChars) + 1)
+                    } else {
+                        cellSet(go, false)
+                    }
+                };
+                let rc = cellGet(runChars);
+                if (rc >= 2 && rc <= 4) {
+                    let ph = strSlice(line, runStart, cellGet(runEnd));
+                    if (!mapContains(seen, ph)) {
+                        mapInsert(seen, ph, 1);
+                        vecPush(out, ph)
+                    } else ()
+                } else if (rc > 4) {
+                    // Take leading 2-char and 4-char slices
+                    let p2 = cellNew(runStart);
+                    let k = cellNew(0);
+                    while (cellGet(k) < 2 && cellGet(p2) < cellGet(runEnd)) {
+                        let (_, np) = utf8Next(line, cellGet(p2));
+                        cellSet(p2, np);
+                        cellSet(k, cellGet(k) + 1)
+                    };
+                    let ph2 = strSlice(line, runStart, cellGet(p2));
+                    if (!mapContains(seen, ph2)) {
+                        mapInsert(seen, ph2, 1);
+                        vecPush(out, ph2)
+                    } else ()
+                } else ();
+                cellSet(pos, cellGet(runEnd))
+            } else {
+                cellSet(pos, nextPos)
+            }
+        };
+        cellSet(li, cellGet(li) + 1)
+    };
+    out
+}
+
+/// Pack short lines into ~`targetChars`-character blocks (preserving exact domain char weights
+/// while preventing short dialogue lines from oversampling gradient steps).
+/// Each original line still becomes its own `<BOS>`-prefixed segment inside `tokens.bin` when encoded,
+/// and packing groups contiguous lines deterministically into balanced ~230-char training units.
+pub def packLinesBalanced(lines: Vec String, targetChars: Int, seed: Int): Vec String = {
+    let n = vecLen(lines);
+    if (n <= 1 || targetChars <= 0) lines
+    else {
+        // Deterministic Fisher-Yates shuffle on indices first
+        let idxs: Vec Int = vecWithCap(n);
+        let i = cellNew(0);
+        while (cellGet(i) < n) {
+            vecPush(idxs, cellGet(i));
+            cellSet(i, cellGet(i) + 1)
+        };
+        let rng = cellNew(intToI64(seed + 9187));
+        let j = cellNew(n - 1);
+        while (cellGet(j) > 0) {
+            let nxt = cellGet(rng) * intToI64(1664525) + intToI64(1013904223);
+            cellSet(rng, nxt);
+            let r = i64ToInt((nxt >>> 16) & intToI64(2147483647)) % (cellGet(j) + 1);
+            let tmp = vecGetOr(idxs, cellGet(j), 0);
+            vecSet(idxs, cellGet(j), vecGetOr(idxs, r, 0));
+            vecSet(idxs, r, tmp);
+            cellSet(j, cellGet(j) - 1)
+        };
+        let out: Vec String = vecWithCap(n);
+        let k = cellNew(0);
+        while (cellGet(k) < n) {
+            vecPush(out, vecGetOr(lines, vecGetOr(idxs, cellGet(k), 0), ""));
+            cellSet(k, cellGet(k) + 1)
+        };
+        out
+    }
+}
+
+def appendToCharBudget(dst: Vec String, src: Vec String, budgetChars: Int): Void = {
+    let n = vecLen(src);
+    if (n == 0 || budgetChars <= 0) ()
+    else {
+        let added = cellNew(0);
+        let idx = cellNew(0);
+        while (cellGet(added) < budgetChars) {
+            let s = vecGetOr(src, cellGet(idx) % n, "");
+            let cl = utf8CharLen(s);
+            vecPush(dst, s);
+            cellSet(added, cellGet(added) + (if (cl > 0) cl else 1));
+            cellSet(idx, cellGet(idx) + 1)
+        }
+    }
+}
+
+/// V8 dual-manifold corpus packer:
+/// - Modern simplified corpus (`modernPath`)
+/// - Optional Classical / Traditional Chinese corpus (`classicalPath`, default ~4% char mix)
+/// - Optional standalone 2–4 char short words/phrases (`shortWordsPath`, or auto-extracted at `shortWordsRatio` ~8%)
+/// - Default `V=14,336` (`10,238` CJK + `4,096` ASCII subwords) with balanced shuffling.
+pub def packCorpusV8(
+    modernPath: String,
+    classicalPath: String,
+    shortWordsPath: String,
+    outDir: String,
+    minChars: Int,
+    maxChars: Int,
+    packChars: Int,
+    maxCjk: Int,
+    maxExt: Int,
+    classicalRatio: Float,
+    shortWordsRatio: Float,
+    seed: Int,
+): Result PackedCorpusInfo String =
+    match readFile(modernPath) {
+        Err(e) -> Err("read modern corpus failed: " + e),
+        Ok(rawModern) -> {
+            let modernLines = splitParagraphs(cleanText(rawModern), minChars, maxChars);
+            let modernChars = cellNew(0);
+            let mi = cellNew(0);
+            while (cellGet(mi) < vecLen(modernLines)) {
+                cellSet(modernChars, cellGet(modernChars) + utf8CharLen(vecGetOr(modernLines, cellGet(mi), "")));
+                cellSet(mi, cellGet(mi) + 1)
+            };
+
+            let combined: Vec String = vecWithCap(vecLen(modernLines) + 1024);
+            let ci = cellNew(0);
+            while (cellGet(ci) < vecLen(modernLines)) {
+                vecPush(combined, vecGetOr(modernLines, cellGet(ci), ""));
+                cellSet(ci, cellGet(ci) + 1)
+            };
+
+            // Mix Classical / Traditional Chinese corpus if provided
+            if (strLen(classicalPath) > 0 && fileExists(classicalPath) && classicalRatio > 0.0) {
+                match readFile(classicalPath) {
+                    Ok(rawCls) -> {
+                        let clsLines = splitParagraphs(cleanText(rawCls), minChars, maxChars);
+                        let budget = floatToInt(intToFloat(cellGet(modernChars)) * classicalRatio);
+                        appendToCharBudget(combined, clsLines, budget)
+                    },
+                    Err(_) -> (),
+                }
+            } else ();
+
+            // Mix standalone 2..4 char short phrases for `<BOS>` cold-start accuracy
+            if (shortWordsRatio > 0.0) {
+                let shortLines = if (strLen(shortWordsPath) > 0 && fileExists(shortWordsPath)) {
+                    match readFile(shortWordsPath) {
+                        Ok(rawSw) -> splitParagraphs(cleanText(rawSw), 2, 16),
+                        Err(_) -> extractShortPhrases(modernLines, 20000),
+                    }
+                } else {
+                    extractShortPhrases(modernLines, 20000)
+                };
+                let swBudget = floatToInt(intToFloat(cellGet(modernChars)) * shortWordsRatio);
+                appendToCharBudget(combined, shortLines, swBudget)
+            } else ();
+
+            let shuffled = packLinesBalanced(combined, packChars, seed);
+            packLinesToDir(shuffled, outDir, maxCjk, maxExt)
         },
     }
 

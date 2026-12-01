@@ -1,0 +1,779 @@
+// Official Pretrained RWKV-x070 (World-2.9B / 1.5B / G1) Teacher Inference &
+// `teacher_topk.bin` (`JXKD0001`) Cache Generator in 100% Pure Geisha (`kernel.gsa` + `tensor.gsa`).
+// Zero C / CUDA source files!
+
+use std.option.{Option, Some, None}
+use std.result.{Result, Ok, Err}
+use std.list.{listRev}
+use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGetOr, vecSet}
+use std.map.{Map, mapNew, mapGet, mapInsert}
+use std.math.{exp as mathExp, floor}
+use std.str.{intToStr}
+use std.codec.{Value, VObj, VArr, VStr, VInt}
+use sys.fs.{Mmap, readFile, mmapOpen, mmapClose, fileExists}
+use json.{parse}
+use tensor.backend.{Device as TDev, Cpu as TCpu}
+use tensor.tensor.{
+    Tensor, IntTensor, dimAt, allocTensorOn, onesOn, zerosOn, fromList, fromI32ListOn,
+    toDevice, syncDevice, getAt,
+}
+use tensor.ops.{
+    add, sub, mul, scale, addScalar, exp, sigmoid, tanh, relu, square,
+    layerNorm, l2NormLast, matmulNT, reshape, padAxis, sliceAxis, unsqueeze, embedding, sumAxis,
+}
+use kernel.device.{bf16BitsToFloat, f16BitsToFloat, bitsToF32}
+use kernel.field.{useFieldF, read1F, write1F}
+use kernel.edsl.{
+    i32, f32, blockId, localId,
+    varNewI, varGetI, varSetI, varNewF, varGetF, varSetF,
+    sharedNewF, sharedReadF, sharedWriteF, barrier,
+    ltI, gtF, ifThen, whileLoop,
+}
+use kernel.run.{launchTiled, sync as kSync}
+use rwkv7_scan.{toKernelDevice, tensorFieldF}
+use vocab_align.{VocabAlign}
+use distill.{createTeacherCacheHeader, writeTeacherCacheRecord, finishTeacherCache}
+
+pub data Rwkv7TeacherConfig {
+    vocabSize: Int,
+    hiddenSize: Int,
+    nLayers: Int,
+    headDim: Int,
+    nHeads: Int,
+    device: TDev,
+}
+
+pub data Rwkv7TeacherLayer {
+    hasPreNorm: Bool,
+    preNormW: Tensor,
+    preNormB: Tensor,
+    attnNormW: Tensor,
+    attnNormB: Tensor,
+    ffnNormW: Tensor,
+    ffnNormB: Tensor,
+    xR: Tensor, xW: Tensor, xK: Tensor, xV: Tensor, xA: Tensor, xG: Tensor,
+    rProj: Tensor, kProj: Tensor, vProj: Tensor, oProj: Tensor,
+    wLora0: Tensor, wLora2: Tensor, wLora2B: Tensor,
+    aLora0: Tensor, aLora2: Tensor, aLora2B: Tensor,
+    hasVLora: Bool, vLora0: Tensor, vLora2: Tensor, vLora2B: Tensor,
+    gLora0: Tensor, gLora2: Tensor,
+    kK: Tensor, kA: Tensor, rK: Tensor,
+    gNormW: Tensor, gNormB: Tensor,
+    ffnXK: Tensor, ffnKey: Tensor, ffnValue: Tensor,
+}
+
+pub data Rwkv7Teacher {
+    cfg: Rwkv7TeacherConfig,
+    emb: Tensor,
+    layers: Vec Rwkv7TeacherLayer,
+    lnOutW: Tensor,
+    lnOutB: Tensor,
+    lmHead: Tensor,
+}
+
+// ============================================================================
+// Pure Geisha Multi-shard Safetensors Reader (F32 / BF16 / F16)
+// ============================================================================
+
+data StEntry {
+    shardIdx: Int,
+    dtypeCode: Int, // 0=F32, 1=BF16, 2=F16
+    shape: List Int,
+    numel: Int,
+    byteOff: Int64,
+}
+
+data StIndex {
+    shards: Vec Mmap,
+    entries: Map String StEntry,
+}
+
+def readU64Le(ptr: Ptr, off: Int): Int64 = {
+    let lo = intToI64(ptrReadU32Le(ptr, off)) & 4294967295i64;
+    let hi = intToI64(ptrReadU32Le(ptr, off + 4)) & 4294967295i64;
+    lo | (hi << 32)
+}
+
+def parseShapeList(vs: List Value): (List Int, Int) = {
+    let cur = cellNew(vs);
+    let rev: Cell (List Int) = cellNew(Nil);
+    let prod = cellNew(1);
+    let done = cellNew(false);
+    while (!cellGet(done)) {
+        match cellGet(cur) {
+            Nil -> cellSet(done, true),
+            Cons(VInt(d), rest) -> {
+                let di = i64ToInt(d);
+                cellSet(rev, Cons(di, cellGet(rev)));
+                cellSet(prod, cellGet(prod) * di);
+                cellSet(cur, rest)
+            },
+            Cons(_, rest) -> cellSet(cur, rest),
+        }
+    };
+    (listRev(cellGet(rev)), cellGet(prod))
+}
+
+def objGet(fields: List (String, Value), key: String): Option Value =
+    match fields {
+        Nil -> None,
+        Cons((k, v), rest) -> if (k == key) Some(v) else objGet(rest, key),
+    }
+
+def indexOneShard(path: String, shardIdx: Int, shards: Vec Mmap, entries: Map String StEntry): Result Void String =
+    match mmapOpen(path) {
+        Err(e) -> Err("mmap safetensors failed (" + path + "): " + e),
+        Ok(mm) -> {
+            let hdrLen = i64ToInt(readU64Le(mm.ptr, 0));
+            let hdrStr = ptrSliceToString(ptrOffset(mm.ptr, 8), hdrLen);
+            let dataStart = intToI64(8 + hdrLen);
+            vecPush(shards, mm);
+            match parse(hdrStr) {
+                Err(e) -> Err("parse safetensors header failed: " + e),
+                Ok(VObj(kvs)) -> {
+                    let cur = cellNew(kvs);
+                    let done = cellNew(false);
+                    while (!cellGet(done)) {
+                        match cellGet(cur) {
+                            Nil -> cellSet(done, true),
+                            Cons((tName, VObj(meta)), rest) -> {
+                                if (tName != "__metadata__") {
+                                    let dt = match objGet(meta, "dtype") {
+                                        Some(VStr(s)) ->
+                                            if (s == "F32") 0
+                                            else if (s == "BF16") 1
+                                            else if (s == "F16") 2
+                                            else -1,
+                                        _ -> -1,
+                                    };
+                                    if (dt >= 0) {
+                                        let (sh, numel) = match objGet(meta, "shape") {
+                                            Some(VArr(arr)) -> parseShapeList(arr),
+                                            _ -> (Nil, 0),
+                                        };
+                                        let off0 = match objGet(meta, "data_offsets") {
+                                            Some(VArr(Cons(VInt(o0), _))) -> o0,
+                                            _ -> 0i64,
+                                        };
+                                        mapInsert(entries, tName, StEntry {
+                                            shardIdx: shardIdx,
+                                            dtypeCode: dt,
+                                            shape: sh,
+                                            numel: numel,
+                                            byteOff: dataStart + off0,
+                                        })
+                                    } else ()
+                                } else ();
+                                cellSet(cur, rest)
+                            },
+                            Cons(_, rest) -> cellSet(cur, rest),
+                        }
+                    };
+                    Ok(())
+                },
+                Ok(_) -> Err("safetensors header is not a JSON object"),
+            }
+        },
+    }
+
+def openStIndex(dir: String): Result StIndex String = {
+    let shards: Vec Mmap = vecNew();
+    let entries: Map String StEntry = mapNew();
+    let idxJson = dir + "/model.safetensors.index.json";
+    if (fileExists(idxJson)) {
+        match readFile(idxJson) {
+            Err(e) -> Err("read index json failed: " + e),
+            Ok(raw) ->
+                match parse(raw) {
+                    Err(e) -> Err("parse index json failed: " + e),
+                    Ok(VObj(root)) ->
+                        match objGet(root, "weight_map") {
+                            Some(VObj(wm)) -> {
+                                let seen: Map String Int = mapNew();
+                                let files: Vec String = vecNew();
+                                let cur = cellNew(wm);
+                                let done = cellNew(false);
+                                while (!cellGet(done)) {
+                                    match cellGet(cur) {
+                                        Nil -> cellSet(done, true),
+                                        Cons((_, VStr(fn)), rest) -> {
+                                            match mapGet(seen, fn) {
+                                                None -> {
+                                                    mapInsert(seen, fn, vecLen(files));
+                                                    vecPush(files, fn)
+                                                },
+                                                Some(_) -> (),
+                                            };
+                                            cellSet(cur, rest)
+                                        },
+                                        Cons(_, rest) -> cellSet(cur, rest),
+                                    }
+                                };
+                                let errCell: Cell (Option String) = cellNew(None);
+                                let i = cellNew(0);
+                                while (cellGet(i) < vecLen(files) && match cellGet(errCell) { None -> true, Some(_) -> false }) {
+                                    let fp = dir + "/" + vecGetOr(files, cellGet(i), "");
+                                    match indexOneShard(fp, cellGet(i), shards, entries) {
+                                        Ok(_) -> (),
+                                        Err(e) -> cellSet(errCell, Some(e)),
+                                    };
+                                    cellSet(i, cellGet(i) + 1)
+                                };
+                                match cellGet(errCell) {
+                                    Some(e) -> Err(e),
+                                    None -> Ok(StIndex { shards: shards, entries: entries }),
+                                }
+                            },
+                            _ -> Err("missing weight_map in index json"),
+                        },
+                    Ok(_) -> Err("index json not an object"),
+                },
+        }
+    } else {
+        let single = dir + "/model.safetensors";
+        match indexOneShard(single, 0, shards, entries) {
+            Err(e) -> Err(e),
+            Ok(_) -> Ok(StIndex { shards: shards, entries: entries }),
+        }
+    }
+}
+
+def closeStIndex(idx: StIndex): Void = {
+    let i = cellNew(0);
+    while (cellGet(i) < vecLen(idx.shards)) {
+        match std.vec.vecGet(idx.shards, cellGet(i)) {
+            Some(mm) -> mmapClose(mm),
+            None -> (),
+        };
+        cellSet(i, cellGet(i) + 1)
+    }
+}
+
+def loadStTensor(idx: StIndex, name: String, dev: TDev): Result Tensor String =
+    match mapGet(idx.entries, name) {
+        None -> Err("missing teacher weight: " + name),
+        Some(ent) ->
+            match std.vec.vecGet(idx.shards, ent.shardIdx) {
+                None -> Err("invalid shard index for: " + name),
+                Some(mm) -> {
+                    let cpuT = allocTensorOn(ent.shape, TCpu);
+                    let srcPtr = ptrOffset64(mm.ptr, ent.byteOff);
+                    withForeignPtr(cpuT.buf, (dst) -> {
+                        let i = cellNew(0);
+                        while (cellGet(i) < ent.numel) {
+                            let idxI = cellGet(i);
+                            let v = if (ent.dtypeCode == 0) {
+                                bitsToF32(ptrReadU32Le(srcPtr, idxI * 4))
+                            } else if (ent.dtypeCode == 1) {
+                                let lo = ptrByteAt(srcPtr, idxI * 2) & 255;
+                                let hi = ptrByteAt(srcPtr, idxI * 2 + 1) & 255;
+                                bf16BitsToFloat(lo | (hi << 8))
+                            } else {
+                                let lo = ptrByteAt(srcPtr, idxI * 2) & 255;
+                                let hi = ptrByteAt(srcPtr, idxI * 2 + 1) & 255;
+                                f16BitsToFloat(lo | (hi << 8))
+                            };
+                            scopedPtrWriteF32Le(dst, idxI * 4, floatToF32(v));
+                            cellSet(i, idxI + 1)
+                        }
+                    });
+                    Ok(toDevice(cpuT, dev))
+                },
+            },
+    }
+
+def loadStTensorOpt(idx: StIndex, name: String, dev: TDev): Option Tensor =
+    match loadStTensor(idx, name, dev) {
+        Ok(t) -> Some(t),
+        Err(_) -> None,
+    }
+
+/// Load a pretrained `fla-hub/rwkv7-*-world` Safetensors directory into `Rwkv7Teacher`.
+pub def loadRwkv7Teacher(teacherDir: String, dev: TDev): Result Rwkv7Teacher String =
+    match readFile(teacherDir + "/config.json") {
+        Err(e) -> Err("read teacher config.json failed: " + e),
+        Ok(cfgRaw) ->
+            match parse(cfgRaw) {
+                Err(e) -> Err("parse teacher config.json failed: " + e),
+                Ok(VObj(cf)) -> {
+                    let vocabSize = match objGet(cf, "vocab_size") { Some(VInt(v)) -> i64ToInt(v), _ -> 65536 };
+                    let hiddenSize = match objGet(cf, "hidden_size") { Some(VInt(v)) -> i64ToInt(v), _ -> 2560 };
+                    let nLayers = match objGet(cf, "num_hidden_layers") { Some(VInt(v)) -> i64ToInt(v), _ -> 32 };
+                    let headDim = match objGet(cf, "head_dim") { Some(VInt(v)) -> i64ToInt(v), _ -> 64 };
+                    let nHeads = hiddenSize / headDim;
+                    let cfg = Rwkv7TeacherConfig {
+                        vocabSize: vocabSize,
+                        hiddenSize: hiddenSize,
+                        nLayers: nLayers,
+                        headDim: headDim,
+                        nHeads: nHeads,
+                        device: dev,
+                    };
+                    match openStIndex(teacherDir) {
+                        Err(e) -> Err(e),
+                        Ok(stIdx) -> {
+                            let res = match (
+                                loadStTensor(stIdx, "model.embeddings.weight", dev),
+                                loadStTensor(stIdx, "model.norm.weight", dev),
+                                loadStTensor(stIdx, "model.norm.bias", dev),
+                                loadStTensor(stIdx, "lm_head.weight", dev),
+                            ) {
+                                (Ok(emb), Ok(lnOutW), Ok(lnOutB), Ok(lmHead)) -> {
+                                    let layers: Vec Rwkv7TeacherLayer = vecWithCap(nLayers);
+                                    let errCell: Cell (Option String) = cellNew(None);
+                                    let li = cellNew(0);
+                                    while (cellGet(li) < nLayers && match cellGet(errCell) { None -> true, Some(_) -> false }) {
+                                        let pfx = "model.layers." + intToStr(cellGet(li)) + ".";
+                                        let (hasPre, preW, preB) = match (
+                                            loadStTensorOpt(stIdx, pfx + "pre_norm.weight", dev),
+                                            loadStTensorOpt(stIdx, pfx + "pre_norm.bias", dev),
+                                        ) {
+                                            (Some(w), Some(b)) -> (true, w, b),
+                                            _ -> (false, onesOn(Cons(hiddenSize, Nil), dev), zerosOn(Cons(hiddenSize, Nil), dev)),
+                                        };
+                                        let (hasV, vL0, vL2, vL2B) = match (
+                                            loadStTensorOpt(stIdx, pfx + "attn.v_lora.lora.0.weight", dev),
+                                            loadStTensorOpt(stIdx, pfx + "attn.v_lora.lora.2.weight", dev),
+                                            loadStTensorOpt(stIdx, pfx + "attn.v_lora.lora.2.bias", dev),
+                                        ) {
+                                            (Some(w0), Some(w2), Some(b2)) -> (true, w0, w2, b2),
+                                            _ -> (false, zerosOn(Cons(1, Nil), dev), zerosOn(Cons(1, Nil), dev), zerosOn(Cons(1, Nil), dev)),
+                                        };
+                                        let req = (
+                                            loadStTensor(stIdx, pfx + "attn_norm.weight", dev),
+                                            loadStTensor(stIdx, pfx + "attn_norm.bias", dev),
+                                            loadStTensor(stIdx, pfx + "ffn_norm.weight", dev),
+                                            loadStTensor(stIdx, pfx + "ffn_norm.bias", dev),
+                                        );
+                                        let req2 = (
+                                            loadStTensor(stIdx, pfx + "attn.x_r", dev),
+                                            loadStTensor(stIdx, pfx + "attn.x_w", dev),
+                                            loadStTensor(stIdx, pfx + "attn.x_k", dev),
+                                            loadStTensor(stIdx, pfx + "attn.x_v", dev),
+                                            loadStTensor(stIdx, pfx + "attn.x_a", dev),
+                                            loadStTensor(stIdx, pfx + "attn.x_g", dev),
+                                        );
+                                        let req3 = (
+                                            loadStTensor(stIdx, pfx + "attn.r_proj.weight", dev),
+                                            loadStTensor(stIdx, pfx + "attn.k_proj.weight", dev),
+                                            loadStTensor(stIdx, pfx + "attn.v_proj.weight", dev),
+                                            loadStTensor(stIdx, pfx + "attn.o_proj.weight", dev),
+                                        );
+                                        let req4 = (
+                                            loadStTensor(stIdx, pfx + "attn.w_lora.lora.0.weight", dev),
+                                            loadStTensor(stIdx, pfx + "attn.w_lora.lora.2.weight", dev),
+                                            loadStTensor(stIdx, pfx + "attn.w_lora.lora.2.bias", dev),
+                                            loadStTensor(stIdx, pfx + "attn.a_lora.lora.0.weight", dev),
+                                            loadStTensor(stIdx, pfx + "attn.a_lora.lora.2.weight", dev),
+                                            loadStTensor(stIdx, pfx + "attn.a_lora.lora.2.bias", dev),
+                                        );
+                                        let req5 = (
+                                            loadStTensor(stIdx, pfx + "attn.g_lora.lora.0.weight", dev),
+                                            loadStTensor(stIdx, pfx + "attn.g_lora.lora.2.weight", dev),
+                                            loadStTensor(stIdx, pfx + "attn.k_k", dev),
+                                            loadStTensor(stIdx, pfx + "attn.k_a", dev),
+                                            loadStTensor(stIdx, pfx + "attn.r_k", dev),
+                                            loadStTensor(stIdx, pfx + "attn.g_norm.weight", dev),
+                                            loadStTensor(stIdx, pfx + "attn.g_norm.bias", dev),
+                                        );
+                                        let req6 = (
+                                            loadStTensor(stIdx, pfx + "ffn.x_k", dev),
+                                            loadStTensor(stIdx, pfx + "ffn.key.weight", dev),
+                                            loadStTensor(stIdx, pfx + "ffn.value.weight", dev),
+                                        );
+                                        match (req, req2, req3, req4, req5, req6) {
+                                            ((Ok(anW), Ok(anB), Ok(fnW), Ok(fnB)),
+                                             (Ok(xR), Ok(xW), Ok(xK), Ok(xV), Ok(xA), Ok(xG)),
+                                             (Ok(rP), Ok(kP), Ok(vP), Ok(oP)),
+                                             (Ok(w0), Ok(w2), Ok(w2b), Ok(a0), Ok(a2), Ok(a2b)),
+                                             (Ok(g0), Ok(g2), Ok(kK), Ok(kA), Ok(rK), Ok(gnW), Ok(gnB)),
+                                             (Ok(fxK), Ok(fKey), Ok(fVal))) ->
+                                                vecPush(layers, Rwkv7TeacherLayer {
+                                                    hasPreNorm: hasPre,
+                                                    preNormW: preW, preNormB: preB,
+                                                    attnNormW: anW, attnNormB: anB,
+                                                    ffnNormW: fnW, ffnNormB: fnB,
+                                                    xR: xR, xW: xW, xK: xK, xV: xV, xA: xA, xG: xG,
+                                                    rProj: rP, kProj: kP, vProj: vP, oProj: oP,
+                                                    wLora0: w0, wLora2: w2, wLora2B: w2b,
+                                                    aLora0: a0, aLora2: a2, aLora2B: a2b,
+                                                    hasVLora: hasV, vLora0: vL0, vLora2: vL2, vLora2B: vL2B,
+                                                    gLora0: g0, gLora2: g2,
+                                                    kK: kK, kA: kA, rK: rK,
+                                                    gNormW: gnW, gNormB: gnB,
+                                                    ffnXK: fxK, ffnKey: fKey, ffnValue: fVal,
+                                                }),
+                                            _ -> cellSet(errCell, Some("incomplete weights in teacher layer " + intToStr(cellGet(li)))),
+                                        };
+                                        cellSet(li, cellGet(li) + 1)
+                                    };
+                                    match cellGet(errCell) {
+                                        Some(e) -> Err(e),
+                                        None -> Ok(Rwkv7Teacher {
+                                            cfg: cfg, emb: emb, layers: layers,
+                                            lnOutW: lnOutW, lnOutB: lnOutB, lmHead: lmHead,
+                                        }),
+                                    }
+                                },
+                                _ -> Err("missing root teacher weights (embeddings/norm/lm_head)"),
+                            };
+                            closeStIndex(stIdx);
+                            res
+                        },
+                    }
+                },
+                Ok(_) -> Err("teacher config.json is not a JSON object"),
+            },
+    }
+
+// ============================================================================
+// Pure Geisha Official RWKV-x070 Forward Pass (`kernel.gsa` eDSL, head_dim=64)
+// ============================================================================
+
+def shiftPrev(x: Tensor, bos: Tensor): Tensor = {
+    let seqLen = dimAt(x.shape, 1);
+    let prevRaw = if (seqLen > 1) {
+        padAxis(sliceAxis(x, 1, 0, seqLen - 1), 1, 1, 0, 0.0)
+    } else {
+        zerosOn(x.shape, x.device)
+    };
+    let keep = addScalar(scale(unsqueeze(bos, -1), -1.0), 1.0);
+    sub(mul(prevRaw, keep), x)
+}
+
+def rwkv7X070Scan(
+    r: Tensor, w: Tensor, kEff: Tensor, v: Tensor, kk: Tensor, aK: Tensor, bos: Tensor
+): Tensor = {
+    let bsz = dimAt(r.shape, 0);
+    let seqLen = dimAt(r.shape, 1);
+    let nHeads = dimAt(r.shape, 2);
+    let hDim = dimAt(r.shape, 3);
+    let dev = r.device;
+    let kDev = toKernelDevice(dev);
+    let y = allocTensorOn(r.shape, dev);
+
+    syncDevice(dev);
+    let fR = tensorFieldF(r);
+    let fW = tensorFieldF(w);
+    let fK = tensorFieldF(kEff);
+    let fV = tensorFieldF(v);
+    let fKk = tensorFieldF(kk);
+    let fAk = tensorFieldF(aK);
+    let fBos = tensorFieldF(bos);
+    let fY = tensorFieldF(y);
+
+    launchTiled(kDev, "juxu_rwkv7_x070_fwd", bsz * nHeads, hDim, () -> {
+        let hR = useFieldF(fR);
+        let hW = useFieldF(fW);
+        let hK = useFieldF(fK);
+        let hV = useFieldF(fV);
+        let hKk = useFieldF(fKk);
+        let hAk = useFieldF(fAk);
+        let hBos = useFieldF(fBos);
+        let hY = useFieldF(fY);
+
+        let shS = sharedNewF(hDim * hDim);
+        let shR = sharedNewF(hDim);
+        let shW = sharedNewF(hDim);
+        let shK = sharedNewF(hDim);
+        let shKk = sharedNewF(hDim);
+        let shAk = sharedNewF(hDim);
+
+        let bh = blockId();
+        let b = bh / nHeads;
+        let h = bh - b * nHeads;
+        let i = localId();
+        let rowBase = i * hDim;
+
+        let j0 = varNewI(i32(0));
+        whileLoop(() -> ltI(varGetI(j0), i32(hDim)), () -> {
+            sharedWriteF(shS, rowBase + varGetI(j0), f32(0.0));
+            varSetI(j0, varGetI(j0) + 1)
+        });
+        barrier();
+
+        let t = varNewI(i32(0));
+        whileLoop(() -> ltI(varGetI(t), i32(seqLen)), () -> {
+            let tv = varGetI(t);
+            ifThen(gtF(read1F(hBos, b * seqLen + tv), f32(0.5)), () -> {
+                let jz = varNewI(i32(0));
+                whileLoop(() -> ltI(varGetI(jz), i32(hDim)), () -> {
+                    sharedWriteF(shS, rowBase + varGetI(jz), f32(0.0));
+                    varSetI(jz, varGetI(jz) + 1)
+                })
+            });
+            let off = ((b * seqLen + tv) * nHeads + h) * hDim;
+            sharedWriteF(shR, i, read1F(hR, off + i));
+            sharedWriteF(shW, i, read1F(hW, off + i));
+            sharedWriteF(shK, i, read1F(hK, off + i));
+            sharedWriteF(shKk, i, read1F(hKk, off + i));
+            sharedWriteF(shAk, i, read1F(hAk, off + i));
+            let vi = read1F(hV, off + i);
+            barrier();
+
+            let sa = varNewF(f32(0.0));
+            let j1 = varNewI(i32(0));
+            whileLoop(() -> ltI(varGetI(j1), i32(hDim)), () -> {
+                let j = varGetI(j1);
+                varSetF(sa, varGetF(sa) - sharedReadF(shS, rowBase + j) * sharedReadF(shKk, j));
+                varSetI(j1, j + 1)
+            });
+
+            let out = varNewF(f32(0.0));
+            let saVal = varGetF(sa);
+            let j2 = varNewI(i32(0));
+            whileLoop(() -> ltI(varGetI(j2), i32(hDim)), () -> {
+                let j = varGetI(j2);
+                let ns = sharedReadF(shS, rowBase + j) * sharedReadF(shW, j)
+                    + saVal * sharedReadF(shAk, j)
+                    + vi * sharedReadF(shK, j);
+                sharedWriteF(shS, rowBase + j, ns);
+                varSetF(out, varGetF(out) + ns * sharedReadF(shR, j));
+                varSetI(j2, j + 1)
+            });
+
+            write1F(hY, off + i, varGetF(out));
+            barrier();
+            varSetI(t, tv + 1)
+        })
+    });
+    kSync(kDev);
+    y
+}
+
+/// Run official RWKV-x070 forward pass and return logits `[B, T, V_teacher]`.
+pub def rwkv7TeacherForward(t: Rwkv7Teacher, xIds: IntTensor, bos: Tensor): Tensor = {
+    let bsz = dimAt(xIds.shape, 0);
+    let seqLen = dimAt(xIds.shape, 1);
+    let d = t.cfg.hiddenSize;
+    let h = t.cfg.nHeads;
+    let hd = t.cfg.headDim;
+    let dev = t.cfg.device;
+    let headSh = Cons(bsz, Cons(seqLen, Cons(h, Cons(hd, Nil))));
+    let flatSh = Cons(bsz, Cons(seqLen, Cons(d, Nil)));
+    let onesHd = onesOn(Cons(hd, Nil), dev);
+    let zerosHd = zerosOn(Cons(hd, Nil), dev);
+
+    let xCell = cellNew(embedding(t.emb, xIds));
+    let vFirstCell: Cell (Option Tensor) = cellNew(None);
+
+    let li = cellNew(0);
+    while (cellGet(li) < vecLen(t.layers)) {
+        match std.vec.vecGet(t.layers, cellGet(li)) {
+            None -> (),
+            Some(ly) -> {
+                let xIn = if (ly.hasPreNorm) {
+                    layerNorm(cellGet(xCell), ly.preNormW, ly.preNormB, 1.0e-5)
+                } else cellGet(xCell);
+
+                let xn = layerNorm(xIn, ly.attnNormW, ly.attnNormB, 1.0e-5);
+                let delta = shiftPrev(xn, bos);
+                let xr = add(xn, mul(delta, ly.xR));
+                let xw = add(xn, mul(delta, ly.xW));
+                let xk = add(xn, mul(delta, ly.xK));
+                let xv = add(xn, mul(delta, ly.xV));
+                let xa = add(xn, mul(delta, ly.xA));
+                let xg = add(xn, mul(delta, ly.xG));
+
+                let r = matmulNT(xr, ly.rProj);
+                let k = matmulNT(xk, ly.kProj);
+                let v0 = matmulNT(xv, ly.vProj);
+
+                let v = match cellGet(vFirstCell) {
+                    None -> { cellSet(vFirstCell, Some(v0)); v0 },
+                    Some(vf) ->
+                        if (ly.hasVLora) {
+                            let nu = sigmoid(add(matmulNT(tanh(matmulNT(xv, ly.vLora0)), ly.vLora2), ly.vLora2B));
+                            add(v0, mul(sub(vf, v0), nu))
+                        } else v0,
+                };
+
+                let wLogit = add(matmulNT(tanh(matmulNT(xw, ly.wLora0)), ly.wLora2), ly.wLora2B);
+                let w = exp(scale(sigmoid(wLogit), -0.60653066));
+                let a = sigmoid(add(matmulNT(matmulNT(xa, ly.aLora0), ly.aLora2), ly.aLora2B));
+                let g = matmulNT(sigmoid(matmulNT(xg, ly.gLora0)), ly.gLora2);
+
+                let kk = l2NormLast(reshape(mul(k, ly.kK), headSh), 1.0e-12);
+                let kEff = reshape(mul(k, addScalar(mul(addScalar(a, -1.0), ly.kA), 1.0)), headSh);
+                let aK = mul(kk, reshape(a, headSh));
+                let rH = reshape(r, headSh);
+                let wH = reshape(w, headSh);
+                let vH = reshape(v, headSh);
+
+                let yScan = rwkv7X070Scan(rH, wH, kEff, vH, kk, aK, bos);
+                let yGn = add(mul(reshape(layerNorm(yScan, onesHd, zerosHd, 6.4e-4), flatSh), ly.gNormW), ly.gNormB);
+                let rkH = reshape(ly.rK, Cons(1, Cons(1, Cons(h, Cons(hd, Nil)))));
+                let bonusDot = sumAxis(mul(mul(rH, reshape(k, headSh)), rkH), -1, true);
+                let bonus = reshape(mul(bonusDot, vH), flatSh);
+                let yTm = matmulNT(mul(add(yGn, bonus), g), ly.oProj);
+                let xMid = add(xIn, yTm);
+
+                let xn2 = layerNorm(xMid, ly.ffnNormW, ly.ffnNormB, 1.0e-5);
+                let delta2 = shiftPrev(xn2, bos);
+                let xk2 = add(xn2, mul(delta2, ly.ffnXK));
+                let ffn = matmulNT(square(relu(matmulNT(xk2, ly.ffnKey))), ly.ffnValue);
+                cellSet(xCell, add(xMid, ffn))
+            },
+        };
+        cellSet(li, cellGet(li) + 1)
+    };
+
+    let hOut = layerNorm(cellGet(xCell), t.lnOutW, t.lnOutB, 1.0e-5);
+    matmulNT(hOut, t.lmHead)
+}
+
+def readU16LePtr(ptr: Ptr, tokIdx: Int): Int = {
+    let off = tokIdx * 2;
+    (ptrByteAt(ptr, off) & 255) | ((ptrByteAt(ptr, off + 1) & 255) << 8)
+}
+
+def writeProjectedTopkRow(
+    fp: Ptr,
+    logitsCpu: Tensor,
+    rowOffset: Int,
+    t2s: Vec Int,
+    vTeacher: Int,
+    vStudent: Int,
+    topK: Int,
+    temp: Float,
+): Void = {
+    let invT = 1.0 / (if (temp > 1.0e-6) temp else 1.0);
+    let sLogits: Vec Float = vecWithCap(vStudent);
+    let si = cellNew(0);
+    while (cellGet(si) < vStudent) {
+        vecPush(sLogits, -1.0e30);
+        cellSet(si, cellGet(si) + 1)
+    };
+
+    let maxL = cellNew(-1.0e30);
+    let ti = cellNew(0);
+    while (cellGet(ti) < vTeacher) {
+        let sid = vecGetOr(t2s, cellGet(ti), -1);
+        if (sid >= 0 && sid < vStudent) {
+            let v = getAt(logitsCpu, rowOffset + cellGet(ti)) * invT;
+            if (v > vecGetOr(sLogits, sid, -1.0e30)) vecSet(sLogits, sid, v) else ();
+            if (v > cellGet(maxL)) cellSet(maxL, v) else ()
+        } else ();
+        cellSet(ti, cellGet(ti) + 1)
+    };
+
+    let topIds: Vec Int = vecWithCap(topK);
+    let topVals: Vec Float = vecWithCap(topK);
+    let ki = cellNew(0);
+    while (cellGet(ki) < topK) {
+        vecPush(topIds, -1);
+        vecPush(topVals, -1.0e30);
+        cellSet(ki, cellGet(ki) + 1)
+    };
+
+    if (cellGet(maxL) > -1.0e20) {
+        let s = cellNew(0);
+        while (cellGet(s) < vStudent) {
+            let v = vecGetOr(sLogits, cellGet(s), -1.0e30);
+            if (v > vecGetOr(topVals, topK - 1, -1.0e30)) {
+                let p = cellNew(topK - 1);
+                while (cellGet(p) > 0 && v > vecGetOr(topVals, cellGet(p) - 1, -1.0e30)) {
+                    vecSet(topVals, cellGet(p), vecGetOr(topVals, cellGet(p) - 1, -1.0e30));
+                    vecSet(topIds, cellGet(p), vecGetOr(topIds, cellGet(p) - 1, -1));
+                    cellSet(p, cellGet(p) - 1)
+                };
+                vecSet(topVals, cellGet(p), v);
+                vecSet(topIds, cellGet(p), cellGet(s))
+            } else ();
+            cellSet(s, cellGet(s) + 1)
+        }
+    } else ();
+
+    let top0 = vecGetOr(topVals, 0, 0.0);
+    let sumE = cellNew(0.0);
+    let exps: Vec Float = vecWithCap(topK);
+    let k2 = cellNew(0);
+    while (cellGet(k2) < topK) {
+        let id = vecGetOr(topIds, cellGet(k2), -1);
+        let e = if (id >= 0) mathExp(vecGetOr(topVals, cellGet(k2), -1.0e30) - top0) else 0.0;
+        vecPush(exps, e);
+        cellSet(sumE, cellGet(sumE) + e);
+        cellSet(k2, cellGet(k2) + 1)
+    };
+
+    let outIds: Vec Int = vecWithCap(topK);
+    let outProbs: Vec Int = vecWithCap(topK);
+    let rem = cellNew(65535);
+    let k3 = cellNew(0);
+    while (cellGet(k3) < topK) {
+        let id = vecGetOr(topIds, cellGet(k3), -1);
+        if (id >= 0 && cellGet(sumE) > 0.0) {
+            let qRaw = floatToInt(floor((vecGetOr(exps, cellGet(k3), 0.0) / cellGet(sumE)) * 65535.0 + 0.5));
+            let q = if (qRaw < 0) 0 else if (qRaw > cellGet(rem)) cellGet(rem) else qRaw;
+            vecPush(outIds, id);
+            vecPush(outProbs, q);
+            cellSet(rem, cellGet(rem) - q)
+        } else {
+            vecPush(outIds, 65535);
+            vecPush(outProbs, 0)
+        };
+        cellSet(k3, cellGet(k3) + 1)
+    };
+    if (cellGet(rem) > 0 && topK > 0 && vecGetOr(outIds, 0, 65535) != 65535) {
+        vecSet(outProbs, 0, vecGetOr(outProbs, 0, 0) + cellGet(rem))
+    } else ();
+    writeTeacherCacheRecord(fp, outIds, outProbs, topK)
+}
+
+/// Generate `teacher_topk.bin` (`JXKD0001`) by streaming `tokens.bin` through a loaded `Rwkv7Teacher`.
+pub def generateTeacherCache(
+    teacher: Rwkv7Teacher,
+    align: VocabAlign,
+    tokensBinPath: String,
+    outPath: String,
+    topK: Int,
+    temp: Float,
+    chunkLen: Int,
+    maxTokens: Int,
+): Result Int String =
+    match mmapOpen(tokensBinPath) {
+        Err(e) -> Err("mmap tokens.bin failed: " + e),
+        Ok(mm) -> {
+            let fileToks = i64ToInt(mm.len / 2i64);
+            let nToks = if (maxTokens > 0 && maxTokens < fileToks) maxTokens else fileToks;
+            match createTeacherCacheHeader(outPath, nToks, topK, align.studentVocab, temp) {
+                Err(e) -> { mmapClose(mm); Err(e) },
+                Ok(fp) -> {
+                    let dev = teacher.cfg.device;
+                    let vt = teacher.cfg.vocabSize;
+                    let vs = align.studentVocab;
+                    let pos = cellNew(0);
+                    while (cellGet(pos) < nToks) {
+                        let start = cellGet(pos);
+                        let len = if (nToks - start < chunkLen) nToks - start else chunkLen;
+                        let xList: Cell (List Int) = cellNew(Nil);
+                        let bosList: Cell (List Float) = cellNew(Nil);
+                        let i = cellNew(0);
+                        while (cellGet(i) < len) {
+                            let sid = readU16LePtr(mm.ptr, start + cellGet(i));
+                            let tidRaw = if (sid >= 0 && sid < align.studentVocab) {
+                                vecGetOr(align.studentToTeacher, sid, 0)
+                            } else 0;
+                            let tid = if (tidRaw >= 0 && tidRaw < vt) tidRaw else 0;
+                            cellSet(xList, Cons(tid, cellGet(xList)));
+                            cellSet(bosList, Cons(if (sid == 0) 1.0 else 0.0, cellGet(bosList)));
+                            cellSet(i, cellGet(i) + 1)
+                        };
+                        let xIds = fromI32ListOn(Cons(1, Cons(len, Nil)), listRev(cellGet(xList)), dev);
+                        let bos = toDevice(fromList(Cons(1, Cons(len, Nil)), listRev(cellGet(bosList))), dev);
+                        let logitsCpu = toDevice(rwkv7TeacherForward(teacher, xIds, bos), TCpu);
+                        syncDevice(TCpu);
+
+                        let r = cellNew(0);
+                        while (cellGet(r) < len) {
+                            writeProjectedTopkRow(fp, logitsCpu, cellGet(r) * vt, align.teacherToStudent, vt, vs, topK, temp);
+                            cellSet(r, cellGet(r) + 1)
+                        };
+                        cellSet(pos, start + len)
+                    };
+                    mmapClose(mm);
+                    finishTeacherCache(fp)
+                },
+            }
+        },
+    }

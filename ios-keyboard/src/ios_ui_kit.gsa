@@ -88,7 +88,10 @@ pub extern "objc_msgSend" def msgSendInitStyle(obj: Ptr, sel: Ptr, frame: CGRect
 
 def dlSymObjVal(name: String): Ptr =
     match dlSym(ptrNull(), name) {
-        Some(slot) -> ptrOffset64(ptrNull(), ptrReadI64Le(slot, 0)),
+        Some(slot) -> match sys.ffi.ptrFromInt(ptrReadI64Le(slot, 0)) {
+            Some(p) -> p,
+            None -> ptrNull(),
+        },
         None -> ptrNull(),
     }
 

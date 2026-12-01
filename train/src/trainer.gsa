@@ -1,5 +1,10 @@
-// Zero-copy mmap `tokens.bin` sampler + Micro-RWKV-7 training loop (CPU/Metal/CUDA).
-// Supports Stage 1 pretraining, Stage 2 QAT fine-tuning, Safetensors checkpoints, and WBLM0003 export.
+// Zero-copy mmap `tokens.bin` sampler + 3-stage Micro-RWKV-7 V8 training loop (CPU/Metal/CUDA).
+// Supports:
+// - Stage 1: CE + MTP-2 + `|logZ|^2` pretraining
+// - Stage 2: Sparse Top-K KL Distillation from pretrained RWKV-7-World Teacher (`JXKD0001` cache)
+// - Stage 3: STE per-row INT8 QAT fine-tuning
+// - Optimizers: `AdamW` and `Muon` (Newton-Schulz orthogonalized 2D weights + AdamW aux)
+// - Safetensors checkpoints and `WBLM0003` INT8 binary export.
 
 use std.option.{Option, Some, None}
 use std.result.{Result, Ok, Err}
@@ -7,19 +12,22 @@ use std.list.{listRev}
 use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGetOr}
 use std.math.{exp}
 use std.str.{intToStr, floatToStr}
-use sys.fs.{Mmap, mmapOpen, mmapClose, readFile, mkdirAll, fileExists}
+use sys.fs.{Mmap, mmapOpen, mmapClose, mkdirAll, fileExists}
 use sys.time.{nowMs}
 use tensor.backend.{Device, Cpu, Cuda, Metal, autoDevice, cudaAvailable}
 use tensor.tensor.{Tensor, IntTensor, fromList, fromI32ListOn, toDevice, syncDevice}
 use tensor.ad.{valueAndGrad, paramCount}
 use tensor.optim.{
     AdamWConfig, AdamWState, defaultAdamW, adamwInit, adamwStep,
+    MuonConfig, MuonState, defaultMuon, muonInit, muonStep,
     clipGradNorm, cosineLr,
 }
 use tensor.cuda.{setCudaBf16}
 use tensor.safetensors.{saveSafetensors, loadSafetensors}
-use model.{ModelConfig, MicroRwkv7, initMicroRwkv7, microRwkv7Loss}
+use model.{ModelConfig, MicroRwkv7, initMicroRwkv7, microRwkv7Loss, microRwkv7DistillLoss}
+use distill.{TeacherCache, openTeacherCache, closeTeacherCache, gatherTeacherBatch}
 use export_wblm.{cjkLutLen, exportWblm0003}
+use bin_io.{bitsToF32}
 use corpus.{tokBos, tokUnk}
 
 pub data TrainConfig {
@@ -27,6 +35,7 @@ pub data TrainConfig {
     outDir: String,
     modelCfg: ModelConfig,
     steps: Int,
+    distillSteps: Int,
     qatSteps: Int,
     batchSize: Int,
     seqLen: Int,
@@ -37,6 +46,11 @@ pub data TrainConfig {
     gradClip: Float,
     mtpWeight: Float,
     logzWeight: Float,
+    teacherTopkPath: String,
+    klAlpha: Float,
+    mtpKlAlpha: Float,
+    klTemp: Float,
+    optim: String, // "adamw" or "muon"
     logEvery: Int,
     saveEvery: Int,
     seed: Int,
@@ -51,16 +65,15 @@ pub data TrainResult {
     wblmBytes: Int,
 }
 
+data OptState {
+    OptAdamW(AdamWState MicroRwkv7),
+    OptMuon(MuonState MicroRwkv7),
+}
+
 def readU16LePtr(ptr: Ptr, tokIdx: Int): Int = {
     let off = tokIdx * 2;
     (ptrByteAt(ptr, off) & 255) | ((ptrByteAt(ptr, off + 1) & 255) << 8)
 }
-
-def readU32LeStr(s: String, off: Int): Int =
-    (strByteAt(s, off) & 255)
-    | ((strByteAt(s, off + 1) & 255) << 8)
-    | ((strByteAt(s, off + 2) & 255) << 16)
-    | ((strByteAt(s, off + 3) & 255) << 24)
 
 def loadCjkLut(path: String): Vec Int = {
     let out: Vec Int = vecWithCap(cjkLutLen());
@@ -120,8 +133,6 @@ def loadExtVocab(path: String, fallbackBase: Int): (Int, Vec String) = {
     }
 }
 
-extern noalloc "juxu_bits_to_f32" def c_bits_to_f32(bits: Int): Float32
-
 def loadUniLogp(path: String, vocabSize: Int): Option Tensor =
     match mmapOpen(path) {
         Ok(mm) if (i64ToInt(mm.len) >= vocabSize * 4) -> {
@@ -129,7 +140,7 @@ def loadUniLogp(path: String, vocabSize: Int): Option Tensor =
             let i = cellNew(0);
             while (cellGet(i) < vocabSize) {
                 let bits = ptrReadU32Le(mm.ptr, cellGet(i) * 4);
-                let v = f32ToFloat(c_bits_to_f32(bits));
+                let v = bitsToF32(bits);
                 cellSet(xs, Cons(v, cellGet(xs)));
                 cellSet(i, cellGet(i) + 1)
             };
@@ -140,7 +151,18 @@ def loadUniLogp(path: String, vocabSize: Int): Option Tensor =
         Err(_) -> None,
     }
 
-/// Sample a random batch `(xIds, y1Ids, y2Ids, y1SafeIds, bosMask)` from mmapped `tokens.bin`.
+data SampledBatch {
+    starts: Vec Int,
+    xIds: IntTensor,
+    y1Ids: IntTensor,
+    y2Ids: IntTensor,
+    y1SafeIds: IntTensor,
+    y1MaskFlat: Vec Int,
+    y2MaskFlat: Vec Int,
+    bosMask: Tensor,
+}
+
+/// Sample a random batch from mmapped `tokens.bin`.
 def sampleBatch(
     ptr: Ptr,
     nTokens: Int,
@@ -149,12 +171,15 @@ def sampleBatch(
     vocabSize: Int,
     rngState: Cell Int64,
     dev: Device,
-): (IntTensor, IntTensor, IntTensor, IntTensor, Tensor) = {
+): SampledBatch = {
     let maxStart = if (nTokens > seqLen + 3) nTokens - seqLen - 2 else 1;
+    let starts: Vec Int = vecWithCap(bsz);
     let xList: Cell (List Int) = cellNew(Nil);
     let y1List: Cell (List Int) = cellNew(Nil);
     let y2List: Cell (List Int) = cellNew(Nil);
     let y1SafeList: Cell (List Int) = cellNew(Nil);
+    let y1MaskFlat: Vec Int = vecWithCap(bsz * seqLen);
+    let y2MaskFlat: Vec Int = vecWithCap(bsz * seqLen);
     let bosList: Cell (List Float) = cellNew(Nil);
 
     let b = cellNew(0);
@@ -163,6 +188,7 @@ def sampleBatch(
         cellSet(rngState, nextSeed);
         let rawIdx = i64ToInt((nextSeed >>> 16) & intToI64(2147483647));
         let start = if (maxStart > 1) rawIdx % maxStart else 0;
+        vecPush(starts, start);
 
         let t = cellNew(0);
         while (cellGet(t) < seqLen) {
@@ -172,7 +198,6 @@ def sampleBatch(
             let y2Tok = readU16LePtr(ptr, ti + 2) % vocabSize;
 
             let isBos = if (xTok == tokBos()) 1.0 else 0.0;
-            // Mask targets that cross a `<BOS>` sentence boundary with `-100`
             let y1Masked = if (y1Tok == tokBos()) -100 else y1Tok;
             let y2Masked = if (y1Tok == tokBos() || y2Tok == tokBos()) -100 else y2Tok;
             let y1Safe = if (y1Tok == tokBos()) 0 else y1Tok;
@@ -181,6 +206,8 @@ def sampleBatch(
             cellSet(y1List, Cons(y1Masked, cellGet(y1List)));
             cellSet(y2List, Cons(y2Masked, cellGet(y2List)));
             cellSet(y1SafeList, Cons(y1Safe, cellGet(y1SafeList)));
+            vecPush(y1MaskFlat, y1Masked);
+            vecPush(y2MaskFlat, y2Masked);
             cellSet(bosList, Cons(isBos, cellGet(bosList)));
             cellSet(t, cellGet(t) + 1)
         };
@@ -193,7 +220,16 @@ def sampleBatch(
     let y2Ids = fromI32ListOn(sh, listRev(cellGet(y2List)), dev);
     let y1SafeIds = fromI32ListOn(sh, listRev(cellGet(y1SafeList)), dev);
     let bosMask = toDevice(fromList(sh, listRev(cellGet(bosList))), dev);
-    (xIds, y1Ids, y2Ids, y1SafeIds, bosMask)
+    SampledBatch {
+        starts: starts,
+        xIds: xIds,
+        y1Ids: y1Ids,
+        y2Ids: y2Ids,
+        y1SafeIds: y1SafeIds,
+        y1MaskFlat: y1MaskFlat,
+        y2MaskFlat: y2MaskFlat,
+        bosMask: bosMask,
+    }
 }
 
 pub def resolveDevice(name: String): Device =
@@ -203,7 +239,41 @@ pub def resolveDevice(name: String): Device =
     } else if (name == "metal") Metal(0)
     else autoDevice()
 
-/// Run full Micro-RWKV-7 training (Stage 1 pretrain + optional Stage 2 QAT) and export `WBLM0003`.
+def stepOptimizer(
+    optState: OptState,
+    curModel: MicroRwkv7,
+    grads: MicroRwkv7,
+    lr: Float,
+    wd: Float,
+): (MicroRwkv7, OptState) =
+    match optState {
+        OptAdamW(st) -> {
+            let baseCfg = defaultAdamW(lr);
+            let awCfg = AdamWConfig {
+                lr: lr,
+                beta1: 0.9,
+                beta2: 0.98,
+                eps: baseCfg.eps,
+                weightDecay: wd,
+            };
+            let (nm, nst) = adamwStep(awCfg, st, curModel, grads);
+            (nm, OptAdamW(nst))
+        },
+        OptMuon(st) -> {
+            let baseM = defaultMuon(lr);
+            let mCfg = MuonConfig {
+                lr: lr,
+                momentum: baseM.momentum,
+                weightDecay: wd,
+                nsSteps: baseM.nsSteps,
+                auxLr: lr * 0.25,
+            };
+            let (nm, nst) = muonStep(mCfg, st, curModel, grads);
+            (nm, OptMuon(nst))
+        },
+    }
+
+/// Run full Micro-RWKV-7 V8 training (Stage 1 CE -> Stage 2 Teacher KL -> Stage 3 STE QAT) and export `WBLM0003`.
 pub def runTraining(tc: TrainConfig): Result TrainResult String = {
     let _ = mkdirAll(tc.outDir);
     let tokPath = tc.corpusDir + "/tokens.bin";
@@ -219,6 +289,20 @@ pub def runTraining(tc: TrainConfig): Result TrainResult String = {
                     Cuda(_) -> if (tc.bf16) setCudaBf16(true) else (),
                     _ -> (),
                 };
+
+                let teacherOpt: Option TeacherCache =
+                    if (tc.distillSteps > 0 && strLen(tc.teacherTopkPath) > 0 && fileExists(tc.teacherTopkPath)) {
+                        match openTeacherCache(tc.teacherTopkPath) {
+                            Ok(cache) -> {
+                                printLn("[train] Loaded teacher Top-K cache: " + tc.teacherTopkPath + " (K=" + intToStr(cache.topK) + ", tokens=" + intToStr(cache.nTokens) + ")");
+                                Some(cache)
+                            },
+                            Err(e) -> {
+                                printLn("[train] Warn: failed to open teacher cache (" + e + "), falling back to CE");
+                                None
+                            },
+                        }
+                    } else None;
 
                 let uniOpt = loadUniLogp(tc.corpusDir + "/uni_logp.bin", tc.modelCfg.vocabSize);
                 let initModel = initMicroRwkv7(tc.modelCfg, tc.seed, uniOpt);
@@ -236,6 +320,7 @@ pub def runTraining(tc: TrainConfig): Result TrainResult String = {
                 } else initModel;
 
                 let nParams = paramCount(startModel);
+                let optName = if (tc.optim == "muon") "muon" else "adamw";
                 printLn(
                     "[train] Micro-RWKV-7: V=" + intToStr(tc.modelCfg.vocabSize)
                     + " R=" + intToStr(tc.modelCfg.rank)
@@ -244,45 +329,72 @@ pub def runTraining(tc: TrainConfig): Result TrainResult String = {
                     + " L=" + intToStr(tc.modelCfg.nLayers)
                     + " FFN=" + intToStr(tc.modelCfg.ffnDim)
                     + " params=" + intToStr(nParams)
+                    + " optim=" + optName
                     + " tokens=" + intToStr(nTokens)
                 );
 
                 let modelCell = cellNew(startModel);
-                let optCell = cellNew(adamwInit(startModel));
+                let initOpt = if (optName == "muon") OptMuon(muonInit(startModel)) else OptAdamW(adamwInit(startModel));
+                let optCell = cellNew(initOpt);
                 let rngState = cellNew(intToI64(tc.seed + 1337));
-                let totalSteps = tc.steps + tc.qatSteps;
+                let distillEnd = tc.steps + tc.distillSteps;
+                let totalSteps = distillEnd + tc.qatSteps;
                 let lastLoss = cellNew(0.0);
                 let t0 = nowMs();
 
                 let step = cellNew(1);
                 while (cellGet(step) <= totalSteps) {
                     let s = cellGet(step);
-                    let isQat = s > tc.steps;
-                    let lr = if (!isQat) {
-                        cosineLr(s, tc.warmupSteps, tc.steps, tc.maxLr, tc.minLr)
+                    let isPre = s <= tc.steps;
+                    let isDistill = s > tc.steps && s <= distillEnd;
+                    let isQat = s > distillEnd;
+
+                    let lr = if (isPre) {
+                        cosineLr(s, tc.warmupSteps, if (tc.steps > 0) tc.steps else 1, tc.maxLr, tc.minLr)
+                    } else if (isDistill) {
+                        cosineLr(s - tc.steps, 0, if (tc.distillSteps > 0) tc.distillSteps else 1, tc.maxLr * 0.5, tc.minLr)
                     } else {
-                        cosineLr(s - tc.steps, 0, if (tc.qatSteps > 0) tc.qatSteps else 1, tc.minLr, tc.minLr * 0.1)
+                        cosineLr(s - distillEnd, 0, if (tc.qatSteps > 0) tc.qatSteps else 1, tc.minLr, tc.minLr * 0.1)
                     };
 
-                    let (xIds, y1Ids, y2Ids, y1SafeIds, bosMask) = sampleBatch(
-                        mm.ptr, nTokens, tc.batchSize, tc.seqLen, tc.modelCfg.vocabSize,
+                    let sampleCap = match teacherOpt {
+                        Some(cache) if (isDistill && cache.nTokens < nTokens) -> cache.nTokens,
+                        _ -> nTokens,
+                    };
+                    let batch = sampleBatch(
+                        mm.ptr, sampleCap, tc.batchSize, tc.seqLen, tc.modelCfg.vocabSize,
                         rngState, tc.modelCfg.device
                     );
 
                     let curModel = cellGet(modelCell);
-                    let (lossVal, grads) = valueAndGrad(curModel, (m: MicroRwkv7) ->
-                        microRwkv7Loss(m, tc.modelCfg, xIds, y1Ids, y2Ids, y1SafeIds, bosMask, isQat, tc.mtpWeight, tc.logzWeight)
-                    );
-                    let clipped = clipGradNorm(grads, tc.gradClip);
-                    let baseCfg = defaultAdamW(lr);
-                    let awCfg = AdamWConfig {
-                        lr: lr,
-                        beta1: 0.9,
-                        beta2: 0.98,
-                        eps: baseCfg.eps,
-                        weightDecay: tc.weightDecay,
+                    let (lossVal, grads) = match teacherOpt {
+                        Some(cache) if (isDistill) -> {
+                            let (t1Ids, t1Probs) = gatherTeacherBatch(
+                                cache, batch.starts, tc.seqLen, 0, batch.y1MaskFlat, tc.modelCfg.device
+                            );
+                            let (t2Ids, t2Probs) = gatherTeacherBatch(
+                                cache, batch.starts, tc.seqLen, 1, batch.y2MaskFlat, tc.modelCfg.device
+                            );
+                            valueAndGrad(curModel, (m: MicroRwkv7) ->
+                                microRwkv7DistillLoss(
+                                    m, tc.modelCfg, batch.xIds, batch.y1Ids, batch.y2Ids, batch.y1SafeIds,
+                                    batch.bosMask, t1Ids, t1Probs, t2Ids, t2Probs,
+                                    false, tc.mtpWeight, tc.logzWeight,
+                                    tc.klAlpha, tc.mtpKlAlpha, tc.klTemp
+                                )
+                            )
+                        },
+                        _ ->
+                            valueAndGrad(curModel, (m: MicroRwkv7) ->
+                                microRwkv7Loss(
+                                    m, tc.modelCfg, batch.xIds, batch.y1Ids, batch.y2Ids, batch.y1SafeIds,
+                                    batch.bosMask, isQat, tc.mtpWeight, tc.logzWeight
+                                )
+                            ),
                     };
-                    let (nextModel, nextOpt) = adamwStep(awCfg, cellGet(optCell), curModel, clipped);
+
+                    let clipped = clipGradNorm(grads, tc.gradClip);
+                    let (nextModel, nextOpt) = stepOptimizer(cellGet(optCell), curModel, clipped, lr, tc.weightDecay);
                     cellSet(modelCell, nextModel);
                     cellSet(optCell, nextOpt);
                     cellSet(lastLoss, lossVal);
@@ -294,7 +406,7 @@ pub def runTraining(tc: TrainConfig): Result TrainResult String = {
                             intToFloat(s * tc.batchSize * tc.seqLen) * 1000.0 / intToFloat(elapsedMs)
                         } else 0.0;
                         let ppl = exp(if (lossVal < 20.0) lossVal else 20.0);
-                        let stageTag = if (isQat) "QAT" else "PRE";
+                        let stageTag = if (isQat) "QAT" else if (isDistill) "KL" else "PRE";
                         printLn(
                             "[" + stageTag + " step " + intToStr(s) + "/" + intToStr(totalSteps)
                             + "] loss=" + floatToStr(lossVal)
@@ -313,13 +425,15 @@ pub def runTraining(tc: TrainConfig): Result TrainResult String = {
                     cellSet(step, s + 1)
                 };
 
+                match teacherOpt {
+                    Some(cache) -> closeTeacherCache(cache),
+                    None -> (),
+                };
                 mmapClose(mm);
 
-                // Save final Safetensors checkpoint
                 let finalCkpt = tc.outDir + "/model_final.safetensors";
                 let _ = saveSafetensors(finalCkpt, cellGet(modelCell));
 
-                // Export WBLM0003 INT8 binary
                 let cjkLut = loadCjkLut(tc.corpusDir + "/cjk_lut.bin");
                 let (extBase, extVocab) = loadExtVocab(tc.corpusDir + "/ext_vocab.bin", tc.modelCfg.vocabSize);
                 let wblmPath = tc.outDir + "/neural_rwkv7.wblm";

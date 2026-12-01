@@ -1,0 +1,81 @@
+// Pure Geisha NUL-safe binary stream writer (zero C source files).
+// Calls libc `fopen`/`fwrite`/`ftell`/`fclose` directly and reuses `kernel.device.{f32ToBits, bitsToF32}`.
+
+use std.result.{Result, Ok, Err}
+use kernel.device.{f32ToBits as kF32ToBits, bitsToF32 as kBitsToF32}
+
+extern "fopen" def c_fopen(path: String, mode: String): Ptr
+extern "fwrite" def c_fwrite(buf: ScopedPtr, size: Int64, count: Int64, fp: Ptr): Int64
+extern "fwrite" def c_fwrite_ptr(buf: Ptr, size: Int64, count: Int64, fp: Ptr): Int64
+extern "fwrite" def c_fwrite_str(buf: String, size: Int64, count: Int64, fp: Ptr): Int64
+extern "ftell" def c_ftell(fp: Ptr): Int64
+extern "fclose" def c_fclose(fp: Ptr): Int
+
+pub def f32ToBits(v: Float): Int = kF32ToBits(v)
+pub def bitsToF32(bits: Int): Float = kBitsToF32(bits)
+
+pub def binOpen(path: String): Result Ptr String = {
+    let fp = c_fopen(path, "wb");
+    if (ptrIsNull(fp)) Err("failed to open for binary write: " + path) else Ok(fp)
+}
+
+pub def binU8(fp: Ptr, v: Int): Void =
+    withAlloca(4, (sp) -> {
+        scopedPtrWriteI32Le(sp, 0, v & 255);
+        let _ = c_fwrite(sp, intToI64(1), intToI64(1), fp);
+        ()
+    })
+
+pub def binU16(fp: Ptr, v: Int): Void =
+    withAlloca(4, (sp) -> {
+        scopedPtrWriteI32Le(sp, 0, v & 65535);
+        let _ = c_fwrite(sp, intToI64(1), intToI64(2), fp);
+        ()
+    })
+
+pub def binU32(fp: Ptr, v: Int): Void =
+    withAlloca(4, (sp) -> {
+        scopedPtrWriteI32Le(sp, 0, v);
+        let _ = c_fwrite(sp, intToI64(1), intToI64(4), fp);
+        ()
+    })
+
+pub def binF32(fp: Ptr, v: Float): Void =
+    binU32(fp, kF32ToBits(v))
+
+pub def binStr(fp: Ptr, s: String): Void = {
+    let n = strLen(s);
+    if (n > 0) {
+        let _ = c_fwrite_str(s, intToI64(1), intToI64(n), fp);
+        ()
+    } else ()
+}
+
+pub def binPtr(fp: Ptr, p: Ptr, off: Int, len: Int): Void =
+    if (len > 0) {
+        let _ = c_fwrite_ptr(ptrOffset(p, off), intToI64(1), intToI64(len), fp);
+        ()
+    } else ()
+
+pub def binTell(fp: Ptr): Int = {
+    let pos = c_ftell(fp);
+    if (pos >= intToI64(0)) i64ToInt(pos) else 0
+}
+
+pub def binAlign4(fp: Ptr): Void = {
+    let pos = binTell(fp);
+    let pad = (4 - (pos % 4)) % 4;
+    if (pad > 0) {
+        withAlloca(4, (sp) -> {
+            scopedPtrWriteI32Le(sp, 0, 0);
+            let _ = c_fwrite(sp, intToI64(1), intToI64(pad), fp);
+            ()
+        })
+    } else ()
+}
+
+pub def binClose(fp: Ptr): Result Int String = {
+    let n = binTell(fp);
+    let rc = c_fclose(fp);
+    if (rc == 0) Ok(n) else Err("failed to close binary file")
+}

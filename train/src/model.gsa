@@ -23,6 +23,7 @@ use tensor.ad.Params
 use tensor.safetensors.StateDict
 use tensor.nn.{Rng, rngNew, rngNext, Linear, initLinear}
 use rwkv7_scan.{rwkv7DeltaScan, headDim}
+use distill.{klDistillTopK}
 
 pub data ModelConfig {
     vocabSize: Int,
@@ -37,6 +38,19 @@ pub data ModelConfig {
 pub def defaultV7Config(dev: Device): ModelConfig =
     ModelConfig {
         vocabSize: 12288,
+        rank: 192,
+        dModel: 320,
+        nHeads: 10,
+        nLayers: 7,
+        ffnDim: 1024,
+        device: dev,
+    }
+
+/// V8 production config: expands CJK vocab 8,190 -> 10,238 (+2,048 Traditional/Classical slots),
+/// total `V=14,336` (128-aligned), identical hidden dims (`+0.4 MB` INT8, zero runtime latency delta).
+pub def defaultV8Config(dev: Device): ModelConfig =
+    ModelConfig {
+        vocabSize: 14336,
         rank: 192,
         dModel: 320,
         nHeads: 10,
@@ -327,6 +341,56 @@ pub def microRwkv7Loss(
         let logits2 = add(matmulNT(hMtp, embEff), m.uniBias);
         let ce2 = crossEntropyIgnore(logits2, y2Ids, -100);
         add(totalBase, scale(ce2, mtpWeight))
+    } else {
+        totalBase
+    }
+}
+
+/// Stage 2 Distillation loss:
+/// `(1 - klAlpha) * CE1 + klAlpha * KL_TopK(logits1, t1) + mtpWeight * ((1 - mtpKlAlpha) * CE2 + mtpKlAlpha * KL_TopK(logits2, t2)) + logzWeight * mean(logZ^2)`.
+pub def microRwkv7DistillLoss(
+    m: MicroRwkv7,
+    cfg: ModelConfig,
+    xIds: IntTensor,
+    y1Ids: IntTensor,
+    y2Ids: IntTensor,
+    y1SafeIds: IntTensor,
+    bos: Tensor,
+    t1Ids: IntTensor,
+    t1Probs: Tensor,
+    t2Ids: IntTensor,
+    t2Probs: Tensor,
+    qat: Bool,
+    mtpWeight: Float,
+    logzWeight: Float,
+    klAlpha: Float,
+    mtpKlAlpha: Float,
+    klTemp: Float,
+): Tensor = {
+    let (logits1, hOut) = microRwkv7Forward(m, cfg, xIds, bos, qat);
+    let ce1 = crossEntropyIgnore(logits1, y1Ids, -100);
+    let kl1 = klDistillTopK(logits1, t1Ids, t1Probs, klTemp);
+    let mainLoss = add(scale(ce1, 1.0 - klAlpha), scale(kl1, klAlpha));
+
+    let logZ = logSumExpLast(logits1);
+    let logzLoss = meanAll(square(logZ));
+    let totalBase = if (logzWeight > 0.0) {
+        add(mainLoss, scale(logzLoss, logzWeight))
+    } else {
+        mainLoss
+    };
+
+    if (mtpWeight > 0.0) {
+        let embEff = if (qat) fakeQuantInt8Ste(m.emb) else m.emb;
+        let eY1 = embedding(embEff, y1SafeIds);
+        let hMtp = add(qLinear(hOut, m.wMtpH, qat), qLinear(eY1, m.wMtpC1, qat));
+        let logits2 = add(matmulNT(hMtp, embEff), m.uniBias);
+        let ce2 = crossEntropyIgnore(logits2, y2Ids, -100);
+        let mtpLoss = if (mtpKlAlpha > 0.0) {
+            let kl2 = klDistillTopK(logits2, t2Ids, t2Probs, klTemp);
+            add(scale(ce2, 1.0 - mtpKlAlpha), scale(kl2, mtpKlAlpha))
+        } else ce2;
+        add(totalBase, scale(mtpLoss, mtpWeight))
     } else {
         totalBase
     }

@@ -10,38 +10,10 @@ use tensor.backend.{Cpu}
 use tensor.tensor.{Tensor, dimAt, toDevice, syncDevice, getAt}
 use tensor.nn.Linear
 use model.{ModelConfig, Rwkv7Block, MicroRwkv7}
+use bin_io.{binOpen, binU8, binU16, binU32, binF32, binStr, binPtr, binTell, binAlign4, binClose}
 
 pub def cjkLutBase(): Int = 0x3400
 pub def cjkLutLen(): Int = 0xA000 - 0x3400
-
-extern "juxu_bin_open" def c_bin_open(path: String): Ptr
-extern noalloc "juxu_bin_u8" def c_bin_u8(fp: Ptr, v: Int): Void
-extern noalloc "juxu_bin_u16" def c_bin_u16(fp: Ptr, v: Int): Void
-extern noalloc "juxu_bin_u32" def c_bin_u32(fp: Ptr, v: Int): Void
-extern noalloc "juxu_bin_f32" def c_bin_f32(fp: Ptr, v: Float32): Void
-extern noalloc "juxu_bin_str" def c_bin_str(fp: Ptr, s: String, len: Int): Void
-extern noalloc "juxu_bin_ptr" def c_bin_ptr(fp: Ptr, p: Ptr, off: Int, len: Int): Void
-extern noalloc "juxu_bin_tell" def c_bin_tell(fp: Ptr): Int
-extern noalloc "juxu_bin_align4" def c_bin_align4(fp: Ptr): Void
-extern "juxu_bin_close" def c_bin_close(fp: Ptr): Int
-
-pub def binOpen(path: String): Result Ptr String = {
-    let fp = c_bin_open(path);
-    if (ptrIsNull(fp)) Err("failed to open for binary write: " + path) else Ok(fp)
-}
-
-pub def binU8(fp: Ptr, v: Int): Void = c_bin_u8(fp, v)
-pub def binU16(fp: Ptr, v: Int): Void = c_bin_u16(fp, v)
-pub def binU32(fp: Ptr, v: Int): Void = c_bin_u32(fp, v)
-pub def binF32(fp: Ptr, v: Float): Void = c_bin_f32(fp, floatToF32(v))
-pub def binStr(fp: Ptr, s: String): Void = c_bin_str(fp, s, strLen(s))
-pub def binPtr(fp: Ptr, p: Ptr, off: Int, len: Int): Void = c_bin_ptr(fp, p, off, len)
-pub def binTell(fp: Ptr): Int = c_bin_tell(fp)
-pub def binAlign4(fp: Ptr): Void = c_bin_align4(fp)
-pub def binClose(fp: Ptr): Result Int String = {
-    let n = c_bin_close(fp);
-    if (n >= 0) Ok(n) else Err("failed to close binary file")
-}
 
 def absF(x: Float): Float = if (x < 0.0) 0.0 - x else x
 
