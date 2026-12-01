@@ -1,37 +1,25 @@
-/// 1:1 Geisha port of `Sources/VoiceHUDPanel.swift` (1,127 lines):
-/// - `VoiceHUDMetrics` (`576x112` canvas, `pillBottom=9`, `pillHeight=28`, `listeningWidth=64`, `processingWidth=87`,
-///   `barCount=11`, `barWidth=2`, `barMinHeight=2`, `barPitch=3.6`, `barMaxHeight=19.6`, `barsInset=13`, caption card geometry)
-/// - `VoiceHUDTextFit` (`attributes`, `lineCount`, binary-search `tailFitting` with `"…"` prefix)
-/// - `VoiceLevelMeter` (adaptive noise floor & peak ceiling dB loudness meter)
-/// - `VoiceSpectrumAnalyzer` (11-band speech formant/fricative vDSP FFT analyzer backed by `csrc/voice_fft.c`)
-/// - `JuxuGeishaVoiceHUDContentView` (`NSView` subclass, `isFlipped = YES`, `drawRect:`, zero-retaining `CADisplayLink`/`NSTimer` 60fps step)
-/// - `JuxuGeishaVoiceHUDPanel` & `VoiceHUDPanelController` (lazy on-demand borderless non-activating `NSPanel` + `HUDBackdropView`s)
-/// - `voiceHUDInitHooks()` wiring `gVoiceHUDShowHook`, `gVoiceHUDHideHook`, `gVoiceHUDUnloadHook`, `gVoiceHUDEnqueueSpectrumHook`.
+/// macOS Voice HUD: metrics, text fitting, dB level meter, vDSP 11-band spectrum analyzer,
+/// floating HUD content view & panel controller, and `voice_common` hooks.
 
 use std.option.{Option, Some, None}
 use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGetOr, vecSet, vecClear}
 use std.math.{pi, exp, log, sin, cos, pow, abs, floor, ceil}
-use std.str.{strContains, strTrim}
+use std.str.{strTrim}
 use std.buf.{bufNew, bufPushByte, bufToString}
 use juxu_shared.{
     CGPoint, CGSize, CGRect, cgPoint, cgSize, cgRect,
-    rectMidX, rectMaxX, rectMaxY,
-    utf8ToScalars, scalarsToUtf8, dispatchMainAfterMs,
+    rectMidX, rectMaxX, rectMaxY, utf8ToScalars, scalarsToUtf8, dispatchMainAfterMs,
 }
 use macos_ffi.{
     NSViewHandle, NSWindowHandle, NSFontHandle, NSColorHandle, TextFitAttrsHandle,
-    HostedMacViewCallbacks, defaultHostedMacViewCallbacks,
-    nvhNull, nvhIsNull, nwhNull, nwhIsNull,
-    roundFloat, maxFloat, minFloat, clampFloat,
-    floatingWindowBaseLevel, nsReduceMotion,
+    nvhIsNull, roundFloat, maxFloat, minFloat, clampFloat, nsReduceMotion,
     nfhSystem, nchRgba, nchAlpha, nchWhite, nchRed,
     nvhFrame, nvhSetFrame, nvhAddSubview, nvhSetHidden, nvhSetAlphaValue,
     nvhSetNeedsDisplay, nvhLayoutSubtreeIfNeeded, nvhIsDarkAppearance,
-    nvhCreateFlippedView, nvhCreateHostedView,
+    nvhCreateFlippedView, nvhCreateDrawable,
     nwhSetContentView, nwhFrame, nwhSetFrame, nwhIsVisible, nwhOrderFrontRegardless, nwhOrderOut, nwhClose,
     floatingPanelCreateNonKeyH, visibleScreenFrameForCaretH, floatingPanelUpdateLevelH,
-    hudBackdropCreateH,
-    makeTextFitAttrsH, textFitLineCountH, measureTextSize,
+    hudBackdropCreateH, makeTextFitAttrsH, textFitLineCountH, measureTextSize,
     drawFillRoundedRect, drawCaptionWithFades, drawTextInRect, runAnimateAlphas3,
 }
 use voice_ffi.{
@@ -46,41 +34,19 @@ use voice_common.{
     gVoiceHUDShowHook, gVoiceHUDHideHook, gVoiceHUDUnloadHook, gVoiceHUDEnqueueSpectrumHook,
 }
 
-// ============================================================================
-// C11 / Accelerate / CoreGraphics / Weak DisplayLink Imports (`csrc/voice_fft.c`)
-// ============================================================================
-
-// Spectrum & UI helpers imported from `voice_ffi`
-
 def log10Hud(x: Float): Float = log(x) / log(10.0)
 
 // ============================================================================
-// 1. VoiceHUDMetrics (`VoiceHUDPanel.swift` lines 13-35)
+// 1. VoiceHUDMetrics
 // ============================================================================
 
 pub data VoiceHUDMetricsSpec {
-    vhmCanvasWidth: Float,
-    vhmCanvasHeight: Float,
-    vhmPillBottom: Float,
-    vhmPillHeight: Float,
-    vhmListeningWidth: Float,
-    vhmProcessingWidth: Float,
-    vhmBarCount: Int,
-    vhmBarWidth: Float,
-    vhmBarMinHeight: Float,
-    vhmBarPitch: Float,
-    vhmBarMaxHeight: Float,
-    vhmBarsInset: Float,
-    vhmCardGap: Float,
-    vhmCardMaxWidth: Float,
-    vhmCardLineHeight: Float,
-    vhmCardPadX: Float,
-    vhmCardPadY: Float,
-    vhmNoticeMaxTextWidth: Float,
-    vhmFadeDuration: Float,
-    vhmPillResizeDuration: Float,
-    vhmCaptionFadeDuration: Float,
-    vhmCaptionMaxStagger: Float,
+    vhmCanvasWidth: Float, vhmCanvasHeight: Float, vhmPillBottom: Float, vhmPillHeight: Float,
+    vhmListeningWidth: Float, vhmProcessingWidth: Float,
+    vhmBarCount: Int, vhmBarWidth: Float, vhmBarMinHeight: Float, vhmBarPitch: Float, vhmBarMaxHeight: Float, vhmBarsInset: Float,
+    vhmCardGap: Float, vhmCardMaxWidth: Float, vhmCardLineHeight: Float, vhmCardPadX: Float, vhmCardPadY: Float,
+    vhmNoticeMaxTextWidth: Float, vhmFadeDuration: Float, vhmPillResizeDuration: Float,
+    vhmCaptionFadeDuration: Float, vhmCaptionMaxStagger: Float,
 }
 
 pub def vhmCanvasWidth(): Float = 576.0
@@ -108,32 +74,16 @@ pub def vhmCaptionFadeDuration(): Float = 0.11
 pub def vhmCaptionMaxStagger(): Float = 0.05
 
 pub def voiceHUDMetrics(): VoiceHUDMetricsSpec = VoiceHUDMetricsSpec {
-    vhmCanvasWidth: vhmCanvasWidth(),
-    vhmCanvasHeight: vhmCanvasHeight(),
-    vhmPillBottom: vhmPillBottom(),
-    vhmPillHeight: vhmPillHeight(),
-    vhmListeningWidth: vhmListeningWidth(),
-    vhmProcessingWidth: vhmProcessingWidth(),
-    vhmBarCount: vhmBarCount(),
-    vhmBarWidth: vhmBarWidth(),
-    vhmBarMinHeight: vhmBarMinHeight(),
-    vhmBarPitch: vhmBarPitch(),
-    vhmBarMaxHeight: vhmBarMaxHeight(),
-    vhmBarsInset: vhmBarsInset(),
-    vhmCardGap: vhmCardGap(),
-    vhmCardMaxWidth: vhmCardMaxWidth(),
-    vhmCardLineHeight: vhmCardLineHeight(),
-    vhmCardPadX: vhmCardPadX(),
-    vhmCardPadY: vhmCardPadY(),
-    vhmNoticeMaxTextWidth: vhmNoticeMaxTextWidth(),
-    vhmFadeDuration: vhmFadeDuration(),
-    vhmPillResizeDuration: vhmPillResizeDuration(),
-    vhmCaptionFadeDuration: vhmCaptionFadeDuration(),
-    vhmCaptionMaxStagger: vhmCaptionMaxStagger(),
+    vhmCanvasWidth: 576.0, vhmCanvasHeight: 112.0, vhmPillBottom: 9.0, vhmPillHeight: 28.0,
+    vhmListeningWidth: 64.0, vhmProcessingWidth: 87.0,
+    vhmBarCount: 11, vhmBarWidth: 2.0, vhmBarMinHeight: 2.0, vhmBarPitch: 3.6, vhmBarMaxHeight: 19.6, vhmBarsInset: 13.0,
+    vhmCardGap: 8.0, vhmCardMaxWidth: 520.0, vhmCardLineHeight: 20.0, vhmCardPadX: 14.0, vhmCardPadY: 9.0,
+    vhmNoticeMaxTextWidth: 360.0, vhmFadeDuration: 0.14, vhmPillResizeDuration: 0.18,
+    vhmCaptionFadeDuration: 0.11, vhmCaptionMaxStagger: 0.05,
 }
 
 // ============================================================================
-// 2. VoiceHUDTextFit (`VoiceHUDPanel.swift` lines 37-74)
+// 2. VoiceHUDTextFit
 // ============================================================================
 
 pub def voiceHUDTextFitAttributes(font: NSFontHandle, lineHeight: Float, color: NSColorHandle): TextFitAttrsHandle =
@@ -142,14 +92,7 @@ pub def voiceHUDTextFitAttributes(font: NSFontHandle, lineHeight: Float, color: 
 pub def voiceHUDTextFitLineCount(text: String, attrs: TextFitAttrsHandle, width: Float, lineHeight: Float): Int =
     textFitLineCountH(text, attrs, width, lineHeight)
 
-/// Longest suffix of `text` that fits in `maxLines`, prefixed with `"…"` when cut.
-pub def voiceHUDTextFitTailFitting(
-    text: String,
-    attrs: TextFitAttrsHandle,
-    width: Float,
-    lineHeight: Float,
-    maxLines: Int
-): String =
+pub def voiceHUDTextFitTailFitting(text: String, attrs: TextFitAttrsHandle, width: Float, lineHeight: Float, maxLines: Int): String =
     if (voiceHUDTextFitLineCount(text, attrs, width, lineHeight) <= maxLines) text
     else {
         let chars = utf8ToScalars(text);
@@ -159,25 +102,17 @@ pub def voiceHUDTextFitTailFitting(
         while (cellGet(low) < cellGet(high)) {
             let mid = (cellGet(low) + cellGet(high) + 1) / 2;
             let cand = "…" + scalarsToUtf8(chars, total - mid, total);
-            if (voiceHUDTextFitLineCount(cand, attrs, width, lineHeight) <= maxLines) {
-                cellSet(low, mid)
-            } else {
-                cellSet(high, mid - 1)
-            }
+            if (voiceHUDTextFitLineCount(cand, attrs, width, lineHeight) <= maxLines) cellSet(low, mid)
+            else cellSet(high, mid - 1)
         };
-        let keep = cellGet(low);
-        "…" + scalarsToUtf8(chars, total - keep, total)
+        "…" + scalarsToUtf8(chars, total - cellGet(low), total)
     }
 
 // ============================================================================
-// 3. VoiceLevelMeter (`VoiceHUDPanel.swift` lines 681-717)
+// 3. VoiceLevelMeter & VoiceSpectrumAnalyzer
 // ============================================================================
 
-pub data VoiceLevelMeter {
-    vlmNoiseFloorDB: Cell (Option Float),
-    vlmPeakCeilingDB: Cell (Option Float),
-}
-
+pub data VoiceLevelMeter { vlmNoiseFloorDB: Cell (Option Float), vlmPeakCeilingDB: Cell (Option Float) }
 pub def vlmQuietestDB(): Float = -58.0
 pub def vlmLowestFloorDB(): Float = -65.0
 pub def vlmHighestFloorDB(): Float = -41.0
@@ -186,47 +121,26 @@ pub def vlmMinSpanDB(): Float = 12.0
 pub def vlmInitialCeilingDB(): Float = -25.0
 pub def vlmMaxCeilingDB(): Float = -4.0
 
-pub def voiceLevelMeterNew(): VoiceLevelMeter = VoiceLevelMeter {
-    vlmNoiseFloorDB: cellNew(None),
-    vlmPeakCeilingDB: cellNew(None),
-}
+pub def voiceLevelMeterNew(): VoiceLevelMeter = VoiceLevelMeter { vlmNoiseFloorDB: cellNew(None), vlmPeakCeilingDB: cellNew(None) }
 
 pub def voiceLevelMeterProcess(m: VoiceLevelMeter, rms: Float, seconds: Float): Float = {
-    let safeRms = maxFloat(rms, 1.0e-6);
-    let db = 20.0 * log10Hud(safeRms);
-    let clamped = minFloat(vlmHighestFloorDB(), maxFloat(vlmLowestFloorDB(), db));
-
+    let db = 20.0 * log10Hud(maxFloat(rms, 1.0e-6));
+    let clamped = clampFloat(db, vlmLowestFloorDB(), vlmHighestFloorDB());
     let nextFloor = match cellGet(m.vlmNoiseFloorDB) {
-        Some(fl) -> {
-            let tau = if (clamped < fl) 0.15 else 6.0;
-            fl + (clamped - fl) * (1.0 - exp((0.0 - seconds) / tau))
-        },
+        Some(fl) -> fl + (clamped - fl) * (1.0 - exp((0.0 - seconds) / (if (clamped < fl) 0.15 else 6.0))),
         None -> clamped,
     };
     cellSet(m.vlmNoiseFloorDB, Some(nextFloor));
-
     let bottom = maxFloat(vlmQuietestDB(), nextFloor + vlmFloorMarginDB());
     let minTop = minFloat(vlmMaxCeilingDB(), maxFloat(bottom + vlmMinSpanDB(), vlmInitialCeilingDB()));
-    let targetPeak = minFloat(vlmMaxCeilingDB(), maxFloat(minTop, db));
-
+    let targetPeak = clampFloat(db, minTop, vlmMaxCeilingDB());
     let nextPeak = match cellGet(m.vlmPeakCeilingDB) {
-        Some(pk) -> {
-            let tau = if (targetPeak > pk) 0.25 else 5.0;
-            pk + (targetPeak - pk) * (1.0 - exp((0.0 - seconds) / tau))
-        },
+        Some(pk) -> pk + (targetPeak - pk) * (1.0 - exp((0.0 - seconds) / (if (targetPeak > pk) 0.25 else 5.0))),
         None -> minTop,
     };
     cellSet(m.vlmPeakCeilingDB, Some(nextPeak));
-
-    let top = maxFloat(minTop, nextPeak);
-    clampFloat((db - bottom) / (top - bottom), 0.0, 1.0)
+    clampFloat((db - bottom) / (maxFloat(minTop, nextPeak) - bottom), 0.0, 1.0)
 }
-
-// ============================================================================
-// 4. VoiceSpectrumAnalyzer (`VoiceHUDPanel.swift` lines 722-901)
-// ============================================================================
-
-// SpectrumRawBox & holder moved to voice_ffi
 
 pub def voiceSpectrumFrameDuration(): Float = 0.025
 pub def voiceSpectrumBarCount(): Int = 11
@@ -238,112 +152,56 @@ pub def voiceSpectrumBandEdgesHz(): Vec Float = {
     vecPush(v, 2400.0); vecPush(v, 3100.0); vecPush(v, 3900.0); vecPush(v, 4800.0);
     v
 }
-
 pub def voiceSpectrumBarToBand(): Vec Int = {
     let v = vecWithCap(11);
     vecPush(v, 9); vecPush(v, 7); vecPush(v, 0); vecPush(v, 5); vecPush(v, 2);
     vecPush(v, 3); vecPush(v, 4); vecPush(v, 1); vecPush(v, 6); vecPush(v, 8); vecPush(v, 10);
     v
 }
-
 pub def voiceSpectrumBarTaper(): Vec Float = {
     let v = vecWithCap(11);
     vecPush(v, 0.66); vecPush(v, 0.78); vecPush(v, 0.88); vecPush(v, 0.94); vecPush(v, 0.98);
     vecPush(v, 1.00); vecPush(v, 0.98); vecPush(v, 0.94); vecPush(v, 0.88); vecPush(v, 0.78); vecPush(v, 0.66);
     v
 }
-
-pub def voiceSpectrumNew(): VoiceSpectrumAnalyzer =
-    voiceSpectrumNewFfi()
-
-/// Process a `Vec Float` PCM buffer into ~25ms 11-bar frames.
-pub def voiceSpectrumProcessVec(
-    vsa: VoiceSpectrumAnalyzer,
-    samples: Vec Float,
-    sampleRate: Float
-): Vec (Vec Float) =
+pub def voiceSpectrumNew(): VoiceSpectrumAnalyzer = voiceSpectrumNewFfi()
+pub def voiceSpectrumProcessVec(vsa: VoiceSpectrumAnalyzer, samples: Vec Float, sampleRate: Float): Vec (Vec Float) =
     voiceSpectrumProcessVecFfi(vsa, samples, sampleRate)
-
-/// Convenience helper for single-frame array inputs and deterministic unit tests.
-pub def voiceSpectrumProcessFrame(
-    vsa: VoiceSpectrumAnalyzer,
-    samples: Vec Float,
-    sampleRate: Float,
-    secondsOpt: Option Float
-): Vec Float =
+pub def voiceSpectrumProcessFrame(vsa: VoiceSpectrumAnalyzer, samples: Vec Float, sampleRate: Float, secondsOpt: Option Float): Vec Float =
     voiceSpectrumProcessFrameFfi(vsa, samples, sampleRate, secondsOpt)
 
 // ============================================================================
-// 5. HUDBackdropView (`hudBackdropCreateH`, Liquid Glass + Menu fallback)
+// 4. VoiceHUDContentView
 // ============================================================================
 
-def voiceHudBackdropCreate(frameRect: CGRect, cornerRadius: Float, showsHairlineBorder: Bool): NSViewHandle = {
-    let (bd, _) = hudBackdropCreateH(frameRect, cornerRadius, intToI64(0), showsHairlineBorder);
-    bd
-}
-
-// ============================================================================
-// 6. JuxuGeishaVoiceHUDContentView (`VoiceHUDContentView`, lines 81-674)
-// ============================================================================
-
-pub data VoiceHUDMode : Eq {
-    VhmListening,
-    VhmProcessing,
-    VhmNotice,
-}
+pub data VoiceHUDMode : Eq { VhmListening, VhmProcessing, VhmNotice }
 
 pub data VoiceHUDContentViewState {
-    vhcvMode: Cell VoiceHUDMode,
-    vhcvTargetLevel: Cell Float,
-    vhcvSmoothedLevel: Cell Float,
-    vhcvTargetBands: Vec Float,
-    vhcvBarHeights: Vec Float,
-    vhcvBarEnvelope: Vec Float,
-    vhcvSpectrumQueue: Vec (Vec Float),
-    vhcvSpectrumStepElapsed: Cell Float,
-    vhcvSpectrumStaleElapsed: Cell Float,
-    vhcvHasSpectrumInput: Cell Bool,
-    vhcvBarsAlpha: Cell Float,
-    vhcvSpinnerAlpha: Cell Float,
-    vhcvSpinnerFrom: Cell Float,
-    vhcvSpinnerTarget: Cell Float,
-    vhcvSpinnerElapsed: Cell Float,
-    vhcvGroupOpacity: Cell Float,
-    vhcvClock: Cell Float,
-    vhcvLastTimestamp: Cell (Option Float),
+    vhcvMode: Cell VoiceHUDMode, vhcvTargetLevel: Cell Float, vhcvSmoothedLevel: Cell Float,
+    vhcvTargetBands: Vec Float, vhcvBarHeights: Vec Float, vhcvBarEnvelope: Vec Float,
+    vhcvSpectrumQueue: Vec (Vec Float), vhcvSpectrumStepElapsed: Cell Float, vhcvSpectrumStaleElapsed: Cell Float,
+    vhcvHasSpectrumInput: Cell Bool, vhcvBarsAlpha: Cell Float,
+    vhcvSpinnerAlpha: Cell Float, vhcvSpinnerFrom: Cell Float, vhcvSpinnerTarget: Cell Float, vhcvSpinnerElapsed: Cell Float,
+    vhcvGroupOpacity: Cell Float, vhcvClock: Cell Float, vhcvLastTimestamp: Cell (Option Float),
     vhcvDisplayLink: Cell VoiceDisplayLinkHandle,
-    vhcvCurrentPartial: Cell String,
-    vhcvCurrentTentativeCount: Cell Int,
-    vhcvCaptionSource: Cell String,
-    vhcvCaptionFitted: Cell String,
-    vhcvCaptionFadeCount: Cell Int,
-    vhcvCaptionFadeElapsed: Cell Float,
-    vhcvCardWidthFloor: Cell Float,
-    vhcvCardLinesFloor: Cell Int,
-    vhcvCurrentNotice: Cell String,
-    vhcvCurrentNoticeIsError: Cell Bool,
-    vhcvPillWidth: Cell Float,
-    vhcvPillWidthFrom: Cell Float,
-    vhcvPillWidthTarget: Cell Float,
-    vhcvPillResizeElapsed: Cell Float,
-    vhcvNoticeTextWidth: Cell Float,
-    vhcvReduceMotion: Cell Bool,
-    vhcvPillFrame: Cell CGRect,
-    vhcvCardFrameOpt: Cell (Option CGRect),
+    vhcvCurrentPartial: Cell String, vhcvCurrentTentativeCount: Cell Int,
+    vhcvCaptionSource: Cell String, vhcvCaptionFitted: Cell String,
+    vhcvCaptionFadeCount: Cell Int, vhcvCaptionFadeElapsed: Cell Float,
+    vhcvCardWidthFloor: Cell Float, vhcvCardLinesFloor: Cell Int,
+    vhcvCurrentNotice: Cell String, vhcvCurrentNoticeIsError: Cell Bool,
+    vhcvPillWidth: Cell Float, vhcvPillWidthFrom: Cell Float, vhcvPillWidthTarget: Cell Float, vhcvPillResizeElapsed: Cell Float,
+    vhcvNoticeTextWidth: Cell Float, vhcvReduceMotion: Cell Bool,
+    vhcvPillFrame: Cell CGRect, vhcvCardFrameOpt: Cell (Option CGRect),
     vhcvOnBackdropLayout: Cell ((CGRect, Option CGRect) -> Void),
 }
 
-// hudContent state captured directly in nvhCreateHostedView closures
-
 def replaceNewlinesWithSpaces(s: String): String = {
-    let n = strLen(s);
     let b = bufNew();
     let i = cellNew(0);
-    while (cellGet(i) < n) {
-        let idx = cellGet(i);
-        let ch = strByteAt(s, idx);
-        if (ch == 10 || ch == 13) bufPushByte(b, 32) else bufPushByte(b, ch);
-        cellSet(i, idx + 1)
+    while (cellGet(i) < strLen(s)) {
+        let ch = strByteAt(s, cellGet(i));
+        bufPushByte(b, if (ch == 10 || ch == 13) 32 else ch);
+        cellSet(i, cellGet(i) + 1)
     };
     bufToString(b)
 }
@@ -353,217 +211,111 @@ def commonScalarPrefixLen(a: String, b: String): Int = {
     let sb = utf8ToScalars(b);
     let lim = if (vecLen(sa) < vecLen(sb)) vecLen(sa) else vecLen(sb);
     let k = cellNew(0);
-    while (cellGet(k) < lim && vecGetOr(sa, cellGet(k), -1) == vecGetOr(sb, cellGet(k), -2)) {
-        cellSet(k, cellGet(k) + 1)
-    };
+    while (cellGet(k) < lim && vecGetOr(sa, cellGet(k), -1) == vecGetOr(sb, cellGet(k), -2)) cellSet(k, cellGet(k) + 1);
     cellGet(k)
 }
 
-/// Compute cumulative UTF-16 code-unit offsets of length `vecLen(scalars) + 1`.
-def scalarUtf16Offsets(scalars: Vec Int): Vec Int64 = {
-    let n = vecLen(scalars);
-    let offs = vecWithCap(n + 1);
-    let cur = cellNew(intToI64(0));
-    vecPush(offs, cellGet(cur));
-    let i = cellNew(0);
-    while (cellGet(i) < n) {
-        let cp = vecGetOr(scalars, cellGet(i), 0);
-        let step = if (cp >= 0x10000) intToI64(2) else intToI64(1);
-        cellSet(cur, cellGet(cur) + step);
-        vecPush(offs, cellGet(cur));
-        cellSet(i, cellGet(i) + 1)
-    };
-    offs
-}
-
-def hudPillTopFlipped(): Float =
-    vhmCanvasHeight() - vhmPillBottom() - vhmPillHeight()
-
-def hudIsResizingPill(st: VoiceHUDContentViewState): Bool =
-    abs(cellGet(st.vhcvPillWidth) - cellGet(st.vhcvPillWidthTarget)) > 0.001
-
-def hudIsFadingSpinner(st: VoiceHUDContentViewState): Bool =
-    abs(cellGet(st.vhcvSpinnerAlpha) - cellGet(st.vhcvSpinnerTarget)) > 0.001
-
+def hudPillTopFlipped(): Float = vhmCanvasHeight() - vhmPillBottom() - vhmPillHeight()
+def hudIsResizingPill(st: VoiceHUDContentViewState): Bool = abs(cellGet(st.vhcvPillWidth) - cellGet(st.vhcvPillWidthTarget)) > 0.001
+def hudIsFadingSpinner(st: VoiceHUDContentViewState): Bool = abs(cellGet(st.vhcvSpinnerAlpha) - cellGet(st.vhcvSpinnerTarget)) > 0.001
 def hudNeedsFrames(st: VoiceHUDContentViewState): Bool =
-    cellGet(st.vhcvMode) != VhmNotice
-    || hudIsResizingPill(st)
-    || hudIsFadingSpinner(st)
-    || cellGet(st.vhcvCaptionFadeCount) > 0
+    cellGet(st.vhcvMode) != VhmNotice || hudIsResizingPill(st) || hudIsFadingSpinner(st) || cellGet(st.vhcvCaptionFadeCount) > 0
 
-pub def voiceHUDViewReportBackdropLayout(st: VoiceHUDContentViewState): Void = {
-    let cb = cellGet(st.vhcvOnBackdropLayout);
-    cb(cellGet(st.vhcvPillFrame), cellGet(st.vhcvCardFrameOpt))
-}
+pub def voiceHUDViewReportBackdropLayout(st: VoiceHUDContentViewState): Void =
+    (cellGet(st.vhcvOnBackdropLayout))(cellGet(st.vhcvPillFrame), cellGet(st.vhcvCardFrameOpt))
 
 def hudSetPillWidth(st: VoiceHUDContentViewState, width: Float): Void = {
     cellSet(st.vhcvPillWidth, width);
-    let pf = cgRect(
-        roundFloat((vhmCanvasWidth() - width) * 0.5),
-        hudPillTopFlipped(),
-        width,
-        vhmPillHeight()
-    );
-    cellSet(st.vhcvPillFrame, pf);
+    cellSet(st.vhcvPillFrame, cgRect(roundFloat((vhmCanvasWidth() - width) * 0.5), hudPillTopFlipped(), width, vhmPillHeight()));
     voiceHUDViewReportBackdropLayout(st)
 }
 
 def hudLayoutPill(view: NSViewHandle, st: VoiceHUDContentViewState, animated: Bool): Void = {
     let mode = cellGet(st.vhcvMode);
-    let dotSpace = if (cellGet(st.vhcvCurrentNoticeIsError)) 12.0 else 0.0;
-    let width =
-        if (mode == VhmProcessing) vhmProcessingWidth()
+    let width = if (mode == VhmProcessing) vhmProcessingWidth()
         else if (mode == VhmNotice) {
-            let noticeFont = nfhSystem(12.5, 0.23);
-            let sz = measureTextSize(cellGet(st.vhcvCurrentNotice), noticeFont);
-            let ntw = minFloat(vhmNoticeMaxTextWidth(), ceil(sz.width) + 1.0);
+            let ntw = minFloat(vhmNoticeMaxTextWidth(), ceil((measureTextSize(cellGet(st.vhcvCurrentNotice), nfhSystem(12.5, 0.23))).width) + 1.0);
             cellSet(st.vhcvNoticeTextWidth, ntw);
-            maxFloat(vhmListeningWidth(), ntw + dotSpace + 28.0)
+            maxFloat(vhmListeningWidth(), ntw + (if (cellGet(st.vhcvCurrentNoticeIsError)) 12.0 else 0.0) + 28.0)
         } else vhmListeningWidth();
-
     cellSet(st.vhcvPillWidthTarget, width);
-    if (animated) {
-        cellSet(st.vhcvPillWidthFrom, cellGet(st.vhcvPillWidth));
-        cellSet(st.vhcvPillResizeElapsed, 0.0)
-    } else {
-        hudSetPillWidth(st, width)
-    };
-
+    if (animated) { cellSet(st.vhcvPillWidthFrom, cellGet(st.vhcvPillWidth)); cellSet(st.vhcvPillResizeElapsed, 0.0) }
+    else hudSetPillWidth(st, width);
     let spinTarget = if (mode == VhmProcessing) 1.0 else 0.0;
     cellSet(st.vhcvSpinnerTarget, spinTarget);
-    if (animated) {
-        cellSet(st.vhcvSpinnerFrom, cellGet(st.vhcvSpinnerAlpha));
-        cellSet(st.vhcvSpinnerElapsed, 0.0)
-    } else {
-        cellSet(st.vhcvSpinnerAlpha, spinTarget);
-        cellSet(st.vhcvSpinnerFrom, spinTarget);
-        cellSet(st.vhcvSpinnerElapsed, vhmPillResizeDuration())
-    };
-
+    if (animated) { cellSet(st.vhcvSpinnerFrom, cellGet(st.vhcvSpinnerAlpha)); cellSet(st.vhcvSpinnerElapsed, 0.0) }
+    else { cellSet(st.vhcvSpinnerAlpha, spinTarget); cellSet(st.vhcvSpinnerFrom, spinTarget); cellSet(st.vhcvSpinnerElapsed, vhmPillResizeDuration()) };
     nvhSetNeedsDisplay(view, true)
 }
 
 def hudLayoutCard(view: NSViewHandle, st: VoiceHUDContentViewState): Void = {
     let text = strTrim(replaceNewlinesWithSpaces(cellGet(st.vhcvCurrentPartial)));
     if (cellGet(st.vhcvMode) != VhmListening || strLen(text) == 0) {
-        cellSet(st.vhcvCardFrameOpt, None);
-        cellSet(st.vhcvCaptionSource, "");
-        cellSet(st.vhcvCaptionFitted, "");
-        cellSet(st.vhcvCaptionFadeCount, 0);
-        voiceHUDViewReportBackdropLayout(st);
-        nvhSetNeedsDisplay(view, true)
+        cellSet(st.vhcvCardFrameOpt, None); cellSet(st.vhcvCaptionSource, "");
+        cellSet(st.vhcvCaptionFitted, ""); cellSet(st.vhcvCaptionFadeCount, 0)
     } else {
         let cardFont = nfhSystem(14.0, 0.0);
         let attrs = voiceHUDTextFitAttributes(cardFont, vhmCardLineHeight(), nchWhite());
-        let maxTextWidth = vhmCardMaxWidth() - vhmCardPadX() * 2.0;
-        let fitted = voiceHUDTextFitTailFitting(
-            text,
-            attrs,
-            maxTextWidth - 8.0,
-            vhmCardLineHeight(),
-            2
-        );
-        let naturalSz = measureTextSize(fitted, cardFont);
-        let natural = ceil(naturalSz.width) + 8.0;
-        let stepped = minFloat(maxTextWidth, ceil(natural / 24.0) * 24.0);
-        let nextWidthFloor = maxFloat(cellGet(st.vhcvCardWidthFloor), stepped);
-        cellSet(st.vhcvCardWidthFloor, nextWidthFloor);
-
-        let lines = voiceHUDTextFitLineCount(fitted, attrs, nextWidthFloor - 8.0, vhmCardLineHeight());
-        let clampedLines = if (lines > 2) 2 else lines;
-        let nextLinesFloor = if (clampedLines > cellGet(st.vhcvCardLinesFloor)) clampedLines else cellGet(st.vhcvCardLinesFloor);
-        cellSet(st.vhcvCardLinesFloor, nextLinesFloor);
-
-        let cardWidth = nextWidthFloor + vhmCardPadX() * 2.0;
-        let textHeight = intToFloat(nextLinesFloor) * vhmCardLineHeight();
-        let cardHeight = textHeight + vhmCardPadY() * 2.0;
-        let cardY = hudPillTopFlipped() - vhmCardGap() - cardHeight;
-        let cf = cgRect(
-            roundFloat((vhmCanvasWidth() - cardWidth) * 0.5),
-            cardY,
-            cardWidth,
-            cardHeight
-        );
-        cellSet(st.vhcvCardFrameOpt, Some(cf));
-
-        let prevSource = cellGet(st.vhcvCaptionSource);
-        let unchanged = commonScalarPrefixLen(prevSource, text);
-        let textScalarCount = vecLen(utf8ToScalars(text));
-        let fittedScalarCount = vecLen(utf8ToScalars(fitted));
-        let diffCount = if (textScalarCount - unchanged > 0) textScalarCount - unchanged else 0;
-        let fadeCnt =
-            if (cellGet(st.vhcvReduceMotion)) 0
-            else if (diffCount < fittedScalarCount) diffCount else fittedScalarCount;
-        cellSet(st.vhcvCaptionFadeCount, fadeCnt);
+        let maxTextW = vhmCardMaxWidth() - vhmCardPadX() * 2.0;
+        let fitted = voiceHUDTextFitTailFitting(text, attrs, maxTextW - 8.0, vhmCardLineHeight(), 2);
+        let natural = ceil((measureTextSize(fitted, cardFont)).width) + 8.0;
+        let nextW = maxFloat(cellGet(st.vhcvCardWidthFloor), minFloat(maxTextW, ceil(natural / 24.0) * 24.0));
+        cellSet(st.vhcvCardWidthFloor, nextW);
+        let lines = voiceHUDTextFitLineCount(fitted, attrs, nextW - 8.0, vhmCardLineHeight());
+        let cl = if (lines > 2) 2 else lines;
+        let nextLines = if (cl > cellGet(st.vhcvCardLinesFloor)) cl else cellGet(st.vhcvCardLinesFloor);
+        cellSet(st.vhcvCardLinesFloor, nextLines);
+        let cardW = nextW + vhmCardPadX() * 2.0;
+        let cardH = intToFloat(nextLines) * vhmCardLineHeight() + vhmCardPadY() * 2.0;
+        cellSet(st.vhcvCardFrameOpt, Some(cgRect(roundFloat((vhmCanvasWidth() - cardW) * 0.5), hudPillTopFlipped() - vhmCardGap() - cardH, cardW, cardH)));
+        let diff = vecLen(utf8ToScalars(text)) - commonScalarPrefixLen(cellGet(st.vhcvCaptionSource), text);
+        let posDiff = if (diff > 0) diff else 0;
+        let fitCnt = vecLen(utf8ToScalars(fitted));
+        cellSet(st.vhcvCaptionFadeCount, if (cellGet(st.vhcvReduceMotion)) 0 else if (posDiff < fitCnt) posDiff else fitCnt);
         cellSet(st.vhcvCaptionFadeElapsed, 0.0);
         cellSet(st.vhcvCaptionSource, text);
-        cellSet(st.vhcvCaptionFitted, fitted);
-
-        voiceHUDViewReportBackdropLayout(st);
-        nvhSetNeedsDisplay(view, true)
-    }
+        cellSet(st.vhcvCaptionFitted, fitted)
+    };
+    voiceHUDViewReportBackdropLayout(st);
+    nvhSetNeedsDisplay(view, true)
 }
 
 def hudContentDrawRect(view: NSViewHandle, st: VoiceHUDContentViewState, _dirty: CGRect): Void = {
     let groupOp = cellGet(st.vhcvGroupOpacity);
     if (groupOp > 0.001) {
         let isDark = nvhIsDarkAppearance(view);
-        let fgR = if (isDark) 1.0 else 0.1;
-        let fgG = if (isDark) 1.0 else 0.1;
-        let fgB = if (isDark) 1.0 else 0.1;
+        let fg = if (isDark) 1.0 else 0.1;
         let mode = cellGet(st.vhcvMode);
-
-        // 1. Caption bubble card (when listening with non-empty partial)
         match cellGet(st.vhcvCardFrameOpt) {
             Some(cf) -> {
                 let fitted = cellGet(st.vhcvCaptionFitted);
                 if (strLen(fitted) > 0) {
                     voiceUiClipSaveRounded(cf.origin.x, cf.origin.y, cf.size.width, cf.size.height, 12.0);
-                    let textRect = cgRect(
-                        cf.origin.x + vhmCardPadX(),
-                        cf.origin.y + vhmCardPadY(),
-                        cellGet(st.vhcvCardWidthFloor),
-                        intToFloat(cellGet(st.vhcvCardLinesFloor)) * vhmCardLineHeight()
-                    );
-                    let fgBase = if (isDark) nchWhite() else nchRgba(0.1, 0.1, 0.1, 1.0);
-                    let fadeCount = cellGet(st.vhcvCaptionFadeCount);
-                    let stagger = if (fadeCount > 0) minFloat(0.012, vhmCaptionMaxStagger() / intToFloat(fadeCount)) else 0.0;
+                    let fadeCnt = cellGet(st.vhcvCaptionFadeCount);
+                    let stagger = if (fadeCnt > 0) minFloat(0.012, vhmCaptionMaxStagger() / intToFloat(fadeCnt)) else 0.0;
                     drawCaptionWithFades(
                         fitted,
-                        textRect,
-                        nfhSystem(14.0, 0.0),
-                        vhmCardLineHeight(),
-                        fgBase,
-                        groupOp,
-                        cellGet(st.vhcvCurrentTentativeCount),
-                        fadeCount,
-                        cellGet(st.vhcvCaptionFadeElapsed),
-                        stagger,
-                        vhmCaptionFadeDuration()
+                        cgRect(cf.origin.x + vhmCardPadX(), cf.origin.y + vhmCardPadY(), cellGet(st.vhcvCardWidthFloor), intToFloat(cellGet(st.vhcvCardLinesFloor)) * vhmCardLineHeight()),
+                        nfhSystem(14.0, 0.0), vhmCardLineHeight(), if (isDark) nchWhite() else nchRgba(0.1, 0.1, 0.1, 1.0),
+                        groupOp, cellGet(st.vhcvCurrentTentativeCount), fadeCnt, cellGet(st.vhcvCaptionFadeElapsed), stagger, vhmCaptionFadeDuration()
                     );
                     voiceUiClipRestore()
-                } else ()
+                }
             },
             None -> (),
         };
-
-        // 2. Pill contents (clipped to pill rounded rect so widening notice never spills outside glass)
         let pf = cellGet(st.vhcvPillFrame);
         voiceUiClipSaveRounded(pf.origin.x, pf.origin.y, pf.size.width, pf.size.height, vhmPillHeight() * 0.5);
-
         if (mode != VhmNotice) {
-            let barCol = nchRgba(fgR, fgG, fgB, clampFloat(cellGet(st.vhcvBarsAlpha) * groupOp, 0.0, 1.0));
+            let barCol = nchRgba(fg, fg, fg, clampFloat(cellGet(st.vhcvBarsAlpha) * groupOp, 0.0, 1.0));
             let i = cellNew(0);
             while (cellGet(i) < vhmBarCount()) {
                 let bi = cellGet(i);
                 let bh = maxFloat(vhmBarMinHeight(), vecGetOr(st.vhcvBarHeights, bi, vhmBarWidth()));
-                let bx = pf.origin.x + vhmBarsInset() + intToFloat(bi) * vhmBarPitch();
-                let by = pf.origin.y + (vhmPillHeight() - bh) * 0.5;
-                drawFillRoundedRect(cgRect(bx, by, vhmBarWidth(), bh), 0.7, barCol);
+                drawFillRoundedRect(cgRect(pf.origin.x + vhmBarsInset() + intToFloat(bi) * vhmBarPitch(), pf.origin.y + (vhmPillHeight() - bh) * 0.5, vhmBarWidth(), bh), 0.7, barCol);
                 cellSet(i, bi + 1)
             }
-        } else ();
-
+        };
         let spinAlpha = cellGet(st.vhcvSpinnerAlpha);
         if (spinAlpha > 0.001) {
             let cx = pf.origin.x + pf.size.width - 17.0;
@@ -572,38 +324,23 @@ def hudContentDrawRect(view: NSViewHandle, st: VoiceHUDContentViewState, _dirty:
             let s = cellNew(0);
             while (cellGet(s) < 8) {
                 let si = cellGet(s);
-                let age = (head - si + 8) % 8;
-                let spokeOp = (1.0 - 0.6 * intToFloat(age) / 7.0) * spinAlpha * groupOp;
+                let spokeOp = (1.0 - 0.6 * intToFloat((head - si + 8) % 8) / 7.0) * spinAlpha * groupOp;
                 let theta = intToFloat(si) * pi() * 0.25;
-                let sx = cx + 5.4 * sin(theta);
-                let sy = cy - 5.4 * cos(theta);
-                voiceUiDrawSpoke(sx, sy, theta, fgR, fgG, fgB, clampFloat(spokeOp, 0.0, 1.0));
+                voiceUiDrawSpoke(cx + 5.4 * sin(theta), cy - 5.4 * cos(theta), theta, fg, fg, fg, clampFloat(spokeOp, 0.0, 1.0));
                 cellSet(s, si + 1)
             }
-        } else ();
-
+        };
         if (mode == VhmNotice) {
             let isErr = cellGet(st.vhcvCurrentNoticeIsError);
-            let dotSpace = if (isErr) 12.0 else 0.0;
-            if (isErr) {
-                let redCol = nchAlpha(nchRed(), groupOp);
-                drawFillRoundedRect(cgRect(pf.origin.x + 14.0, pf.origin.y + 11.0, 6.0, 6.0), 3.0, redCol)
-            } else ();
-
-            let noticeFont = nfhSystem(12.5, 0.23);
-            let ntw = cellGet(st.vhcvNoticeTextWidth);
+            if (isErr) drawFillRoundedRect(cgRect(pf.origin.x + 14.0, pf.origin.y + 11.0, 6.0, 6.0), 3.0, nchAlpha(nchRed(), groupOp));
             drawTextInRect(
                 cellGet(st.vhcvCurrentNotice),
-                cgRect(pf.origin.x + 14.0 + dotSpace, pf.origin.y + 6.0, ntw, 16.0),
-                noticeFont,
-                nchRgba(fgR, fgG, fgB, groupOp),
-                0,
-                true
+                cgRect(pf.origin.x + 14.0 + (if (isErr) 12.0 else 0.0), pf.origin.y + 6.0, cellGet(st.vhcvNoticeTextWidth), 16.0),
+                nfhSystem(12.5, 0.23), nchRgba(fg, fg, fg, groupOp), 0, true
             )
-        } else ();
-
+        };
         voiceUiClipRestore()
-    } else ()
+    }
 }
 
 pub def voiceHUDViewCreate(frame: CGRect): (NSViewHandle, VoiceHUDContentViewState) = {
@@ -620,74 +357,31 @@ pub def voiceHUDViewCreate(frame: CGRect): (NSViewHandle, VoiceHUDContentViewSta
         vecPush(bands, 0.0);
         cellSet(i, idx + 1)
     };
-
-    let initPill = cgRect(
-        roundFloat((vhmCanvasWidth() - vhmListeningWidth()) * 0.5),
-        hudPillTopFlipped(),
-        vhmListeningWidth(),
-        vhmPillHeight()
-    );
-
     let st = VoiceHUDContentViewState {
-        vhcvMode: cellNew(VhmListening),
-        vhcvTargetLevel: cellNew(0.0),
-        vhcvSmoothedLevel: cellNew(0.0),
-        vhcvTargetBands: bands,
-        vhcvBarHeights: heights,
-        vhcvBarEnvelope: env,
-        vhcvSpectrumQueue: vecNew(),
-        vhcvSpectrumStepElapsed: cellNew(0.0),
-        vhcvSpectrumStaleElapsed: cellNew(0.0),
-        vhcvHasSpectrumInput: cellNew(false),
-        vhcvBarsAlpha: cellNew(1.0),
-        vhcvSpinnerAlpha: cellNew(0.0),
-        vhcvSpinnerFrom: cellNew(0.0),
-        vhcvSpinnerTarget: cellNew(0.0),
-        vhcvSpinnerElapsed: cellNew(0.0),
-        vhcvGroupOpacity: cellNew(1.0),
-        vhcvClock: cellNew(0.0),
-        vhcvLastTimestamp: cellNew(None),
+        vhcvMode: cellNew(VhmListening), vhcvTargetLevel: cellNew(0.0), vhcvSmoothedLevel: cellNew(0.0),
+        vhcvTargetBands: bands, vhcvBarHeights: heights, vhcvBarEnvelope: env,
+        vhcvSpectrumQueue: vecNew(), vhcvSpectrumStepElapsed: cellNew(0.0), vhcvSpectrumStaleElapsed: cellNew(0.0),
+        vhcvHasSpectrumInput: cellNew(false), vhcvBarsAlpha: cellNew(1.0),
+        vhcvSpinnerAlpha: cellNew(0.0), vhcvSpinnerFrom: cellNew(0.0), vhcvSpinnerTarget: cellNew(0.0), vhcvSpinnerElapsed: cellNew(0.0),
+        vhcvGroupOpacity: cellNew(1.0), vhcvClock: cellNew(0.0), vhcvLastTimestamp: cellNew(None),
         vhcvDisplayLink: cellNew(voiceDisplayLinkNull()),
-        vhcvCurrentPartial: cellNew(""),
-        vhcvCurrentTentativeCount: cellNew(0),
-        vhcvCaptionSource: cellNew(""),
-        vhcvCaptionFitted: cellNew(""),
-        vhcvCaptionFadeCount: cellNew(0),
-        vhcvCaptionFadeElapsed: cellNew(0.0),
-        vhcvCardWidthFloor: cellNew(0.0),
-        vhcvCardLinesFloor: cellNew(1),
-        vhcvCurrentNotice: cellNew(""),
-        vhcvCurrentNoticeIsError: cellNew(false),
-        vhcvPillWidth: cellNew(vhmListeningWidth()),
-        vhcvPillWidthFrom: cellNew(vhmListeningWidth()),
-        vhcvPillWidthTarget: cellNew(vhmListeningWidth()),
-        vhcvPillResizeElapsed: cellNew(0.0),
-        vhcvNoticeTextWidth: cellNew(0.0),
-        vhcvReduceMotion: cellNew(false),
-        vhcvPillFrame: cellNew(initPill),
-        vhcvCardFrameOpt: cellNew(None),
-        vhcvOnBackdropLayout: cellNew((_p, _c) -> ()),
+        vhcvCurrentPartial: cellNew(""), vhcvCurrentTentativeCount: cellNew(0),
+        vhcvCaptionSource: cellNew(""), vhcvCaptionFitted: cellNew(""),
+        vhcvCaptionFadeCount: cellNew(0), vhcvCaptionFadeElapsed: cellNew(0.0),
+        vhcvCardWidthFloor: cellNew(0.0), vhcvCardLinesFloor: cellNew(1),
+        vhcvCurrentNotice: cellNew(""), vhcvCurrentNoticeIsError: cellNew(false),
+        vhcvPillWidth: cellNew(vhmListeningWidth()), vhcvPillWidthFrom: cellNew(vhmListeningWidth()),
+        vhcvPillWidthTarget: cellNew(vhmListeningWidth()), vhcvPillResizeElapsed: cellNew(0.0),
+        vhcvNoticeTextWidth: cellNew(0.0), vhcvReduceMotion: cellNew(false),
+        vhcvPillFrame: cellNew(cgRect(roundFloat((vhmCanvasWidth() - vhmListeningWidth()) * 0.5), hudPillTopFlipped(), vhmListeningWidth(), vhmPillHeight())),
+        vhcvCardFrameOpt: cellNew(None), vhcvOnBackdropLayout: cellNew((_p, _c) -> ()),
     };
-
-    let cb = defaultHostedMacViewCallbacks();
-    let v = nvhCreateHostedView(frame, HostedMacViewCallbacks {
-        hvOnDraw: (hv: NSViewHandle, dirty: CGRect) -> hudContentDrawRect(hv, st, dirty),
-        hvOnLayout: cb.hvOnLayout,
-        hvOnIntrinsicSize: cb.hvOnIntrinsicSize,
-        hvOnAppearanceChanged: cb.hvOnAppearanceChanged,
-        hvOnMouseMoved: cb.hvOnMouseMoved,
-        hvOnMouseExited: cb.hvOnMouseExited,
-        hvOnMouseDown: cb.hvOnMouseDown,
-        hvTrackMouse: false,
-    });
+    let v = nvhCreateDrawable(frame, (hv, dirty) -> hudContentDrawRect(hv, st, dirty), (_hv, _pt) -> ());
     hudLayoutPill(v, st, false);
     (v, st)
 }
 
-pub def voiceHUDViewSetOnBackdropLayout(
-    st: VoiceHUDContentViewState,
-    cb: (CGRect, Option CGRect) -> Void
-): Void =
+pub def voiceHUDViewSetOnBackdropLayout(st: VoiceHUDContentViewState, cb: (CGRect, Option CGRect) -> Void): Void =
     cellSet(st.vhcvOnBackdropLayout, cb)
 
 def hudApplyBandTargets(st: VoiceHUDContentViewState, frame: Vec Float): Void = {
@@ -708,174 +402,110 @@ def hudPopFirstSpectrumFrame(q: Vec (Vec Float)): Vec Float = {
         let first = vecGetOr(q, 0, empty);
         let tmp: Vec (Vec Float) = vecWithCap(n);
         let i = cellNew(1);
-        while (cellGet(i) < n) {
-            vecPush(tmp, vecGetOr(q, cellGet(i), empty));
-            cellSet(i, cellGet(i) + 1)
-        };
+        while (cellGet(i) < n) { vecPush(tmp, vecGetOr(q, cellGet(i), empty)); cellSet(i, cellGet(i) + 1) };
         vecClear(q);
         let j = cellNew(0);
-        while (cellGet(j) < vecLen(tmp)) {
-            vecPush(q, vecGetOr(tmp, cellGet(j), empty));
-            cellSet(j, cellGet(j) + 1)
-        };
+        while (cellGet(j) < vecLen(tmp)) { vecPush(q, vecGetOr(tmp, cellGet(j), empty)); cellSet(j, cellGet(j) + 1) };
         first
     }
 }
 
-pub def voiceHUDViewEnqueueSpectrumFrames(
-    view: NSViewHandle,
-    st: VoiceHUDContentViewState,
-    frames: Vec (Vec Float)
-): Void = {
+pub def voiceHUDViewEnqueueSpectrumFrames(view: NSViewHandle, st: VoiceHUDContentViewState, frames: Vec (Vec Float)): Void = {
     let n = vecLen(frames);
     if (n > 0) {
         let empty: Vec Float = vecNew();
         cellSet(st.vhcvHasSpectrumInput, true);
         cellSet(st.vhcvSpectrumStaleElapsed, 0.0);
-        if (vecLen(st.vhcvSpectrumQueue) == 0) {
+        let startIdx = if (vecLen(st.vhcvSpectrumQueue) == 0) {
             hudApplyBandTargets(st, vecGetOr(frames, 0, empty));
-            let i = cellNew(1);
-            while (cellGet(i) < n) {
-                vecPush(st.vhcvSpectrumQueue, vecGetOr(frames, cellGet(i), empty));
-                cellSet(i, cellGet(i) + 1)
-            };
-            cellSet(st.vhcvSpectrumStepElapsed, 0.0)
-        } else {
-            let i = cellNew(0);
-            while (cellGet(i) < n) {
-                vecPush(st.vhcvSpectrumQueue, vecGetOr(frames, cellGet(i), empty));
-                cellSet(i, cellGet(i) + 1)
-            };
-            while (vecLen(st.vhcvSpectrumQueue) > 8) {
-                let _ = hudPopFirstSpectrumFrame(st.vhcvSpectrumQueue);
-                ()
-            }
-        };
+            cellSet(st.vhcvSpectrumStepElapsed, 0.0);
+            1
+        } else 0;
+        let i = cellNew(startIdx);
+        while (cellGet(i) < n) { vecPush(st.vhcvSpectrumQueue, vecGetOr(frames, cellGet(i), empty)); cellSet(i, cellGet(i) + 1) };
+        while (vecLen(st.vhcvSpectrumQueue) > 8) { let _ = hudPopFirstSpectrumFrame(st.vhcvSpectrumQueue); () };
         nvhSetNeedsDisplay(view, true)
-    } else ()
+    }
 }
 
 pub def voiceHUDViewResetForPresentation(view: NSViewHandle, st: VoiceHUDContentViewState): Void = {
-    cellSet(st.vhcvSmoothedLevel, 0.0);
-    cellSet(st.vhcvTargetLevel, 0.0);
+    cellSet(st.vhcvSmoothedLevel, 0.0); cellSet(st.vhcvTargetLevel, 0.0);
     vecClear(st.vhcvSpectrumQueue);
-    cellSet(st.vhcvSpectrumStepElapsed, 0.0);
-    cellSet(st.vhcvSpectrumStaleElapsed, 0.0);
-    cellSet(st.vhcvHasSpectrumInput, false);
+    cellSet(st.vhcvSpectrumStepElapsed, 0.0); cellSet(st.vhcvSpectrumStaleElapsed, 0.0); cellSet(st.vhcvHasSpectrumInput, false);
     let i = cellNew(0);
     while (cellGet(i) < vecLen(st.vhcvTargetBands)) {
         let idx = cellGet(i);
-        vecSet(st.vhcvTargetBands, idx, 0.0);
-        vecSet(st.vhcvBarHeights, idx, vhmBarWidth());
+        vecSet(st.vhcvTargetBands, idx, 0.0); vecSet(st.vhcvBarHeights, idx, vhmBarWidth());
         cellSet(i, idx + 1)
     };
-    cellSet(st.vhcvBarsAlpha, 1.0);
-    cellSet(st.vhcvLastTimestamp, None);
-    cellSet(st.vhcvCurrentPartial, "");
-    cellSet(st.vhcvCaptionFadeCount, 0);
-    cellSet(st.vhcvCardWidthFloor, 0.0);
-    cellSet(st.vhcvCardLinesFloor, 1);
-    if (hudIsResizingPill(st)) {
-        cellSet(st.vhcvPillResizeElapsed, 0.0);
-        hudSetPillWidth(st, cellGet(st.vhcvPillWidthTarget))
-    } else ();
+    cellSet(st.vhcvBarsAlpha, 1.0); cellSet(st.vhcvLastTimestamp, None);
+    cellSet(st.vhcvCurrentPartial, ""); cellSet(st.vhcvCaptionFadeCount, 0);
+    cellSet(st.vhcvCardWidthFloor, 0.0); cellSet(st.vhcvCardLinesFloor, 1);
+    if (hudIsResizingPill(st)) { cellSet(st.vhcvPillResizeElapsed, 0.0); hudSetPillWidth(st, cellGet(st.vhcvPillWidthTarget)) };
     hudLayoutCard(view, st)
 }
 
-pub def voiceHUDViewApply(
-    view: NSViewHandle,
-    st: VoiceHUDContentViewState,
-    hudState: VoiceHUDState,
-    animated: Bool
-): Void =
+pub def voiceHUDViewApply(view: NSViewHandle, st: VoiceHUDContentViewState, hudState: VoiceHUDState, animated: Bool): Void =
     match hudState {
         VhsHidden -> (),
         _ -> {
             let (newMode, lvl, partial, tent, notice, isErr) = match hudState {
-                VhsRecording(level, _elapsed, text, _modeLbl, tentative) ->
-                    (VhmListening, clampFloat(level, 0.0, 1.0), text, tentative, "", false),
-                VhsTranscribing(_modeLbl) ->
-                    (VhmProcessing, 0.0, "", 0, "", false),
-                VhsPolishing(_preview) ->
-                    (VhmProcessing, 0.0, "", 0, "", false),
-                VhsNotice(text, errFlag) ->
-                    (VhmNotice, 0.0, "", 0, text, errFlag),
-                VhsHidden ->
-                    (VhmListening, 0.0, "", 0, "", false),
+                VhsRecording(level, _, text, _, tentative) -> (VhmListening, clampFloat(level, 0.0, 1.0), text, tentative, "", false),
+                VhsTranscribing(_) -> (VhmProcessing, 0.0, "", 0, "", false),
+                VhsPolishing(_) -> (VhmProcessing, 0.0, "", 0, "", false),
+                VhsNotice(text, errFlag) -> (VhmNotice, 0.0, "", 0, text, errFlag),
+                VhsHidden -> (VhmListening, 0.0, "", 0, "", false),
             };
             cellSet(st.vhcvTargetLevel, lvl);
             let modeChanged = newMode != cellGet(st.vhcvMode);
             let noticeChanged = notice != cellGet(st.vhcvCurrentNotice) || isErr != cellGet(st.vhcvCurrentNoticeIsError);
-            cellSet(st.vhcvMode, newMode);
-            cellSet(st.vhcvCurrentNotice, notice);
-            cellSet(st.vhcvCurrentNoticeIsError, isErr);
-            if (modeChanged || noticeChanged) {
-                hudLayoutPill(view, st, animated && !cellGet(st.vhcvReduceMotion))
-            } else ();
+            cellSet(st.vhcvMode, newMode); cellSet(st.vhcvCurrentNotice, notice); cellSet(st.vhcvCurrentNoticeIsError, isErr);
+            if (modeChanged || noticeChanged) hudLayoutPill(view, st, animated && !cellGet(st.vhcvReduceMotion));
             if (partial != cellGet(st.vhcvCurrentPartial) || tent != cellGet(st.vhcvCurrentTentativeCount)) {
-                cellSet(st.vhcvCurrentPartial, partial);
-                cellSet(st.vhcvCurrentTentativeCount, tent);
-                if (strLen(partial) == 0) {
-                    cellSet(st.vhcvCardWidthFloor, 0.0);
-                    cellSet(st.vhcvCardLinesFloor, 1)
-                } else ();
+                cellSet(st.vhcvCurrentPartial, partial); cellSet(st.vhcvCurrentTentativeCount, tent);
+                if (strLen(partial) == 0) { cellSet(st.vhcvCardWidthFloor, 0.0); cellSet(st.vhcvCardLinesFloor, 1) };
                 hudLayoutCard(view, st)
-            } else if (modeChanged) {
-                hudLayoutCard(view, st)
-            } else ()
+            } else if (modeChanged) hudLayoutCard(view, st)
         },
     }
 
-/// Advance waveform, pill smoothstep resize, caption character fade, and 8-spoke spinner by `dt` seconds.
 pub def voiceHUDViewAdvance(view: NSViewHandle, st: VoiceHUDContentViewState, dt: Float): Void = {
     cellSet(st.vhcvClock, cellGet(st.vhcvClock) + dt);
-
     if (hudIsResizingPill(st)) {
         let nextEl = cellGet(st.vhcvPillResizeElapsed) + dt;
         cellSet(st.vhcvPillResizeElapsed, nextEl);
         let t = minFloat(1.0, nextEl / vhmPillResizeDuration());
-        let eased = t * t * (3.0 - 2.0 * t);
         let fromW = cellGet(st.vhcvPillWidthFrom);
         let targetW = cellGet(st.vhcvPillWidthTarget);
-        let w = if (t >= 1.0) targetW else roundFloat(fromW + (targetW - fromW) * eased);
-        hudSetPillWidth(st, w);
-        if (t >= 1.0) cellSet(st.vhcvPillWidth, targetW) else ()
-    } else ();
-
+        hudSetPillWidth(st, if (t >= 1.0) targetW else roundFloat(fromW + (targetW - fromW) * t * t * (3.0 - 2.0 * t)));
+        if (t >= 1.0) cellSet(st.vhcvPillWidth, targetW)
+    };
     if (hudIsFadingSpinner(st)) {
-        let nextSpEl = cellGet(st.vhcvSpinnerElapsed) + dt;
-        cellSet(st.vhcvSpinnerElapsed, nextSpEl);
-        let stT = minFloat(1.0, nextSpEl / vhmPillResizeDuration());
-        let spFrom = cellGet(st.vhcvSpinnerFrom);
-        let spTgt = cellGet(st.vhcvSpinnerTarget);
-        cellSet(st.vhcvSpinnerAlpha, if (stT >= 1.0) spTgt else spFrom + (spTgt - spFrom) * stT)
-    } else ();
-
+        let nextEl = cellGet(st.vhcvSpinnerElapsed) + dt;
+        cellSet(st.vhcvSpinnerElapsed, nextEl);
+        let t = minFloat(1.0, nextEl / vhmPillResizeDuration());
+        let f = cellGet(st.vhcvSpinnerFrom);
+        let tgt = cellGet(st.vhcvSpinnerTarget);
+        cellSet(st.vhcvSpinnerAlpha, if (t >= 1.0) tgt else f + (tgt - f) * t)
+    };
     let dot = vhmBarWidth();
     let span = vhmBarMaxHeight() - dot;
     let mode = cellGet(st.vhcvMode);
-
     if (mode != VhmListening) {
         vecClear(st.vhcvSpectrumQueue);
         cellSet(st.vhcvSpectrumStepElapsed, 0.0);
         let z = cellNew(0);
-        while (cellGet(z) < vecLen(st.vhcvTargetBands)) {
-            vecSet(st.vhcvTargetBands, cellGet(z), 0.0);
-            cellSet(z, cellGet(z) + 1)
-        }
+        while (cellGet(z) < vecLen(st.vhcvTargetBands)) { vecSet(st.vhcvTargetBands, cellGet(z), 0.0); cellSet(z, cellGet(z) + 1) }
     } else if (cellGet(st.vhcvHasSpectrumInput)) {
         cellSet(st.vhcvSpectrumStepElapsed, cellGet(st.vhcvSpectrumStepElapsed) + dt);
         let popped = cellNew(false);
-        while (cellGet(st.vhcvSpectrumStepElapsed) >= voiceSpectrumFrameDuration()
-            && vecLen(st.vhcvSpectrumQueue) > 0) {
-            let fr = hudPopFirstSpectrumFrame(st.vhcvSpectrumQueue);
-            hudApplyBandTargets(st, fr);
+        while (cellGet(st.vhcvSpectrumStepElapsed) >= voiceSpectrumFrameDuration() && vecLen(st.vhcvSpectrumQueue) > 0) {
+            hudApplyBandTargets(st, hudPopFirstSpectrumFrame(st.vhcvSpectrumQueue));
             cellSet(st.vhcvSpectrumStepElapsed, cellGet(st.vhcvSpectrumStepElapsed) - voiceSpectrumFrameDuration());
             cellSet(popped, true)
         };
-        if (cellGet(popped)) {
-            cellSet(st.vhcvSpectrumStaleElapsed, 0.0)
-        } else if (vecLen(st.vhcvSpectrumQueue) == 0) {
+        if (cellGet(popped)) cellSet(st.vhcvSpectrumStaleElapsed, 0.0)
+        else if (vecLen(st.vhcvSpectrumQueue) == 0) {
             cellSet(st.vhcvSpectrumStepElapsed, minFloat(cellGet(st.vhcvSpectrumStepElapsed), voiceSpectrumFrameDuration()));
             let stale = cellGet(st.vhcvSpectrumStaleElapsed) + dt;
             cellSet(st.vhcvSpectrumStaleElapsed, stale);
@@ -887,211 +517,135 @@ pub def voiceHUDViewAdvance(view: NSViewHandle, st: VoiceHUDContentViewState, dt
                     vecSet(st.vhcvTargetBands, ki, vecGetOr(st.vhcvTargetBands, ki, 0.0) * decay);
                     cellSet(k, ki + 1)
                 }
-            } else ()
-        } else ()
+            }
+        }
     } else {
         let curSm = cellGet(st.vhcvSmoothedLevel);
         let tgtLv = cellGet(st.vhcvTargetLevel);
-        let levelTau = if (tgtLv > curSm) 0.03 else 0.13;
-        cellSet(st.vhcvSmoothedLevel, curSm + (tgtLv - curSm) * (1.0 - exp((0.0 - dt) / levelTau)))
+        cellSet(st.vhcvSmoothedLevel, curSm + (tgtLv - curSm) * (1.0 - exp((0.0 - dt) / (if (tgtLv > curSm) 0.03 else 0.13))))
     };
-
     let energy = maxFloat(0.0, (cellGet(st.vhcvSmoothedLevel) - 0.02) / 0.98);
     let reduce = cellGet(st.vhcvReduceMotion);
     let hasSpec = cellGet(st.vhcvHasSpectrumInput);
     let clk = cellGet(st.vhcvClock);
-
+    let attackTau = if (reduce) 0.06 else if (hasSpec) 0.020 else 0.028;
+    let releaseTau = if (reduce) 0.14 else if (hasSpec) 0.068 else 0.10;
     let b = cellNew(0);
     while (cellGet(b) < vhmBarCount()) {
         let bi = cellGet(b);
-        let target =
-            if (mode == VhmListening) {
-                if (hasSpec) {
-                    let band = vecGetOr(st.vhcvTargetBands, bi, 0.0);
-                    if (band > 0.015) dot + span * band else dot
-                } else if (energy > 0.0) {
-                    let phase = intToFloat(bi) * 2.399;
-                    let wobble =
-                        if (reduce) 1.0
-                        else 0.74 + 0.26 * (0.5 + 0.5 * sin(clk * 11.0 + phase) * cos(clk * 6.7 + phase * 1.7));
-                    dot + span * energy * vecGetOr(st.vhcvBarEnvelope, bi, 1.0) * wobble
-                } else dot
+        let target = if (mode != VhmListening) dot
+            else if (hasSpec) { let band = vecGetOr(st.vhcvTargetBands, bi, 0.0); if (band > 0.015) dot + span * band else dot }
+            else if (energy > 0.0) {
+                let phase = intToFloat(bi) * 2.399;
+                let wobble = if (reduce) 1.0 else 0.74 + 0.26 * (0.5 + 0.5 * sin(clk * 11.0 + phase) * cos(clk * 6.7 + phase * 1.7));
+                dot + span * energy * vecGetOr(st.vhcvBarEnvelope, bi, 1.0) * wobble
             } else dot;
-
-        let attackTau = if (reduce) 0.06 else if (hasSpec) 0.020 else 0.028;
-        let releaseTau = if (reduce) 0.14 else if (hasSpec) 0.068 else 0.10;
         let prevH = vecGetOr(st.vhcvBarHeights, bi, dot);
         let tau = if (target > prevH) attackTau else releaseTau;
-        let nextH = prevH + (target - prevH) * (1.0 - exp((0.0 - dt) / tau));
-        vecSet(st.vhcvBarHeights, bi, maxFloat(dot, nextH));
+        vecSet(st.vhcvBarHeights, bi, maxFloat(dot, prevH + (target - prevH) * (1.0 - exp((0.0 - dt) / tau))));
         cellSet(b, bi + 1)
     };
-
     let alphaTarget = if (mode == VhmProcessing) 0.42 else 1.0;
     let prevAlpha = cellGet(st.vhcvBarsAlpha);
     cellSet(st.vhcvBarsAlpha, prevAlpha + (alphaTarget - prevAlpha) * (1.0 - exp((0.0 - dt) / 0.09)));
-
     if (cellGet(st.vhcvCaptionFadeCount) > 0) {
-        let nextFadeEl = cellGet(st.vhcvCaptionFadeElapsed) + dt;
-        cellSet(st.vhcvCaptionFadeElapsed, nextFadeEl);
-        if (nextFadeEl >= vhmCaptionFadeDuration() + vhmCaptionMaxStagger()) {
-            cellSet(st.vhcvCaptionFadeCount, 0)
-        } else ()
-    } else ();
-
+        let nextEl = cellGet(st.vhcvCaptionFadeElapsed) + dt;
+        cellSet(st.vhcvCaptionFadeElapsed, nextEl);
+        if (nextEl >= vhmCaptionFadeDuration() + vhmCaptionMaxStagger()) cellSet(st.vhcvCaptionFadeCount, 0)
+    };
     nvhSetNeedsDisplay(view, true)
 }
 
-pub def voiceHUDViewIsAnimating(st: VoiceHUDContentViewState): Bool =
-    !voiceDisplayLinkIsNull(cellGet(st.vhcvDisplayLink))
+pub def voiceHUDViewIsAnimating(st: VoiceHUDContentViewState): Bool = !voiceDisplayLinkIsNull(cellGet(st.vhcvDisplayLink))
 
 pub def voiceHUDViewStopAnimating(st: VoiceHUDContentViewState): Void = {
     let dl = cellGet(st.vhcvDisplayLink);
-    if (!voiceDisplayLinkIsNull(dl)) {
-        cellSet(st.vhcvDisplayLink, voiceDisplayLinkNull());
-        voiceUiStopDisplayLink(dl)
-    } else ();
+    if (!voiceDisplayLinkIsNull(dl)) { cellSet(st.vhcvDisplayLink, voiceDisplayLinkNull()); voiceUiStopDisplayLink(dl) };
     cellSet(st.vhcvLastTimestamp, None)
-}
-
-def hudDisplayLinkStepCallback(view: NSViewHandle, st: VoiceHUDContentViewState, nowTs: Float): Void = {
-    let dt = match cellGet(st.vhcvLastTimestamp) {
-        Some(prev) -> clampFloat(nowTs - prev, 0.001, 0.1),
-        None -> 1.0 / 60.0,
-    };
-    cellSet(st.vhcvLastTimestamp, Some(nowTs));
-    voiceHUDViewAdvance(view, st, dt);
-    if (!hudNeedsFrames(st)) {
-        voiceHUDViewStopAnimating(st)
-    } else ()
 }
 
 pub def voiceHUDViewStartAnimating(view: NSViewHandle, st: VoiceHUDContentViewState): Void =
     if (!nvhIsNull(view) && hudNeedsFrames(st) && voiceDisplayLinkIsNull(cellGet(st.vhcvDisplayLink))) {
         cellSet(st.vhcvLastTimestamp, None);
-        let dl = voiceUiStartDisplayLink(view, (v: NSViewHandle, nowTs: Float) -> hudDisplayLinkStepCallback(v, st, nowTs));
+        let dl = voiceUiStartDisplayLink(view, (v: NSViewHandle, nowTs: Float) -> {
+            let dt = match cellGet(st.vhcvLastTimestamp) { Some(prev) -> clampFloat(nowTs - prev, 0.001, 0.1), None -> 1.0 / 60.0 };
+            cellSet(st.vhcvLastTimestamp, Some(nowTs));
+            voiceHUDViewAdvance(v, st, dt);
+            if (!hudNeedsFrames(st)) voiceHUDViewStopAnimating(st)
+        });
         cellSet(st.vhcvDisplayLink, dl)
-    } else ()
+    }
 
-/// Test helper exposing Objective-C zeroing weak reference liveness check.
 pub def voiceHUDWeakBoxNew(v: NSViewHandle): VoiceWeakBox = voiceUiWeakBoxNew(v)
 pub def voiceHUDWeakBoxIsAlive(b: VoiceWeakBox): Bool = voiceUiWeakBoxIsAlive(b)
 pub def voiceHUDWeakBoxFree(b: VoiceWeakBox): Void = voiceUiWeakBoxFree(b)
 
 // ============================================================================
-// 7. VoiceHUDPanelController (`VoiceHUDPanel.swift` lines 906-1127)
+// 5. VoiceHUDPanelController
 // ============================================================================
 
 pub data VoiceHUDPanelController {
-    vhpcPanel: NSWindowHandle,
-    vhpcContainer: NSViewHandle,
-    vhpcContentView: NSViewHandle,
-    vhpcContentState: VoiceHUDContentViewState,
-    vhpcPillBackdrop: NSViewHandle,
-    vhpcCardBackdrop: NSViewHandle,
-    vhpcHideGen: Cell Int64,
-    vhpcOrderOutGen: Cell Int64,
-    vhpcIsHiding: Cell Bool,
+    vhpcPanel: NSWindowHandle, vhpcContainer: NSViewHandle, vhpcContentView: NSViewHandle,
+    vhpcContentState: VoiceHUDContentViewState, vhpcPillBackdrop: NSViewHandle, vhpcCardBackdrop: NSViewHandle,
+    vhpcHideGen: Cell Int64, vhpcOrderOutGen: Cell Int64, vhpcIsHiding: Cell Bool,
 }
 
 def gSharedHUDController: Cell (Option VoiceHUDPanelController) = cellNew(None)
-
-pub def voiceHUDControllerIsLoaded(): Bool =
-    match cellGet(gSharedHUDController) {
-        Some(_) -> true,
-        None -> false,
-    }
-
-def hudLayoutBackdrops(pillView: NSViewHandle, cardView: NSViewHandle, pillFrame: CGRect, cardFrameOpt: Option CGRect): Void = {
-    let curPill = nvhFrame(pillView);
-    if (curPill != pillFrame) {
-        nvhSetFrame(pillView, pillFrame);
-        nvhLayoutSubtreeIfNeeded(pillView)
-    } else ();
-    match cardFrameOpt {
-        Some(cf) -> {
-            let curCard = nvhFrame(cardView);
-            if (curCard != cf) {
-                nvhSetFrame(cardView, cf)
-            } else ();
-            nvhSetHidden(cardView, false)
-        },
-        None -> nvhSetHidden(cardView, true),
-    }
-}
+pub def voiceHUDControllerIsLoaded(): Bool = match cellGet(gSharedHUDController) { Some(_) -> true, None -> false }
 
 def voiceHUDCreateController(): VoiceHUDPanelController = {
     let sz = vhmCanvasSize();
     let initialFrame = cgRect(0.0, 0.0, sz.width, sz.height);
     let (content, contentSt) = voiceHUDViewCreate(initialFrame);
-    let pill = voiceHudBackdropCreate(cgRect(0.0, 0.0, 0.0, 0.0), vhmPillHeight() * 0.5, true);
-    let card = voiceHudBackdropCreate(cgRect(0.0, 0.0, 0.0, 0.0), 12.0, true);
+    let (pill, _) = hudBackdropCreateH(cgRect(0.0, 0.0, 0.0, 0.0), vhmPillHeight() * 0.5, intToI64(0), true);
+    let (card, _) = hudBackdropCreateH(cgRect(0.0, 0.0, 0.0, 0.0), 12.0, intToI64(0), true);
     nvhSetHidden(card, true);
-
     let container = nvhCreateFlippedView(initialFrame);
-    nvhAddSubview(container, card);
-    nvhAddSubview(container, pill);
-    nvhAddSubview(container, content);
-
+    nvhAddSubview(container, card); nvhAddSubview(container, pill); nvhAddSubview(container, content);
     let p = floatingPanelCreateNonKeyH(initialFrame, false, true);
     nwhSetContentView(p, container);
-
     voiceHUDViewSetOnBackdropLayout(contentSt, (pf, cfOpt) -> {
-        hudLayoutBackdrops(pill, card, pf, cfOpt)
+        if (nvhFrame(pill) != pf) { nvhSetFrame(pill, pf); nvhLayoutSubtreeIfNeeded(pill) };
+        match cfOpt {
+            Some(cf) -> { if (nvhFrame(card) != cf) nvhSetFrame(card, cf); nvhSetHidden(card, false) },
+            None -> nvhSetHidden(card, true),
+        }
     });
     voiceHUDViewReportBackdropLayout(contentSt);
-
     VoiceHUDPanelController {
-        vhpcPanel: p,
-        vhpcContainer: container,
-        vhpcContentView: content,
-        vhpcContentState: contentSt,
-        vhpcPillBackdrop: pill,
-        vhpcCardBackdrop: card,
-        vhpcHideGen: cellNew(intToI64(0)),
-        vhpcOrderOutGen: cellNew(intToI64(0)),
-        vhpcIsHiding: cellNew(false),
+        vhpcPanel: p, vhpcContainer: container, vhpcContentView: content, vhpcContentState: contentSt,
+        vhpcPillBackdrop: pill, vhpcCardBackdrop: card,
+        vhpcHideGen: cellNew(intToI64(0)), vhpcOrderOutGen: cellNew(intToI64(0)), vhpcIsHiding: cellNew(false),
     }
 }
 
-pub def voiceHUDControllerShared(): VoiceHUDPanelController =
-    match cellGet(gSharedHUDController) {
-        Some(existing) -> existing,
-        None -> {
-            let created = voiceHUDCreateController();
-            cellSet(gSharedHUDController, Some(created));
-            created
-        },
-    }
+pub def voiceHUDControllerShared(): VoiceHUDPanelController = match cellGet(gSharedHUDController) {
+    Some(existing) -> existing,
+    None -> { let c = voiceHUDCreateController(); cellSet(gSharedHUDController, Some(c)); c },
+}
 
-/// Resolve bottom-center HUD origin on the screen containing `caretRect` (or primary screen when `caretRect == .zero`),
-/// clamped strictly inside `visibleFrame`.
 pub def voiceHUDResolvedPanelOrigin(caretRect: CGRect, visibleOverrideOpt: Option CGRect): CGPoint = {
-    let visible = match visibleOverrideOpt {
-        Some(v) -> v,
-        None -> visibleScreenFrameForCaretH(caretRect),
-    };
+    let visible = match visibleOverrideOpt { Some(v) -> v, None -> visibleScreenFrameForCaretH(caretRect) };
     let sz = vhmCanvasSize();
-    let rawX = roundFloat(rectMidX(visible) - sz.width * 0.5);
-    let rawY = roundFloat(visible.origin.y);
-    let maxX = maxFloat(visible.origin.x, rectMaxX(visible) - sz.width);
-    let maxY = maxFloat(visible.origin.y, rectMaxY(visible) - sz.height);
-    cgPoint(clampFloat(rawX, visible.origin.x, maxX), clampFloat(rawY, visible.origin.y, maxY))
+    cgPoint(
+        clampFloat(roundFloat(rectMidX(visible) - sz.width * 0.5), visible.origin.x, maxFloat(visible.origin.x, rectMaxX(visible) - sz.width)),
+        clampFloat(roundFloat(visible.origin.y), visible.origin.y, maxFloat(visible.origin.y, rectMaxY(visible) - sz.height))
+    )
 }
 
-def hudPanelJustOrdered(opacity: Float): Bool =
-    opacity >= 0.999 || opacity <= 0.001
+def hudSetGroupAlphas(ctrl: VoiceHUDPanelController, alpha: Float): Void = {
+    nvhSetAlphaValue(ctrl.vhpcPillBackdrop, alpha);
+    nvhSetAlphaValue(ctrl.vhpcCardBackdrop, alpha);
+    nvhSetAlphaValue(ctrl.vhpcContentView, alpha)
+}
 
 def hudAnimateGroup(ctrl: VoiceHUDPanelController, visible: Bool): Void = {
     let fromOp = cellGet(ctrl.vhpcContentState.vhcvGroupOpacity);
-    let startAlpha = if (visible && hudPanelJustOrdered(fromOp)) 0.0 else fromOp;
+    let startAlpha = if (visible && (fromOp >= 0.999 || fromOp <= 0.001)) 0.0 else fromOp;
     let targetAlpha = if (visible) 1.0 else 0.0;
     cellSet(ctrl.vhpcContentState.vhcvGroupOpacity, targetAlpha);
     nvhSetNeedsDisplay(ctrl.vhpcContentView, true);
-
-    nvhSetAlphaValue(ctrl.vhpcPillBackdrop, startAlpha);
-    nvhSetAlphaValue(ctrl.vhpcCardBackdrop, startAlpha);
-    nvhSetAlphaValue(ctrl.vhpcContentView, startAlpha);
+    hudSetGroupAlphas(ctrl, startAlpha);
     runAnimateAlphas3(vhmFadeDuration(), ctrl.vhpcPillBackdrop, ctrl.vhpcCardBackdrop, ctrl.vhpcContentView, targetAlpha)
 }
 
@@ -1099,121 +653,77 @@ def hudFinishHide(ctrl: VoiceHUDPanelController): Void = {
     cellSet(ctrl.vhpcIsHiding, false);
     voiceHUDViewStopAnimating(ctrl.vhpcContentState);
     cellSet(ctrl.vhpcContentState.vhcvGroupOpacity, 0.0);
-    nvhSetAlphaValue(ctrl.vhpcPillBackdrop, 0.0);
-    nvhSetAlphaValue(ctrl.vhpcCardBackdrop, 0.0);
-    nvhSetAlphaValue(ctrl.vhpcContentView, 0.0);
+    hudSetGroupAlphas(ctrl, 0.0);
     nwhOrderOut(ctrl.vhpcPanel)
 }
 
-def hudHideImmediately(ctrl: VoiceHUDPanelController): Void = {
-    cellSet(ctrl.vhpcHideGen, cellGet(ctrl.vhpcHideGen) + intToI64(1));
-    cellSet(ctrl.vhpcOrderOutGen, cellGet(ctrl.vhpcOrderOutGen) + intToI64(1));
-    hudFinishHide(ctrl)
+pub def voiceHUDControllerHide(): Void = match cellGet(gSharedHUDController) {
+    None -> (),
+    Some(ctrl) -> {
+        cellSet(ctrl.vhpcHideGen, cellGet(ctrl.vhpcHideGen) + intToI64(1));
+        voiceHUDViewStopAnimating(ctrl.vhpcContentState);
+        if (nwhIsVisible(ctrl.vhpcPanel) && !cellGet(ctrl.vhpcIsHiding)) {
+            cellSet(ctrl.vhpcIsHiding, true);
+            hudAnimateGroup(ctrl, false);
+            let ordGen = cellGet(ctrl.vhpcOrderOutGen) + intToI64(1);
+            cellSet(ctrl.vhpcOrderOutGen, ordGen);
+            dispatchMainAfterMs(floatToInt(roundFloat(vhmFadeDuration() * 1000.0)), () -> {
+                if (cellGet(ctrl.vhpcOrderOutGen) == ordGen && cellGet(ctrl.vhpcIsHiding)) hudFinishHide(ctrl)
+            })
+        }
+    },
 }
 
-pub def voiceHUDControllerHide(): Void =
-    match cellGet(gSharedHUDController) {
-        None -> (),
-        Some(ctrl) -> {
-            cellSet(ctrl.vhpcHideGen, cellGet(ctrl.vhpcHideGen) + intToI64(1));
-            voiceHUDViewStopAnimating(ctrl.vhpcContentState);
-            if (nwhIsVisible(ctrl.vhpcPanel) && !cellGet(ctrl.vhpcIsHiding)) {
-                cellSet(ctrl.vhpcIsHiding, true);
-                hudAnimateGroup(ctrl, false);
-                let ordGen = cellGet(ctrl.vhpcOrderOutGen) + intToI64(1);
-                cellSet(ctrl.vhpcOrderOutGen, ordGen);
-                let fadeMs = floatToInt(roundFloat(vhmFadeDuration() * 1000.0));
-                dispatchMainAfterMs(fadeMs, () -> {
-                    if (cellGet(ctrl.vhpcOrderOutGen) == ordGen && cellGet(ctrl.vhpcIsHiding)) {
-                        hudFinishHide(ctrl)
-                    } else ()
-                })
-            } else ()
-        },
-    }
+pub def voiceHUDControllerUnload(): Void = match cellGet(gSharedHUDController) {
+    None -> (),
+    Some(ctrl) -> {
+        cellSet(ctrl.vhpcHideGen, cellGet(ctrl.vhpcHideGen) + intToI64(1));
+        cellSet(ctrl.vhpcOrderOutGen, cellGet(ctrl.vhpcOrderOutGen) + intToI64(1));
+        hudFinishHide(ctrl);
+        nwhClose(ctrl.vhpcPanel);
+        cellSet(gSharedHUDController, None)
+    },
+}
 
-pub def voiceHUDControllerUnload(): Void =
-    match cellGet(gSharedHUDController) {
-        None -> (),
-        Some(ctrl) -> {
-            hudHideImmediately(ctrl);
-            nwhClose(ctrl.vhpcPanel);
-            cellSet(gSharedHUDController, None)
-        },
-    }
+pub def voiceHUDControllerEnqueueSpectrum(frames: Vec (Vec Float)): Void = match cellGet(gSharedHUDController) {
+    None -> (),
+    Some(ctrl) -> voiceHUDViewEnqueueSpectrumFrames(ctrl.vhpcContentView, ctrl.vhpcContentState, frames),
+}
 
-pub def voiceHUDControllerEnqueueSpectrum(frames: Vec (Vec Float)): Void =
-    match cellGet(gSharedHUDController) {
-        None -> (),
-        Some(ctrl) -> voiceHUDViewEnqueueSpectrumFrames(ctrl.vhpcContentView, ctrl.vhpcContentState, frames),
-    }
-
-pub def voiceHUDControllerShow(
-    state: VoiceHUDState,
-    caretRect: CGRect,
-    clientWindowLevelOpt: Option Int64,
-    autoHideAfterOpt: Option Float
-): Void =
-    if (state == VhsHidden) {
-        voiceHUDControllerHide()
-    } else {
+pub def voiceHUDControllerShow(state: VoiceHUDState, caretRect: CGRect, clientWindowLevelOpt: Option Int64, autoHideAfterOpt: Option Float): Void =
+    if (state == VhsHidden) voiceHUDControllerHide()
+    else {
         let ctrl = voiceHUDControllerShared();
         let nextHideGen = cellGet(ctrl.vhpcHideGen) + intToI64(1);
         cellSet(ctrl.vhpcHideGen, nextHideGen);
-
         let wasHiding = cellGet(ctrl.vhpcIsHiding);
         cellSet(ctrl.vhpcOrderOutGen, cellGet(ctrl.vhpcOrderOutGen) + intToI64(1));
         cellSet(ctrl.vhpcIsHiding, false);
-
         let isVis = nwhIsVisible(ctrl.vhpcPanel);
         let isPresenting = !isVis || wasHiding;
-
         cellSet(ctrl.vhpcContentState.vhcvReduceMotion, nsReduceMotion());
-        if (isPresenting) {
-            voiceHUDViewResetForPresentation(ctrl.vhpcContentView, ctrl.vhpcContentState)
-        } else ();
+        if (isPresenting) voiceHUDViewResetForPresentation(ctrl.vhpcContentView, ctrl.vhpcContentState);
         voiceHUDViewApply(ctrl.vhpcContentView, ctrl.vhpcContentState, state, !isPresenting);
-
         let targetOrigin = voiceHUDResolvedPanelOrigin(caretRect, None);
         let sz = vhmCanvasSize();
         floatingPanelUpdateLevelH(ctrl.vhpcPanel, clientWindowLevelOpt);
-
-        let curFrame = nwhFrame(ctrl.vhpcPanel);
         let nextFrame = cgRect(targetOrigin.x, targetOrigin.y, sz.width, sz.height);
-        if (curFrame != nextFrame) {
-            nwhSetFrame(ctrl.vhpcPanel, nextFrame)
-        } else ();
-
-        if (!isVis) {
-            nwhOrderFrontRegardless(ctrl.vhpcPanel)
-        } else ();
-        if (isPresenting) {
-            hudAnimateGroup(ctrl, true)
-        } else ();
-
+        if (nwhFrame(ctrl.vhpcPanel) != nextFrame) nwhSetFrame(ctrl.vhpcPanel, nextFrame);
+        if (!isVis) nwhOrderFrontRegardless(ctrl.vhpcPanel);
+        if (isPresenting) hudAnimateGroup(ctrl, true);
         voiceHUDViewStartAnimating(ctrl.vhpcContentView, ctrl.vhpcContentState);
-
         match autoHideAfterOpt {
-            Some(secs) -> if (secs > 0.0) {
-                let ms = floatToInt(roundFloat(secs * 1000.0));
-                dispatchMainAfterMs(ms, () -> {
-                    if (cellGet(ctrl.vhpcHideGen) == nextHideGen) {
-                        voiceHUDControllerHide()
-                    } else ()
-                })
-            } else (),
+            Some(secs) -> if (secs > 0.0) dispatchMainAfterMs(floatToInt(roundFloat(secs * 1000.0)), () -> {
+                if (cellGet(ctrl.vhpcHideGen) == nextHideGen) voiceHUDControllerHide()
+            }),
             None -> (),
         }
     }
 
-/// Wire `gVoiceHUDShowHook`, `gVoiceHUDHideHook`, `gVoiceHUDUnloadHook`, and `gVoiceHUDEnqueueSpectrumHook`
-/// in `voice_common` without eagerly allocating the `NSPanel`.
 pub def voiceHUDInitHooks(): Void = {
-    cellSet(gVoiceHUDShowHook, (st, caretRect, winLvlOpt, autoHide) -> {
-        let hideOpt = if (autoHide > 0.0) Some(autoHide) else None;
-        voiceHUDControllerShow(st, caretRect, winLvlOpt, hideOpt)
-    });
-    cellSet(gVoiceHUDHideHook, () -> voiceHUDControllerHide());
-    cellSet(gVoiceHUDUnloadHook, () -> voiceHUDControllerUnload());
-    cellSet(gVoiceHUDEnqueueSpectrumHook, (frames) -> voiceHUDControllerEnqueueSpectrum(frames))
+    cellSet(gVoiceHUDShowHook, (st, caretRect, winLvlOpt, autoHide) ->
+        voiceHUDControllerShow(st, caretRect, winLvlOpt, if (autoHide > 0.0) Some(autoHide) else None));
+    cellSet(gVoiceHUDHideHook, voiceHUDControllerHide);
+    cellSet(gVoiceHUDUnloadHook, voiceHUDControllerUnload);
+    cellSet(gVoiceHUDEnqueueSpectrumHook, voiceHUDControllerEnqueueSpectrum)
 }
