@@ -1,34 +1,22 @@
-/// Complete 1:1 port of `iOS/KeyboardExtension/IOSKeyCalloutAndAlternates.swift` (336 lines):
-/// - `IOSKeyAlternatesView` (long-press horizontal alternates strip with `13.0pt` continuous squircle,
-///   `9.0pt` `systemBlue` selection highlight, shadow `0.34`/`0.16`, `23.0pt` glyphs)
-/// - `IOSKeyCalloutView` (iOS 26 floating `61.33 x 65.0pt` squircle for Row 1/2 + docked tapered
-///   balloon path for Row 0 `q..p`, spring entrance `0.072s` damping `0.84`, delayed `38ms` + `52ms` fade release).
+/// iOS Key Alternates strip and floating/docked Key Callout views.
 
 use std.option.{Option, Some, None}
 use std.vec.{Vec, vecNew, vecLen, vecPush, vecGet, vecClear}
 use juxu_shared.{
-    CGPoint, CGRect, CGAffineTransform,
-    cgPoint, cgSize, cgRect, cgAffineIdentity,
-    rectInset, rectMidX, rectMaxX, rectMaxY,
-    dispatchMainAfterMs,
+    CGRect, CGAffineTransform, cgPoint, cgSize, cgRect, cgAffineIdentity,
+    rectInset, rectMidX, rectMaxX, rectMaxY, minFloat, maxFloat, dispatchMainAfterMs,
 }
 use layout_engine.{keyCornerRadius}
-use gestures_editing.{
-    keyAlternatesStripFrame, keyAlternatesIndexAtX,
-}
+use gestures_editing.{keyAlternatesStripFrame, keyAlternatesIndexAtX}
 use ios_ui_kit.{
-    ViewHandle, LayerHandle, BezierPathHandle,
-    viewHandleIsNull,
-    chRgba, chWhite, chSystemBlue, chPureWhite, chBlack,
-    fhSystem,
-    vhAllocInitFrame, vhLabelAllocInitFrame, vhAddSubview,
-    vhRemoveFromSuperview, vhSuperview, vhSetHidden, vhIsHidden, vhBounds, vhFrame, vhSetFrame,
-    vhSetAlpha, vhAlpha, vhSetTransform, vhSetBgColor,
-    vhSetUserInteraction, vhSetOpaque, vhSetClipsToBounds, vhLayer, vhRemoveAllAnimations,
+    ViewHandle, LayerHandle, BezierPathHandle, viewHandleIsNull,
+    chRgba, chWhite, chSystemBlue, chPureWhite, chBlack, fhSystem,
+    vhAllocInitFrame, vhLabelAllocInitFrame, vhAddSubview, vhRemoveFromSuperview, vhSuperview,
+    vhSetHidden, vhIsHidden, vhBounds, vhFrame, vhSetFrame, vhSetAlpha, vhAlpha, vhSetTransform,
+    vhSetBgColor, vhSetUserInteraction, vhSetOpaque, vhSetClipsToBounds, vhLayer, vhRemoveAllAnimations,
     lhShapeNew, lhAddSublayer, lhSetFrame, lhSetContinuousCorner,
     lhSetShadowColor, lhSetShadowOffset, lhSetShadowRadius, lhSetShadowOpacity,
-    lhSetShadowPath, lhClearShadowPath, lhShapeSetPath, lhShapeSetFillColor,
-    lhShapeSetStrokeColor, lhShapeSetLineWidth,
+    lhSetShadowPath, lhClearShadowPath, lhShapeSetPath, lhShapeSetFillColor, lhShapeSetStrokeColor, lhShapeSetLineWidth,
     lblSetText, lblSetTextColor, lblSetFont, lblSetAlignment, lblSetAdjustsFontSize,
     bpNew, bpRoundedRect, bpMoveTo, bpLineTo, bpQuadCurveTo, bpCurveTo, bpClose,
     caTransactionBeginNoActions, caTransactionCommit,
@@ -41,65 +29,38 @@ pub use gestures_editing.{
     keyAlternatesCellWidth, keyAlternatesStripFrame, keyAlternatesIndexAtX,
 }
 
-def minFloat(a: Float, b: Float): Float = if (a < b) a else b
-def maxFloat(a: Float, b: Float): Float = if (a > b) a else b
-
 def scaleAndTranslateTransform(sx: Float, sy: Float, tx: Float, ty: Float): CGAffineTransform =
     CGAffineTransform { a: sx, b: 0.0, c: 0.0, d: sy, tx: sx * tx, ty: sy * ty }
 
 // ============================================================================
-// IOSKeyAlternatesView (`IOSKeyCalloutAndAlternates.swift` lines 5–88)
+// IOSKeyAlternatesView
 // ============================================================================
 
 pub data IOSKeyAlternatesView {
-    avView: ViewHandle,
-    avHighlight: ViewHandle,
-    avLabels: Vec ViewHandle,
-    avItems: Vec String,
-    avSelectedIndex: Cell Int,
-    avIsDarkStyle: Cell Bool,
+    avView: ViewHandle, avHighlight: ViewHandle, avLabels: Vec ViewHandle,
+    avItems: Vec String, avSelectedIndex: Cell Int, avIsDarkStyle: Cell Bool,
 }
 
 pub def alternatesViewNew(): IOSKeyAlternatesView = {
-    let v = vhAllocInitFrame(cgRect(0.0, 0.0, 0.0, 0.0));
-    let hl = vhAllocInitFrame(cgRect(0.0, 0.0, 0.0, 0.0));
+    let z = cgRect(0.0, 0.0, 0.0, 0.0);
+    let v = vhAllocInitFrame(z);
+    let hl = vhAllocInitFrame(z);
     if (!viewHandleIsNull(v)) {
-        vhSetUserInteraction(v, false);
-        vhSetHidden(v, true);
+        vhSetUserInteraction(v, false); vhSetHidden(v, true);
         let layer = vhLayer(v);
-        lhSetContinuousCorner(layer, 13.0);
-        lhSetShadowColor(layer, chBlack());
-        lhSetShadowOffset(layer, cgSize(0.0, 3.5));
-        lhSetShadowRadius(layer, 11.0);
-
-        if (!viewHandleIsNull(hl)) {
-            vhSetBgColor(hl, chSystemBlue(1.0));
-            lhSetContinuousCorner(vhLayer(hl), 9.0);
-            vhAddSubview(v, hl)
-        } else ()
-    } else ();
-
-    IOSKeyAlternatesView {
-        avView: v,
-        avHighlight: hl,
-        avLabels: vecNew(),
-        avItems: vecNew(),
-        avSelectedIndex: cellNew(0),
-        avIsDarkStyle: cellNew(false),
-    }
+        lhSetContinuousCorner(layer, 13.0); lhSetShadowColor(layer, chBlack());
+        lhSetShadowOffset(layer, cgSize(0.0, 3.5)); lhSetShadowRadius(layer, 11.0);
+        if (!viewHandleIsNull(hl)) { vhSetBgColor(hl, chSystemBlue(1.0)); lhSetContinuousCorner(vhLayer(hl), 9.0); vhAddSubview(v, hl) }
+    };
+    IOSKeyAlternatesView { avView: v, avHighlight: hl, avLabels: vecNew(), avItems: vecNew(), avSelectedIndex: cellNew(0), avIsDarkStyle: cellNew(false) }
 }
 
-pub def alternatesSelectedText(av: IOSKeyAlternatesView): Option String =
-    vecGet(av.avItems, cellGet(av.avSelectedIndex))
+pub def alternatesSelectedText(av: IOSKeyAlternatesView): Option String = vecGet(av.avItems, cellGet(av.avSelectedIndex))
 
 def removeAndClearLabels(av: IOSKeyAlternatesView): Void = {
-    let n = vecLen(av.avLabels);
     let i = cellNew(0);
-    while (cellGet(i) < n) {
-        match vecGet(av.avLabels, cellGet(i)) {
-            Some(lbl) -> vhRemoveFromSuperview(lbl),
-            None -> (),
-        };
+    while (cellGet(i) < vecLen(av.avLabels)) {
+        match vecGet(av.avLabels, cellGet(i)) { Some(lbl) -> vhRemoveFromSuperview(lbl), None -> () };
         cellSet(i, cellGet(i) + 1)
     };
     vecClear(av.avLabels)
@@ -108,322 +69,166 @@ def removeAndClearLabels(av: IOSKeyAlternatesView): Void = {
 def alternatesSelect(av: IOSKeyAlternatesView, idx: Int): Void = {
     cellSet(av.avSelectedIndex, idx);
     let dark = cellGet(av.avIsDarkStyle);
-    match vecGet(av.avLabels, idx) {
-        Some(selLbl) -> vhSetFrame(av.avHighlight, rectInset(vhFrame(selLbl), 2.0, 4.0)),
-        None -> (),
-    };
-    let n = vecLen(av.avLabels);
+    match vecGet(av.avLabels, idx) { Some(selLbl) -> vhSetFrame(av.avHighlight, rectInset(vhFrame(selLbl), 2.0, 4.0)), None -> () };
     let i = cellNew(0);
-    while (cellGet(i) < n) {
+    while (cellGet(i) < vecLen(av.avLabels)) {
         let cur = cellGet(i);
         match vecGet(av.avLabels, cur) {
-            Some(lbl) -> {
-                let col =
-                    if (cur == idx) chPureWhite()
-                    else if (dark) chPureWhite()
-                    else chBlack();
-                lblSetTextColor(lbl, col)
-            },
+            Some(lbl) -> lblSetTextColor(lbl, if (cur == idx || dark) chPureWhite() else chBlack()),
             None -> (),
         };
         cellSet(i, cur + 1)
     }
 }
 
-pub def alternatesPresent(
-    av: IOSKeyAlternatesView,
-    items: Vec String,
-    defaultIndex: Int,
-    keyFrame: CGRect,
-    containerWidth: Float,
-    dark: Bool
-): Void =
+pub def alternatesPresent(av: IOSKeyAlternatesView, items: Vec String, defaultIndex: Int, keyFrame: CGRect, containerWidth: Float, dark: Bool): Void =
     if (!viewHandleIsNull(av.avView)) {
-        removeAndClearLabels(av);
-        vecClear(av.avItems);
+        removeAndClearLabels(av); vecClear(av.avItems);
         let n = vecLen(items);
         let k = cellNew(0);
-        while (cellGet(k) < n) {
-            match vecGet(items, cellGet(k)) {
-                Some(it) -> vecPush(av.avItems, it),
-                None -> (),
-            };
-            cellSet(k, cellGet(k) + 1)
-        };
-
+        while (cellGet(k) < n) { match vecGet(items, cellGet(k)) { Some(it) -> vecPush(av.avItems, it), None -> () }; cellSet(k, cellGet(k) + 1) };
         let f = keyAlternatesStripFrame(keyFrame, n, defaultIndex, containerWidth);
         vhSetFrame(av.avView, f);
         vhSetBgColor(av.avView, if (dark) chRgba(0.29, 0.29, 0.30, 1.0) else chPureWhite());
         let layer = vhLayer(av.avView);
         lhSetShadowOpacity(layer, if (dark) 0.34 else 0.16);
-        let localBounds = cgRect(0.0, 0.0, f.size.width, f.size.height);
-        lhSetShadowPath(layer, bpRoundedRect(localBounds, 13.0));
-
-        let denom = if (n > 1) n else 1;
-        let cellW = f.size.width / intToFloat(denom);
+        lhSetShadowPath(layer, bpRoundedRect(cgRect(0.0, 0.0, f.size.width, f.size.height), 13.0));
+        let cellW = f.size.width / intToFloat(if (n > 1) n else 1);
         let font = fhSystem(23.0, 0);
         let idx = cellNew(0);
         while (cellGet(idx) < n) {
             let i = cellGet(idx);
-            let txt = match vecGet(av.avItems, i) { Some(s) -> s, None -> "" };
             let lbl = vhLabelAllocInitFrame(cgRect(intToFloat(i) * cellW, 0.0, cellW, f.size.height));
             if (!viewHandleIsNull(lbl)) {
-                lblSetText(lbl, txt);
-                lblSetAlignment(lbl, 1);
-                lblSetFont(lbl, font);
-                lblSetAdjustsFontSize(lbl, true, 0.5);
-                vhAddSubview(av.avView, lbl)
-            } else ();
-            vecPush(av.avLabels, lbl);
-            cellSet(idx, i + 1)
+                lblSetText(lbl, match vecGet(av.avItems, i) { Some(s) -> s, None -> "" });
+                lblSetAlignment(lbl, 1); lblSetFont(lbl, font); lblSetAdjustsFontSize(lbl, true, 0.5); vhAddSubview(av.avView, lbl)
+            };
+            vecPush(av.avLabels, lbl); cellSet(idx, i + 1)
         };
+        vhSetHidden(av.avView, false); cellSet(av.avIsDarkStyle, dark); alternatesSelect(av, defaultIndex)
+    }
 
-        vhSetHidden(av.avView, false);
-        cellSet(av.avIsDarkStyle, dark);
-        alternatesSelect(av, defaultIndex)
-    } else ()
-
-/// Updates highlighted cell from superview X; returns `true` when selection changed.
 pub def alternatesUpdate(av: IOSKeyAlternatesView, xInSuperview: Float): Bool = {
     let idx = keyAlternatesIndexAtX(xInSuperview, vhFrame(av.avView), vecLen(av.avItems));
-    if (idx == cellGet(av.avSelectedIndex)) false
-    else {
-        alternatesSelect(av, idx);
-        true
-    }
+    if (idx == cellGet(av.avSelectedIndex)) false else { alternatesSelect(av, idx); true }
 }
 
 pub def alternatesHide(av: IOSKeyAlternatesView): Void =
     if (!viewHandleIsNull(av.avView)) {
-        vhSetHidden(av.avView, true);
-        vecClear(av.avItems);
-        removeAndClearLabels(av);
-        lhClearShadowPath(vhLayer(av.avView))
-    } else ()
+        vhSetHidden(av.avView, true); vecClear(av.avItems); removeAndClearLabels(av); lhClearShadowPath(vhLayer(av.avView))
+    }
 
 // ============================================================================
-// IOSKeyCalloutView (`IOSKeyCalloutAndAlternates.swift` lines 94–335)
+// IOSKeyCalloutView
 // ============================================================================
 
 pub data IOSKeyCalloutView {
-    cvView: ViewHandle,
-    cvShapeLayer: LayerHandle,
-    cvGlyphLabel: ViewHandle,
-    cvDismissGen: Cell Int64,
-    cvCoveredKeyId: Cell (Option String),
+    cvView: ViewHandle, cvShapeLayer: LayerHandle, cvGlyphLabel: ViewHandle,
+    cvDismissGen: Cell Int64, cvCoveredKeyId: Cell (Option String),
 }
 
 pub def calloutViewNew(): IOSKeyCalloutView = {
-    let v = vhAllocInitFrame(cgRect(0.0, 0.0, 61.33, 65.0));
+    let f = cgRect(0.0, 0.0, 61.33, 65.0);
+    let v = vhAllocInitFrame(f);
     let shape = lhShapeNew();
-    let lbl = vhLabelAllocInitFrame(cgRect(0.0, 0.0, 61.33, 65.0));
-
+    let lbl = vhLabelAllocInitFrame(f);
     if (!viewHandleIsNull(v)) {
-        vhSetOpaque(v, false);
-        vhSetUserInteraction(v, false);
-        vhSetClipsToBounds(v, false);
-        vhSetHidden(v, true);
-
-        lhSetShadowColor(shape, chBlack());
-        lhSetShadowOffset(shape, cgSize(0.0, 3.5));
-        lhSetShadowRadius(shape, 11.0);
+        vhSetOpaque(v, false); vhSetUserInteraction(v, false); vhSetClipsToBounds(v, false); vhSetHidden(v, true);
+        lhSetShadowColor(shape, chBlack()); lhSetShadowOffset(shape, cgSize(0.0, 3.5)); lhSetShadowRadius(shape, 11.0);
         lhAddSublayer(vhLayer(v), shape);
-
-        if (!viewHandleIsNull(lbl)) {
-            lblSetFont(lbl, fhSystem(36.5, 0));
-            lblSetAlignment(lbl, 1);
-            lblSetAdjustsFontSize(lbl, true, 0.45);
-            vhAddSubview(v, lbl)
-        } else ()
-    } else ();
-
-    IOSKeyCalloutView {
-        cvView: v,
-        cvShapeLayer: shape,
-        cvGlyphLabel: lbl,
-        cvDismissGen: cellNew(intToI64(0)),
-        cvCoveredKeyId: cellNew(None),
-    }
+        if (!viewHandleIsNull(lbl)) { lblSetFont(lbl, fhSystem(36.5, 0)); lblSetAlignment(lbl, 1); lblSetAdjustsFontSize(lbl, true, 0.45); vhAddSubview(v, lbl) }
+    };
+    IOSKeyCalloutView { cvView: v, cvShapeLayer: shape, cvGlyphLabel: lbl, cvDismissGen: cellNew(intToI64(0)), cvCoveredKeyId: cellNew(None) }
 }
 
-pub def calloutCoveredKeyId(cv: IOSKeyCalloutView): Option String =
-    cellGet(cv.cvCoveredKeyId)
+pub def calloutCoveredKeyId(cv: IOSKeyCalloutView): Option String = cellGet(cv.cvCoveredKeyId)
 
 pub def calloutHideImmediately(cv: IOSKeyCalloutView): Void = {
     cellSet(cv.cvDismissGen, cellGet(cv.cvDismissGen) + intToI64(1));
     if (!viewHandleIsNull(cv.cvView)) {
-        vhRemoveAllAnimations(cv.cvView);
-        cellSet(cv.cvCoveredKeyId, None);
-        vhSetAlpha(cv.cvView, 1.0);
-        vhSetTransform(cv.cvView, cgAffineIdentity());
-        vhSetHidden(cv.cvView, true)
-    } else ()
+        vhRemoveAllAnimations(cv.cvView); cellSet(cv.cvCoveredKeyId, None);
+        vhSetAlpha(cv.cvView, 1.0); vhSetTransform(cv.cvView, cgAffineIdentity()); vhSetHidden(cv.cvView, true)
+    }
 }
 
 pub def calloutReleasePreview(cv: IOSKeyCalloutView, onCleared: () -> Void): Void = {
     let gen = cellGet(cv.cvDismissGen) + intToI64(1);
     cellSet(cv.cvDismissGen, gen);
-    if (!viewHandleIsNull(cv.cvView)) {
-        dispatchMainAfterMs(38, () -> {
-            if (cellGet(cv.cvDismissGen) == gen) {
-                let opts = uiAnimOptCurveEaseIn() | uiAnimOptBeginFromCurrentState() | uiAnimOptAllowUserInteraction();
-                uiAnimateWithCompletion(
-                    0.052,
-                    opts,
-                    () -> {
-                        vhSetAlpha(cv.cvView, 0.0);
-                        vhSetTransform(cv.cvView, scaleAndTranslateTransform(0.94, 0.94, 0.0, 2.0))
-                    },
-                    (finished: Bool) ->
-                        if (finished && cellGet(cv.cvDismissGen) == gen) {
-                            cellSet(cv.cvCoveredKeyId, None);
-                            vhSetHidden(cv.cvView, true);
-                            vhSetAlpha(cv.cvView, 1.0);
-                            vhSetTransform(cv.cvView, cgAffineIdentity());
-                            onCleared()
-                        } else ()
-                )
-            } else ()
-        })
-    } else ()
+    if (!viewHandleIsNull(cv.cvView)) dispatchMainAfterMs(38, () -> {
+        if (cellGet(cv.cvDismissGen) == gen) {
+            uiAnimateWithCompletion(0.052, uiAnimOptCurveEaseIn() | uiAnimOptBeginFromCurrentState() | uiAnimOptAllowUserInteraction(),
+                () -> { vhSetAlpha(cv.cvView, 0.0); vhSetTransform(cv.cvView, scaleAndTranslateTransform(0.94, 0.94, 0.0, 2.0)) },
+                (finished) -> if (finished && cellGet(cv.cvDismissGen) == gen) {
+                    cellSet(cv.cvCoveredKeyId, None); vhSetHidden(cv.cvView, true);
+                    vhSetAlpha(cv.cvView, 1.0); vhSetTransform(cv.cvView, cgAffineIdentity()); onCleared()
+                })
+        }
+    })
 }
 
-def makeDockedBalloonPath(
-    headLeft: Float,
-    headRight: Float,
-    keyLeft: Float,
-    keyRight: Float,
-    waistTop: Float,
-    waistBot: Float,
-    totalHeight: Float,
-    rT: Float,
-    rB: Float
-): BezierPathHandle = {
+def makeDockedBalloonPath(hL: Float, hR: Float, kL: Float, kR: Float, wTop: Float, wBot: Float, totalH: Float, rT: Float, rB: Float): BezierPathHandle = {
     let bz = bpNew();
-    let midY = (waistTop + waistBot) * 0.5;
-    bpMoveTo(bz, cgPoint(headLeft + rT, 0.0));
-    bpLineTo(bz, cgPoint(headRight - rT, 0.0));
-    bpQuadCurveTo(bz, cgPoint(headRight, rT), cgPoint(headRight, 0.0));
-    bpLineTo(bz, cgPoint(headRight, waistTop));
-    bpCurveTo(bz, cgPoint(keyRight, waistBot), cgPoint(headRight, midY), cgPoint(keyRight, midY));
-    bpLineTo(bz, cgPoint(keyRight, totalHeight - rB));
-    bpQuadCurveTo(bz, cgPoint(keyRight - rB, totalHeight), cgPoint(keyRight, totalHeight));
-    bpLineTo(bz, cgPoint(keyLeft + rB, totalHeight));
-    bpQuadCurveTo(bz, cgPoint(keyLeft, totalHeight - rB), cgPoint(keyLeft, totalHeight));
-    bpLineTo(bz, cgPoint(keyLeft, waistBot));
-    bpCurveTo(bz, cgPoint(headLeft, waistTop), cgPoint(keyLeft, midY), cgPoint(headLeft, midY));
-    bpLineTo(bz, cgPoint(headLeft, rT));
-    bpQuadCurveTo(bz, cgPoint(headLeft + rT, 0.0), cgPoint(headLeft, 0.0));
-    bpClose(bz);
-    bz
+    let midY = (wTop + wBot) * 0.5;
+    bpMoveTo(bz, cgPoint(hL + rT, 0.0)); bpLineTo(bz, cgPoint(hR - rT, 0.0));
+    bpQuadCurveTo(bz, cgPoint(hR, rT), cgPoint(hR, 0.0)); bpLineTo(bz, cgPoint(hR, wTop));
+    bpCurveTo(bz, cgPoint(kR, wBot), cgPoint(hR, midY), cgPoint(kR, midY)); bpLineTo(bz, cgPoint(kR, totalH - rB));
+    bpQuadCurveTo(bz, cgPoint(kR - rB, totalH), cgPoint(kR, totalH)); bpLineTo(bz, cgPoint(kL + rB, totalH));
+    bpQuadCurveTo(bz, cgPoint(kL, totalH - rB), cgPoint(kL, totalH)); bpLineTo(bz, cgPoint(kL, wBot));
+    bpCurveTo(bz, cgPoint(hL, wTop), cgPoint(kL, midY), cgPoint(hL, midY)); bpLineTo(bz, cgPoint(hL, rT));
+    bpQuadCurveTo(bz, cgPoint(hL + rT, 0.0), cgPoint(hL, 0.0)); bpClose(bz); bz
 }
 
-/// Presents the full-size callout and returns `true` when Row 0's docked skirt covers the underlying keycap glyph.
-pub def calloutPresent(
-    cv: IOSKeyCalloutView,
-    label: String,
-    keyId: String,
-    keyFrameInSuperview: CGRect,
-    dark: Bool
-): Bool = {
+pub def calloutPresent(cv: IOSKeyCalloutView, label: String, keyId: String, keyFrame: CGRect, dark: Bool): Bool = {
     cellSet(cv.cvDismissGen, cellGet(cv.cvDismissGen) + intToI64(1));
     if (viewHandleIsNull(cv.cvView)) false
     else {
         let wasHidden = vhIsHidden(cv.cvView) || vhAlpha(cv.cvView) < 0.2;
         vhRemoveAllAnimations(cv.cvView);
-
-        let headW = maxFloat(61.33, keyFrameInSuperview.size.width * 1.66);
-        let headH = 65.0;
-        let hoverGap = 4.0;
+        let headW = maxFloat(61.33, keyFrame.size.width * 1.66);
         let superView = vhSuperview(cv.cvView);
-        let superW =
-            if (viewHandleIsNull(superView)) 440.0
-            else {
-                let sw = vhBounds(superView).size.width;
-                if (sw > 0.0) sw else 440.0
-            };
-
-        let headMinX = minFloat(
-            maxFloat(3.5, rectMidX(keyFrameInSuperview) - headW * 0.5),
-            maxFloat(3.5, superW - headW - 3.5)
-        );
-        let rawFloatingY = keyFrameInSuperview.origin.y - hoverGap - headH;
-
-        let fillCol = if (dark) chRgba(0.29, 0.29, 0.30, 1.0) else chPureWhite();
-        let strokeCol = if (dark) chWhite(1.0, 0.14) else chWhite(0.0, 0.06);
+        let superW = if (viewHandleIsNull(superView)) 440.0 else { let sw = vhBounds(superView).size.width; if (sw > 0.0) sw else 440.0 };
+        let headMinX = minFloat(maxFloat(3.5, rectMidX(keyFrame) - headW * 0.5), maxFloat(3.5, superW - headW - 3.5));
+        let rawFloatingY = keyFrame.origin.y - 69.0;
+        let isDocked = rawFloatingY < 4.0;
 
         caTransactionBeginNoActions();
-        let isDockedRow0 = rawFloatingY < 4.0;
-
-        if (!isDockedRow0) {
+        let (targetFrame, path, glyphFont, glyphFrame) = if (!isDocked) {
             cellSet(cv.cvCoveredKeyId, None);
-            let targetFrame = cgRect(headMinX, rawFloatingY, headW, headH);
-            uiPerformWithoutAnimation(() -> {
-                vhSetTransform(cv.cvView, cgAffineIdentity());
-                vhSetFrame(cv.cvView, targetFrame);
-                let localBounds = cgRect(0.0, 0.0, headW, headH);
-                let bz = bpRoundedRect(localBounds, 13.5);
-                lhSetFrame(cv.cvShapeLayer, localBounds);
-                lhShapeSetPath(cv.cvShapeLayer, bz);
-                lhSetShadowPath(cv.cvShapeLayer, bz);
-                lblSetFont(cv.cvGlyphLabel, fhSystem(36.5, 0));
-                vhSetFrame(cv.cvGlyphLabel, cgRect(0.0, -1.0, headW, headH))
-            })
+            (cgRect(headMinX, rawFloatingY, headW, 65.0), bpRoundedRect(cgRect(0.0, 0.0, headW, 65.0), 13.5), fhSystem(36.5, 0), cgRect(0.0, -1.0, headW, 65.0))
         } else {
             cellSet(cv.cvCoveredKeyId, Some(keyId));
-            let topY = 6.0;
-            let botY = rectMaxY(keyFrameInSuperview);
-            let isLeftEdge = keyFrameInSuperview.origin.x < 18.0;
-            let isRightEdge = rectMaxX(keyFrameInSuperview) > superW - 18.0;
-            let row0HeadW = if (isLeftEdge || isRightEdge) 55.0 else headW;
-            let row0HeadMinX =
-                if (isLeftEdge) keyFrameInSuperview.origin.x
-                else if (isRightEdge) rectMaxX(keyFrameInSuperview) - row0HeadW
-                else rectMidX(keyFrameInSuperview) - row0HeadW * 0.5;
-            let row0HeadMaxX = row0HeadMinX + row0HeadW;
-
-            let unionMinX = minFloat(row0HeadMinX, keyFrameInSuperview.origin.x);
-            let unionMaxX = maxFloat(row0HeadMaxX, rectMaxX(keyFrameInSuperview));
-            let totalW = unionMaxX - unionMinX;
-            let totalH = botY - topY;
-
-            let hL = row0HeadMinX - unionMinX;
-            let hR = row0HeadMaxX - unionMinX;
-            let kL = keyFrameInSuperview.origin.x - unionMinX;
-            let kR = rectMaxX(keyFrameInSuperview) - unionMinX;
-
-            let path = makeDockedBalloonPath(hL, hR, kL, kR, 49.0, 62.0, totalH, 13.0, keyCornerRadius());
-            uiPerformWithoutAnimation(() -> {
-                vhSetTransform(cv.cvView, cgAffineIdentity());
-                vhSetFrame(cv.cvView, cgRect(unionMinX, topY, totalW, totalH));
-                let localBounds = cgRect(0.0, 0.0, totalW, totalH);
-                lhSetFrame(cv.cvShapeLayer, localBounds);
-                lhShapeSetPath(cv.cvShapeLayer, path);
-                lhSetShadowPath(cv.cvShapeLayer, path);
-                lblSetFont(cv.cvGlyphLabel, fhSystem(35.5, 0));
-                vhSetFrame(cv.cvGlyphLabel, cgRect(hL, -1.5, row0HeadW, 51.0))
-            })
+            let isL = keyFrame.origin.x < 18.0;
+            let isR = rectMaxX(keyFrame) > superW - 18.0;
+            let r0W = if (isL || isR) 55.0 else headW;
+            let r0MinX = if (isL) keyFrame.origin.x else if (isR) rectMaxX(keyFrame) - r0W else rectMidX(keyFrame) - r0W * 0.5;
+            let unionMinX = minFloat(r0MinX, keyFrame.origin.x);
+            let totalW = maxFloat(r0MinX + r0W, rectMaxX(keyFrame)) - unionMinX;
+            let totalH = rectMaxY(keyFrame) - 6.0;
+            let hL = r0MinX - unionMinX;
+            (cgRect(unionMinX, 6.0, totalW, totalH),
+             makeDockedBalloonPath(hL, hL + r0W, keyFrame.origin.x - unionMinX, rectMaxX(keyFrame) - unionMinX, 49.0, 62.0, totalH, 13.0, keyCornerRadius()),
+             fhSystem(35.5, 0), cgRect(hL, -1.5, r0W, 51.0))
         };
-
-        lhShapeSetFillColor(cv.cvShapeLayer, fillCol);
-        lhShapeSetStrokeColor(cv.cvShapeLayer, strokeCol);
+        uiPerformWithoutAnimation(() -> {
+            vhSetTransform(cv.cvView, cgAffineIdentity()); vhSetFrame(cv.cvView, targetFrame);
+            lhSetFrame(cv.cvShapeLayer, cgRect(0.0, 0.0, targetFrame.size.width, targetFrame.size.height));
+            lhShapeSetPath(cv.cvShapeLayer, path); lhSetShadowPath(cv.cvShapeLayer, path);
+            lblSetFont(cv.cvGlyphLabel, glyphFont); vhSetFrame(cv.cvGlyphLabel, glyphFrame)
+        });
+        lhShapeSetFillColor(cv.cvShapeLayer, if (dark) chRgba(0.29, 0.29, 0.30, 1.0) else chPureWhite());
+        lhShapeSetStrokeColor(cv.cvShapeLayer, if (dark) chWhite(1.0, 0.14) else chWhite(0.0, 0.06));
         lhShapeSetLineWidth(cv.cvShapeLayer, 0.5);
         lhSetShadowOpacity(cv.cvShapeLayer, if (dark) 0.34 else 0.14);
         caTransactionCommit();
 
         lblSetText(cv.cvGlyphLabel, label);
         lblSetTextColor(cv.cvGlyphLabel, if (dark) chPureWhite() else chBlack());
-        vhSetAlpha(cv.cvView, 1.0);
-        vhSetHidden(cv.cvView, false);
-
+        vhSetAlpha(cv.cvView, 1.0); vhSetHidden(cv.cvView, false);
         if (wasHidden) {
             vhSetTransform(cv.cvView, scaleAndTranslateTransform(0.91, 0.91, 0.0, 3.5));
-            let opts = uiAnimOptBeginFromCurrentState() | uiAnimOptAllowUserInteraction();
-            uiAnimateSpring(0.072, 0.84, 0.5, opts, () -> {
-                vhSetTransform(cv.cvView, cgAffineIdentity())
-            })
-        } else ();
-
-        isDockedRow0
+            uiAnimateSpring(0.072, 0.84, 0.5, uiAnimOptBeginFromCurrentState() | uiAnimOptAllowUserInteraction(),
+                () -> vhSetTransform(cv.cvView, cgAffineIdentity()))
+        };
+        isDocked
     }
 }

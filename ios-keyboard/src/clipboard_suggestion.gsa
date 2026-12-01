@@ -1,270 +1,127 @@
-/// Complete 1:1 port of `iOS/Shared/IOSClipboardSuggestion.swift` (482 lines):
-/// - `IOSClipboardSuggestion`
-/// - `IOSClipboardParser` (multiline preview collapse + Chinese/English SMS/email OTP extraction with noise & URL filtering)
-/// - `IOSClipboardKVStore` (`NSUserDefaults.standardUserDefaults` + `inMemoryClipboardKVStore`)
-/// - `IOSClipboardSuggestionStore` (`defaultTTLSeconds = 300.0`, 2-step `lookup`/`recordRead`, `refresh`, `consume`, `dismiss`)
-/// - `IOSClipboardVisibilityGate`.
+/// iOS Clipboard Suggestion parser, TTL store, and visibility gate.
 
 use std.option.{Option, Some, None}
 use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGetOr}
 use std.map.{StrMap, strMapNew, strMapGet, strMapInsert, strMapRemove}
-use std.buf.{bufWithCap, bufPushByte, bufToString}
 use std.str.{strContains, strStartsWith, strEndsWith}
-use std.generic
-use juxu_shared.{
-    optEq, asciiLower,
-    isUnicodeWhitespaceScalar, utf8ToScalars, scalarsToUtf8, headScalars,
-}
-use ios_ui_kit.{
-    udGetInt, udGetFloat, udGetString, udSetInt, udSetFloat, udSetString, udRemove,
-}
-
-// ============================================================================
-// IOSClipboardSuggestion
-// ============================================================================
+use juxu_shared.{optEq, asciiLower, isUnicodeWhitespaceScalar, utf8ToScalars, scalarsToUtf8, headScalars}
+use ios_ui_kit.{udGetInt, udGetFloat, udGetString, udSetInt, udSetFloat, udSetString, udRemove}
 
 pub data IOSClipboardSuggestion : Eq {
-    csChangeCount: Int,
-    csInsertText: String,
-    csDisplayText: String,
-    csSubtitle: String,
-    csIsOTP: Bool,
+    csChangeCount: Int, csInsertText: String, csDisplayText: String, csSubtitle: String, csIsOTP: Bool,
 }
-
 pub use juxu_shared.{optEq as optClipSuggestionEq}
-
-// ============================================================================
-// Unicode Classification & Trimming Helpers
-// ============================================================================
-
-def isNewlineOrWsScalar(cp: Int): Bool =
-    isUnicodeWhitespaceScalar(cp)
 
 def isHorizontalWsScalar(cp: Int): Bool =
     isUnicodeWhitespaceScalar(cp) && cp != 10 && cp != 11 && cp != 12 && cp != 13 && cp != 0x85 && cp != 0x2028 && cp != 0x2029
 
 def isLetterScalar(cp: Int): Bool =
-    (cp >= 65 && cp <= 90)
-    || (cp >= 97 && cp <= 122)
-    || (cp >= 0x00C0 && cp <= 0x00D6)
-    || (cp >= 0x00D8 && cp <= 0x00F6)
-    || (cp >= 0x00F8 && cp <= 0x02AF)
-    || (cp >= 0x0370 && cp <= 0x052F)
-    || (cp >= 0x1E00 && cp <= 0x1EFF)
-    || (cp >= 0x3040 && cp <= 0x30FF)
-    || (cp >= 0x3400 && cp <= 0x4DBF)
-    || (cp >= 0x4E00 && cp <= 0x9FFF)
-    || (cp >= 0xAC00 && cp <= 0xD7AF)
-    || (cp >= 0xF900 && cp <= 0xFAFF)
+    (cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122) || (cp >= 0x00C0 && cp <= 0x00D6)
+    || (cp >= 0x00D8 && cp <= 0x00F6) || (cp >= 0x00F8 && cp <= 0x02AF) || (cp >= 0x0370 && cp <= 0x052F)
+    || (cp >= 0x1E00 && cp <= 0x1EFF) || (cp >= 0x3040 && cp <= 0x30FF) || (cp >= 0x3400 && cp <= 0x4DBF)
+    || (cp >= 0x4E00 && cp <= 0x9FFF) || (cp >= 0xAC00 && cp <= 0xD7AF) || (cp >= 0xF900 && cp <= 0xFAFF)
     || (cp >= 0x20000 && cp <= 0x323AF)
 
-def isAsciiDigitScalar(cp: Int): Bool =
-    cp >= 48 && cp <= 57
+def isAsciiDigitScalar(cp: Int): Bool = cp >= 48 && cp <= 57
 
-def trimWsAndNewlines(s: String): String = {
+def trimByPred(s: String, pred: Int -> Bool): String = {
     let scs = utf8ToScalars(s);
     let n = vecLen(scs);
     let lo = cellNew(0);
-    while (cellGet(lo) < n && isNewlineOrWsScalar(vecGetOr(scs, cellGet(lo), 0))) {
-        cellSet(lo, cellGet(lo) + 1)
-    };
+    while (cellGet(lo) < n && pred(vecGetOr(scs, cellGet(lo), 0))) cellSet(lo, cellGet(lo) + 1);
     let hi = cellNew(n);
-    while (cellGet(hi) > cellGet(lo) && isNewlineOrWsScalar(vecGetOr(scs, cellGet(hi) - 1, 0))) {
-        cellSet(hi, cellGet(hi) - 1)
-    };
-    scalarsToUtf8(scs, cellGet(lo), cellGet(hi))
-}
-
-def trimHorizontalWs(s: String): String = {
-    let scs = utf8ToScalars(s);
-    let n = vecLen(scs);
-    let lo = cellNew(0);
-    while (cellGet(lo) < n && isHorizontalWsScalar(vecGetOr(scs, cellGet(lo), 0))) {
-        cellSet(lo, cellGet(lo) + 1)
-    };
-    let hi = cellNew(n);
-    while (cellGet(hi) > cellGet(lo) && isHorizontalWsScalar(vecGetOr(scs, cellGet(hi) - 1, 0))) {
-        cellSet(hi, cellGet(hi) - 1)
-    };
+    while (cellGet(hi) > cellGet(lo) && pred(vecGetOr(scs, cellGet(hi) - 1, 0))) cellSet(hi, cellGet(hi) - 1);
     scalarsToUtf8(scs, cellGet(lo), cellGet(hi))
 }
 
 def containsWsOrNewline(scs: Vec Int): Bool = {
-    let n = vecLen(scs);
     let i = cellNew(0);
     let found = cellNew(false);
-    while (cellGet(i) < n && !cellGet(found)) {
-        if (isNewlineOrWsScalar(vecGetOr(scs, cellGet(i), 0))) cellSet(found, true) else ();
+    while (cellGet(i) < vecLen(scs) && !cellGet(found)) {
+        if (isUnicodeWhitespaceScalar(vecGetOr(scs, cellGet(i), 0))) cellSet(found, true);
         cellSet(i, cellGet(i) + 1)
     };
     cellGet(found)
 }
 
-def allAsciiDigits(scs: Vec Int): Bool = {
-    let n = vecLen(scs);
-    if (n == 0) false
+def allAsciiDigits(scs: Vec Int): Bool =
+    if (vecLen(scs) == 0) false
     else {
         let i = cellNew(0);
         let ok = cellNew(true);
-        while (cellGet(i) < n && cellGet(ok)) {
-            if (!isAsciiDigitScalar(vecGetOr(scs, cellGet(i), 0))) cellSet(ok, false) else ();
+        while (cellGet(i) < vecLen(scs) && cellGet(ok)) {
+            if (!isAsciiDigitScalar(vecGetOr(scs, cellGet(i), 0))) cellSet(ok, false);
             cellSet(i, cellGet(i) + 1)
         };
         cellGet(ok)
     }
-}
-
-// ============================================================================
-// IOSClipboardParser (`IOSClipboardSuggestion.swift` lines 31–287)
-// ============================================================================
-
-def zhOTPKeywords(): Vec String = {
-    let v: Vec String = vecWithCap(13);
-    vecPush(v, "验证码"); vecPush(v, "校验码"); vecPush(v, "动态码"); vecPush(v, "动态密码");
-    vecPush(v, "确认码"); vecPush(v, "安全码"); vecPush(v, "认证码"); vecPush(v, "短信码");
-    vecPush(v, "登录码"); vecPush(v, "授权码"); vecPush(v, "取件码"); vecPush(v, "临时密码");
-    vecPush(v, "口令");
-    v
-}
-
-def enOTPKeywords(): Vec String = {
-    let v: Vec String = vecWithCap(12);
-    vecPush(v, "verification code"); vecPush(v, "security code");
-    vecPush(v, "confirmation code"); vecPush(v, "confirm code");
-    vecPush(v, "login code"); vecPush(v, "auth code");
-    vecPush(v, "passcode"); vecPush(v, "one-time"); vecPush(v, "one time");
-    vecPush(v, "otp"); vecPush(v, "code is"); vecPush(v, "code:");
-    v
-}
-
-def excludedLeadingTokens(): Vec String = {
-    let v: Vec String = vecWithCap(10);
-    vecPush(v, "尾号"); vecPush(v, "末四位"); vecPush(v, "后四位");
-    vecPush(v, "卡号"); vecPush(v, "订单"); vecPush(v, "单号");
-    vecPush(v, "满"); vecPush(v, "¥"); vecPush(v, "￥"); vecPush(v, "$");
-    v
-}
 
 def isExcludedTrailingScalar(cp: Int): Bool =
-    cp == 0x5E74 // 年
-    || cp == 0x6708 // 月
-    || cp == 0x65E5 // 日
-    || cp == 0x5143 // 元
-    || cp == 0x5757 // 块
-    || cp == 0x5206 // 分
-    || cp == 0x79D2 // 秒
-    || cp == 37 // %
-    || cp == 0xFF05 // ％
+    cp == 0x5E74 || cp == 0x6708 || cp == 0x65E5 || cp == 0x5143 || cp == 0x5757
+    || cp == 0x5206 || cp == 0x79D2 || cp == 37 || cp == 0xFF05
 
 pub def clipboardMakeSingleLinePreview(raw: String): String = {
-    let maxPreviewScanChars = 240;
-    let maxPreviewDisplayChars = 80;
-    let sliceScs = utf8ToScalars(headScalars(raw, maxPreviewScanChars));
-    let n = vecLen(sliceScs);
-    let outScs: Vec Int = vecWithCap(maxPreviewDisplayChars + 2);
+    let sliceScs = utf8ToScalars(headScalars(raw, 240));
+    let outScs: Vec Int = vecWithCap(82);
     let prevSpace = cellNew(true);
     let i = cellNew(0);
-    let stop = cellNew(false);
-    while (cellGet(i) < n && !cellGet(stop)) {
+    while (cellGet(i) < vecLen(sliceScs) && vecLen(outScs) < 81) {
         let cp = vecGetOr(sliceScs, cellGet(i), 0);
-        if (isNewlineOrWsScalar(cp)) {
-            if (!cellGet(prevSpace)) {
-                vecPush(outScs, 32);
-                cellSet(prevSpace, true)
-            } else ()
-        } else {
-            vecPush(outScs, cp);
-            cellSet(prevSpace, false)
-        };
-        if (vecLen(outScs) >= maxPreviewDisplayChars + 1) {
-            cellSet(stop, true)
-        } else ();
+        if (isUnicodeWhitespaceScalar(cp)) { if (!cellGet(prevSpace)) { vecPush(outScs, 32); cellSet(prevSpace, true) } }
+        else { vecPush(outScs, cp); cellSet(prevSpace, false) };
         cellSet(i, cellGet(i) + 1)
     };
-    let cleaned = trimHorizontalWs(scalarsToUtf8(outScs, 0, vecLen(outScs)));
+    let cleaned = trimByPred(scalarsToUtf8(outScs, 0, vecLen(outScs)), isHorizontalWsScalar);
     let cleanedScs = utf8ToScalars(cleaned);
-    if (vecLen(cleanedScs) > maxPreviewDisplayChars) {
-        scalarsToUtf8(cleanedScs, 0, maxPreviewDisplayChars) + "…"
-    } else {
-        cleaned
-    }
+    if (vecLen(cleanedScs) > 80) scalarsToUtf8(cleanedScs, 0, 80) + "…" else cleaned
 }
 
-def appendPatternMatches(
-    pattern: Vec Int,
-    haystack: Vec Int,
-    out: Vec (Int, Int)
-): Void = {
+def appendPatternMatches(pattern: Vec Int, haystack: Vec Int, out: Vec (Int, Int)): Void = {
     let pLen = vecLen(pattern);
     let hLen = vecLen(haystack);
     if (pLen > 0 && hLen >= pLen) {
         let allAscii = cellNew(true);
         let pi = cellNew(0);
         while (cellGet(pi) < pLen && cellGet(allAscii)) {
-            if (vecGetOr(pattern, cellGet(pi), 0) >= 128) cellSet(allAscii, false) else ();
+            if (vecGetOr(pattern, cellGet(pi), 0) >= 128) cellSet(allAscii, false);
             cellSet(pi, cellGet(pi) + 1)
         };
         let isShortASCII = pLen <= 4 && cellGet(allAscii);
-
         let i = cellNew(0);
         while (cellGet(i) <= hLen - pLen) {
             let idx = cellGet(i);
             let matched = cellNew(true);
             let j = cellNew(0);
             while (cellGet(j) < pLen && cellGet(matched)) {
-                let k = cellGet(j);
-                if (vecGetOr(haystack, idx + k, -1) != vecGetOr(pattern, k, -2)) {
-                    cellSet(matched, false)
-                } else ();
-                cellSet(j, k + 1)
+                if (vecGetOr(haystack, idx + cellGet(j), -1) != vecGetOr(pattern, cellGet(j), -2)) cellSet(matched, false);
+                cellSet(j, cellGet(j) + 1)
             };
             if (cellGet(matched)) {
                 let leftOK = !isShortASCII || idx == 0 || !isLetterScalar(vecGetOr(haystack, idx - 1, 0));
                 let rightOK = !isShortASCII || (idx + pLen == hLen) || !isLetterScalar(vecGetOr(haystack, idx + pLen, 0));
-                if (leftOK && rightOK) {
-                    vecPush(out, (idx, idx + pLen))
-                } else ();
+                if (leftOK && rightOK) vecPush(out, (idx, idx + pLen));
                 cellSet(i, idx + pLen)
-            } else {
-                cellSet(i, idx + 1)
-            }
-        }
-    } else ()
-}
-
-def isExcludedOTPContext(chars: Vec Int, start: Int, end: Int): Bool = {
-    let n = vecLen(chars);
-    if (end < n && isExcludedTrailingScalar(vecGetOr(chars, end, 0))) true
-    else {
-        let tokStart = cellNew(start);
-        while (cellGet(tokStart) > 0 && !isNewlineOrWsScalar(vecGetOr(chars, cellGet(tokStart) - 1, 0))) {
-            cellSet(tokStart, cellGet(tokStart) - 1)
-        };
-        let tokenPrefix = asciiLower(scalarsToUtf8(chars, cellGet(tokStart), end));
-        if (strContains(tokenPrefix, "http://") || strContains(tokenPrefix, "https://")) true
-        else {
-            let prefixStart = if (start > 6) start - 6 else 0;
-            let prefixStr = trimHorizontalWs(scalarsToUtf8(chars, prefixStart, start));
-            let toks = excludedLeadingTokens();
-            let tLen = vecLen(toks);
-            let ti = cellNew(0);
-            let excluded = cellNew(false);
-            while (cellGet(ti) < tLen && !cellGet(excluded)) {
-                if (strEndsWith(prefixStr, vecGetOr(toks, cellGet(ti), ""))) {
-                    cellSet(excluded, true)
-                } else ();
-                cellSet(ti, cellGet(ti) + 1)
-            };
-            cellGet(excluded)
+            } else cellSet(i, idx + 1)
         }
     }
 }
 
-data OTPCandidate {
-    ocDigits: String,
-    ocStart: Int,
-    ocEnd: Int,
-}
+def isExcludedOTPContext(chars: Vec Int, start: Int, end: Int): Bool =
+    if (end < vecLen(chars) && isExcludedTrailingScalar(vecGetOr(chars, end, 0))) true
+    else {
+        let tokStart = cellNew(start);
+        while (cellGet(tokStart) > 0 && !isUnicodeWhitespaceScalar(vecGetOr(chars, cellGet(tokStart) - 1, 0))) cellSet(tokStart, cellGet(tokStart) - 1);
+        let tokPref = asciiLower(scalarsToUtf8(chars, cellGet(tokStart), end));
+        if (strContains(tokPref, "http://") || strContains(tokPref, "https://")) true
+        else {
+            let p = trimByPred(scalarsToUtf8(chars, if (start > 6) start - 6 else 0, start), isHorizontalWsScalar);
+            strEndsWith(p, "尾号") || strEndsWith(p, "末四位") || strEndsWith(p, "后四位")
+                || strEndsWith(p, "卡号") || strEndsWith(p, "订单") || strEndsWith(p, "单号")
+                || strEndsWith(p, "满") || strEndsWith(p, "¥") || strEndsWith(p, "￥") || strEndsWith(p, "$")
+        }
+    }
+
+data OTPCandidate { ocDigits: String, ocStart: Int, ocEnd: Int }
 
 pub def clipboardExtractOTPCode(text: String): Option String = {
     let chars = utf8ToScalars(text);
@@ -273,108 +130,62 @@ pub def clipboardExtractOTPCode(text: String): Option String = {
     let li = cellNew(0);
     while (cellGet(li) < n) {
         let cp = vecGetOr(chars, cellGet(li), 0);
-        // Basic Latin + Latin-1 uppercase folding
-        let lcp =
-            if (cp >= 65 && cp <= 90) cp + 32
-            else if (cp >= 0x00C0 && cp <= 0x00D6) cp + 32
-            else if (cp >= 0x00D8 && cp <= 0x00DE) cp + 32
-            else cp;
-        vecPush(lowerChars, lcp);
+        vecPush(lowerChars, if ((cp >= 65 && cp <= 90) || (cp >= 0x00C0 && cp <= 0x00D6) || (cp >= 0x00D8 && cp <= 0x00DE)) cp + 32 else cp);
         cellSet(li, cellGet(li) + 1)
     };
+    let kwPos: Vec (Int, Int) = vecNew();
+    let addZh = (kw) -> appendPatternMatches(utf8ToScalars(kw), chars, kwPos);
+    let addEn = (kw) -> appendPatternMatches(utf8ToScalars(kw), lowerChars, kwPos);
+    addZh("验证码"); addZh("校验码"); addZh("动态码"); addZh("动态密码"); addZh("确认码"); addZh("安全码");
+    addZh("认证码"); addZh("短信码"); addZh("登录码"); addZh("授权码"); addZh("取件码"); addZh("临时密码"); addZh("口令");
+    addEn("verification code"); addEn("security code"); addEn("confirmation code"); addEn("confirm code");
+    addEn("login code"); addEn("auth code"); addEn("passcode"); addEn("one-time"); addEn("one time");
+    addEn("otp"); addEn("code is"); addEn("code:");
 
-    let keywordPositions: Vec (Int, Int) = vecNew();
-    let zhKws = zhOTPKeywords();
-    let zi = cellNew(0);
-    while (cellGet(zi) < vecLen(zhKws)) {
-        appendPatternMatches(utf8ToScalars(vecGetOr(zhKws, cellGet(zi), "")), chars, keywordPositions);
-        cellSet(zi, cellGet(zi) + 1)
-    };
-    let enKws = enOTPKeywords();
-    let ei = cellNew(0);
-    while (cellGet(ei) < vecLen(enKws)) {
-        appendPatternMatches(utf8ToScalars(vecGetOr(enKws, cellGet(ei), "")), lowerChars, keywordPositions);
-        cellSet(ei, cellGet(ei) + 1)
-    };
-
-    if (vecLen(keywordPositions) == 0) None
+    if (vecLen(kwPos) == 0) None
     else {
-        let candidates: Vec OTPCandidate = vecNew();
+        let cands: Vec OTPCandidate = vecNew();
         let i = cellNew(0);
         while (cellGet(i) < n) {
             let cur = cellGet(i);
             if (isAsciiDigitScalar(vecGetOr(chars, cur, 0))) {
-                let start = cur;
                 let scan = cellNew(cur);
-                while (cellGet(scan) < n && isAsciiDigitScalar(vecGetOr(chars, cellGet(scan), 0))) {
-                    cellSet(scan, cellGet(scan) + 1)
-                };
+                while (cellGet(scan) < n && isAsciiDigitScalar(vecGetOr(chars, cellGet(scan), 0))) cellSet(scan, cellGet(scan) + 1);
                 let end = cellGet(scan);
-                let len = end - start;
-
+                let len = end - cur;
                 let sepCp = if (end < n) vecGetOr(chars, end, 0) else 0;
-                let isGrouped3x3 =
-                    len == 3
-                    && end + 3 < n
-                    && (sepCp == 32 || sepCp == 45)
-                    && isAsciiDigitScalar(vecGetOr(chars, end + 1, 0))
-                    && isAsciiDigitScalar(vecGetOr(chars, end + 2, 0))
-                    && isAsciiDigitScalar(vecGetOr(chars, end + 3, 0))
-                    && (end + 4 == n || !isAsciiDigitScalar(vecGetOr(chars, end + 4, 0)));
-
-                if (isGrouped3x3) {
-                    let groupedEnd = end + 4;
-                    let digits = scalarsToUtf8(chars, start, end) + scalarsToUtf8(chars, end + 1, groupedEnd);
-                    if (!isExcludedOTPContext(chars, start, groupedEnd)) {
-                        vecPush(candidates, OTPCandidate { ocDigits: digits, ocStart: start, ocEnd: groupedEnd })
-                    } else ();
-                    cellSet(i, groupedEnd)
+                if (len == 3 && end + 3 < n && (sepCp == 32 || sepCp == 45)
+                    && isAsciiDigitScalar(vecGetOr(chars, end + 1, 0)) && isAsciiDigitScalar(vecGetOr(chars, end + 2, 0))
+                    && isAsciiDigitScalar(vecGetOr(chars, end + 3, 0)) && (end + 4 == n || !isAsciiDigitScalar(vecGetOr(chars, end + 4, 0)))) {
+                    let gEnd = end + 4;
+                    if (!isExcludedOTPContext(chars, cur, gEnd))
+                        vecPush(cands, OTPCandidate { ocDigits: scalarsToUtf8(chars, cur, end) + scalarsToUtf8(chars, end + 1, gEnd), ocStart: cur, ocEnd: gEnd });
+                    cellSet(i, gEnd)
                 } else {
-                    if (len >= 4 && len <= 8) {
-                        let digits = scalarsToUtf8(chars, start, end);
-                        if (!isExcludedOTPContext(chars, start, end)) {
-                            vecPush(candidates, OTPCandidate { ocDigits: digits, ocStart: start, ocEnd: end })
-                        } else ()
-                    } else ();
+                    if (len >= 4 && len <= 8 && !isExcludedOTPContext(chars, cur, end))
+                        vecPush(cands, OTPCandidate { ocDigits: scalarsToUtf8(chars, cur, end), ocStart: cur, ocEnd: end });
                     cellSet(i, end)
                 }
-            } else {
-                cellSet(i, cur + 1)
-            }
+            } else cellSet(i, cur + 1)
         };
-
-        let candCount = vecLen(candidates);
-        if (candCount == 0) None
+        if (vecLen(cands) == 0) None
         else {
             let bestCode: Cell (Option String) = cellNew(None);
             let bestScore = cellNew(1.0e18);
-            let dummyCand = OTPCandidate { ocDigits: "", ocStart: 0, ocEnd: 0 };
-            let kwCount = vecLen(keywordPositions);
-
+            let dummy = OTPCandidate { ocDigits: "", ocStart: 0, ocEnd: 0 };
             let ci = cellNew(0);
-            while (cellGet(ci) < candCount) {
-                let cand = vecGetOr(candidates, cellGet(ci), dummyCand);
+            while (cellGet(ci) < vecLen(cands)) {
+                let cand = vecGetOr(cands, cellGet(ci), dummy);
                 let ki = cellNew(0);
-                while (cellGet(ki) < kwCount) {
-                    let (kwStart, kwEnd) = vecGetOr(keywordPositions, cellGet(ki), (0, 0));
-                    let (dist, isAfter) =
-                        if (cand.ocStart >= kwEnd) (intToFloat(cand.ocStart - kwEnd), true)
-                        else if (kwStart >= cand.ocEnd) (intToFloat(kwStart - cand.ocEnd), false)
-                        else (0.0, true);
-
+                while (cellGet(ki) < vecLen(kwPos)) {
+                    let (ks, ke) = vecGetOr(kwPos, cellGet(ki), (0, 0));
+                    let (dist, isAfter) = if (cand.ocStart >= ke) (intToFloat(cand.ocStart - ke), true)
+                        else if (ks >= cand.ocEnd) (intToFloat(ks - cand.ocEnd), false) else (0.0, true);
                     if (dist <= 36.0) {
-                        let directionPenalty = if (isAfter) 0.0 else 4.0;
                         let dLen = strLen(cand.ocDigits);
-                        let lengthBonus =
-                            if (dLen == 6) -1.5
-                            else if (dLen == 4) -0.5
-                            else 0.0;
-                        let score = dist + directionPenalty + lengthBonus;
-                        if (score < cellGet(bestScore)) {
-                            cellSet(bestScore, score);
-                            cellSet(bestCode, Some(cand.ocDigits))
-                        } else ()
-                    } else ();
+                        let score = dist + (if (isAfter) 0.0 else 4.0) + (if (dLen == 6) -1.5 else if (dLen == 4) -0.5 else 0.0);
+                        if (score < cellGet(bestScore)) { cellSet(bestScore, score); cellSet(bestCode, Some(cand.ocDigits)) }
+                    };
                     cellSet(ki, cellGet(ki) + 1)
                 };
                 cellSet(ci, cellGet(ci) + 1)
@@ -385,290 +196,129 @@ pub def clipboardExtractOTPCode(text: String): Option String = {
 }
 
 pub def clipboardParse(raw: String, changeCount: Int, prefersOTP: Bool): Option IOSClipboardSuggestion = {
-    let trimmed = trimWsAndNewlines(raw);
+    let trimmed = trimByPred(raw, isUnicodeWhitespaceScalar);
     if (strLen(trimmed) == 0) None
     else {
         let trimmedScs = utf8ToScalars(trimmed);
-        let trimmedCount = vecLen(trimmedScs);
-        let lowerTrimmed = asciiLower(trimmed);
-        let isSingleURL = !containsWsOrNewline(trimmedScs)
-            && (strStartsWith(lowerTrimmed, "http://") || strStartsWith(lowerTrimmed, "https://"));
-
-        let directOrOtp: Cell (Option IOSClipboardSuggestion) = cellNew(None);
-        if (!isSingleURL) {
-            if (trimmedCount >= 4 && trimmedCount <= 8 && allAsciiDigits(trimmedScs)) {
-                cellSet(
-                    directOrOtp,
-                    Some(
-                        IOSClipboardSuggestion {
-                            csChangeCount: changeCount,
-                            csInsertText: trimmed,
-                            csDisplayText: trimmed,
-                            csSubtitle: if (prefersOTP) "剪贴板验证码" else "来自剪贴板",
-                            csIsOTP: prefersOTP,
-                        }
-                    )
-                )
-            } else if (trimmedCount <= 600) {
-                match clipboardExtractOTPCode(trimmed) {
-                    Some(otp) ->
-                        cellSet(
-                            directOrOtp,
-                            Some(
-                                IOSClipboardSuggestion {
-                                    csChangeCount: changeCount,
-                                    csInsertText: otp,
-                                    csDisplayText: otp,
-                                    csSubtitle: "剪贴板验证码",
-                                    csIsOTP: true,
-                                }
-                            )
-                        ),
-                    None -> (),
-                }
-            } else ()
-        } else ();
-
-        match cellGet(directOrOtp) {
-            Some(found) -> Some(found),
+        let n = vecLen(trimmedScs);
+        let low = asciiLower(trimmed);
+        let isURL = !containsWsOrNewline(trimmedScs) && (strStartsWith(low, "http://") || strStartsWith(low, "https://"));
+        let otpHit: Option IOSClipboardSuggestion =
+            if (isURL) None
+            else if (n >= 4 && n <= 8 && allAsciiDigits(trimmedScs))
+                Some(IOSClipboardSuggestion { csChangeCount: changeCount, csInsertText: trimmed, csDisplayText: trimmed, csSubtitle: if (prefersOTP) "剪贴板验证码" else "来自剪贴板", csIsOTP: prefersOTP })
+            else if (n <= 600) match clipboardExtractOTPCode(trimmed) {
+                Some(otp) -> Some(IOSClipboardSuggestion { csChangeCount: changeCount, csInsertText: otp, csDisplayText: otp, csSubtitle: "剪贴板验证码", csIsOTP: true }),
+                None -> None,
+            } else None;
+        match otpHit {
+            Some(s) -> Some(s),
             None -> {
                 let display = clipboardMakeSingleLinePreview(raw);
                 if (strLen(display) == 0) None
-                else Some(
-                    IOSClipboardSuggestion {
-                        csChangeCount: changeCount,
-                        csInsertText: raw,
-                        csDisplayText: display,
-                        csSubtitle: "来自剪贴板",
-                        csIsOTP: false,
-                    }
-                )
+                else Some(IOSClipboardSuggestion { csChangeCount: changeCount, csInsertText: raw, csDisplayText: display, csSubtitle: "来自剪贴板", csIsOTP: false })
             },
         }
     }
 }
 
 // ============================================================================
-// IOSClipboardKeyValueStore & IOSClipboardSuggestionStore (`lines 290–456`)
+// IOSClipboardKVStore, IOSClipboardSuggestionStore & IOSClipboardVisibilityGate
 // ============================================================================
 
 pub data IOSClipboardKVStore {
-    kvGetIntOpt: (String) -> Option Int,
-    kvGetFloat: (String) -> Float,
-    kvGetStringOpt: (String) -> Option String,
-    kvSetInt: (String, Int) -> Void,
-    kvSetFloat: (String, Float) -> Void,
-    kvSetString: (String, String) -> Void,
-    kvRemove: (String) -> Void,
+    kvGetIntOpt: (String) -> Option Int, kvGetFloat: (String) -> Float, kvGetStringOpt: (String) -> Option String,
+    kvSetInt: (String, Int) -> Void, kvSetFloat: (String, Float) -> Void, kvSetString: (String, String) -> Void, kvRemove: (String) -> Void,
 }
 
-/// Production `NSUserDefaults.standardUserDefaults` backing store.
-pub def userDefaultsClipboardKVStore(): IOSClipboardKVStore =
-    IOSClipboardKVStore {
-        kvGetIntOpt: udGetInt,
-        kvGetFloat: udGetFloat,
-        kvGetStringOpt: udGetString,
-        kvSetInt: udSetInt,
-        kvSetFloat: udSetFloat,
-        kvSetString: udSetString,
-        kvRemove: udRemove,
-    }
+pub def userDefaultsClipboardKVStore(): IOSClipboardKVStore = IOSClipboardKVStore {
+    kvGetIntOpt: udGetInt, kvGetFloat: udGetFloat, kvGetStringOpt: udGetString,
+    kvSetInt: udSetInt, kvSetFloat: udSetFloat, kvSetString: udSetString, kvRemove: udRemove,
+}
 
-/// In-memory `IOSClipboardKVStore` for deterministic unit tests.
 pub def inMemoryClipboardKVStore(): IOSClipboardKVStore = {
     let ints: StrMap Int = strMapNew();
     let floats: StrMap Float = strMapNew();
     let strs: StrMap String = strMapNew();
     IOSClipboardKVStore {
-        kvGetIntOpt: (key: String) -> strMapGet(ints, key),
-        kvGetFloat: (key: String) -> match strMapGet(floats, key) {
-            Some(v) -> v,
-            None -> 0.0,
-        },
-        kvGetStringOpt: (key: String) -> strMapGet(strs, key),
-        kvSetInt: (key: String, val: Int) -> {
-            let _ = strMapInsert(ints, key, val);
-            ()
-        },
-        kvSetFloat: (key: String, val: Float) -> {
-            let _ = strMapInsert(floats, key, val);
-            ()
-        },
-        kvSetString: (key: String, val: String) -> {
-            let _ = strMapInsert(strs, key, val);
-            ()
-        },
-        kvRemove: (key: String) -> {
-            let _ = strMapRemove(ints, key);
-            let _ = strMapRemove(floats, key);
-            let _ = strMapRemove(strs, key);
-            ()
-        },
+        kvGetIntOpt: (k) -> strMapGet(ints, k),
+        kvGetFloat: (k) -> match strMapGet(floats, k) { Some(v) -> v, None -> 0.0 },
+        kvGetStringOpt: (k) -> strMapGet(strs, k),
+        kvSetInt: (k, v) -> { let _ = strMapInsert(ints, k, v); () },
+        kvSetFloat: (k, v) -> { let _ = strMapInsert(floats, k, v); () },
+        kvSetString: (k, v) -> { let _ = strMapInsert(strs, k, v); () },
+        kvRemove: (k) -> { let _ = strMapRemove(ints, k); let _ = strMapRemove(floats, k); let _ = strMapRemove(strs, k); () },
     }
 }
 
 pub def clipboardDefaultTTLSeconds(): Float = 300.0
+def kHandled(): String = "priswubi.clip.handledChangeCount"
+def kSeen(): String = "priswubi.clip.seenChangeCount"
+def kTime(): String = "priswubi.clip.seenTimestamp"
+def kRaw(): String = "priswubi.clip.cachedRawText"
 
-def keyHandledChangeCount(): String = "priswubi.clip.handledChangeCount"
-def keySeenChangeCount(): String = "priswubi.clip.seenChangeCount"
-def keySeenTimestamp(): String = "priswubi.clip.seenTimestamp"
-def keyCachedRawText(): String = "priswubi.clip.cachedRawText"
-
-pub data ClipboardLookupResult : Eq {
-    ClipNone,
-    ClipCached(IOSClipboardSuggestion),
-    ClipNeedsRead(Int),
-}
-
-pub data IOSClipboardSuggestionStore {
-    cssStore: IOSClipboardKVStore,
-    cssTtlSeconds: Float,
-}
+pub data ClipboardLookupResult : Eq { ClipNone, ClipCached(IOSClipboardSuggestion), ClipNeedsRead(Int) }
+pub data IOSClipboardSuggestionStore { cssStore: IOSClipboardKVStore, cssTtlSeconds: Float }
 
 pub def clipboardStoreNew(store: IOSClipboardKVStore, ttlSeconds: Float): IOSClipboardSuggestionStore =
-    IOSClipboardSuggestionStore {
-        cssStore: store,
-        cssTtlSeconds: ttlSeconds,
-    }
+    IOSClipboardSuggestionStore { cssStore: store, cssTtlSeconds: ttlSeconds }
+pub def clipboardStoreDefault(): IOSClipboardSuggestionStore = clipboardStoreNew(userDefaultsClipboardKVStore(), 300.0)
+pub def clipboardStoreSeenChangeCount(s: IOSClipboardSuggestionStore): Option Int = s.cssStore.kvGetIntOpt(kSeen())
+pub def clipboardStoreHandledChangeCount(s: IOSClipboardSuggestionStore): Option Int = s.cssStore.kvGetIntOpt(kHandled())
 
-pub def clipboardStoreDefault(): IOSClipboardSuggestionStore =
-    clipboardStoreNew(userDefaultsClipboardKVStore(), clipboardDefaultTTLSeconds())
-
-pub def clipboardStoreSeenChangeCount(s: IOSClipboardSuggestionStore): Option Int =
-    s.cssStore.kvGetIntOpt(keySeenChangeCount())
-
-pub def clipboardStoreHandledChangeCount(s: IOSClipboardSuggestionStore): Option Int =
-    s.cssStore.kvGetIntOpt(keyHandledChangeCount())
-
-def optIntEq(opt: Option Int, target: Int): Bool =
-    optEq(opt, Some(target))
-
-pub def clipboardStoreLookup(
-    s: IOSClipboardSuggestionStore,
-    hasFullAccess: Bool,
-    enabled: Bool,
-    hasStrings: Bool,
-    changeCount: Int,
-    prefersOTP: Bool,
-    now: Float
-): ClipboardLookupResult =
-    if (!enabled || !hasFullAccess) ClipNone
-    else if (optIntEq(s.cssStore.kvGetIntOpt(keyHandledChangeCount()), changeCount)) ClipNone
+pub def clipboardStoreLookup(s: IOSClipboardSuggestionStore, hasFullAccess: Bool, enabled: Bool, hasStrings: Bool, changeCount: Int, prefersOTP: Bool, now: Float): ClipboardLookupResult =
+    if (!enabled || !hasFullAccess || optEq(s.cssStore.kvGetIntOpt(kHandled()), Some(changeCount))) ClipNone
     else {
-        let seen = s.cssStore.kvGetIntOpt(keySeenChangeCount());
+        let sameSeen = optEq(s.cssStore.kvGetIntOpt(kSeen()), Some(changeCount));
         if (!hasStrings) {
-            if (!optIntEq(seen, changeCount)) {
-                s.cssStore.kvSetInt(keySeenChangeCount(), changeCount);
-                s.cssStore.kvSetFloat(keySeenTimestamp(), now);
-                s.cssStore.kvRemove(keyCachedRawText())
-            } else ();
+            if (!sameSeen) { s.cssStore.kvSetInt(kSeen(), changeCount); s.cssStore.kvSetFloat(kTime(), now); s.cssStore.kvRemove(kRaw()) };
             ClipNone
-        } else if (!optIntEq(seen, changeCount)) {
-            ClipNeedsRead(changeCount)
-        } else {
-            let firstSeen = s.cssStore.kvGetFloat(keySeenTimestamp());
-            let age = now - firstSeen;
+        } else if (!sameSeen) ClipNeedsRead(changeCount)
+        else {
+            let age = now - s.cssStore.kvGetFloat(kTime());
             if (age > s.cssTtlSeconds || age < -60.0) ClipNone
-            else match s.cssStore.kvGetStringOpt(keyCachedRawText()) {
-                None -> ClipNone,
-                Some(cached) ->
-                    if (strLen(cached) == 0) ClipNone
-                    else match clipboardParse(cached, changeCount, prefersOTP) {
-                        Some(parsed) -> ClipCached(parsed),
-                        None -> ClipNone,
-                    },
+            else match s.cssStore.kvGetStringOpt(kRaw()) {
+                Some(cached) if (strLen(cached) > 0) -> match clipboardParse(cached, changeCount, prefersOTP) { Some(p) -> ClipCached(p), None -> ClipNone },
+                _ -> ClipNone,
             }
         }
     }
 
-pub def clipboardStoreRecordRead(
-    s: IOSClipboardSuggestionStore,
-    changeCount: Int,
-    rawTextOpt: Option String,
-    prefersOTP: Bool,
-    now: Float
-): Option IOSClipboardSuggestion =
-    if (optIntEq(s.cssStore.kvGetIntOpt(keyHandledChangeCount()), changeCount)) None
+pub def clipboardStoreRecordRead(s: IOSClipboardSuggestionStore, changeCount: Int, rawTextOpt: Option String, prefersOTP: Bool, now: Float): Option IOSClipboardSuggestion =
+    if (optEq(s.cssStore.kvGetIntOpt(kHandled()), Some(changeCount))) None
     else {
-        s.cssStore.kvSetInt(keySeenChangeCount(), changeCount);
-        s.cssStore.kvSetFloat(keySeenTimestamp(), now);
+        s.cssStore.kvSetInt(kSeen(), changeCount);
+        s.cssStore.kvSetFloat(kTime(), now);
         match rawTextOpt {
-            Some(rawText) if (strLen(rawText) > 0) -> {
-                s.cssStore.kvSetString(keyCachedRawText(), rawText);
-                clipboardParse(rawText, changeCount, prefersOTP)
-            },
-            _ -> {
-                s.cssStore.kvRemove(keyCachedRawText());
-                None
-            },
+            Some(raw) if (strLen(raw) > 0) -> { s.cssStore.kvSetString(kRaw(), raw); clipboardParse(raw, changeCount, prefersOTP) },
+            _ -> { s.cssStore.kvRemove(kRaw()); None },
         }
     }
 
-pub def clipboardStoreRefresh(
-    s: IOSClipboardSuggestionStore,
-    hasFullAccess: Bool,
-    enabled: Bool,
-    hasStrings: Bool,
-    changeCount: Int,
-    prefersOTP: Bool,
-    now: Float,
-    readString: () -> Option String
-): Option IOSClipboardSuggestion =
+pub def clipboardStoreRefresh(s: IOSClipboardSuggestionStore, hasFullAccess: Bool, enabled: Bool, hasStrings: Bool, changeCount: Int, prefersOTP: Bool, now: Float, readString: () -> Option String): Option IOSClipboardSuggestion =
     match clipboardStoreLookup(s, hasFullAccess, enabled, hasStrings, changeCount, prefersOTP, now) {
         ClipNone -> None,
-        ClipCached(suggestion) -> Some(suggestion),
-        ClipNeedsRead(cc) -> {
-            let fetched = readString();
-            clipboardStoreRecordRead(s, cc, fetched, prefersOTP, now)
-        },
+        ClipCached(sg) -> Some(sg),
+        ClipNeedsRead(cc) -> clipboardStoreRecordRead(s, cc, readString(), prefersOTP, now),
     }
 
-def markClipboardHandled(s: IOSClipboardSuggestionStore, changeCount: Int): Void = {
-    s.cssStore.kvSetInt(keyHandledChangeCount(), changeCount);
-    s.cssStore.kvSetInt(keySeenChangeCount(), changeCount);
-    s.cssStore.kvRemove(keyCachedRawText())
+def markHandled(s: IOSClipboardSuggestionStore, cc: Int): Void = {
+    s.cssStore.kvSetInt(kHandled(), cc); s.cssStore.kvSetInt(kSeen(), cc); s.cssStore.kvRemove(kRaw())
 }
+pub def clipboardStoreConsume(s: IOSClipboardSuggestionStore, changeCount: Int): Void = markHandled(s, changeCount)
+pub def clipboardStoreDismiss(s: IOSClipboardSuggestionStore, changeCount: Int): Void = markHandled(s, changeCount)
 
-pub def clipboardStoreConsume(s: IOSClipboardSuggestionStore, changeCount: Int): Void =
-    markClipboardHandled(s, changeCount)
-
-pub def clipboardStoreDismiss(s: IOSClipboardSuggestionStore, changeCount: Int): Void =
-    markClipboardHandled(s, changeCount)
-
-// ============================================================================
-// IOSClipboardVisibilityGate (`lines 461–482`)
-// ============================================================================
-
-pub data IOSClipboardVisibilityGate {
-    cvgLastObservedChangeCount: Cell (Option Int),
-    cvgIsSuppressedByTyping: Cell Bool,
-}
-
-pub def clipboardGateNew(): IOSClipboardVisibilityGate =
-    IOSClipboardVisibilityGate {
-        cvgLastObservedChangeCount: cellNew(None),
-        cvgIsSuppressedByTyping: cellNew(false),
-    }
-
+pub data IOSClipboardVisibilityGate { cvgLastObservedChangeCount: Cell (Option Int), cvgIsSuppressedByTyping: Cell Bool }
+pub def clipboardGateNew(): IOSClipboardVisibilityGate = IOSClipboardVisibilityGate { cvgLastObservedChangeCount: cellNew(None), cvgIsSuppressedByTyping: cellNew(false) }
 pub def clipboardGateClone(g: IOSClipboardVisibilityGate): IOSClipboardVisibilityGate =
-    IOSClipboardVisibilityGate {
-        cvgLastObservedChangeCount: cellNew(cellGet(g.cvgLastObservedChangeCount)),
-        cvgIsSuppressedByTyping: cellNew(cellGet(g.cvgIsSuppressedByTyping)),
-    }
-
-pub def clipboardGateIsSuppressed(g: IOSClipboardVisibilityGate): Bool =
-    cellGet(g.cvgIsSuppressedByTyping)
-
-pub def clipboardGateResetForAppearance(g: IOSClipboardVisibilityGate): Void =
-    cellSet(g.cvgIsSuppressedByTyping, false)
-
-pub def clipboardGateMarkUserTyped(g: IOSClipboardVisibilityGate): Void =
-    cellSet(g.cvgIsSuppressedByTyping, true)
-
+    IOSClipboardVisibilityGate { cvgLastObservedChangeCount: cellNew(cellGet(g.cvgLastObservedChangeCount)), cvgIsSuppressedByTyping: cellNew(cellGet(g.cvgIsSuppressedByTyping)) }
+pub def clipboardGateIsSuppressed(g: IOSClipboardVisibilityGate): Bool = cellGet(g.cvgIsSuppressedByTyping)
+pub def clipboardGateResetForAppearance(g: IOSClipboardVisibilityGate): Void = cellSet(g.cvgIsSuppressedByTyping, false)
+pub def clipboardGateMarkUserTyped(g: IOSClipboardVisibilityGate): Void = cellSet(g.cvgIsSuppressedByTyping, true)
 pub def clipboardGateShouldAllowDisplay(g: IOSClipboardVisibilityGate, changeCount: Int): Bool = {
-    if (!optIntEq(cellGet(g.cvgLastObservedChangeCount), changeCount)) {
+    if (!optEq(cellGet(g.cvgLastObservedChangeCount), Some(changeCount))) {
         cellSet(g.cvgLastObservedChangeCount, Some(changeCount));
         cellSet(g.cvgIsSuppressedByTyping, false)
-    } else ();
+    };
     !cellGet(g.cvgIsSuppressedByTyping)
 }
