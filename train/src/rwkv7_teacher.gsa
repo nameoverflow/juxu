@@ -884,8 +884,8 @@ def gpuTopKSoftmax(
 }
 
 def readU16LePtr(ptr: Ptr, tokIdx: Int): Int = {
-    let off = tokIdx * 2;
-    (ptrByteAt(ptr, off) & 255) | ((ptrByteAt(ptr, off + 1) & 255) << 8)
+    let p = ptrOffset64(ptr, intToI64(tokIdx) * 2i64);
+    (ptrByteAt(p, 0) & 255) | ((ptrByteAt(p, 1) & 255) << 8)
 }
 
 def writeGpuTopkRow(
@@ -1009,13 +1009,16 @@ pub def generateTeacherCache(
     topK: Int,
     temp: Float,
     chunkLen: Int,
+    startToken: Int,
     maxTokens: Int,
 ): Result Int String =
     match mmapOpen(tokensBinPath) {
         Err(e) -> Err("mmap tokens.bin failed: " + e),
         Ok(mm) -> {
             let fileToks = i64ToInt(mm.len / 2i64);
-            let nToks = if (maxTokens > 0 && maxTokens < fileToks) maxTokens else fileToks;
+            let sTok = if (startToken > 0 && startToken < fileToks) startToken else 0;
+            let availToks = fileToks - sTok;
+            let nToks = if (maxTokens > 0 && maxTokens < availToks) maxTokens else availToks;
             match createTeacherCacheHeader(outPath, nToks, topK, align.studentVocab, temp) {
                 Err(e) -> { mmapClose(mm); Err(e) },
                 Ok(fp) -> {
@@ -1054,7 +1057,7 @@ pub def generateTeacherCache(
                                 let i = cellNew(0);
                                 while (cellGet(i) < nRows) {
                                     let iv = cellGet(i);
-                                    let sid = readU16LePtr(mm.ptr, start + iv);
+                                    let sid = readU16LePtr(mm.ptr, sTok + start + iv);
                                     let tidRaw = if (sid >= 0 && sid < vs) {
                                         vecGetOr(align.studentToTeacher, sid, 0)
                                     } else 0;

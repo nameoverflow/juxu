@@ -300,8 +300,7 @@ pub def openTeacherCache(path: String): Result TeacherCache String =
     match mmapOpen(path) {
         Err(e) -> Err("failed to mmap teacher cache: " + e),
         Ok(mm) -> {
-            let n = i64ToInt(mm.len);
-            if (n < 32) {
+            if (mm.len < 32i64) {
                 mmapClose(mm);
                 Err("teacher cache too short")
             } else {
@@ -375,15 +374,17 @@ pub def gatherTeacherBatch(
                     let yTarget = vecGetOr(yMaskIds, flatIdx, -100);
                     let pos = st + tv + shift;
                     let validPos = yTarget >= 0 && pos >= 0 && pos < tc.nTokens;
-                    let recOff = 32 + pos * recBytes;
+                    let recPtr = if (validPos) {
+                        ptrOffset64(tc.mm.ptr, 32i64 + intToI64(pos) * intToI64(recBytes))
+                    } else tc.mm.ptr;
                     let outBase = flatIdx * k;
                     let ki = cellNew(0);
                     while (cellGet(ki) < k) {
                         let kv = cellGet(ki);
                         let byteOff = (outBase + kv) * 4;
                         if (validPos) {
-                            let rawId = readU16At(tc.mm.ptr, recOff + kv * 2);
-                            let rawP = readU16At(tc.mm.ptr, recOff + k * 2 + kv * 2);
+                            let rawId = readU16At(recPtr, kv * 2);
+                            let rawP = readU16At(recPtr, k * 2 + kv * 2);
                             let sid = if (rawId == 65535 || rawId >= tc.vocabSize) -1 else rawId;
                             let pf = if (sid >= 0) intToFloat(rawP) * inv65535 else 0.0;
                             scopedPtrWriteI32Le(spId, byteOff, sid);

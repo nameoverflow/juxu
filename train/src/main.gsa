@@ -173,12 +173,13 @@ def main(): Void = {
                 let topK = flagInt(argv, "--topk", 32);
                 let temp = flagFloat(argv, "--temp", 1.0);
                 let chunkLen = flagInt(argv, "--chunk", 256);
+                let startTok = flagInt(argv, "--start-token", 0);
                 let maxToks = flagInt(argv, "--max-tokens", 0);
                 match (loadVocabAlign(alignPath), loadRwkv7Teacher(teacherDir, dev)) {
                     (Err(e), _) -> { printLn("error: " + e); exit(1) },
                     (_, Err(e)) -> { printLn("error: " + e); exit(1) },
                     (Ok(al), Ok(teacher)) ->
-                        match generateTeacherCache(teacher, al, corpusDir + "/tokens.bin", outPath, topK, temp, chunkLen, maxToks) {
+                        match generateTeacherCache(teacher, al, corpusDir + "/tokens.bin", outPath, topK, temp, chunkLen, startTok, maxToks) {
                             Err(e) -> { printLn("error: " + e); exit(1) },
                             Ok(nb) -> printLn("[distill-cache] Wrote " + outPath + " (" + intToStr(nb) + " bytes)"),
                         },
