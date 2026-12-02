@@ -1,27 +1,66 @@
-/// Shared types, preferences store, keychain store, session timeline, partial stabilizer,
-/// and cross-layer hooks for the macOS Voice subsystem.
+/// macOS Voice preferences store, Keychain store, HUD & cross-layer hooks,
+/// re-exporting platform-agnostic voice types and helpers from `juxu_voice`.
 
 use std.option.{Option, Some, None}
 use std.result.{Ok, Err}
-use std.list.{listRev}
-use std.vec.{Vec, vecNew, vecLen, vecPush, vecGetOr, vecSet}
-use std.buf.{bufNew, bufPushStr, bufPushByte, bufToString}
-use std.str.{intToStr, strTrim}
+use std.vec.{Vec, vecNew, vecLen, vecGetOr}
+use std.str.{strTrim}
 use std.path.{pathDirname}
-use std.codec.{Value, VBool, VStr, VObj}
-use json.{parse, stringifyPretty}
 use sys.fs.{fileExists, mkdirAll, readFile, writeFileAtomic}
-use juxu_shared.{CGRect, appleHomeDirectory, utf8ToScalars, bufPushScalar, scalarsToUtf8}
+use juxu_shared.{CGRect, appleHomeDirectory}
 use macos_ffi.{cfAbsoluteTimeNow, axIsProcessTrusted, voiceSecReadOne, voiceSecDeleteService, voiceSecWriteRaw}
+
+pub use juxu_voice.{
+    VoiceProviderMode, VpmCloudBYOK, VpmHybrid, VpmLocal,
+    vpmAllCases, vpmToRaw, vpmFromRaw, vpmDisplayName, vpmSummary,
+    VoiceASRBackend, VabCloud, VabLocal,
+    VoicePolishBackend, VpbNone, VpbCloud, VpbLocal,
+    VoiceCloudPreset, VcpGroq, VcpOpenAI, VcpSiliconFlow, VcpCustom,
+    vcpAllCases, vcpToRaw, vcpFromRaw, vcpDisplayName, vcpDefaultBaseURL,
+    vcpDefaultASRModel, vcpDefaultLLMModel, vcpKeyPlaceholder, vcpSubtitle,
+    VoiceKeychainAccount, VkaGroq, VkaOpenAI, VkaSiliconFlow, VkaCustomASR, VkaCustomLLM,
+    vkaToRaw, vcpKeychainAccount,
+    VoiceLocalASRModelPreset, VlaQwen3ASR, VlaWhisperTurbo, VlaWhisperBase, VlaAppleSpeech, VlaCustomHTTP,
+    vlaAllCases, vlaToRaw, vlaFromRaw, vlaDisplayName, vlaSizeLabel, vlaEngineLabel, vlaModelFilename, vlaIsEngineBackend,
+    VoiceLocalLLMPreset, VllQwen15B, VllOllamaHTTP, VllNone,
+    vllAllCases, vllToRaw, vllFromRaw, vllDisplayName, vllSizeLabel, vllModelFilename,
+    VoiceTriggerKey, VtkRightOption, VtkRightCommand, VtkFnKey, VtkOptionSpace,
+    vtkAllCases, vtkToRaw, vtkFromRaw, vtkDisplayName, vtkIsHoldToTalk, vtkModifierKeyCode,
+    VoiceOutputMode, VomSmartPolish, VomRawDictation,
+    vomAllCases, vomToRaw, vomFromRaw, vomDisplayName,
+    VoiceToneMode, VtmAutoByApp, VtmCasual, VtmProfessional, VtmConcise,
+    vtmAllCases, vtmToRaw, vtmFromRaw, vtmDisplayName,
+    VoicePreferences, defaultVoicePreferences,
+    vpEffectiveASRBackend, vpEffectivePolishBackend,
+    vpIsGlobalHotkeyEnabled, vpAreVoiceCuesEnabled, vpIsContextCaptureEnabled,
+    vpRespectsContextBlacklist, vpSendsScreenContextToCloud,
+    vpEffectiveCloudASRBaseURL, vpEffectiveCloudASRModel,
+    vpEffectiveCloudLLMBaseURL, vpEffectiveCloudLLMModel,
+    vpEffectiveCloudASRKeyAccount, vpEffectiveCloudLLMKeyAccount,
+    vpParsedCustomVocabulary, voiceKeychainDeleteWith,
+    decodeVoicePreferences, encodeVoicePreferences,
+    VoicePrefsPatch, VpEnabled, VpProviderMode, VpTriggerKey, VpOutputMode, VpToneMode, VpLanguage,
+    VpSpeakToEditSelection, VpSyncJuxuLexicon, VpCustomVocabulary,
+    VpCloudPreset, VpCloudPolishEnabled, VpCustomBaseURL, VpCustomASRModel, VpCustomLLMModel,
+    VpCustomSplitLLM, VpCustomLLMBaseURL, VpLocalASRPreset, VpLocalAppleLocale, VpLocalAppleRequireOnDevice,
+    VpLocalHTTPASRBaseURL, VpLocalHTTPASRModel, VpLocalLLMPreset, VpLocalHTTPLLMBaseURL, VpLocalHTTPLLMModel,
+    VpGlobalVoiceHotkey, VpVoiceCues, VpContextCapture, VpContextBlacklist, VpScreenContextToCloud,
+    applyVoicePrefsPatch, applyVoicePrefsPatches,
+    VoiceLocalComponentStatus, emptyCompStatus, vlcsIsReady, vlcsFormattedModelSize,
+    VoiceInstallPhase, VipIdle, VipInstallingDep, VipDownloadingModel, VipCompleted, VipFailed, vipIsBusy,
+    VoiceContextSummary,
+    VoiceTimelineMark, VtmKeyDown, VtmHoldFired, VtmHudShown, VtmEngineReady, VtmMicRunning, VtmFirstBuffer,
+    VtmFirstRequest, VtmFirstResult, VtmFirstDraw, VtmRelease, VtmFinalDone, VtmInserted,
+    vtmMarkIndex, vtmMarkName,
+    VoiceSessionTimeline, vstNew, vstBeginAt, vstMarkAt, vstCountPass, vstHas, vstSummary,
+    VoicePartialDisplay, VoicePartialStabilizer, vpsNew, vpsUpdate,
+}
 
 pub def voiceCfAbsoluteTime(): Float = cfAbsoluteTimeNow()
 pub def voiceAxIsTrusted(): Bool = axIsProcessTrusted()
 
-def optBoolOr(o: Option Bool, defVal: Bool): Bool = match o { Some(b) -> b, None -> defVal }
-def vec2(a, b) = { let v = vecNew(); vecPush(v, a); vecPush(v, b); v }
-def vec3(a, b, c) = { let v = vec2(a, b); vecPush(v, c); v }
-def vec4(a, b, c, d) = { let v = vec3(a, b, c); vecPush(v, d); v }
-def vec5(a, b, c, d, e) = { let v = vec4(a, b, c, d); vecPush(v, e); v }
+pub def vstBegin(t: VoiceSessionTimeline): Void = vstBeginAt(t, voiceCfAbsoluteTime())
+pub def vstMark(t: VoiceSessionTimeline, m: VoiceTimelineMark): Void = vstMarkAt(t, m, voiceCfAbsoluteTime())
 
 def notifyVoidObservers(obs: Vec (() -> Void)): Void = {
     let i = cellNew(0);
@@ -33,211 +72,9 @@ def notifyVoidObservers(obs: Vec (() -> Void)): Void = {
 }
 
 // ---------------------------------------------------------------------------
-// 1. Enums & Presets
+// 1. macOS Keychain & Preferences File Store
 // ---------------------------------------------------------------------------
 
-pub data VoiceProviderMode : Eq { VpmCloudBYOK, VpmLocal }
-pub def vpmToRaw(m: VoiceProviderMode): String = match m { VpmCloudBYOK -> "cloud_byok", VpmLocal -> "local" }
-pub def vpmFromRaw(s: String): VoiceProviderMode = if (s == "local") VpmLocal else VpmCloudBYOK
-pub def vpmDisplayName(m: VoiceProviderMode): String = match m { VpmCloudBYOK -> "云端 BYOK", VpmLocal -> "本地模型" }
-pub def vpmSummary(m: VoiceProviderMode): String = match m {
-    VpmCloudBYOK -> "预设服务填 Key 即用，或自定义 URL",
-    VpmLocal -> "一键下载本机依赖与模型，离线按需运行",
-}
-
-pub data VoiceCloudPreset : Eq { VcpGroq, VcpOpenAI, VcpSiliconFlow, VcpCustom }
-pub def vcpAllCases(): Vec VoiceCloudPreset = vec4(VcpGroq, VcpOpenAI, VcpSiliconFlow, VcpCustom)
-pub def vcpToRaw(p: VoiceCloudPreset): String = match p {
-    VcpGroq -> "groq", VcpOpenAI -> "openai", VcpSiliconFlow -> "siliconflow", VcpCustom -> "custom",
-}
-pub def vcpFromRaw(s: String): VoiceCloudPreset =
-    if (s == "openai") VcpOpenAI else if (s == "siliconflow") VcpSiliconFlow else if (s == "custom") VcpCustom else VcpGroq
-pub def vcpDisplayName(p: VoiceCloudPreset): String = match p {
-    VcpGroq -> "Groq（推荐 · 极速）", VcpOpenAI -> "OpenAI",
-    VcpSiliconFlow -> "硅基流动（国内直连）", VcpCustom -> "自定义（OpenAI 兼容）",
-}
-pub def vcpDefaultBaseURL(p: VoiceCloudPreset): String = match p {
-    VcpGroq -> "https://api.groq.com/openai/v1", VcpSiliconFlow -> "https://api.siliconflow.cn/v1",
-    _ -> "https://api.openai.com/v1",
-}
-pub def vcpDefaultASRModel(p: VoiceCloudPreset): String = match p {
-    VcpGroq -> "whisper-large-v3-turbo", VcpOpenAI -> "gpt-4o-mini-transcribe",
-    VcpSiliconFlow -> "FunAudioLLM/SenseVoiceSmall", VcpCustom -> "whisper-1",
-}
-pub def vcpDefaultLLMModel(p: VoiceCloudPreset): String = match p {
-    VcpGroq -> "llama-3.3-70b-versatile", VcpSiliconFlow -> "Qwen/Qwen2.5-7B-Instruct",
-    _ -> "gpt-4o-mini",
-}
-pub def vcpKeyPlaceholder(p: VoiceCloudPreset): String = match p { VcpGroq -> "gsk_...", _ -> "sk-..." }
-pub def vcpSubtitle(p: VoiceCloudPreset): String = match p {
-    VcpGroq -> "单个 Key 同时驱动 Whisper v3 Turbo 识别 + Llama 3.3 极速整理",
-    VcpOpenAI -> "单个 Key 同时驱动 gpt-4o-mini-transcribe + gpt-4o-mini 整理",
-    VcpSiliconFlow -> "国内直连，单个 Key 同时驱动 SenseVoice 识别 + Qwen2.5 整理",
-    VcpCustom -> "自由填写 OpenAI 兼容 Base URL、模型名与 API Key",
-}
-
-pub data VoiceKeychainAccount : Eq { VkaGroq, VkaOpenAI, VkaSiliconFlow, VkaCustomASR, VkaCustomLLM }
-pub def vkaToRaw(a: VoiceKeychainAccount): String = match a {
-    VkaGroq -> "cloud-key-groq", VkaOpenAI -> "cloud-key-openai",
-    VkaSiliconFlow -> "cloud-key-siliconflow", VkaCustomASR -> "cloud-key-custom-asr", VkaCustomLLM -> "cloud-key-custom-llm",
-}
-pub def vcpKeychainAccount(p: VoiceCloudPreset): VoiceKeychainAccount = match p {
-    VcpGroq -> VkaGroq, VcpOpenAI -> VkaOpenAI, VcpSiliconFlow -> VkaSiliconFlow, VcpCustom -> VkaCustomASR,
-}
-
-pub data VoiceLocalASRModelPreset : Eq { VlaQwen3ASR, VlaWhisperTurbo, VlaWhisperBase, VlaAppleSpeech, VlaCustomHTTP }
-pub def vlaAllCases(): Vec VoiceLocalASRModelPreset = vec5(VlaQwen3ASR, VlaWhisperTurbo, VlaWhisperBase, VlaAppleSpeech, VlaCustomHTTP)
-pub def vlaToRaw(p: VoiceLocalASRModelPreset): String = match p {
-    VlaQwen3ASR -> "qwen3_asr", VlaWhisperTurbo -> "whisper_turbo", VlaWhisperBase -> "whisper_base",
-    VlaAppleSpeech -> "apple_speech", VlaCustomHTTP -> "custom_http",
-}
-pub def vlaFromRaw(s: String): VoiceLocalASRModelPreset =
-    if (s == "qwen3_asr") VlaQwen3ASR else if (s == "whisper_base") VlaWhisperBase
-    else if (s == "apple_speech") VlaAppleSpeech else if (s == "custom_http") VlaCustomHTTP else VlaWhisperTurbo
-pub def vlaDisplayName(p: VoiceLocalASRModelPreset): String = match p {
-    VlaQwen3ASR -> "Qwen3-ASR 0.6B（推荐）", VlaWhisperTurbo -> "Whisper v3 Turbo",
-    VlaWhisperBase -> "Whisper Base（轻量极速）", VlaAppleSpeech -> "Apple 端侧语音（免下载）", VlaCustomHTTP -> "已有本地 HTTP 服务",
-}
-pub def vlaSizeLabel(p: VoiceLocalASRModelPreset): String = match p {
-    VlaQwen3ASR -> "1.9 GB", VlaWhisperTurbo -> "547 MB", VlaWhisperBase -> "142 MB", _ -> "0 MB",
-}
-pub def vlaEngineLabel(p: VoiceLocalASRModelPreset): String = match p {
-    VlaQwen3ASR -> "Qwen 引擎", VlaWhisperTurbo -> "whisper.cpp", VlaWhisperBase -> "whisper.cpp", _ -> "",
-}
-pub def vlaModelFilename(p: VoiceLocalASRModelPreset): Option String = match p {
-    VlaQwen3ASR -> Some("Qwen3-ASR-0.6B-5eb1441"),
-    VlaWhisperTurbo -> Some("ggml-large-v3-turbo-q5_0.bin"),
-    VlaWhisperBase -> Some("ggml-base.bin"),
-    _ -> None,
-}
-pub def vlaIsEngineBackend(p: VoiceLocalASRModelPreset): Bool = match p {
-    VlaQwen3ASR -> true, VlaWhisperTurbo -> true, VlaWhisperBase -> true, _ -> false,
-}
-
-pub data VoiceLocalLLMPreset : Eq { VllQwen15B, VllOllamaHTTP, VllNone }
-pub def vllAllCases(): Vec VoiceLocalLLMPreset = vec3(VllQwen15B, VllOllamaHTTP, VllNone)
-pub def vllToRaw(p: VoiceLocalLLMPreset): String = match p {
-    VllQwen15B -> "qwen_1_5b", VllOllamaHTTP -> "ollama_http", VllNone -> "none",
-}
-pub def vllFromRaw(s: String): VoiceLocalLLMPreset =
-    if (s == "ollama_http") VllOllamaHTTP else if (s == "none") VllNone else VllQwen15B
-pub def vllDisplayName(p: VoiceLocalLLMPreset): String = match p {
-    VllQwen15B -> "本地 Qwen2.5-1.5B（AI 整理）", VllOllamaHTTP -> "已有本地服务（Ollama 等）", VllNone -> "不整理（原话直出）",
-}
-pub def vllSizeLabel(p: VoiceLocalLLMPreset): String = match p { VllQwen15B -> "1.0 GB", _ -> "0 MB" }
-pub def vllModelFilename(p: VoiceLocalLLMPreset): Option String = match p {
-    VllQwen15B -> Some("qwen2.5-1.5b-instruct-q4_k_m.gguf"), _ -> None,
-}
-
-pub data VoiceTriggerKey : Eq { VtkRightOption, VtkRightCommand, VtkFnKey, VtkOptionSpace }
-pub def vtkAllCases(): Vec VoiceTriggerKey = vec4(VtkRightOption, VtkRightCommand, VtkFnKey, VtkOptionSpace)
-pub def vtkToRaw(k: VoiceTriggerKey): String = match k {
-    VtkRightOption -> "right_option", VtkRightCommand -> "right_command", VtkFnKey -> "fn_key", VtkOptionSpace -> "option_space",
-}
-pub def vtkFromRaw(s: String): VoiceTriggerKey =
-    if (s == "right_command") VtkRightCommand else if (s == "fn_key") VtkFnKey else if (s == "option_space") VtkOptionSpace else VtkRightOption
-pub def vtkDisplayName(k: VoiceTriggerKey): String = match k {
-    VtkRightOption -> "按住右 Option 键", VtkRightCommand -> "按住右 Command 键",
-    VtkFnKey -> "按住 Fn / 地球键", VtkOptionSpace -> "点按 Option + Space 启停",
-}
-pub def vtkIsHoldToTalk(k: VoiceTriggerKey): Bool = k != VtkOptionSpace
-pub def vtkModifierKeyCode(k: VoiceTriggerKey): Option Int = match k {
-    VtkRightOption -> Some(0x3D), VtkRightCommand -> Some(0x36), VtkFnKey -> Some(0x3F), VtkOptionSpace -> None,
-}
-
-pub data VoiceOutputMode : Eq { VomSmartPolish, VomRawDictation }
-pub def vomAllCases(): Vec VoiceOutputMode = vec2(VomSmartPolish, VomRawDictation)
-pub def vomToRaw(m: VoiceOutputMode): String = match m { VomSmartPolish -> "smart_polish", VomRawDictation -> "raw_dictation" }
-pub def vomFromRaw(s: String): VoiceOutputMode = if (s == "raw_dictation") VomRawDictation else VomSmartPolish
-pub def vomDisplayName(m: VoiceOutputMode): String = match m { VomSmartPolish -> "智能整理（推荐）", VomRawDictation -> "原始听写（原话直出）" }
-
-pub data VoiceToneMode : Eq { VtmAutoByApp, VtmCasual, VtmProfessional, VtmConcise }
-pub def vtmAllCases(): Vec VoiceToneMode = vec4(VtmAutoByApp, VtmCasual, VtmProfessional, VtmConcise)
-pub def vtmToRaw(t: VoiceToneMode): String = match t {
-    VtmAutoByApp -> "auto_by_app", VtmCasual -> "casual", VtmProfessional -> "professional", VtmConcise -> "concise",
-}
-pub def vtmFromRaw(s: String): VoiceToneMode =
-    if (s == "casual") VtmCasual else if (s == "professional") VtmProfessional else if (s == "concise") VtmConcise else VtmAutoByApp
-pub def vtmDisplayName(t: VoiceToneMode): String = match t {
-    VtmAutoByApp -> "按当前应用自动适配", VtmCasual -> "自然口语（聊天）",
-    VtmProfessional -> "清晰书面（邮件/文档）", VtmConcise -> "精炼要点（列表/结论）",
-}
-
-// ---------------------------------------------------------------------------
-// 2. VoicePreferences, Keychain & Store
-// ---------------------------------------------------------------------------
-
-pub data VoicePreferences {
-    vpEnabled: Bool, vpProviderMode: VoiceProviderMode, vpTriggerKey: VoiceTriggerKey,
-    vpOutputMode: VoiceOutputMode, vpToneMode: VoiceToneMode, vpLanguage: String,
-    vpSpeakToEditSelection: Bool, vpSyncJuxuLexicon: Bool, vpCustomVocabulary: String,
-    vpCloudPreset: VoiceCloudPreset, vpCloudPolishEnabled: Bool,
-    vpCustomBaseURL: String, vpCustomASRModel: String, vpCustomLLMModel: String,
-    vpCustomSplitLLM: Bool, vpCustomLLMBaseURL: String,
-    vpLocalASRPreset: VoiceLocalASRModelPreset, vpLocalAppleLocale: String,
-    vpLocalAppleRequireOnDevice: Bool, vpLocalHTTPASRBaseURL: String, vpLocalHTTPASRModel: String,
-    vpLocalLLMPreset: VoiceLocalLLMPreset, vpLocalHTTPLLMBaseURL: String, vpLocalHTTPLLMModel: String,
-    vpGlobalVoiceHotkey: Option Bool, vpVoiceCues: Option Bool,
-    vpContextCapture: Option Bool, vpContextBlacklist: Option Bool, vpScreenContextToCloud: Option Bool,
-}
-
-pub def defaultVoicePreferences(): VoicePreferences = VoicePreferences {
-    vpEnabled: false, vpProviderMode: VpmCloudBYOK, vpTriggerKey: VtkRightOption,
-    vpOutputMode: VomSmartPolish, vpToneMode: VtmAutoByApp, vpLanguage: "zh",
-    vpSpeakToEditSelection: true, vpSyncJuxuLexicon: true, vpCustomVocabulary: "",
-    vpCloudPreset: VcpGroq, vpCloudPolishEnabled: true,
-    vpCustomBaseURL: "https://api.openai.com/v1", vpCustomASRModel: "whisper-1", vpCustomLLMModel: "gpt-4o-mini",
-    vpCustomSplitLLM: false, vpCustomLLMBaseURL: "https://api.deepseek.com/v1",
-    vpLocalASRPreset: VlaWhisperTurbo, vpLocalAppleLocale: "zh-CN", vpLocalAppleRequireOnDevice: true,
-    vpLocalHTTPASRBaseURL: "http://127.0.0.1:8080/v1", vpLocalHTTPASRModel: "whisper-1",
-    vpLocalLLMPreset: VllQwen15B, vpLocalHTTPLLMBaseURL: "http://127.0.0.1:11434/v1", vpLocalHTTPLLMModel: "qwen2.5:3b",
-    vpGlobalVoiceHotkey: None, vpVoiceCues: None, vpContextCapture: None, vpContextBlacklist: None, vpScreenContextToCloud: None,
-}
-
-pub def vpIsGlobalHotkeyEnabled(p: VoicePreferences): Bool = optBoolOr(p.vpGlobalVoiceHotkey, false)
-pub def vpAreVoiceCuesEnabled(p: VoicePreferences): Bool = optBoolOr(p.vpVoiceCues, true)
-pub def vpIsContextCaptureEnabled(p: VoicePreferences): Bool = optBoolOr(p.vpContextCapture, true)
-pub def vpRespectsContextBlacklist(p: VoicePreferences): Bool = optBoolOr(p.vpContextBlacklist, true)
-pub def vpSendsScreenContextToCloud(p: VoicePreferences): Bool = optBoolOr(p.vpScreenContextToCloud, false)
-
-pub def vpEffectiveCloudASRBaseURL(p: VoicePreferences): String = match p.vpCloudPreset { VcpCustom -> p.vpCustomBaseURL, x -> vcpDefaultBaseURL(x) }
-pub def vpEffectiveCloudASRModel(p: VoicePreferences): String = match p.vpCloudPreset { VcpCustom -> p.vpCustomASRModel, x -> vcpDefaultASRModel(x) }
-pub def vpEffectiveCloudLLMBaseURL(p: VoicePreferences): String = match p.vpCloudPreset {
-    VcpCustom -> if (p.vpCustomSplitLLM) p.vpCustomLLMBaseURL else p.vpCustomBaseURL,
-    x -> vcpDefaultBaseURL(x),
-}
-pub def vpEffectiveCloudLLMModel(p: VoicePreferences): String = match p.vpCloudPreset { VcpCustom -> p.vpCustomLLMModel, x -> vcpDefaultLLMModel(x) }
-pub def vpEffectiveCloudASRKeyAccount(p: VoicePreferences): VoiceKeychainAccount = vcpKeychainAccount(p.vpCloudPreset)
-pub def vpEffectiveCloudLLMKeyAccount(p: VoicePreferences): VoiceKeychainAccount = match p.vpCloudPreset {
-    VcpCustom -> if (p.vpCustomSplitLLM) VkaCustomLLM else VkaCustomASR,
-    x -> vcpKeychainAccount(x),
-}
-
-pub def vpParsedCustomVocabulary(p: VoicePreferences): Vec String = {
-    let cps = utf8ToScalars(p.vpCustomVocabulary);
-    let out = vecNew();
-    let cur = cellNew(bufNew());
-    let flush = () -> {
-        let s = strTrim(bufToString(cellGet(cur)));
-        if (strLen(s) > 0) vecPush(out, s);
-        cellSet(cur, bufNew())
-    };
-    let i = cellNew(0);
-    while (cellGet(i) < vecLen(cps)) {
-        let cp = vecGetOr(cps, cellGet(i), 0);
-        if (cp == 44 || cp == 0xFF0C || cp == 10 || cp == 13 || cp == 59 || cp == 0xFF1B) flush()
-        else bufPushScalar(cellGet(cur), cp);
-        cellSet(i, cellGet(i) + 1)
-    };
-    flush();
-    out
-}
-
-pub def voiceKeychainDeleteWith(deleteFn: (String, String) -> Bool, acc: String): Bool = {
-    let ok0 = deleteFn("im.juxu.voice", acc);
-    let ok1 = deleteFn("com.hcyue.juxu.voice", acc);
-    ok0 && ok1
-}
 def kcDeleteRaw(acc: String): Bool = voiceKeychainDeleteWith(voiceSecDeleteService, acc)
 def kcWriteRaw(acc: String, value: String): Bool = if (strLen(value) == 0) kcDeleteRaw(acc) else voiceSecWriteRaw("im.juxu.voice", acc, value)
 
@@ -252,88 +89,6 @@ pub def voiceKeychainRead(acc: VoiceKeychainAccount): String = {
 }
 pub def voiceKeychainWrite(val: String, acc: VoiceKeychainAccount): Bool = kcWriteRaw(vkaToRaw(acc), strTrim(val))
 pub def voiceKeychainDelete(acc: VoiceKeychainAccount): Bool = kcDeleteRaw(vkaToRaw(acc))
-
-def jsonFind(fields: List (String, Value), key: String): Option Value = match fields {
-    Nil -> None,
-    Cons((k, v), tail) -> if (k == key) Some(v) else jsonFind(tail, key),
-}
-def jBool(f: List (String, Value), k: String, d: Bool): Bool = match jsonFind(f, k) { Some(VBool(b)) -> b, _ -> d }
-def jOptBool(f: List (String, Value), k: String): Option Bool = match jsonFind(f, k) { Some(VBool(b)) -> Some(b), _ -> None }
-def jStr(f: List (String, Value), k: String, d: String): String = match jsonFind(f, k) { Some(VStr(s)) -> s, _ -> d }
-
-pub def decodeVoicePreferences(rawJson: String): Option VoicePreferences = match parse(rawJson) {
-    Ok(VObj(f)) -> {
-        let d = defaultVoicePreferences();
-        Some(VoicePreferences {
-            vpEnabled: jBool(f, "enabled", d.vpEnabled),
-            vpProviderMode: vpmFromRaw(jStr(f, "providerMode", vpmToRaw(d.vpProviderMode))),
-            vpTriggerKey: vtkFromRaw(jStr(f, "triggerKey", vtkToRaw(d.vpTriggerKey))),
-            vpOutputMode: vomFromRaw(jStr(f, "outputMode", vomToRaw(d.vpOutputMode))),
-            vpToneMode: vtmFromRaw(jStr(f, "toneMode", vtmToRaw(d.vpToneMode))),
-            vpLanguage: jStr(f, "language", d.vpLanguage),
-            vpSpeakToEditSelection: jBool(f, "speakToEditSelection", d.vpSpeakToEditSelection),
-            vpSyncJuxuLexicon: jBool(f, "syncJuxuLexicon", d.vpSyncJuxuLexicon),
-            vpCustomVocabulary: jStr(f, "customVocabulary", d.vpCustomVocabulary),
-            vpCloudPreset: vcpFromRaw(jStr(f, "cloudPreset", vcpToRaw(d.vpCloudPreset))),
-            vpCloudPolishEnabled: jBool(f, "cloudPolishEnabled", d.vpCloudPolishEnabled),
-            vpCustomBaseURL: jStr(f, "customBaseURL", d.vpCustomBaseURL),
-            vpCustomASRModel: jStr(f, "customASRModel", d.vpCustomASRModel),
-            vpCustomLLMModel: jStr(f, "customLLMModel", d.vpCustomLLMModel),
-            vpCustomSplitLLM: jBool(f, "customSplitLLM", d.vpCustomSplitLLM),
-            vpCustomLLMBaseURL: jStr(f, "customLLMBaseURL", d.vpCustomLLMBaseURL),
-            vpLocalASRPreset: vlaFromRaw(jStr(f, "localASRPreset", vlaToRaw(d.vpLocalASRPreset))),
-            vpLocalAppleLocale: jStr(f, "localAppleLocale", d.vpLocalAppleLocale),
-            vpLocalAppleRequireOnDevice: jBool(f, "localAppleRequireOnDevice", d.vpLocalAppleRequireOnDevice),
-            vpLocalHTTPASRBaseURL: jStr(f, "localHTTPASRBaseURL", d.vpLocalHTTPASRBaseURL),
-            vpLocalHTTPASRModel: jStr(f, "localHTTPASRModel", d.vpLocalHTTPASRModel),
-            vpLocalLLMPreset: vllFromRaw(jStr(f, "localLLMPreset", vllToRaw(d.vpLocalLLMPreset))),
-            vpLocalHTTPLLMBaseURL: jStr(f, "localHTTPLLMBaseURL", d.vpLocalHTTPLLMBaseURL),
-            vpLocalHTTPLLMModel: jStr(f, "localHTTPLLMModel", d.vpLocalHTTPLLMModel),
-            vpGlobalVoiceHotkey: jOptBool(f, "globalVoiceHotkey"),
-            vpVoiceCues: jOptBool(f, "voiceCues"),
-            vpContextCapture: jOptBool(f, "contextCapture"),
-            vpContextBlacklist: jOptBool(f, "contextBlacklist"),
-            vpScreenContextToCloud: jOptBool(f, "screenContextToCloud"),
-        })
-    },
-    _ -> None,
-}
-
-pub def encodeVoicePreferences(p: VoicePreferences): String = {
-    let acc: Cell (List (String, Value)) = cellNew(Nil);
-    let add = (k, v) -> cellSet(acc, Cons((k, v), cellGet(acc)));
-    let addOpt = (k, o) -> match o { Some(b) -> add(k, VBool(b)), None -> () };
-    add("cloudPolishEnabled", VBool(p.vpCloudPolishEnabled));
-    add("cloudPreset", VStr(vcpToRaw(p.vpCloudPreset)));
-    addOpt("contextBlacklist", p.vpContextBlacklist);
-    addOpt("contextCapture", p.vpContextCapture);
-    add("customASRModel", VStr(p.vpCustomASRModel));
-    add("customBaseURL", VStr(p.vpCustomBaseURL));
-    add("customLLMBaseURL", VStr(p.vpCustomLLMBaseURL));
-    add("customLLMModel", VStr(p.vpCustomLLMModel));
-    add("customSplitLLM", VBool(p.vpCustomSplitLLM));
-    add("customVocabulary", VStr(p.vpCustomVocabulary));
-    add("enabled", VBool(p.vpEnabled));
-    addOpt("globalVoiceHotkey", p.vpGlobalVoiceHotkey);
-    add("language", VStr(p.vpLanguage));
-    add("localASRPreset", VStr(vlaToRaw(p.vpLocalASRPreset)));
-    add("localAppleLocale", VStr(p.vpLocalAppleLocale));
-    add("localAppleRequireOnDevice", VBool(p.vpLocalAppleRequireOnDevice));
-    add("localHTTPASRBaseURL", VStr(p.vpLocalHTTPASRBaseURL));
-    add("localHTTPASRModel", VStr(p.vpLocalHTTPASRModel));
-    add("localHTTPLLMBaseURL", VStr(p.vpLocalHTTPLLMBaseURL));
-    add("localHTTPLLMModel", VStr(p.vpLocalHTTPLLMModel));
-    add("localLLMPreset", VStr(vllToRaw(p.vpLocalLLMPreset)));
-    add("outputMode", VStr(vomToRaw(p.vpOutputMode)));
-    add("providerMode", VStr(vpmToRaw(p.vpProviderMode)));
-    addOpt("screenContextToCloud", p.vpScreenContextToCloud);
-    add("speakToEditSelection", VBool(p.vpSpeakToEditSelection));
-    add("syncJuxuLexicon", VBool(p.vpSyncJuxuLexicon));
-    add("toneMode", VStr(vtmToRaw(p.vpToneMode)));
-    add("triggerKey", VStr(vtkToRaw(p.vpTriggerKey)));
-    addOpt("voiceCues", p.vpVoiceCues);
-    stringifyPretty(VObj(listRev(cellGet(acc))))
-}
 
 pub def voiceDefaultPrefsPath(): String = appleHomeDirectory() + "/Library/Application Support/Juxu/voice.json"
 
@@ -386,351 +141,11 @@ pub def voicePrefsUpdate(newPrefs: VoicePreferences, persist: Bool): Void = {
     }
 }
 
-pub data VoicePrefsPatch {
-    VpEnabled(Bool), VpProviderMode(VoiceProviderMode), VpTriggerKey(VoiceTriggerKey),
-    VpOutputMode(VoiceOutputMode), VpToneMode(VoiceToneMode), VpLanguage(String),
-    VpSpeakToEditSelection(Bool), VpSyncJuxuLexicon(Bool), VpCustomVocabulary(String),
-    VpCloudPreset(VoiceCloudPreset), VpCloudPolishEnabled(Bool),
-    VpCustomBaseURL(String), VpCustomASRModel(String), VpCustomLLMModel(String),
-    VpCustomSplitLLM(Bool), VpCustomLLMBaseURL(String),
-    VpLocalASRPreset(VoiceLocalASRModelPreset), VpLocalAppleLocale(String),
-    VpLocalAppleRequireOnDevice(Bool), VpLocalHTTPASRBaseURL(String), VpLocalHTTPASRModel(String),
-    VpLocalLLMPreset(VoiceLocalLLMPreset), VpLocalHTTPLLMBaseURL(String), VpLocalHTTPLLMModel(String),
-    VpGlobalVoiceHotkey(Option Bool), VpVoiceCues(Option Bool),
-    VpContextCapture(Option Bool), VpContextBlacklist(Option Bool), VpScreenContextToCloud(Option Bool),
-}
-
-pub def applyVoicePrefsPatch(p: VoicePreferences, patch: VoicePrefsPatch): VoicePreferences = VoicePreferences {
-    vpEnabled: match patch { VpEnabled(v) -> v, _ -> p.vpEnabled },
-    vpProviderMode: match patch { VpProviderMode(v) -> v, _ -> p.vpProviderMode },
-    vpTriggerKey: match patch { VpTriggerKey(v) -> v, _ -> p.vpTriggerKey },
-    vpOutputMode: match patch { VpOutputMode(v) -> v, _ -> p.vpOutputMode },
-    vpToneMode: match patch { VpToneMode(v) -> v, _ -> p.vpToneMode },
-    vpLanguage: match patch { VpLanguage(v) -> v, _ -> p.vpLanguage },
-    vpSpeakToEditSelection: match patch { VpSpeakToEditSelection(v) -> v, _ -> p.vpSpeakToEditSelection },
-    vpSyncJuxuLexicon: match patch { VpSyncJuxuLexicon(v) -> v, _ -> p.vpSyncJuxuLexicon },
-    vpCustomVocabulary: match patch { VpCustomVocabulary(v) -> v, _ -> p.vpCustomVocabulary },
-    vpCloudPreset: match patch { VpCloudPreset(v) -> v, _ -> p.vpCloudPreset },
-    vpCloudPolishEnabled: match patch { VpCloudPolishEnabled(v) -> v, _ -> p.vpCloudPolishEnabled },
-    vpCustomBaseURL: match patch { VpCustomBaseURL(v) -> v, _ -> p.vpCustomBaseURL },
-    vpCustomASRModel: match patch { VpCustomASRModel(v) -> v, _ -> p.vpCustomASRModel },
-    vpCustomLLMModel: match patch { VpCustomLLMModel(v) -> v, _ -> p.vpCustomLLMModel },
-    vpCustomSplitLLM: match patch { VpCustomSplitLLM(v) -> v, _ -> p.vpCustomSplitLLM },
-    vpCustomLLMBaseURL: match patch { VpCustomLLMBaseURL(v) -> v, _ -> p.vpCustomLLMBaseURL },
-    vpLocalASRPreset: match patch { VpLocalASRPreset(v) -> v, _ -> p.vpLocalASRPreset },
-    vpLocalAppleLocale: match patch { VpLocalAppleLocale(v) -> v, _ -> p.vpLocalAppleLocale },
-    vpLocalAppleRequireOnDevice: match patch { VpLocalAppleRequireOnDevice(v) -> v, _ -> p.vpLocalAppleRequireOnDevice },
-    vpLocalHTTPASRBaseURL: match patch { VpLocalHTTPASRBaseURL(v) -> v, _ -> p.vpLocalHTTPASRBaseURL },
-    vpLocalHTTPASRModel: match patch { VpLocalHTTPASRModel(v) -> v, _ -> p.vpLocalHTTPASRModel },
-    vpLocalLLMPreset: match patch { VpLocalLLMPreset(v) -> v, _ -> p.vpLocalLLMPreset },
-    vpLocalHTTPLLMBaseURL: match patch { VpLocalHTTPLLMBaseURL(v) -> v, _ -> p.vpLocalHTTPLLMBaseURL },
-    vpLocalHTTPLLMModel: match patch { VpLocalHTTPLLMModel(v) -> v, _ -> p.vpLocalHTTPLLMModel },
-    vpGlobalVoiceHotkey: match patch { VpGlobalVoiceHotkey(v) -> v, _ -> p.vpGlobalVoiceHotkey },
-    vpVoiceCues: match patch { VpVoiceCues(v) -> v, _ -> p.vpVoiceCues },
-    vpContextCapture: match patch { VpContextCapture(v) -> v, _ -> p.vpContextCapture },
-    vpContextBlacklist: match patch { VpContextBlacklist(v) -> v, _ -> p.vpContextBlacklist },
-    vpScreenContextToCloud: match patch { VpScreenContextToCloud(v) -> v, _ -> p.vpScreenContextToCloud },
-}
-
-def applyVoicePrefsPatches(p: VoicePreferences, patches: List VoicePrefsPatch): VoicePreferences = match patches {
-    Nil -> p,
-    Cons(hd, tl) -> applyVoicePrefsPatches(applyVoicePrefsPatch(p, hd), tl),
-}
 pub def voicePrefsPatch(patch: VoicePrefsPatch, persist: Bool): Void = voicePrefsUpdate(applyVoicePrefsPatch(voicePrefsGet(), patch), persist)
 pub def voicePrefsPatchMany(patches: List VoicePrefsPatch, persist: Bool): Void = voicePrefsUpdate(applyVoicePrefsPatches(voicePrefsGet(), patches), persist)
 
 // ---------------------------------------------------------------------------
-// 3. VoiceSessionTimeline
-// ---------------------------------------------------------------------------
-
-pub data VoiceTimelineMark : Eq {
-    VtmKeyDown, VtmHoldFired, VtmHudShown, VtmEngineReady, VtmMicRunning, VtmFirstBuffer,
-    VtmFirstRequest, VtmFirstResult, VtmFirstDraw, VtmRelease, VtmFinalDone, VtmInserted,
-}
-
-pub def vtmMarkIndex(m: VoiceTimelineMark): Int = match m {
-    VtmKeyDown -> 0, VtmHoldFired -> 1, VtmHudShown -> 2, VtmEngineReady -> 3, VtmMicRunning -> 4, VtmFirstBuffer -> 5,
-    VtmFirstRequest -> 6, VtmFirstResult -> 7, VtmFirstDraw -> 8, VtmRelease -> 9, VtmFinalDone -> 10, VtmInserted -> 11,
-}
-
-pub def vtmMarkName(idx: Int): String =
-    if (idx == 0) "keyDown" else if (idx == 1) "holdFired" else if (idx == 2) "hudShown"
-    else if (idx == 3) "engineReady" else if (idx == 4) "micRunning" else if (idx == 5) "firstBuffer"
-    else if (idx == 6) "firstRequest" else if (idx == 7) "firstResult" else if (idx == 8) "firstDraw"
-    else if (idx == 9) "release" else if (idx == 10) "finalDone" else "inserted"
-
-pub data VoiceSessionTimeline { vstTimes: Vec (Option Float), vstPasses: Cell Int, vstLevelSummary: Cell String }
-
-pub def vstNew(): VoiceSessionTimeline = {
-    let arr = vecNew();
-    let i = cellNew(0);
-    while (cellGet(i) < 12) { vecPush(arr, None); cellSet(i, cellGet(i) + 1) };
-    VoiceSessionTimeline { vstTimes: arr, vstPasses: cellNew(0), vstLevelSummary: cellNew("") }
-}
-
-pub def vstBegin(t: VoiceSessionTimeline): Void = {
-    let i = cellNew(0);
-    while (cellGet(i) < 12) {
-        let idx = cellGet(i);
-        vecSet(t.vstTimes, idx, if (idx == 0) Some(voiceCfAbsoluteTime()) else None);
-        cellSet(i, idx + 1)
-    };
-    cellSet(t.vstPasses, 0);
-    cellSet(t.vstLevelSummary, "")
-}
-
-pub def vstMarkAt(t: VoiceSessionTimeline, m: VoiceTimelineMark, time: Float): Void = {
-    let idx = vtmMarkIndex(m);
-    match vecGetOr(t.vstTimes, idx, None) { None -> vecSet(t.vstTimes, idx, Some(time)), Some(_) -> () }
-}
-pub def vstMark(t: VoiceSessionTimeline, m: VoiceTimelineMark): Void = vstMarkAt(t, m, voiceCfAbsoluteTime())
-pub def vstCountPass(t: VoiceSessionTimeline): Void = cellSet(t.vstPasses, cellGet(t.vstPasses) + 1)
-pub def vstHas(t: VoiceSessionTimeline, m: VoiceTimelineMark): Bool = match vecGetOr(t.vstTimes, vtmMarkIndex(m), None) { Some(_) -> true, None -> false }
-
-pub def vstSummary(t: VoiceSessionTimeline): String = match vecGetOr(t.vstTimes, 0, None) {
-    None -> "",
-    Some(start) -> {
-        let b = bufNew();
-        let first = cellNew(true);
-        let pushPart = (s) -> { if (!cellGet(first)) bufPushByte(b, 32); cellSet(first, false); bufPushStr(b, s) };
-        let i = cellNew(0);
-        while (cellGet(i) < 12) {
-            let idx = cellGet(i);
-            match vecGetOr(t.vstTimes, idx, None) {
-                Some(ts) -> pushPart(vtmMarkName(idx) + "=" + intToStr(floatToInt((ts - start) * 1000.0))),
-                None -> (),
-            };
-            cellSet(i, idx + 1)
-        };
-        pushPart("passes=" + intToStr(cellGet(t.vstPasses)));
-        let lvl = cellGet(t.vstLevelSummary);
-        if (strLen(lvl) > 0) pushPart(lvl);
-        bufToString(b)
-    },
-}
-
-// ---------------------------------------------------------------------------
-// 4. VoicePartialStabilizer
-// ---------------------------------------------------------------------------
-
-pub data VoicePartialDisplay : Eq { vpdText: String, vpdTentativeCount: Int }
-pub data VoicePartialStabilizer {
-    vpsLocked: Cell (Vec Int), vpsTail: Cell (Vec Int),
-    vpsStartsMidUtterance: Cell Bool, vpsMisses: Cell Int,
-}
-pub def vpsNew(): VoicePartialStabilizer = VoicePartialStabilizer {
-    vpsLocked: cellNew(vecNew()), vpsTail: cellNew(vecNew()), vpsStartsMidUtterance: cellNew(false), vpsMisses: cellNew(0),
-}
-
-def isAsciiLetterCp(cp: Int): Bool = (cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122)
-def isCoreCp(cp: Int): Bool =
-    isAsciiLetterCp(cp) || (cp >= 48 && cp <= 57) || (cp >= 0x00C0 && cp <= 0x02AF)
-    || (cp >= 0x0370 && cp <= 0x1FFF) || (cp >= 0x3040 && cp <= 0x30FF) || (cp >= 0x3400 && cp <= 0x9FFF)
-    || (cp >= 0xAC00 && cp <= 0xD7AF) || (cp >= 0xF900 && cp <= 0xFAFF) || (cp >= 0x20000 && cp <= 0x2FA1F)
-def isClauseEnderCp(cp: Int): Bool =
-    cp == 0xFF0C || cp == 0x3002 || cp == 0xFF01 || cp == 0xFF1F || cp == 0xFF1B || cp == 44 || cp == 46 || cp == 33 || cp == 63 || cp == 59
-def isSpaceCp(cp: Int): Bool = cp == 32 || cp == 9 || cp == 10 || cp == 13 || cp == 0x3000
-
-def sliceIntVec(arr: Vec Int, fromIdx: Int, toIdx: Int): Vec Int = {
-    let out = vecNew();
-    let i = cellNew(if (fromIdx < 0) 0 else fromIdx);
-    let end = if (toIdx > vecLen(arr)) vecLen(arr) else toIdx;
-    while (cellGet(i) < end) { vecPush(out, vecGetOr(arr, cellGet(i), 0)); cellSet(i, cellGet(i) + 1) };
-    out
-}
-
-def extractCore(cps: Vec Int): (Vec Int, Vec Int) = {
-    let chars = vecNew();
-    let indices = vecNew();
-    let i = cellNew(0);
-    while (cellGet(i) < vecLen(cps)) {
-        let idx = cellGet(i);
-        let cp = vecGetOr(cps, idx, 0);
-        if (isCoreCp(cp)) { vecPush(chars, if (cp >= 65 && cp <= 90) cp + 32 else cp); vecPush(indices, idx) };
-        cellSet(i, idx + 1)
-    };
-    (chars, indices)
-}
-
-def subRangeEq(a: Vec Int, aStart: Int, b: Vec Int, bStart: Int, len: Int): Bool = {
-    let ok = cellNew(true);
-    let k = cellNew(0);
-    while (cellGet(ok) && cellGet(k) < len) {
-        if (vecGetOr(a, aStart + cellGet(k), -1) != vecGetOr(b, bStart + cellGet(k), -2)) cellSet(ok, false);
-        cellSet(k, cellGet(k) + 1)
-    };
-    cellGet(ok)
-}
-
-def vpsContinuation(locked: Vec Int, current: Vec Int): Option (Vec Int) =
-    if (vecLen(locked) == 0) Some(current)
-    else {
-        let (lockedCore, _) = extractCore(locked);
-        let (currentCore, indices) = extractCore(current);
-        if (vecLen(lockedCore) == 0) Some(current)
-        else {
-            let needed = if (4 < vecLen(lockedCore)) 4 else vecLen(lockedCore);
-            let maxSlack = if (2 < vecLen(lockedCore) - needed) 2 else vecLen(lockedCore) - needed;
-            let found: Cell (Option (Vec Int)) = cellNew(None);
-            let isNone = () -> match cellGet(found) { None -> true, Some(_) -> false };
-            let slack = cellNew(0);
-            while (cellGet(slack) <= maxSlack && isNone()) {
-                let end = vecLen(lockedCore) - cellGet(slack);
-                let m1 = if (48 < end) 48 else end;
-                let longest = if (m1 < vecLen(currentCore)) m1 else vecLen(currentCore);
-                if (longest >= needed) {
-                    let length = cellNew(longest);
-                    while (cellGet(length) >= needed && isNone()) {
-                        let l = cellGet(length);
-                        let start = cellNew(vecLen(currentCore) - l);
-                        while (cellGet(start) >= 0 && isNone()) {
-                            let st = cellGet(start);
-                            if (subRangeEq(currentCore, st, lockedCore, end - l, l)) {
-                                let ns = cellNew(vecGetOr(indices, st + l - 1, 0) + 1);
-                                if (!isCoreCp(vecGetOr(locked, vecLen(locked) - 1, 0))) {
-                                    while (cellGet(ns) < vecLen(current) && !isCoreCp(vecGetOr(current, cellGet(ns), 0))) {
-                                        cellSet(ns, cellGet(ns) + 1)
-                                    }
-                                };
-                                cellSet(found, Some(sliceIntVec(current, cellGet(ns), vecLen(current))))
-                            };
-                            cellSet(start, st - 1)
-                        };
-                        cellSet(length, l - 1)
-                    }
-                };
-                cellSet(slack, cellGet(slack) + 1)
-            };
-            cellGet(found)
-        }
-    }
-
-def vpsAgreedPrefix(previous: Vec Int, next: Vec Int): Int = {
-    let (aChars, _) = extractCore(previous);
-    let (bChars, bIndices) = extractCore(next);
-    let matched = cellNew(0);
-    while (cellGet(matched) < vecLen(aChars) && cellGet(matched) < vecLen(bChars)
-        && vecGetOr(aChars, cellGet(matched), -1) == vecGetOr(bChars, cellGet(matched), -2)) {
-        cellSet(matched, cellGet(matched) + 1)
-    };
-    while (cellGet(matched) > 0 && cellGet(matched) < vecLen(bChars)
-        && isAsciiLetterCp(vecGetOr(bChars, cellGet(matched) - 1, 0))
-        && isAsciiLetterCp(vecGetOr(bChars, cellGet(matched), 0))
-        && vecGetOr(bIndices, cellGet(matched), 0) == vecGetOr(bIndices, cellGet(matched) - 1, 0) + 1) {
-        cellSet(matched, cellGet(matched) - 1)
-    };
-    let m = cellGet(matched);
-    if (m == 0) 0 else vecGetOr(bIndices, m - 1, 0) + 1
-}
-
-def vpsLockablePrefix(next: Vec Int, agreed: Int): Int =
-    if (agreed <= 0) 0
-    else {
-        let punctIdx = cellNew(-1);
-        let i = cellNew(agreed - 1);
-        while (cellGet(i) >= 0 && cellGet(punctIdx) < 0) {
-            if (isClauseEnderCp(vecGetOr(next, cellGet(i), 0))) cellSet(punctIdx, cellGet(i));
-            cellSet(i, cellGet(i) - 1)
-        };
-        if (cellGet(punctIdx) >= 0) {
-            let end = cellNew(cellGet(punctIdx) + 1);
-            while (cellGet(end) < vecLen(next) && isSpaceCp(vecGetOr(next, cellGet(end), 0))) cellSet(end, cellGet(end) + 1);
-            cellGet(end)
-        } else if (vecLen(next) <= 28) 0
-        else {
-            let rem = vecLen(next) - 12;
-            let cap = if (agreed < rem) agreed else rem;
-            if (cap <= 0) 0
-            else {
-                let end = cellNew(cap);
-                while (cellGet(end) > 0 && cellGet(end) < vecLen(next)
-                    && isAsciiLetterCp(vecGetOr(next, cellGet(end) - 1, 0))
-                    && isAsciiLetterCp(vecGetOr(next, cellGet(end), 0))) {
-                    cellSet(end, cellGet(end) - 1)
-                };
-                cellGet(end)
-            }
-        }
-    }
-
-def vpsLooksLikeAbruptNoise(previous: Vec Int, current: Vec Int): Bool =
-    if (vecLen(previous) < 4 || vecLen(current) * 2 >= vecLen(previous)) false
-    else {
-        let (prevCore, _) = extractCore(previous);
-        let (currCore, _) = extractCore(current);
-        let anyOverlap = cellNew(false);
-        let i = cellNew(0);
-        while (!cellGet(anyOverlap) && cellGet(i) < vecLen(currCore)) {
-            let c = vecGetOr(currCore, cellGet(i), -1);
-            let j = cellNew(0);
-            while (!cellGet(anyOverlap) && cellGet(j) < vecLen(prevCore)) {
-                if (vecGetOr(prevCore, cellGet(j), -2) == c) cellSet(anyOverlap, true);
-                cellSet(j, cellGet(j) + 1)
-            };
-            cellSet(i, cellGet(i) + 1)
-        };
-        !cellGet(anyOverlap)
-    }
-
-def vpsDisplay(s: VoicePartialStabilizer): VoicePartialDisplay = {
-    let locked = cellGet(s.vpsLocked);
-    let tail = cellGet(s.vpsTail);
-    let tailEnd = cellNew(vecLen(tail));
-    while (cellGet(tailEnd) > 0 && !isCoreCp(vecGetOr(tail, cellGet(tailEnd) - 1, 0))) cellSet(tailEnd, cellGet(tailEnd) - 1);
-    let shownTail = sliceIntVec(tail, 0, cellGet(tailEnd));
-    let prefix = if (cellGet(s.vpsStartsMidUtterance)) "…" else "";
-    VoicePartialDisplay {
-        vpdText: prefix + scalarsToUtf8(locked, 0, vecLen(locked)) + scalarsToUtf8(shownTail, 0, vecLen(shownTail)),
-        vpdTentativeCount: vecLen(shownTail),
-    }
-}
-
-pub def vpsUpdate(s: VoicePartialStabilizer, text: String, windowed: Bool): VoicePartialDisplay = {
-    let current = utf8ToScalars(text);
-    let locked = cellGet(s.vpsLocked);
-    let tail = cellGet(s.vpsTail);
-    if (vecLen(locked) == 0 && vpsLooksLikeAbruptNoise(tail, current)) {
-        let m = cellGet(s.vpsMisses) + 1;
-        cellSet(s.vpsMisses, m);
-        if (m >= 2) { cellSet(s.vpsMisses, 0); cellSet(s.vpsTail, current) };
-        vpsDisplay(s)
-    } else {
-        match vpsContinuation(locked, current) {
-            None -> {
-                let m = cellGet(s.vpsMisses) + 1;
-                cellSet(s.vpsMisses, m);
-                if (m >= 2) {
-                    cellSet(s.vpsMisses, 0);
-                    if (windowed) {
-                        cellSet(s.vpsLocked, vecNew()); cellSet(s.vpsStartsMidUtterance, true); cellSet(s.vpsTail, current)
-                    } else {
-                        let lc = vpsLockablePrefix(current, vpsAgreedPrefix(locked, current));
-                        cellSet(s.vpsLocked, sliceIntVec(current, 0, lc));
-                        cellSet(s.vpsStartsMidUtterance, false);
-                        cellSet(s.vpsTail, sliceIntVec(current, lc, vecLen(current)))
-                    }
-                };
-                vpsDisplay(s)
-            },
-            Some(next) -> {
-                cellSet(s.vpsMisses, 0);
-                if (vecLen(locked) == 0 && windowed) cellSet(s.vpsStartsMidUtterance, true);
-                let lc = vpsLockablePrefix(next, vpsAgreedPrefix(tail, next));
-                if (lc > 0) {
-                    let newLocked = sliceIntVec(locked, 0, vecLen(locked));
-                    let k = cellNew(0);
-                    while (cellGet(k) < lc) { vecPush(newLocked, vecGetOr(next, cellGet(k), 0)); cellSet(k, cellGet(k) + 1) };
-                    cellSet(s.vpsLocked, newLocked);
-                    cellSet(s.vpsTail, sliceIntVec(next, lc, vecLen(next)))
-                } else cellSet(s.vpsTail, next);
-                vpsDisplay(s)
-            },
-        }
-    }
-}
-
-// ---------------------------------------------------------------------------
-// 5. Cross-Layer Data Types & Hooks
+// 2. macOS HUD & Cross-Layer Hooks
 // ---------------------------------------------------------------------------
 
 pub data VoiceHUDState : Eq {
@@ -752,37 +167,7 @@ pub def voiceHUDHide(): Void = (cellGet(gVoiceHUDHideHook))()
 pub def voiceHUDUnload(): Void = (cellGet(gVoiceHUDUnloadHook))()
 pub def voiceHUDEnqueueSpectrum(frames: Vec (Vec Float)): Void = (cellGet(gVoiceHUDEnqueueSpectrumHook))(frames)
 
-pub data VoiceLocalComponentStatus {
-    vlcsDependencyInstalled: Bool, vlcsDependencyPath: Option String,
-    vlcsModelInstalled: Bool, vlcsModelPath: Option String, vlcsModelSizeBytes: Int64,
-}
-def emptyCompStatus(): VoiceLocalComponentStatus = VoiceLocalComponentStatus {
-    vlcsDependencyInstalled: false, vlcsDependencyPath: None, vlcsModelInstalled: false, vlcsModelPath: None, vlcsModelSizeBytes: intToI64(0),
-}
-pub def vlcsIsReady(s: VoiceLocalComponentStatus): Bool = s.vlcsDependencyInstalled && s.vlcsModelInstalled
-pub def vlcsFormattedModelSize(s: VoiceLocalComponentStatus): String = {
-    let b = i64ToInt(s.vlcsModelSizeBytes);
-    if (b <= 0) ""
-    else if (b >= 1000000000) { let g = (b + 50000000) / 100000000; intToStr(g / 10) + "." + intToStr(g % 10) + " GB" }
-    else intToStr((b + 500000) / 1000000) + " MB"
-}
-
-pub data VoiceInstallPhase : Eq {
-    VipIdle, VipInstallingDep(String), VipDownloadingModel(String, Float, String), VipCompleted(String), VipFailed(String),
-}
-pub def vipIsBusy(p: VoiceInstallPhase): Bool = match p { VipInstallingDep(_) -> true, VipDownloadingModel(_, _, _) -> true, _ -> false }
-
 pub data VoiceGlobalPermStatus : Eq { vgpInputMonitoring: Bool, vgpAccessibility: Bool }
-
-pub data VoiceContextSummary {
-    vcsAppName: String, vcsAppIdentifier: String, vcsAppType: String, vcsWindowTitle: String,
-    vcsWebURL: Option String, vcsEnhancedUI: Bool, vcsRole: String, vcsIsEditable: Bool,
-    vcsIsBlacklisted: Bool, vcsBlacklistReason: Option String, vcsIsSecureInput: Bool,
-    vcsSelectedText: String, vcsTextBeforeCursor: String, vcsTextAfterCursor: String,
-    vcsTextBeforeArea: String, vcsTextAfterArea: String, vcsVisibleScreenContent: Option String,
-    vcsElapsedMs: Int, vcsPrettyJSON: String,
-    vcsAsrTargetLabel: String, vcsAsrContext: String, vcsPolishBudgetLabel: String, vcsPolishContext: String,
-}
 
 pub def gVoiceAsrStatusHook: Cell (VoiceLocalASRModelPreset -> VoiceLocalComponentStatus) = cellNew((_p) -> emptyCompStatus())
 pub def gVoiceLlmStatusHook: Cell (VoiceLocalLLMPreset -> VoiceLocalComponentStatus) = cellNew((_p) -> emptyCompStatus())

@@ -327,9 +327,15 @@ static NSString *jv_find_exec(NSArray<NSString *> *paths) {
     return nil;
 }
 
+static NSString *jv_engines_dir(void) {
+    return [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/Juxu/engines"];
+}
+
 static NSString *jv_qwen_helper_path(void) {
     NSString *env = NSProcessInfo.processInfo.environment[@"JUXU_QWEN_HELPER"];
     if (env.length > 0 && [[NSFileManager defaultManager] isExecutableFileAtPath:env]) return env;
+    NSString *downloaded = [jv_engines_dir() stringByAppendingPathComponent:@"juxu-qwen-asr"];
+    if ([[NSFileManager defaultManager] isExecutableFileAtPath:downloaded]) return downloaded;
     NSString *dir = NSBundle.mainBundle.executableURL.URLByDeletingLastPathComponent.path;
     if (dir.length > 0) {
         NSString *p = [dir stringByAppendingPathComponent:@"juxu-qwen-asr"];
@@ -661,6 +667,256 @@ static NSString *jv_sync_subprocess(NSString *bin, NSArray<NSString *> *args, in
     return [[NSString alloc] initWithData:outD encoding:NSUTF8StringEncoding] ?: @"";
 }
 
+/* ---- 5b. Resident Local Engine Manager (Qwen3-ASR, whisper-server, llama-server) with Idle TTL ---- */
+
+static const NSTimeInterval kResidentIdleTTL = 300.0;
+
+static int jv_pick_ephemeral_port(void) {
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) return 0;
+    struct sockaddr_in addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    addr.sin_port = 0;
+    int port = 0;
+    if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0) {
+        socklen_t len = sizeof(addr);
+        if (getsockname(fd, (struct sockaddr *)&addr, &len) == 0) {
+            port = (int)ntohs(addr.sin_port);
+        }
+    }
+    close(fd);
+    return port;
+}
+
+static BOOL jv_tcp_port_ready(int port) {
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) return NO;
+    struct sockaddr_in addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    addr.sin_port = htons((uint16_t)port);
+    BOOL ok = (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0);
+    close(fd);
+    return ok;
+}
+
+static NSString *jv_read_line_from_fd(int fd, NSMutableData *carry) {
+    uint8_t buf[4096];
+    while (YES) {
+        const uint8_t *bytes = (const uint8_t *)carry.bytes;
+        NSUInteger len = carry.length;
+        for (NSUInteger i = 0; i < len; i++) {
+            if (bytes[i] == '\n') {
+                NSData *lineData = [carry subdataWithRange:NSMakeRange(0, i)];
+                [carry replaceBytesInRange:NSMakeRange(0, i + 1) withBytes:NULL length:0];
+                return [[NSString alloc] initWithData:lineData encoding:NSUTF8StringEncoding] ?: @"";
+            }
+        }
+        ssize_t n = read(fd, buf, sizeof(buf));
+        if (n <= 0) return nil;
+        [carry appendBytes:buf length:(NSUInteger)n];
+    }
+}
+
+@interface JuxuResidentQwen : NSObject {
+@public
+    NSTask *_task;
+    NSPipe *_inPipe;
+    NSPipe *_outPipe;
+    NSMutableData *_readBuf;
+    NSString *_modelDir;
+    NSInteger _nextId;
+    uint64_t _idleGen;
+}
+@end
+@implementation JuxuResidentQwen
+@end
+
+@interface JuxuResidentHttpServer : NSObject {
+@public
+    NSTask *_task;
+    NSString *_binPath;
+    NSString *_modelPath;
+    int _port;
+    uint64_t _idleGen;
+}
+@end
+@implementation JuxuResidentHttpServer
+@end
+
+static dispatch_queue_t jv_resident_queue(void) {
+    static dispatch_queue_t q = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        q = dispatch_queue_create("im.juxu.voice.resident", DISPATCH_QUEUE_SERIAL);
+    });
+    return q;
+}
+
+static JuxuResidentQwen *g_qwen_res = nil;
+static JuxuResidentHttpServer *g_whisper_srv = nil;
+static JuxuResidentHttpServer *g_llama_srv = nil;
+
+static void jv_qwen_stop_locked(void) {
+    if (!g_qwen_res) return;
+    JuxuResidentQwen *r = g_qwen_res;
+    g_qwen_res = nil;
+    r->_idleGen++;
+    @try { [r->_inPipe.fileHandleForWriting closeFile]; } @catch (NSException *_) {}
+    if (r->_task.isRunning) [r->_task terminate];
+}
+
+static void jv_http_srv_stop_locked(JuxuResidentHttpServer * __strong *slot) {
+    if (!slot || !*slot) return;
+    JuxuResidentHttpServer *s = *slot;
+    *slot = nil;
+    s->_idleGen++;
+    if (s->_task.isRunning) [s->_task terminate];
+}
+
+void juxu_voice_unload_engines(void) {
+    dispatch_async(jv_resident_queue(), ^{
+        jv_qwen_stop_locked();
+        jv_http_srv_stop_locked(&g_whisper_srv);
+        jv_http_srv_stop_locked(&g_llama_srv);
+    });
+}
+
+static NSString *jv_qwen_transcribe_resident(NSString *helper, NSString *modDir, NSData *pcmBytes, size_t nSamples, NSString *lang, NSString *prompt) {
+    __block NSString *result = nil;
+    dispatch_sync(jv_resident_queue(), ^{
+        if (g_qwen_res && (!g_qwen_res->_task.isRunning || ![g_qwen_res->_modelDir isEqualToString:modDir])) {
+            jv_qwen_stop_locked();
+        }
+        if (!g_qwen_res) {
+            NSTask *t = [[NSTask alloc] init];
+            t.executableURL = [NSURL fileURLWithPath:helper];
+            t.arguments = @[modDir];
+            NSPipe *inP = [NSPipe pipe], *outP = [NSPipe pipe];
+            t.standardInput = inP;
+            t.standardOutput = outP;
+            t.standardError = [NSFileHandle fileHandleWithNullDevice];
+            if (![t launchAndReturnError:nil]) return;
+            NSMutableData *rbuf = [NSMutableData data];
+            NSString *readyLine = jv_read_line_from_fd(outP.fileHandleForReading.fileDescriptor, rbuf);
+            if (!readyLine) {
+                if (t.isRunning) [t terminate];
+                return;
+            }
+            NSDictionary *readyObj = [NSJSONSerialization JSONObjectWithData:[readyLine dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
+            if (![readyObj[@"event"] isEqualToString:@"ready"]) {
+                if (t.isRunning) [t terminate];
+                return;
+            }
+            JuxuResidentQwen *r = [[JuxuResidentQwen alloc] init];
+            r->_task = t; r->_inPipe = inP; r->_outPipe = outP; r->_readBuf = rbuf;
+            r->_modelDir = modDir; r->_nextId = 1; r->_idleGen = 0;
+            g_qwen_res = r;
+        }
+        JuxuResidentQwen *r = g_qwen_res;
+        NSInteger reqId = r->_nextId++;
+        NSMutableDictionary *hdr = [@{@"id": @(reqId), @"kind": @"final", @"samples": @(nSamples)} mutableCopy];
+        if ([lang hasPrefix:@"zh"]) hdr[@"language"] = @"Chinese";
+        else if ([lang hasPrefix:@"en"]) hdr[@"language"] = @"English";
+        if (prompt.length > 0) hdr[@"context"] = prompt;
+        NSMutableData *pl = [[NSJSONSerialization dataWithJSONObject:hdr options:0 error:nil] mutableCopy];
+        uint8_t nl = 0x0A; [pl appendBytes:&nl length:1];
+        [pl appendData:pcmBytes];
+        NSError *wErr = nil;
+        if (![r->_inPipe.fileHandleForWriting writeData:pl error:&wErr]) {
+            jv_qwen_stop_locked();
+            return;
+        }
+        int outFd = r->_outPipe.fileHandleForReading.fileDescriptor;
+        while (YES) {
+            NSString *ln = jv_read_line_from_fd(outFd, r->_readBuf);
+            if (!ln) { jv_qwen_stop_locked(); return; }
+            if (ln.length == 0) continue;
+            NSDictionary *obj = [NSJSONSerialization JSONObjectWithData:[ln dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
+            if (![obj isKindOfClass:NSDictionary.class]) continue;
+            NSNumber *oid = obj[@"id"];
+            if (oid && oid.integerValue == reqId) {
+                if ([obj[@"text"] isKindOfClass:NSString.class]) result = obj[@"text"];
+                break;
+            }
+        }
+        uint64_t gen = ++r->_idleGen;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kResidentIdleTTL * NSEC_PER_SEC)), jv_resident_queue(), ^{
+            if (g_qwen_res == r && r->_idleGen == gen) jv_qwen_stop_locked();
+        });
+    });
+    return result;
+}
+
+static int jv_ensure_http_server(JuxuResidentHttpServer * __strong *slot, NSString *bin, NSString *modelPath, NSArray<NSString *> *extraArgs) {
+    __block int readyPort = 0;
+    dispatch_sync(jv_resident_queue(), ^{
+        JuxuResidentHttpServer *cur = *slot;
+        if (cur && (!cur->_task.isRunning || ![cur->_modelPath isEqualToString:modelPath] || ![cur->_binPath isEqualToString:bin])) {
+            jv_http_srv_stop_locked(slot);
+            cur = nil;
+        }
+        if (!cur) {
+            int port = jv_pick_ephemeral_port();
+            if (port <= 0) return;
+            NSTask *t = [[NSTask alloc] init];
+            t.executableURL = [NSURL fileURLWithPath:bin];
+            NSMutableArray<NSString *> *args = [@[@"--host", @"127.0.0.1", @"--port", [NSString stringWithFormat:@"%d", port], @"-m", modelPath] mutableCopy];
+            if (extraArgs) [args addObjectsFromArray:extraArgs];
+            t.arguments = args;
+            t.standardInput = [NSFileHandle fileHandleWithNullDevice];
+            t.standardOutput = [NSFileHandle fileHandleWithNullDevice];
+            t.standardError = [NSFileHandle fileHandleWithNullDevice];
+            if (![t launchAndReturnError:nil]) return;
+            BOOL ready = NO;
+            for (int i = 0; i < 120 && t.isRunning; i++) {
+                if (jv_tcp_port_ready(port)) { ready = YES; break; }
+                [NSThread sleepForTimeInterval:0.05];
+            }
+            if (!ready) {
+                if (t.isRunning) [t terminate];
+                return;
+            }
+            cur = [[JuxuResidentHttpServer alloc] init];
+            cur->_task = t; cur->_binPath = bin; cur->_modelPath = modelPath; cur->_port = port; cur->_idleGen = 0;
+            *slot = cur;
+        }
+        uint64_t gen = ++cur->_idleGen;
+        JuxuResidentHttpServer *captured = cur;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kResidentIdleTTL * NSEC_PER_SEC)), jv_resident_queue(), ^{
+            if (*slot == captured && captured->_idleGen == gen) jv_http_srv_stop_locked(slot);
+        });
+        readyPort = cur->_port;
+    });
+    return readyPort;
+}
+
+static NSString *jv_whisper_server_transcribe(int port, NSData *wav, NSString *lang, NSString *prompt) {
+    NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"http://127.0.0.1:%d/inference", port]];
+    if (!url) return nil;
+    NSString *boundary = [NSString stringWithFormat:@"JuxuWhisper-%@", NSUUID.UUID.UUIDString];
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:url cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:30];
+    req.HTTPMethod = @"POST";
+    [req setValue:[NSString stringWithFormat:@"multipart/form-data; boundary=%@", boundary] forHTTPHeaderField:@"Content-Type"];
+    req.HTTPBody = jv_multipart_wav(boundary, wav, @"", lang, prompt);
+    dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+    __block NSData *respData = nil; __block NSURLResponse *resp = nil; __block NSError *netErr = nil;
+    [[[NSURLSession sharedSession] dataTaskWithRequest:req completionHandler:^(NSData *d, NSURLResponse *r, NSError *e) {
+        respData = d; resp = r; netErr = e;
+        dispatch_semaphore_signal(sem);
+    }] resume];
+    dispatch_semaphore_wait(sem, DISPATCH_TIME_FOREVER);
+    if (netErr || [(NSHTTPURLResponse *)resp statusCode] < 200 || [(NSHTTPURLResponse *)resp statusCode] >= 300 || !respData) return nil;
+    NSDictionary *json = [NSJSONSerialization JSONObjectWithData:respData options:0 error:nil];
+    if ([json isKindOfClass:NSDictionary.class] && [json[@"text"] isKindOfClass:NSString.class]) {
+        return [json[@"text"] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    }
+    return nil;
+}
+
 static NSString *jv_http_transcribe_sync(NSString *baseURL, NSString *apiKey, NSString *model, NSString *lang, NSString *prompt, NSData *wav, NSString **outErr) {
     NSString *base = [[baseURL stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]
                       stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"/"]];
@@ -788,55 +1044,43 @@ void juxu_voice_stop_and_transcribe(
             if ([preset isEqualToString:@"qwen3_asr"]) {
                 NSString *helper = jv_qwen_helper_path();
                 NSString *modDir = [jv_models_dir() stringByAppendingPathComponent:@"Qwen3-ASR-0.6B-5eb1441"];
-                if (helper && [[NSFileManager defaultManager] fileExistsAtPath:modDir]) {
-                    NSTask *qt = [[NSTask alloc] init];
-                    qt.executableURL = [NSURL fileURLWithPath:helper];
-                    qt.arguments = @[modDir];
-                    NSPipe *inP = [NSPipe pipe], *outP = [NSPipe pipe];
-                    qt.standardInput = inP; qt.standardOutput = outP;
-                    qt.standardError = [NSFileHandle fileHandleWithNullDevice];
-                    if ([qt launchAndReturnError:nil]) {
-                        NSMutableDictionary *hdr = [@{@"id": @1, @"kind": @"final", @"samples": @(nSamples)} mutableCopy];
-                        if ([lang hasPrefix:@"zh"]) hdr[@"language"] = @"Chinese";
-                        else if ([lang hasPrefix:@"en"]) hdr[@"language"] = @"English";
-                        if (prompt.length > 0) hdr[@"context"] = prompt;
-                        NSMutableData *pl = [[NSJSONSerialization dataWithJSONObject:hdr options:0 error:nil] mutableCopy];
-                        uint8_t nl = 0x0A; [pl appendBytes:&nl length:1];
-                        [pl appendData:[wav subdataWithRange:NSMakeRange(44, wav.length - 44)]];
-                        [inP.fileHandleForWriting writeData:pl error:nil];
-                        [inP.fileHandleForWriting closeFile];
-                        NSData *outD = [outP.fileHandleForReading readDataToEndOfFile];
-                        [qt waitUntilExit];
-                        NSArray *lines = [[[NSString alloc] initWithData:outD encoding:NSUTF8StringEncoding] componentsSeparatedByString:@"\n"];
-                        for (NSString *ln in lines) {
-                            if (ln.length == 0) continue;
-                            NSDictionary *obj = [NSJSONSerialization JSONObjectWithData:[ln dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
-                            if ([obj[@"text"] isKindOfClass:NSString.class]) transcript = obj[@"text"];
-                        }
-                    }
+                if (helper && [[NSFileManager defaultManager] fileExistsAtPath:modDir] && wav.length > 44) {
+                    NSData *pcmOnly = [wav subdataWithRange:NSMakeRange(44, wav.length - 44)];
+                    transcript = jv_qwen_transcribe_resident(helper, modDir, pcmOnly, nSamples, lang, prompt);
                 }
             }
             if (!transcript) {
-                NSString *wBin = jv_find_exec(@[@"/opt/homebrew/bin/whisper-cli", @"/usr/local/bin/whisper-cli",
-                                                @"/opt/homebrew/bin/whisper-cpp", @"/usr/local/bin/whisper-cpp"]);
                 NSString *mFile = [preset isEqualToString:@"whisper_base"] ? @"ggml-base.bin" : @"ggml-large-v3-turbo-q5_0.bin";
                 NSString *mPath = [jv_models_dir() stringByAppendingPathComponent:mFile];
                 if (![[NSFileManager defaultManager] fileExistsAtPath:mPath]) {
                     mPath = [jv_models_dir() stringByAppendingPathComponent:@"ggml-base.bin"];
                 }
-                if (!wBin || ![[NSFileManager defaultManager] fileExistsAtPath:mPath]) {
-                    errStr = @"所选语音模型尚未安装，请在「句序偏好设置 → 语音输入」中下载";
-                } else {
-                    NSString *tmpWav = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"juxu-%@.wav", NSUUID.UUID.UUIDString]];
-                    [wav writeToFile:tmpWav atomically:YES];
-                    NSMutableArray *args = [@[@"-f", tmpWav, @"--no-timestamps", @"-nt", @"-m", mPath] mutableCopy];
-                    if (lang.length > 0 && ![lang isEqualToString:@"auto"]) { [args addObject:@"-l"]; [args addObject:lang]; }
-                    if (prompt.length > 0) { [args addObject:@"--prompt"]; [args addObject:prompt]; }
-                    int ec = 0; NSString *se = nil;
-                    NSString *outS = jv_sync_subprocess(wBin, args, &ec, &se);
-                    [[NSFileManager defaultManager] removeItemAtPath:tmpWav error:nil];
-                    if (ec == 0) transcript = [outS stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-                    else errStr = [NSString stringWithFormat:@"本地语音执行失败：%@", [se substringToIndex:MIN(se.length, 140)]];
+                if ([[NSFileManager defaultManager] fileExistsAtPath:mPath]) {
+                    NSString *wsBin = jv_find_exec(@[@"/opt/homebrew/bin/whisper-server", @"/usr/local/bin/whisper-server"]);
+                    if (wsBin) {
+                        int port = jv_ensure_http_server(&g_whisper_srv, wsBin, mPath, nil);
+                        if (port > 0) {
+                            transcript = jv_whisper_server_transcribe(port, wav, lang, prompt);
+                        }
+                    }
+                }
+                if (!transcript) {
+                    NSString *wBin = jv_find_exec(@[@"/opt/homebrew/bin/whisper-cli", @"/usr/local/bin/whisper-cli",
+                                                    @"/opt/homebrew/bin/whisper-cpp", @"/usr/local/bin/whisper-cpp"]);
+                    if (!wBin || ![[NSFileManager defaultManager] fileExistsAtPath:mPath]) {
+                        errStr = @"所选语音模型尚未安装，请在「句序偏好设置 → 语音输入」中下载";
+                    } else {
+                        NSString *tmpWav = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"juxu-%@.wav", NSUUID.UUID.UUIDString]];
+                        [wav writeToFile:tmpWav atomically:YES];
+                        NSMutableArray *args = [@[@"-f", tmpWav, @"--no-timestamps", @"-nt", @"-m", mPath] mutableCopy];
+                        if (lang.length > 0 && ![lang isEqualToString:@"auto"]) { [args addObject:@"-l"]; [args addObject:lang]; }
+                        if (prompt.length > 0) { [args addObject:@"--prompt"]; [args addObject:prompt]; }
+                        int ec = 0; NSString *se = nil;
+                        NSString *outS = jv_sync_subprocess(wBin, args, &ec, &se);
+                        [[NSFileManager defaultManager] removeItemAtPath:tmpWav error:nil];
+                        if (ec == 0) transcript = [outS stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+                        else errStr = [NSString stringWithFormat:@"本地语音执行失败：%@", [se substringToIndex:MIN(se.length, 140)]];
+                    }
                 }
             }
         } else {
@@ -874,23 +1118,34 @@ void juxu_voice_polish_async(
     juxu_voice_cb_ok_str_t cb = (juxu_voice_cb_ok_str_t)fnPtr;
 
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSString *effBaseURL = baseOrBin;
+        NSString *effKey = keyOrPath;
+        NSString *effModel = model;
         if (useLocalLlamaCLI) {
-            NSString *chatML = [NSString stringWithFormat:@"<|im_start|>system\n%@<|im_end|>\n<|im_start|>user\n%@<|im_end|>\n<|im_start|>assistant\n", sysP, usrP];
-            int ec = 0; NSString *se = nil;
-            NSString *out = jv_sync_subprocess(baseOrBin, @[@"-m", keyOrPath, @"-ngl", @"99", @"-c", @"2048", @"-n", @"512",
-                                                            @"--temp", @"0.1", @"--no-display-prompt", @"-no-cnv", @"-p", chatML], &ec, &se);
-            for (NSString *mk in @[@"<|im_end|>", @"[end of text]", @"<|endoftext|>"]) {
-                out = [out stringByReplacingOccurrencesOfString:mk withString:@""];
+            NSString *lsBin = jv_find_exec(@[@"/opt/homebrew/bin/llama-server", @"/usr/local/bin/llama-server"]);
+            int srvPort = lsBin ? jv_ensure_http_server(&g_llama_srv, lsBin, keyOrPath, @[@"-ngl", @"99", @"-c", @"2048"]) : 0;
+            if (srvPort > 0) {
+                effBaseURL = [NSString stringWithFormat:@"http://127.0.0.1:%d/v1", srvPort];
+                effKey = @"";
+                effModel = @"local";
+            } else {
+                NSString *chatML = [NSString stringWithFormat:@"<|im_start|>system\n%@<|im_end|>\n<|im_start|>user\n%@<|im_end|>\n<|im_start|>assistant\n", sysP, usrP];
+                int ec = 0; NSString *se = nil;
+                NSString *out = jv_sync_subprocess(baseOrBin, @[@"-m", keyOrPath, @"-ngl", @"99", @"-c", @"2048", @"-n", @"512",
+                                                                @"--temp", @"0.1", @"--no-display-prompt", @"-no-cnv", @"-p", chatML], &ec, &se);
+                for (NSString *mk in @[@"<|im_end|>", @"[end of text]", @"<|endoftext|>"]) {
+                    out = [out stringByReplacingOccurrencesOfString:mk withString:@""];
+                }
+                NSString *clean = [out stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    if (ec == 0) { if (cb) cb(cbHandle, true, jv_ret_ns(clean)); }
+                    else { if (cb) cb(cbHandle, false, jv_ret_ns(se ?: @"本地 LLM 执行失败")); }
+                    gc_handle_free(cbHandle);
+                });
+                return;
             }
-            NSString *clean = [out stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-            dispatch_async(dispatch_get_main_queue(), ^{
-                if (ec == 0) { if (cb) cb(cbHandle, true, jv_ret_ns(clean)); }
-                else { if (cb) cb(cbHandle, false, jv_ret_ns(se ?: @"本地 LLM 执行失败")); }
-                gc_handle_free(cbHandle);
-            });
-            return;
         }
-        NSString *base = [[baseOrBin stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]
+        NSString *base = [[effBaseURL stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]
                           stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"/"]];
         NSURL *url = [NSURL URLWithString:[base stringByAppendingString:@"/chat/completions"]];
         if (!url) {
@@ -901,14 +1156,14 @@ void juxu_voice_polish_async(
             return;
         }
         NSDictionary *payload = @{
-            @"model": model,
+            @"model": effModel,
             @"temperature": @0.1,
             @"messages": @[@{@"role": @"system", @"content": sysP}, @{@"role": @"user", @"content": usrP}]
         };
         NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:url cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:30];
         req.HTTPMethod = @"POST";
         [req setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
-        if (keyOrPath.length > 0) [req setValue:[NSString stringWithFormat:@"Bearer %@", keyOrPath] forHTTPHeaderField:@"Authorization"];
+        if (effKey.length > 0) [req setValue:[NSString stringWithFormat:@"Bearer %@", effKey] forHTTPHeaderField:@"Authorization"];
         req.HTTPBody = [NSJSONSerialization dataWithJSONObject:payload options:0 error:nil];
         [[[NSURLSession sharedSession] dataTaskWithRequest:req completionHandler:^(NSData *d, NSURLResponse *r, NSError *e) {
             NSInteger code = [(NSHTTPURLResponse *)r statusCode];

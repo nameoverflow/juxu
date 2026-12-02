@@ -5,10 +5,7 @@ CODESIGN_IDENTITY ?= auto
 export MACOSX_DEPLOYMENT_TARGET := 14.0
 export DEVELOPER_DIR ?= /Applications/Xcode.app/Contents/Developer
 
-QWEN_HELPER = build/qwen/release/juxu-qwen-asr
-QWEN_SOURCES = helpers/juxu-qwen-asr/Package.swift $(wildcard helpers/juxu-qwen-asr/src/*.swift) $(wildcard helpers/juxu-qwen-asr/src/vendor/*.swift)
-
-.PHONY: all check macos-app app qwen-helper previews install pkg ios-sim-app ios-app ios-ipa train-cli all-targets test clean
+.PHONY: all check macos-app app previews install pkg ios-sim-app ios-app ios-ipa train-cli all-targets test clean
 
 all: macos-app ios-sim-app
 
@@ -19,27 +16,13 @@ check:
 	cd ios-app && $(GEISHA) check
 	cd train && $(GEISHA) check
 
-qwen-helper: $(QWEN_HELPER)
-
-$(QWEN_HELPER): $(QWEN_SOURCES) scripts/build-qwen-helper.sh
-	sh scripts/build-qwen-helper.sh
-
 macos-app:
 	cd macos && MACOSX_DEPLOYMENT_TARGET=14.0 $(GEISHA) build --target macos-app -o build/Juxu.app
-	@if [ -f "$(QWEN_HELPER)" ] && [ -f "build/qwen/release/mlx.metallib" ]; then \
-	  cp "$(QWEN_HELPER)" build/qwen/release/mlx.metallib macos/build/Juxu.app/Contents/MacOS/; \
-	fi
 	@id="$$(sh scripts/resolve-codesign-identity.sh "$(CODESIGN_IDENTITY)" "$(CERT_NAME)")"; \
 	echo "Signing macos/build/Juxu.app with identity: $$id"; \
-	if [ -f macos/build/Juxu.app/Contents/MacOS/mlx.metallib ]; then \
-	  codesign --force --sign "$$id" macos/build/Juxu.app/Contents/MacOS/mlx.metallib; \
-	fi; \
-	if [ -f macos/build/Juxu.app/Contents/MacOS/juxu-qwen-asr ]; then \
-	  codesign --force --sign "$$id" macos/build/Juxu.app/Contents/MacOS/juxu-qwen-asr; \
-	fi; \
 	codesign --force --deep --sign "$$id" macos/build/Juxu.app
 
-app: qwen-helper macos-app
+app: macos-app
 	mkdir -p build
 	rm -rf build/Juxu.app
 	cp -R macos/build/Juxu.app build/Juxu.app

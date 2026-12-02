@@ -5,7 +5,7 @@
 use juxu_shared.{CGRect, JuxuSession}
 use macos_ffi.{IMKClientHandle, NSViewHandle, NSEventInfo}
 use voice_common.{
-    VoiceProviderMode, VpmCloudBYOK, VpmLocal, vpmDisplayName,
+    VoiceProviderMode, VpmCloudBYOK, VpmHybrid, VpmLocal, vpmDisplayName,
     VoiceOutputMode, VomSmartPolish, VomRawDictation,
     VoicePrefsPatch, VpEnabled, VpProviderMode, VpOutputMode,
     voicePrefsGet, voicePrefsPatch, voicePrefsPatchMany, voicePrefsSetInMemoryForTesting,
@@ -69,7 +69,8 @@ pub def voiceIsSmartPolishEnabled(): Bool =
 pub def voiceToggleProviderMode(): Void = {
     let p = voicePrefsGet();
     let nextMode = match p.vpProviderMode {
-        VpmCloudBYOK -> VpmLocal,
+        VpmCloudBYOK -> VpmHybrid,
+        VpmHybrid -> VpmLocal,
         VpmLocal -> VpmCloudBYOK,
     };
     voicePrefsPatch(VpProviderMode(nextMode), true)

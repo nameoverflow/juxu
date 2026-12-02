@@ -24,7 +24,9 @@ use macos_ffi.{
     drawTintedSymbolH, measureTextSize, drawTextAtPoint, drawTextInRect,
 }
 use voice_common.{
-    VpmCloudBYOK, VpmLocal, VlaAppleSpeech, VlaCustomHTTP, vlaEngineLabel, VllNone, VomSmartPolish,
+    VabCloud, VabLocal, VpbNone, VpbCloud, VpbLocal,
+    vpEffectiveASRBackend, vpEffectivePolishBackend,
+    VlaAppleSpeech, VlaCustomHTTP, vlaEngineLabel,
     VoicePreferences, vpEffectiveCloudASRModel,
     VoiceLocalComponentStatus, vlcsIsReady, vlcsFormattedModelSize, VoiceContextSummary,
 }
@@ -257,18 +259,17 @@ pub def vsCompactPreview(s: String, limit: Int): String = {
 pub def vsResolvedInspectorLabels(cap: VoiceContextSummary, prefs: VoicePreferences): (String, String, String, String) =
     if (strLen(cap.vcsAsrTargetLabel) > 0) (cap.vcsAsrTargetLabel, cap.vcsAsrContext, cap.vcsPolishBudgetLabel, cap.vcsPolishContext)
     else {
-        let asrLabel = match prefs.vpProviderMode {
-            VpmCloudBYOK -> vpEffectiveCloudASRModel(prefs) + " · 云端识别",
-            VpmLocal -> match prefs.vpLocalASRPreset {
+        let asrLabel = match vpEffectiveASRBackend(prefs) {
+            VabCloud -> vpEffectiveCloudASRModel(prefs) + " · 云端识别",
+            VabLocal -> match prefs.vpLocalASRPreset {
                 VlaAppleSpeech -> "Apple Speech contextualStrings",
                 VlaCustomHTTP -> prefs.vpLocalHTTPASRModel + " · 本地 HTTP",
                 other -> vlaEngineLabel(other),
             },
         };
-        let (polishOn, budgetName) = match prefs.vpProviderMode {
-            VpmCloudBYOK -> (prefs.vpOutputMode == VomSmartPolish && prefs.vpCloudPolishEnabled, "full"),
-            VpmLocal -> (prefs.vpOutputMode == VomSmartPolish && prefs.vpLocalLLMPreset != VllNone, "compact"),
-        };
+        let pb = vpEffectivePolishBackend(prefs);
+        let polishOn = pb != VpbNone;
+        let budgetName = match pb { VpbCloud -> "full", _ -> "compact" };
         let polishLabel = (if (polishOn) "AI 润色（" else "AI 润色未开启（预览 · ") + budgetName + "）";
         (asrLabel, cap.vcsAsrContext, polishLabel, cap.vcsPolishContext)
     }

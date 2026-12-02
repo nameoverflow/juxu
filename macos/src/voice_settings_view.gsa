@@ -27,7 +27,7 @@ use settings_widgets.{
     vsCompactPreview, vsResolvedInspectorLabels, vsAddMonospacedScrollBox, vsAddInstallActionRow,
 }
 use voice_common.{
-    VpmCloudBYOK, VpmLocal, vpmDisplayName, vpmSummary,
+    VpmCloudBYOK, VpmHybrid, VpmLocal, vpmDisplayName, vpmSummary,
     VcpGroq, VcpCustom, vcpAllCases, vcpDisplayName, vcpKeyPlaceholder, vcpSubtitle, vcpKeychainAccount,
     VoiceKeychainAccount, VkaCustomLLM,
     VlaWhisperTurbo, VlaAppleSpeech, vlaAllCases, vlaDisplayName, vlaSizeLabel, vlaEngineLabel, vlaModelFilename, vlaIsEngineBackend,
@@ -140,14 +140,15 @@ def addCopyBtnNotice(st: VoiceSettingsPageState, noticeCell: Cell Bool, text: St
 def appendVoiceProviderSection(page: NSViewHandle, curY: Cell Float, w: Float, st: VoiceSettingsPageState, prefs: VoicePreferences): Void = {
     nvhAddSubview(page, makeLabel(cgRect(4.0, cellGet(curY) + 2.0, w - 8.0, 18.0), "运行方案", nfhSystem(13.0, fontWeightSemibold()), nchLabel(), false, false));
     cellSet(curY, cellGet(curY) + 24.0);
-    let inner = nvhCreateFlippedView(cgRect(0.0, 0.0, w, 80.0));
-    let optW = (w - 30.0) * 0.5;
+    let inner = nvhCreateFlippedView(cgRect(0.0, 0.0, w, 86.0));
+    let optW = (w - 40.0) / 3.0;
     let addOpt = (x: Float, mode: voice_common.VoiceProviderMode) -> nvhAddSubview(inner, vsMakeOptionCard(
-        cgRect(x, 10.0, optW, 60.0), vpmDisplayName(mode), vpmSummary(mode), prefs.vpProviderMode == mode,
+        cgRect(x, 10.0, optW, 66.0), vpmDisplayName(mode), vpmSummary(mode), prefs.vpProviderMode == mode,
         () -> if (prefs.vpProviderMode != mode) { patchQuiet(st, VpProviderMode(mode)); rebuildVoiceSettingsPage(st) }));
     addOpt(10.0, VpmCloudBYOK);
-    addOpt(20.0 + optW, VpmLocal);
-    cellSet(curY, finalizeCard(page, 0.0, cellGet(curY), w, inner, 80.0, vecNew(), 14.0))
+    addOpt(20.0 + optW, VpmHybrid);
+    addOpt(30.0 + optW * 2.0, VpmLocal);
+    cellSet(curY, finalizeCard(page, 0.0, cellGet(curY), w, inner, 86.0, vecNew(), 14.0))
 }
 
 def appendVoiceCloudByokCard(page: NSViewHandle, curY: Cell Float, w: Float, st: VoiceSettingsPageState, prefs: VoicePreferences): Void = {
@@ -549,8 +550,14 @@ def rebuildVoiceSettingsPage(st: VoiceSettingsPageState): Void = {
 
     if (prefs.vpEnabled) {
         appendVoiceProviderSection(page, curY, w, st, prefs);
-        if (prefs.vpProviderMode == VpmCloudBYOK) appendVoiceCloudByokCard(page, curY, w, st, prefs)
-        else appendVoiceLocalCard(page, curY, w, st, prefs);
+        match prefs.vpProviderMode {
+            VpmCloudBYOK -> appendVoiceCloudByokCard(page, curY, w, st, prefs),
+            VpmHybrid -> {
+                appendVoiceLocalCard(page, curY, w, st, prefs);
+                appendVoiceCloudByokCard(page, curY, w, st, prefs)
+            },
+            VpmLocal -> appendVoiceLocalCard(page, curY, w, st, prefs),
+        };
         appendVoiceTriggerCard(page, curY, w, st, prefs);
         appendVoiceContextPrivacyCard(page, curY, w, st, prefs);
         if (vpIsContextCaptureEnabled(prefs)) appendVoiceInspectorCard(page, curY, w, st, prefs);

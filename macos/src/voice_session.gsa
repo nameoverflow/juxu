@@ -10,7 +10,7 @@ use macos_ffi.{IMKClientHandle, NSEventInfo, imkNull, imkEq}
 use voice_ffi.{
     VoiceLevelHandle, voiceLevelHandleNull, voiceLevelHandleNew, voiceLevelHandleFree,
     voiceSimplifiedFfi, voicePlayCueFfi, voiceProbeAsrStatusFfi, voiceProbeLlmStatusFfi,
-    voiceDeleteModelFileFfi, voiceCheckAppleSpeechFfi, voiceCancelInstallFfi,
+    voiceDeleteModelFileFfi, voiceCheckAppleSpeechFfi, voiceCancelInstallFfi, voiceUnloadEnginesFfi,
     voiceInstallComponentFfi, voiceReqMicSpeechFfi, voiceRecCancelFfi, voiceRecMuteFfi,
     voiceRecStartFfi, voiceStopAndTranscribeFfi, voicePolishAsyncFfi,
     voicePermInputMonFfi, voicePermRequestAllFfi, voiceIsSecureInputFfi,
@@ -20,7 +20,9 @@ use voice_ffi.{
 }
 use juxu_core.{UserPhraseInfo}
 use voice_common.{
-    VoicePreferences, VpmCloudBYOK, VpmLocal, vcpDisplayName,
+    VoicePreferences, VpmCloudBYOK, VpmHybrid, VpmLocal, vcpDisplayName,
+    VoiceASRBackend, VabCloud, VabLocal, VoicePolishBackend, VpbNone, VpbCloud, VpbLocal,
+    vpEffectiveASRBackend, vpEffectivePolishBackend,
     VoiceLocalASRModelPreset, VlaQwen3ASR, VlaAppleSpeech, VlaCustomHTTP, vlaToRaw, vlaDisplayName, vlaIsEngineBackend,
     VoiceLocalLLMPreset, VllQwen15B, VllOllamaHTTP, VllNone, vllToRaw, vllDisplayName,
     VoiceTriggerKey, VtkRightOption, VtkRightCommand, VtkFnKey, VtkOptionSpace, vtkIsHoldToTalk, vtkModifierKeyCode,
@@ -41,7 +43,7 @@ use voice_common.{
     gVoiceInspectorPresented, gVoiceInspectorCapturing, gVoiceInspectorCountdown,
     gVoiceInspectorLastSummary, voiceNotifyInspectorChanged, gVoiceInspectorTriggerHook, gVoiceInspectorCancelHook,
 }
-use voice_prompt.{
+use juxu_voice.{
     VoiceContext, emptyVoiceContext, voiceContextWithVocab, vctxMergeSummary,
     vctxPromptSafe, vctxRestricted, vpRecognitionContext, vpPolishContext,
     vcpBlacklistReason, vpJoinStrings, vctHead,
@@ -208,7 +210,7 @@ pub def vscCancelSession(showNotice: Bool): Void = {
 
 pub def vscCancelForChord(): Void = if (!cellGet(gRt.vsrHandsFree) && vscIsCapturing()) vscCancelSession(false)
 
-pub def vscUnloadAll(): Void = { vscCancelSession(false); voiceTapStopFfi(); voiceCancelInstallFfi(); voiceHUDUnload() }
+pub def vscUnloadAll(): Void = { vscCancelSession(false); voiceTapStopFfi(); voiceCancelInstallFfi(); voiceUnloadEnginesFfi(); voiceHUDUnload() }
 
 def playStartCueIfQuiet(): Void =
     if (vpAreVoiceCuesEnabled(voicePrefsGet()) && !cellGet(gRt.vsrCueSounded)) {
@@ -226,7 +228,9 @@ def scheduleHoldCue(): Void = {
 }
 
 def providerModeLabel(prefs: VoicePreferences): String = match prefs.vpProviderMode {
-    VpmCloudBYOK -> vcpDisplayName(prefs.vpCloudPreset), VpmLocal -> "本地",
+    VpmCloudBYOK -> vcpDisplayName(prefs.vpCloudPreset),
+    VpmHybrid -> "混合",
+    VpmLocal -> "本地",
 }
 
 def armHudTick(): Void =
@@ -298,21 +302,23 @@ def finishRecordingAndProcess(): Void =
         cellSet(gRt.vsrPhase, VphProcessing);
         if (!isShort) voiceHUDShow(VhsTranscribing(providerModeLabel(prefs)), cellGet(gRt.vsrActiveCaretRect), cellGet(gRt.vsrActiveWinLevel), 0.0);
 
-        let useApple = prefs.vpProviderMode == VpmLocal && prefs.vpLocalASRPreset == VlaAppleSpeech;
-        let usesLocalEng = prefs.vpProviderMode == VpmLocal && vlaIsEngineBackend(prefs.vpLocalASRPreset);
+        let asrBackend = vpEffectiveASRBackend(prefs);
+        let polishBackend = vpEffectivePolishBackend(prefs);
+        let useApple = asrBackend == VabLocal && prefs.vpLocalASRPreset == VlaAppleSpeech;
+        let usesLocalEng = asrBackend == VabLocal && vlaIsEngineBackend(prefs.vpLocalASRPreset);
         let recCtx = vpRecognitionContext(prefs, cellGet(gRt.vsrActiveContext));
         let polCtx = vpPolishContext(prefs, cellGet(gRt.vsrActiveContext));
         let replaceSel = prefs.vpSpeakToEditSelection && (match (vctxPromptSafe(polCtx)).vctxSelectedText { Some(s) -> strLen(strTrim(s)) > 0, None -> false });
         let commitOpt = cellGet(gRt.vsrActiveCommit);
-        let (baseUrl, apiKey, modelName, promptTarget) = match prefs.vpProviderMode {
-            VpmCloudBYOK -> { let m = vpEffectiveCloudASRModel(prefs); (vpEffectiveCloudASRBaseURL(prefs), voiceKeychainRead(vpEffectiveCloudASRKeyAccount(prefs)), m, VatCloud(m)) },
-            VpmLocal -> match prefs.vpLocalASRPreset {
+        let (baseUrl, apiKey, modelName, promptTarget) = match asrBackend {
+            VabCloud -> { let m = vpEffectiveCloudASRModel(prefs); (vpEffectiveCloudASRBaseURL(prefs), voiceKeychainRead(vpEffectiveCloudASRKeyAccount(prefs)), m, VatCloud(m)) },
+            VabLocal -> match prefs.vpLocalASRPreset {
                 VlaQwen3ASR -> ("", "", "", VatQwen),
                 VlaCustomHTTP -> (prefs.vpLocalHTTPASRBaseURL, "", prefs.vpLocalHTTPASRModel, VatCloud(prefs.vpLocalHTTPASRModel)),
                 _ -> ("", "", "", VatWhisper),
             },
         };
-        if (prefs.vpProviderMode == VpmCloudBYOK && strLen(apiKey) == 0) {
+        if (asrBackend == VabCloud && strLen(apiKey) == 0) {
             freeLevelHandleIfAny();
             failIdle("尚未配置 " + vcpDisplayName(prefs.vpCloudPreset) + " API Key，请在「句序偏好设置 → 语音输入」中填写", true, 3.2)
         } else {
@@ -346,19 +352,17 @@ def finishRecordingAndProcess(): Void =
                                         vstMark(gRt.vsrTimeline, VtmInserted)
                                     }
                                 };
-                                let needPolish = prefs.vpOutputMode == VomSmartPolish && match prefs.vpProviderMode {
-                                    VpmCloudBYOK -> prefs.vpCloudPolishEnabled, VpmLocal -> prefs.vpLocalLLMPreset != VllNone,
-                                };
-                                if (!needPolish) finish(finalRaw)
-                                else {
-                                    voiceHUDShow(VhsPolishing(vctHead(finalRaw, 24)), cellGet(gRt.vsrActiveCaretRect), cellGet(gRt.vsrActiveWinLevel), 0.0);
-                                    match prefs.vpProviderMode {
-                                        VpmCloudBYOK -> {
-                                            let llmKey = voiceKeychainRead(vpEffectiveCloudLLMKeyAccount(prefs));
-                                            if (strLen(llmKey) == 0) failIdle("尚未配置云端整理 LLM API Key", true, 3.2)
-                                            else dispatchPolishAsync(false, vpEffectiveCloudLLMBaseURL(prefs), llmKey, vpEffectiveCloudLLMModel(prefs), vpbPolishPrompts(finalRaw, prefs.vpToneMode, polCtx, VpcbFull), finalRaw, finish)
-                                        },
-                                        VpmLocal -> match prefs.vpLocalLLMPreset {
+                                match polishBackend {
+                                    VpbNone -> finish(finalRaw),
+                                    VpbCloud -> {
+                                        voiceHUDShow(VhsPolishing(vctHead(finalRaw, 24)), cellGet(gRt.vsrActiveCaretRect), cellGet(gRt.vsrActiveWinLevel), 0.0);
+                                        let llmKey = voiceKeychainRead(vpEffectiveCloudLLMKeyAccount(prefs));
+                                        if (strLen(llmKey) == 0) failIdle("尚未配置云端整理 LLM API Key", true, 3.2)
+                                        else dispatchPolishAsync(false, vpEffectiveCloudLLMBaseURL(prefs), llmKey, vpEffectiveCloudLLMModel(prefs), vpbPolishPrompts(finalRaw, prefs.vpToneMode, polCtx, VpcbFull), finalRaw, finish)
+                                    },
+                                    VpbLocal -> {
+                                        voiceHUDShow(VhsPolishing(vctHead(finalRaw, 24)), cellGet(gRt.vsrActiveCaretRect), cellGet(gRt.vsrActiveWinLevel), 0.0);
+                                        match prefs.vpLocalLLMPreset {
                                             VllNone -> finish(finalRaw),
                                             VllQwen15B -> {
                                                 let st = voiceProbeLlmStatus(VllQwen15B);
@@ -370,8 +374,8 @@ def finishRecordingAndProcess(): Void =
                                                 }
                                             },
                                             VllOllamaHTTP -> dispatchPolishAsync(false, prefs.vpLocalHTTPLLMBaseURL, "", prefs.vpLocalHTTPLLMModel, vpbPolishPrompts(finalRaw, prefs.vpToneMode, polCtx, VpcbCompact), finalRaw, finish),
-                                        },
-                                    }
+                                        }
+                                    },
                                 }
                             }
                         }
@@ -384,7 +388,7 @@ def finishRecordingAndProcess(): Void =
 
 def startVoiceRecording(caretRect: CGRect, winLevelOpt: Option Int64, initialCtx: VoiceContext, onCommit: (String, Bool) -> Void): Void = {
     let prefs = voicePrefsGet();
-    let useApple = prefs.vpProviderMode == VpmLocal && prefs.vpLocalASRPreset == VlaAppleSpeech;
+    let useApple = vpEffectiveASRBackend(prefs) == VabLocal && prefs.vpLocalASRPreset == VlaAppleSpeech;
     let respectBl = vpRespectsContextBlacklist(prefs);
     let blacklisted = match initialCtx.vctxBundleIdentifier {
         Some(bid) -> match vcpBlacklistReason(bid, None, None, respectBl) { Some(_) -> true, None -> false },
@@ -575,32 +579,38 @@ pub def voiceSyncGlobalHotkey(prefs: VoicePreferences): Void =
 pub def voiceRunTestConfiguration(cb: (Bool, String) -> Void): Void = {
     let prefs = voicePrefsGet();
     if (!prefs.vpEnabled) cb(false, "请先开启语音输入总开关")
-    else match prefs.vpProviderMode {
-        VpmCloudBYOK -> {
-            if (strLen(voiceKeychainRead(vpEffectiveCloudASRKeyAccount(prefs))) == 0) cb(false, "请先填写 " + vcpDisplayName(prefs.vpCloudPreset) + " 的 API Key")
-            else if (prefs.vpOutputMode == VomSmartPolish && prefs.vpCloudPolishEnabled) {
-                let llmKey = voiceKeychainRead(vpEffectiveCloudLLMKeyAccount(prefs));
-                if (strLen(llmKey) == 0) cb(false, "未配置整理模型 API Key")
-                else {
-                    let (sysP, usrP) = vpbPolishPrompts("嗯，那个，测试一下语音整理功能，明天，不对，后天下午三点开会。", prefs.vpToneMode, voiceContextWithVocab(vpParsedCustomVocabulary(prefs)), VpcbFull);
-                    voicePolishAsyncFfi(false, vpEffectiveCloudLLMBaseURL(prefs), llmKey, vpEffectiveCloudLLMModel(prefs), sysP, usrP, (ok, res) ->
-                        if (ok) cb(true, "连通正常（" + vcpDisplayName(prefs.vpCloudPreset) + "）：" + res) else cb(false, res))
-                }
-            } else cb(true, "云端识别配置就绪（" + vpEffectiveCloudASRModel(prefs) + "）")
-        },
-        VpmLocal -> {
-            let asrErrOpt: Option String =
+    else {
+        let asrErrOpt: Option String = match vpEffectiveASRBackend(prefs) {
+            VabCloud ->
+                if (strLen(voiceKeychainRead(vpEffectiveCloudASRKeyAccount(prefs))) == 0)
+                    Some("请先填写 " + vcpDisplayName(prefs.vpCloudPreset) + " 的 API Key")
+                else None,
+            VabLocal ->
                 if (vlaIsEngineBackend(prefs.vpLocalASRPreset)) {
                     if (!vlcsIsReady(voiceProbeAsrStatus(prefs.vpLocalASRPreset))) Some("尚未安装 " + vlaDisplayName(prefs.vpLocalASRPreset) + "，请点击上方「一键下载并安装」") else None
                 } else if (prefs.vpLocalASRPreset == VlaAppleSpeech) {
                     let code = voiceCheckAppleSpeechFfi(prefs.vpLocalAppleLocale, prefs.vpLocalAppleRequireOnDevice);
                     if (code == -1) Some("系统不支持语言 " + prefs.vpLocalAppleLocale)
                     else if (code == -2) Some("未检测到离线语音模型，请在系统设置 → 键盘 → 听写中下载，或取消勾选「仅离线」") else None
-                } else if (!strStartsWith(prefs.vpLocalHTTPASRBaseURL, "http")) Some("本地 HTTP ASR 地址无效") else None;
-            match asrErrOpt {
-                Some(err) -> cb(false, err),
-                None -> if (prefs.vpOutputMode != VomSmartPolish) cb(true, "本地语音识别（" + vlaDisplayName(prefs.vpLocalASRPreset) + "）已就绪")
-                else match prefs.vpLocalLLMPreset {
+                } else if (!strStartsWith(prefs.vpLocalHTTPASRBaseURL, "http")) Some("本地 HTTP ASR 地址无效") else None,
+        };
+        match asrErrOpt {
+            Some(err) -> cb(false, err),
+            None -> match vpEffectivePolishBackend(prefs) {
+                VpbNone -> match vpEffectiveASRBackend(prefs) {
+                    VabCloud -> cb(true, "云端识别配置就绪（" + vpEffectiveCloudASRModel(prefs) + "）"),
+                    VabLocal -> cb(true, "本地语音识别（" + vlaDisplayName(prefs.vpLocalASRPreset) + "）已就绪"),
+                },
+                VpbCloud -> {
+                    let llmKey = voiceKeychainRead(vpEffectiveCloudLLMKeyAccount(prefs));
+                    if (strLen(llmKey) == 0) cb(false, "未配置云端整理模型 API Key")
+                    else {
+                        let (sysP, usrP) = vpbPolishPrompts("嗯，那个，测试一下语音整理功能，明天，不对，后天下午三点开会。", prefs.vpToneMode, voiceContextWithVocab(vpParsedCustomVocabulary(prefs)), VpcbFull);
+                        voicePolishAsyncFfi(false, vpEffectiveCloudLLMBaseURL(prefs), llmKey, vpEffectiveCloudLLMModel(prefs), sysP, usrP, (ok, res) ->
+                            if (ok) cb(true, "连通正常（" + vcpDisplayName(prefs.vpCloudPreset) + "）：" + res) else cb(false, res))
+                    }
+                },
+                VpbLocal -> match prefs.vpLocalLLMPreset {
                     VllQwen15B -> if (!vlcsIsReady(voiceProbeLlmStatus(VllQwen15B))) cb(false, "识别引擎已就绪，但本地整理模型尚未下载（请点击上方「一键下载并安装」）")
                         else cb(true, "本地识别与 Qwen2.5-1.5B AI 整理均已就绪"),
                     VllOllamaHTTP -> {
@@ -610,8 +620,8 @@ pub def voiceRunTestConfiguration(cb: (Bool, String) -> Void): Void = {
                     },
                     VllNone -> cb(true, "本地语音识别（" + vlaDisplayName(prefs.vpLocalASRPreset) + "）已就绪"),
                 },
-            }
-        },
+            },
+        }
     }
 }
 
