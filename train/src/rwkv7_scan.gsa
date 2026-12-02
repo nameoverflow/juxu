@@ -7,7 +7,7 @@
 use std.option.{Option, Some, None}
 use tensor.backend.{Device as TDev, Cpu as TCpu, Metal as TMetal, Cuda as TCuda}
 use tensor.tensor.{Tensor, dimAt, allocTensorOn, syncDevice, customVjp}
-use kernel.device.{Device as KDev, Cpu as KCpu, Metal as KMetal, Cuda as KCuda}
+use kernel.device.{Device as KDev, Cpu as KCpu, Metal as KMetal, Cuda as KCuda, RawBuf, fpRawI64}
 use kernel.field.{FieldF, field1DFFromExternal, useFieldF, read1F, write1F}
 use kernel.edsl.{
     i32, f32, blockId, localId,
@@ -38,8 +38,26 @@ pub def kSyncIfNotCuda(dev: TDev): Void = match dev {
     _ -> kSync(toKernelDevice(dev)),
 }
 
-pub def tensorFieldF(t: Tensor): FieldF =
-    field1DFFromExternal(toKernelDevice(t.device), t.numel, t.buf, t.gpuBuf)
+// Shared 4-byte dummy host pointer for zero-copy CUDA external RawBufs (never dereferenced on CPU).
+def gDummyCudaHostFp: ForeignPtr = foreignPtrAlloc(4i64)
+
+pub def tensorFieldF(t: Tensor): FieldF = match t.device {
+    TCuda(id) -> FieldF {
+        buf: RawBuf {
+            dev: KCuda(id),
+            len: t.numel,
+            elemBytes: 4,
+            cpuPtr: gDummyCudaHostFp,
+            gpuOwner: Some(t.buf),
+            cudaDevPtr: fpRawI64(t.buf),
+            hostDirty: cellNew(false),
+            devDirty: cellNew(true),
+        },
+        dim0: t.numel,
+        dim1: 1,
+    },
+    _ -> field1DFFromExternal(toKernelDevice(t.device), t.numel, t.buf, t.gpuBuf),
+}
 
 /// Differentiable RWKV-7 delta-rule scan (`kernel.gsa` eDSL).
 /// Inputs `r`, `kHat`, `v`, `wDec`, `beta`: `[B, T, H, 32]`; `bos`: `[B, T]` (1.0 resets state).

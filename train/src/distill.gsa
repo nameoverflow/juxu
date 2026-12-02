@@ -13,7 +13,7 @@ use tensor.tensor.{
     Tensor, IntTensor, dimAt, allocBuf, allocTensorOn, zerosOn, fromList, fromI32ListOn,
     toDevice, syncDevice, customVjp,
 }
-use kernel.device.{Device as KDev, rawBufFromExternal}
+use kernel.device.{Device as KDev, Cuda as KCuda, RawBuf, rawBufFromExternal, fpRawI64}
 use kernel.field.{
     FieldF, FieldI, field1DI, fieldSet1I, fieldZeroF,
     useFieldF, useFieldI, read1F, write1F, atomicAdd1F, read1I,
@@ -28,9 +28,25 @@ use kernel.run.{launchTiled, launchElements, sync as kSync}
 use rwkv7_scan.{toKernelDevice, tensorFieldF, syncIfNotCuda, kSyncIfNotCuda}
 use bin_io.{binOpen, binU16, binU32, binStr, binClose}
 
+def gDummyIntCudaHostFp: ForeignPtr = foreignPtrAlloc(4i64)
+
 def intTensorFieldI(it: IntTensor): FieldI = {
     let kDev = toKernelDevice(it.device);
     match it.device {
+        TCuda(id) -> FieldI {
+            buf: RawBuf {
+                dev: KCuda(id),
+                len: it.numel,
+                elemBytes: 4,
+                cpuPtr: gDummyIntCudaHostFp,
+                gpuOwner: Some(it.buf),
+                cudaDevPtr: fpRawI64(it.buf),
+                hostDirty: cellNew(false),
+                devDirty: cellNew(true),
+            },
+            dim0: it.numel,
+            dim1: 1,
+        },
         TMetal(_) -> {
             // IntTensor on Metal has host buffer; copy into Metal-backed FieldI
             let f = field1DI(kDev, it.numel);
