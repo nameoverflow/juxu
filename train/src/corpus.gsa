@@ -767,36 +767,36 @@ def appendToCharBudget(dst: Vec String, src: Vec String, budgetChars: Int): Void
 }
 
 /// Stream-read a potentially multi-GB text file via `mmapOpen` in 64 MB newline-aligned chunks,
-/// cleaning and splitting paragraphs without ever allocating a >2 GB single `String` or `StringBuf`.
+/// using 64-bit offsets (`Int64` + `ptrOffset64`) so >2 GiB files never overflow 32-bit `Int`.
 def readCleanedParagraphs(path: String, minChars: Int, maxChars: Int): Result (Vec String) String =
     match mmapOpen(path) {
         Err(e) -> Err("mmap failed (" + path + "): " + e),
         Ok(mm) -> {
-            let totalBytes = i64ToInt(mm.len);
-            let chunkMax = 64 * 1024 * 1024;
+            let totalBytes: Int64 = mm.len;
+            let chunkMax: Int64 = intToI64(64 * 1024 * 1024);
             let out: Vec String = vecNew();
-            let pos = cellNew(0);
+            let pos: Cell Int64 = cellNew(intToI64(0));
             while (cellGet(pos) < totalBytes) {
                 let start = cellGet(pos);
                 let rem = totalBytes - start;
-                let endPos = if (rem <= chunkMax) {
-                    totalBytes
+                let basePtr = ptrOffset64(mm.ptr, start);
+                let endOff: Int = if (rem <= chunkMax) {
+                    i64ToInt(rem)
                 } else {
-                    let probe = cellNew(start + chunkMax);
-                    while (cellGet(probe) > start && (ptrByteAt(mm.ptr, cellGet(probe) - 1) & 255) != 10) {
+                    let probe = cellNew(i64ToInt(chunkMax));
+                    while (cellGet(probe) > 0 && (ptrByteAt(basePtr, cellGet(probe) - 1) & 255) != 10) {
                         cellSet(probe, cellGet(probe) - 1)
                     };
-                    if (cellGet(probe) > start) cellGet(probe) else start + chunkMax
+                    if (cellGet(probe) > 0) cellGet(probe) else i64ToInt(chunkMax)
                 };
-                let sliceLen = endPos - start;
-                let chunk = ptrSliceToString(ptrOffset(mm.ptr, start), sliceLen);
+                let chunk = ptrSliceToString(basePtr, endOff);
                 let lines = splitParagraphs(cleanText(chunk), minChars, maxChars);
                 let li = cellNew(0);
                 while (cellGet(li) < vecLen(lines)) {
                     vecPush(out, vecGetOr(lines, cellGet(li), ""));
                     cellSet(li, cellGet(li) + 1)
                 };
-                cellSet(pos, endPos)
+                cellSet(pos, start + intToI64(endOff))
             };
             mmapClose(mm);
             Ok(out)
