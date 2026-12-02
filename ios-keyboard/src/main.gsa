@@ -223,6 +223,15 @@ def insertTextWithAutoSpace(st: KeyboardVCState, text: String, splitInternal: Bo
         st.vcInlineSession, text, splitInternal, overrideBeforeOpt, currentAutoSpaceOpts(st), vcProxySink(st)))
 }
 
+def scheduleIdleGcTrimIfNeeded(st: KeyboardVCState): Void =
+    if (!cellGet(st.vcIdleTrimScheduled)) {
+        cellSet(st.vcIdleTrimScheduled, true);
+        dispatchMainAsync(() -> {
+            cellSet(st.vcIdleTrimScheduled, false);
+            if (!isComposing(st)) gcTrim()
+        })
+    }
+
 def applyEngineState(st: KeyboardVCState, out: JuxuActionState): Void = {
     noteKeyboardProxyMutation(st);
     if (strLen(out.asPreedit) == 0) cellSet(st.vcComposingDocId, None)
@@ -231,6 +240,7 @@ def applyEngineState(st: KeyboardVCState, out: JuxuActionState): Void = {
         st.vcInlineSession, out.asCommitText, activeInlinePreedit(out), currentAutoSpaceOpts(st), vcProxySink(st));
     scheduleTurnBoundaryFlushIfNeeded(st, needsFlush);
     if (didCommit) scheduleUserDataFlush(st);
+    if (didCommit && strLen(out.asPreedit) == 0) scheduleIdleGcTrimIfNeeded(st);
     if (strLen(out.asPreedit) == 0 && !vhIsHidden(st.vcExpandedGrid.egView)) setExpandedGridVisible(st, false);
     syncEngineToUI(st)
 }
@@ -241,7 +251,7 @@ def commitPendingFirstIfComposing(st: KeyboardVCState): Void =
         cellSet(st.vcComposingDocId, None);
         let out = bridgeCommitPending(st.vcBridge, nowMs());
         scheduleTurnBoundaryFlushIfNeeded(st, markedSessionCommitPendingFirst(st.vcInlineSession, out.asCommitText, currentAutoSpaceOpts(st), vcProxySink(st)));
-        if (strLen(out.asCommitText) > 0) bridgeFlushUserDataAsync(st.vcBridge);
+        if (strLen(out.asCommitText) > 0) { bridgeFlushUserDataAsync(st.vcBridge); scheduleIdleGcTrimIfNeeded(st) };
         if (!vhIsHidden(st.vcExpandedGrid.egView)) setExpandedGridVisible(st, false)
     }
 
@@ -683,7 +693,7 @@ def createVCState(vc: InputVCHandle): KeyboardVCState = {
         vcClipboardProbeInFlight: cellNew(false), vcClipboardProbeNeedsRerun: cellNew(false), vcLastClipboardPrefersOTP: cellNew(false),
         vcExpandedIdleWords: cellNew(None), vcHasAppeared: cellNew(false),
         vcLineClearUndo: lineClearUndoNew(), vcBackspaceSessionDeleted: cellNew(""),
-        vcBackspaceTapDeferred: cellNew(false), vcClearLineGen: cellNew(intToI64(0)),
+        vcBackspaceTapDeferred: cellNew(false), vcClearLineGen: cellNew(intToI64(0)), vcIdleTrimScheduled: cellNew(false),
     }
 }
 
@@ -726,7 +736,7 @@ def makeKeyboardVCCallbacks(vc: InputVCHandle): KeyboardVCCallbacks = {
             lineClearUndoRemoveAll(st.vcLineClearUndo);
             if (vhIsHidden(st.vcExpandedGrid.egView)) expandedCandidateClearAndTrim(st.vcExpandedGrid, 0)
             else expandedCandidateTrimPool(st.vcExpandedGrid, 48);
-            keyCanvasClearCaches(st.vcKeyCanvas); bridgeHandleMemoryWarning(st.vcBridge)
+            keyCanvasClearCaches(st.vcKeyCanvas); bridgeHandleMemoryWarning(st.vcBridge); gcTrim()
         },
         kvcOnViewWillAppear: (_a) -> {
             cellSet(st.vcIsPresentingOrVisible, true); feedbackPrepare(st.vcFeedback);
@@ -756,7 +766,7 @@ def makeKeyboardVCCallbacks(vc: InputVCHandle): KeyboardVCCallbacks = {
             keyCanvasResetAllTouches(st.vcKeyCanvas);
             let _ = bumpGen(st.vcSaveUserDataGen);
             abandonCompositionForExternalFocusOrEdit(st, false, true);
-            bridgeFlushUserDataAsync(st.vcBridge); bridgeFlushPendingPersistence(st.vcBridge);
+            bridgeHandleMemoryWarning(st.vcBridge); bridgeFlushPendingPersistence(st.vcBridge);
             feedbackSuspend(st.vcFeedback); gcTrim()
         },
         kvcOnViewDidLayoutSubviews: () -> { applyDesiredTrayDimensions(st); refreshKeyboardLayout(st) },
@@ -825,6 +835,6 @@ def makeKeyboardVCCallbacks(vc: InputVCHandle): KeyboardVCCallbacks = {
 }
 
 extern init(102) def registerKeyboardViewControllerClass(): Void = {
-    gcSetMemLimit(intToI64(20 * 1024 * 1024));
+    gcSetMemLimit(intToI64(12 * 1024 * 1024));
     registerKeyboardVCClass("KeyboardViewController", makeKeyboardVCCallbacks)
 }
