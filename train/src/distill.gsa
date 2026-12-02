@@ -8,8 +8,9 @@ use std.list.{listRev}
 use std.vec.{Vec, vecNew, vecLen, vecGetOr}
 use sys.fs.{Mmap, mmapOpen, mmapClose}
 use tensor.backend.{Device as TDev, Cpu as TCpu, Metal as TMetal, Cuda as TCuda}
+use tensor.cuda.{cudaAllocBuf, cudaH2d}
 use tensor.tensor.{
-    Tensor, IntTensor, dimAt, allocTensorOn, zerosOn, fromList, fromI32ListOn,
+    Tensor, IntTensor, dimAt, allocBuf, allocTensorOn, zerosOn, fromList, fromI32ListOn,
     toDevice, syncDevice, customVjp,
 }
 use kernel.device.{Device as KDev, rawBufFromExternal}
@@ -24,7 +25,7 @@ use kernel.edsl.{
     ltI, geI, eqI, gtF, ltF, kExp, kLog, ifThen, ifThenElse, whileLoop,
 }
 use kernel.run.{launchTiled, launchElements, sync as kSync}
-use rwkv7_scan.{toKernelDevice, tensorFieldF}
+use rwkv7_scan.{toKernelDevice, tensorFieldF, syncIfNotCuda, kSyncIfNotCuda}
 use bin_io.{binOpen, binU16, binU32, binStr, binClose}
 
 def intTensorFieldI(it: IntTensor): FieldI = {
@@ -71,7 +72,7 @@ pub def klDistillTopK(
     let outLoss = zerosOn(Cons(1, Nil), dev);
     let aux = zerosOn(Cons(nRows + 1, Nil), dev);
 
-    syncDevice(dev);
+    syncIfNotCuda(dev);
     let fLogits = tensorFieldF(logits);
     let fIds = intTensorFieldI(tkIds);
     let fProbs = tensorFieldF(tkProbs);
@@ -213,11 +214,11 @@ pub def klDistillTopK(
             write1F(hOut, i32(0), f32(0.0))
         })
     });
-    kSync(kDev);
+    kSyncIfNotCuda(dev);
 
     customVjp(Cons(logits.nodeId, Nil), outLoss, (dOut: Tensor) -> {
         let dLogits = zerosOn(logits.shape, dev);
-        syncDevice(dev);
+        syncIfNotCuda(dev);
         let fDOut = tensorFieldF(dOut);
         let fDLogits = tensorFieldF(dLogits);
 
@@ -261,7 +262,7 @@ pub def klDistillTopK(
                 })
             })
         });
-        kSync(kDev);
+        kSyncIfNotCuda(dev);
         Cons((logits.nodeId, dLogits), Nil)
     })
 }
@@ -316,6 +317,17 @@ pub def closeTeacherCache(tc: TeacherCache): Void = mmapClose(tc.mm)
 def readU16At(ptr: Ptr, byteOff: Int): Int =
     (ptrByteAt(ptr, byteOff) & 255) | ((ptrByteAt(ptr, byteOff + 1) & 255) << 8)
 
+pub def intTensorFromHostBuf(sh: List Int, hostBuf: ForeignPtr, n: Int, dev: TDev): IntTensor =
+    match dev {
+        TCuda(id) -> {
+            let nb = intToI64(if (n > 0) n * 4 else 4);
+            let dst = cudaAllocBuf(id, nb);
+            cudaH2d(id, dst, hostBuf, nb);
+            IntTensor { buf: dst, shape: sh, numel: n, device: dev }
+        },
+        _ -> IntTensor { buf: hostBuf, shape: sh, numel: n, device: dev },
+    }
+
 pub def gatherTeacherBatch(
     tc: TeacherCache,
     starts: Vec Int,
@@ -326,43 +338,55 @@ pub def gatherTeacherBatch(
 ): (IntTensor, Tensor) = {
     let bsz = vecLen(starts);
     let k = tc.topK;
+    let total = bsz * seqLen * k;
     let recBytes = k * 4;
-    let idList: Cell (List Int) = cellNew(Nil);
-    let probList: Cell (List Float) = cellNew(Nil);
-
-    let b = cellNew(0);
-    while (cellGet(b) < bsz) {
-        let st = vecGetOr(starts, cellGet(b), 0);
-        let t = cellNew(0);
-        while (cellGet(t) < seqLen) {
-            let flatIdx = cellGet(b) * seqLen + cellGet(t);
-            let yTarget = vecGetOr(yMaskIds, flatIdx, -100);
-            let pos = st + cellGet(t) + shift;
-            let validPos = yTarget >= 0 && pos >= 0 && pos < tc.nTokens;
-            let recOff = 32 + pos * recBytes;
-            let ki = cellNew(0);
-            while (cellGet(ki) < k) {
-                if (validPos) {
-                    let rawId = readU16At(tc.mm.ptr, recOff + cellGet(ki) * 2);
-                    let rawP = readU16At(tc.mm.ptr, recOff + k * 2 + cellGet(ki) * 2);
-                    let sid = if (rawId == 65535 || rawId >= tc.vocabSize) -1 else rawId;
-                    let pf = if (sid >= 0) intToFloat(rawP) / 65535.0 else 0.0;
-                    cellSet(idList, Cons(sid, cellGet(idList)));
-                    cellSet(probList, Cons(pf, cellGet(probList)))
-                } else {
-                    cellSet(idList, Cons(-1, cellGet(idList)));
-                    cellSet(probList, Cons(0.0, cellGet(probList)))
-                };
-                cellSet(ki, cellGet(ki) + 1)
-            };
-            cellSet(t, cellGet(t) + 1)
-        };
-        cellSet(b, cellGet(b) + 1)
-    };
-
     let sh = Cons(bsz, Cons(seqLen, Cons(k, Nil)));
-    let tkIds = fromI32ListOn(sh, listRev(cellGet(idList)), dev);
-    let tkProbs = toDevice(fromList(sh, listRev(cellGet(probList))), dev);
+    let nb = intToI64(if (total > 0) total * 4 else 4);
+    let idHost = allocBuf(TCpu, nb);
+    let probCpu = allocTensorOn(sh, TCpu);
+    let inv65535 = 1.0 / 65535.0;
+
+    withForeignPtr(idHost, (spId) -> {
+        withForeignPtr(probCpu.buf, (spP) -> {
+            let b = cellNew(0);
+            while (cellGet(b) < bsz) {
+                let bv = cellGet(b);
+                let st = vecGetOr(starts, bv, 0);
+                let t = cellNew(0);
+                while (cellGet(t) < seqLen) {
+                    let tv = cellGet(t);
+                    let flatIdx = bv * seqLen + tv;
+                    let yTarget = vecGetOr(yMaskIds, flatIdx, -100);
+                    let pos = st + tv + shift;
+                    let validPos = yTarget >= 0 && pos >= 0 && pos < tc.nTokens;
+                    let recOff = 32 + pos * recBytes;
+                    let outBase = flatIdx * k;
+                    let ki = cellNew(0);
+                    while (cellGet(ki) < k) {
+                        let kv = cellGet(ki);
+                        let byteOff = (outBase + kv) * 4;
+                        if (validPos) {
+                            let rawId = readU16At(tc.mm.ptr, recOff + kv * 2);
+                            let rawP = readU16At(tc.mm.ptr, recOff + k * 2 + kv * 2);
+                            let sid = if (rawId == 65535 || rawId >= tc.vocabSize) -1 else rawId;
+                            let pf = if (sid >= 0) intToFloat(rawP) * inv65535 else 0.0;
+                            scopedPtrWriteI32Le(spId, byteOff, sid);
+                            scopedPtrWriteF32Le(spP, byteOff, floatToF32(pf))
+                        } else {
+                            scopedPtrWriteI32Le(spId, byteOff, -1);
+                            scopedPtrWriteF32Le(spP, byteOff, floatToF32(0.0))
+                        };
+                        cellSet(ki, kv + 1)
+                    };
+                    cellSet(t, tv + 1)
+                };
+                cellSet(b, bv + 1)
+            }
+        })
+    });
+
+    let tkIds = intTensorFromHostBuf(sh, idHost, total, dev);
+    let tkProbs = toDevice(probCpu, dev);
     (tkIds, tkProbs)
 }
 

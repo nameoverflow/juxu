@@ -26,6 +26,18 @@ pub def toKernelDevice(dev: TDev): KDev = match dev {
     TCuda(id) -> KCuda(id),
 }
 
+/// `tensor.cuda` and `kernel.cuda` share the exact same primary context & CUDA stream 0,
+/// so explicit host-device syncs between them are only needed on non-CUDA backends (Metal).
+pub def syncIfNotCuda(dev: TDev): Void = match dev {
+    TCuda(_) -> (),
+    _ -> syncDevice(dev),
+}
+
+pub def kSyncIfNotCuda(dev: TDev): Void = match dev {
+    TCuda(_) -> (),
+    _ -> kSync(toKernelDevice(dev)),
+}
+
 pub def tensorFieldF(t: Tensor): FieldF =
     field1DFFromExternal(toKernelDevice(t.device), t.numel, t.buf, t.gpuBuf)
 
@@ -52,7 +64,7 @@ pub def rwkv7DeltaScan(
     let ckpShape = Cons(bsz, Cons(numCkp, Cons(nHeads, Cons(hd, Cons(hd, Nil)))));
     let sCkp = allocTensorOn(ckpShape, dev);
 
-    syncDevice(dev);
+    syncIfNotCuda(dev);
     let fR = tensorFieldF(r);
     let fK = tensorFieldF(kHat);
     let fV = tensorFieldF(v);
@@ -147,7 +159,7 @@ pub def rwkv7DeltaScan(
             varSetI(t, tv + 1)
         })
     });
-    kSync(kDev);
+    kSyncIfNotCuda(dev);
 
     let inputIds = Cons(r.nodeId, Cons(kHat.nodeId, Cons(v.nodeId, Cons(wDec.nodeId, Cons(beta.nodeId, Nil)))));
     customVjp(inputIds, y, (dy: Tensor) -> {
@@ -160,7 +172,7 @@ pub def rwkv7DeltaScan(
         let histShape = Cons(bsz, Cons(nHeads, Cons(ckp, Cons(hd, Cons(hd, Nil)))));
         let sHist = allocTensorOn(histShape, dev);
 
-        syncDevice(dev);
+        syncIfNotCuda(dev);
         let fDy = tensorFieldF(dy);
         let fDr = tensorFieldF(dr);
         let fDk = tensorFieldF(dk);
@@ -381,7 +393,7 @@ pub def rwkv7DeltaScan(
                 varSetI(cIdx, ci - 1)
             })
         });
-        kSync(kDev);
+        kSyncIfNotCuda(dev);
 
         Cons((r.nodeId, dr),
         Cons((kHat.nodeId, dk),

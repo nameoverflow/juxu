@@ -32,7 +32,7 @@ use kernel.edsl.{
     ltI, gtI, gtF, kExp, andB, ifThen, whileLoop,
 }
 use kernel.run.{launchTiled, sync as kSync}
-use rwkv7_scan.{toKernelDevice, tensorFieldF}
+use rwkv7_scan.{toKernelDevice, tensorFieldF, syncIfNotCuda, kSyncIfNotCuda}
 use vocab_align.{VocabAlign}
 use distill.{createTeacherCacheHeader, writeTeacherCacheRecord, finishTeacherCache}
 
@@ -454,7 +454,7 @@ def rwkv7X070Scan(
     let kDev = toKernelDevice(dev);
     let y = allocTensorOn(r.shape, dev);
 
-    syncDevice(dev);
+    syncIfNotCuda(dev);
     let fR = tensorFieldF(r);
     let fW = tensorFieldF(w);
     let fK = tensorFieldF(kEff);
@@ -539,7 +539,7 @@ def rwkv7X070Scan(
             varSetI(t, tv + 1)
         })
     });
-    kSync(kDev);
+    kSyncIfNotCuda(dev);
     y
 }
 
@@ -666,7 +666,7 @@ def gpuTopKSoftmax(
     let outIds = allocTensorOn(outSh, dev);
     let outProbs = allocTensorOn(outSh, dev);
 
-    syncDevice(dev);
+    syncIfNotCuda(dev);
     let fLog = tensorFieldF(logits);
     let fMask = tensorFieldF(validMask);
     let fIds = tensorFieldF(outIds);
@@ -746,7 +746,7 @@ def gpuTopKSoftmax(
             })
         })
     });
-    kSync(kDev);
+    kSyncIfNotCuda(dev);
     (outIds, outProbs)
 }
 

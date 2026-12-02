@@ -8,24 +8,32 @@
 
 use std.option.{Option, Some, None}
 use std.result.{Result, Ok, Err}
-use std.list.{listRev}
-use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGetOr}
+use std.list.{listRev, listLen}
+use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGet, vecGetOr}
 use std.math.{exp}
 use std.str.{intToStr, floatToStr}
 use sys.fs.{Mmap, mmapOpen, mmapClose, mkdirAll, fileExists}
 use sys.time.{nowMs}
-use tensor.backend.{Device, Cpu, Cuda, Metal, autoDevice, cudaAvailable}
-use tensor.tensor.{Tensor, IntTensor, fromList, fromI32ListOn, toDevice, syncDevice}
-use tensor.ad.{valueAndGrad, paramCount}
+use tensor.backend.{Device, Cpu, Cuda, Metal, devId, autoDevice, cudaAvailable}
+use tensor.tensor.{
+    Tensor, IntTensor, dimAt, allocBuf, allocTensorOn, zerosLike, detach, isCuda, isMetal,
+    fromList, fromI32ListOn, toDevice, syncDevice,
+}
+use tensor.ops.{add, mul, scale, addScalar, square, rsqrt, sumAxis, matmul, transpose2d}
+use tensor.ad.{valueAndGrad, paramCount, mapParams, zipParams, collectParams}
 use tensor.optim.{
     AdamWConfig, AdamWState, defaultAdamW, adamwInit, adamwStep,
-    MuonConfig, MuonState, defaultMuon, muonInit, muonStep,
+    MuonConfig, MuonState, defaultMuon, muonInit,
     clipGradNorm, cosineLr,
 }
-use tensor.cuda.{setCudaBf16}
+use tensor.cuda.{
+    setCudaBf16, cudaAdamwStep, cudaAdamwBatchReset, cudaAdamwBatchPush, cudaAdamwBatchRun,
+}
+use tensor.cpu.{cpuAdamwStep}
+use tensor.metal.{metalAdamwStep}
 use tensor.safetensors.{saveSafetensors, loadSafetensors}
 use model.{ModelConfig, MicroRwkv7, initMicroRwkv7, microRwkv7Loss, microRwkv7DistillLoss}
-use distill.{TeacherCache, openTeacherCache, closeTeacherCache, gatherTeacherBatch}
+use distill.{TeacherCache, openTeacherCache, closeTeacherCache, gatherTeacherBatch, intTensorFromHostBuf}
 use export_wblm.{cjkLutLen, exportWblm0003}
 use bin_io.{bitsToF32}
 use corpus.{tokBos, tokUnk}
@@ -162,7 +170,7 @@ data SampledBatch {
     bosMask: Tensor,
 }
 
-/// Sample a random batch from mmapped `tokens.bin`.
+/// Sample a random batch from mmapped `tokens.bin` using flat zero-allocation host buffers.
 def sampleBatch(
     ptr: Ptr,
     nTokens: Int,
@@ -173,62 +181,73 @@ def sampleBatch(
     dev: Device,
 ): SampledBatch = {
     let maxStart = if (nTokens > seqLen + 3) nTokens - seqLen - 2 else 1;
-    let starts: Vec Int = vecWithCap(bsz);
-    let xList: Cell (List Int) = cellNew(Nil);
-    let y1List: Cell (List Int) = cellNew(Nil);
-    let y2List: Cell (List Int) = cellNew(Nil);
-    let y1SafeList: Cell (List Int) = cellNew(Nil);
-    let y1MaskFlat: Vec Int = vecWithCap(bsz * seqLen);
-    let y2MaskFlat: Vec Int = vecWithCap(bsz * seqLen);
-    let bosList: Cell (List Float) = cellNew(Nil);
-
-    let b = cellNew(0);
-    while (cellGet(b) < bsz) {
-        let nextSeed = cellGet(rngState) * intToI64(1664525) + intToI64(1013904223);
-        cellSet(rngState, nextSeed);
-        let rawIdx = i64ToInt((nextSeed >>> 16) & intToI64(2147483647));
-        let start = if (maxStart > 1) rawIdx % maxStart else 0;
-        vecPush(starts, start);
-
-        let t = cellNew(0);
-        while (cellGet(t) < seqLen) {
-            let ti = start + cellGet(t);
-            let xTok = readU16LePtr(ptr, ti) % vocabSize;
-            let y1Tok = readU16LePtr(ptr, ti + 1) % vocabSize;
-            let y2Tok = readU16LePtr(ptr, ti + 2) % vocabSize;
-
-            let isBos = if (xTok == tokBos()) 1.0 else 0.0;
-            let y1Masked = if (y1Tok == tokBos()) -100 else y1Tok;
-            let y2Masked = if (y1Tok == tokBos() || y2Tok == tokBos()) -100 else y2Tok;
-            let y1Safe = if (y1Tok == tokBos()) 0 else y1Tok;
-
-            cellSet(xList, Cons(xTok, cellGet(xList)));
-            cellSet(y1List, Cons(y1Masked, cellGet(y1List)));
-            cellSet(y2List, Cons(y2Masked, cellGet(y2List)));
-            cellSet(y1SafeList, Cons(y1Safe, cellGet(y1SafeList)));
-            vecPush(y1MaskFlat, y1Masked);
-            vecPush(y2MaskFlat, y2Masked);
-            cellSet(bosList, Cons(isBos, cellGet(bosList)));
-            cellSet(t, cellGet(t) + 1)
-        };
-        cellSet(b, cellGet(b) + 1)
-    };
-
+    let total = bsz * seqLen;
     let sh = Cons(bsz, Cons(seqLen, Nil));
-    let xIds = fromI32ListOn(sh, listRev(cellGet(xList)), dev);
-    let y1Ids = fromI32ListOn(sh, listRev(cellGet(y1List)), dev);
-    let y2Ids = fromI32ListOn(sh, listRev(cellGet(y2List)), dev);
-    let y1SafeIds = fromI32ListOn(sh, listRev(cellGet(y1SafeList)), dev);
-    let bosMask = toDevice(fromList(sh, listRev(cellGet(bosList))), dev);
+    let nb = intToI64(if (total > 0) total * 4 else 4);
+
+    let starts: Vec Int = vecWithCap(bsz);
+    let y1MaskFlat: Vec Int = vecWithCap(total);
+    let y2MaskFlat: Vec Int = vecWithCap(total);
+    let xHost = allocBuf(Cpu, nb);
+    let y1Host = allocBuf(Cpu, nb);
+    let y2Host = allocBuf(Cpu, nb);
+    let y1SafeHost = allocBuf(Cpu, nb);
+    let bosCpu = allocTensorOn(sh, Cpu);
+
+    withForeignPtr(xHost, (spX) -> {
+        withForeignPtr(y1Host, (spY1) -> {
+            withForeignPtr(y2Host, (spY2) -> {
+                withForeignPtr(y1SafeHost, (spY1S) -> {
+                    withForeignPtr(bosCpu.buf, (spBos) -> {
+                        let b = cellNew(0);
+                        while (cellGet(b) < bsz) {
+                            let bv = cellGet(b);
+                            let nextSeed = cellGet(rngState) * intToI64(1664525) + intToI64(1013904223);
+                            cellSet(rngState, nextSeed);
+                            let rawIdx = i64ToInt((nextSeed >>> 16) & intToI64(2147483647));
+                            let start = if (maxStart > 1) rawIdx % maxStart else 0;
+                            vecPush(starts, start);
+
+                            let t = cellNew(0);
+                            while (cellGet(t) < seqLen) {
+                                let tv = cellGet(t);
+                                let ti = start + tv;
+                                let xTok = readU16LePtr(ptr, ti) % vocabSize;
+                                let y1Tok = readU16LePtr(ptr, ti + 1) % vocabSize;
+                                let y2Tok = readU16LePtr(ptr, ti + 2) % vocabSize;
+
+                                let isBos = if (xTok == tokBos()) 1.0 else 0.0;
+                                let y1Masked = if (y1Tok == tokBos()) -100 else y1Tok;
+                                let y2Masked = if (y1Tok == tokBos() || y2Tok == tokBos()) -100 else y2Tok;
+                                let y1Safe = if (y1Tok == tokBos()) 0 else y1Tok;
+
+                                let byteOff = (bv * seqLen + tv) * 4;
+                                scopedPtrWriteI32Le(spX, byteOff, xTok);
+                                scopedPtrWriteI32Le(spY1, byteOff, y1Masked);
+                                scopedPtrWriteI32Le(spY2, byteOff, y2Masked);
+                                scopedPtrWriteI32Le(spY1S, byteOff, y1Safe);
+                                scopedPtrWriteF32Le(spBos, byteOff, floatToF32(isBos));
+                                vecPush(y1MaskFlat, y1Masked);
+                                vecPush(y2MaskFlat, y2Masked);
+                                cellSet(t, tv + 1)
+                            };
+                            cellSet(b, bv + 1)
+                        }
+                    })
+                })
+            })
+        })
+    });
+
     SampledBatch {
         starts: starts,
-        xIds: xIds,
-        y1Ids: y1Ids,
-        y2Ids: y2Ids,
-        y1SafeIds: y1SafeIds,
+        xIds: intTensorFromHostBuf(sh, xHost, total, dev),
+        y1Ids: intTensorFromHostBuf(sh, y1Host, total, dev),
+        y2Ids: intTensorFromHostBuf(sh, y2Host, total, dev),
+        y1SafeIds: intTensorFromHostBuf(sh, y1SafeHost, total, dev),
         y1MaskFlat: y1MaskFlat,
         y2MaskFlat: y2MaskFlat,
-        bosMask: bosMask,
+        bosMask: toDevice(bosCpu, dev),
     }
 }
 
@@ -238,6 +257,138 @@ pub def resolveDevice(name: String): Device =
         if (cudaAvailable()) Cuda(0) else Cpu
     } else if (name == "metal") Metal(0)
     else autoDevice()
+
+def rebuildModelFromVec(template: MicroRwkv7, vec: Vec Tensor): MicroRwkv7 = {
+    let idx = cellNew(0);
+    mapParams((orig: Tensor) -> {
+        let i = cellGet(idx);
+        cellSet(idx, i + 1);
+        match vecGet(vec, i) {
+            Some(t) -> t,
+            None -> orig,
+        }
+    }, template)
+}
+
+/// Zero-sync GPU Newton-Schulz 5-step orthogonalization (no `l2NormFloat` CPU round-trip).
+def newtonSchulz5Fast(g: Tensor, steps: Int): Tensor = {
+    let rows = dimAt(g.shape, 0);
+    let cols = dimAt(g.shape, 1);
+    let tall = rows > cols;
+    let x0 = if (tall) transpose2d(detach(g)) else detach(g);
+    let sqSum = sumAxis(sumAxis(square(x0), -1, true), 0, true);
+    let invNorm = rsqrt(addScalar(sqSum, 1.0e-12));
+    let x = cellNew(mul(x0, invNorm));
+    let a = 3.4445;
+    let b = -4.7750;
+    let c = 2.0315;
+    let i = cellNew(0);
+    while (cellGet(i) < steps) {
+        let cur = cellGet(x);
+        let aMat = matmul(cur, transpose2d(cur));
+        let a2 = matmul(aMat, aMat);
+        let bMat = add(scale(aMat, b), scale(a2, c));
+        cellSet(x, add(scale(cur, a), matmul(bMat, cur)));
+        cellSet(i, cellGet(i) + 1)
+    };
+    let res = cellGet(x);
+    if (tall) transpose2d(res) else res
+}
+
+/// Fast embedding-safe Muon:
+/// - 2D hidden matrices (`rows < 4096 && cols < 4096`): zero-sync Newton-Schulz-5 Muon
+/// - Embeddings (`rows >= 4096`) and 1D norms/biases: single fused `cudaAdamwBatchRun`
+def muonStepFast(
+    cfg: MuonConfig,
+    st: MuonState MicroRwkv7,
+    model: MicroRwkv7,
+    grads: MicroRwkv7,
+): (MicroRwkv7, MuonState MicroRwkv7) = {
+    let nextStep = st.step + 1;
+    let lr = cfg.lr;
+    let mom = cfg.momentum;
+    let wd = cfg.weightDecay;
+    let nsSteps = cfg.nsSteps;
+    let auxLr = cfg.auxLr;
+
+    let pVec = vecNew();
+    let gVec = vecNew();
+    let mVec = vecNew();
+    let vVec = vecNew();
+    collectParams(model, pVec);
+    collectParams(grads, gVec);
+    collectParams(st.buf, mVec);
+    collectParams(st.v2, vVec);
+
+    let n = vecLen(pVec);
+    let pOutVec = vecNew();
+    let mOutVec = vecNew();
+    let vOutVec = vecNew();
+
+    let tF = floatToF32(intToFloat(nextStep));
+    let bc1 = floatToF32(1.0 - f32ToFloat(mathPowF32(floatToF32(0.9), tF)));
+    let bc2 = floatToF32(1.0 - f32ToFloat(mathPowF32(floatToF32(0.98), tF)));
+    let auxLr32 = floatToF32(auxLr);
+    let b132 = floatToF32(0.9);
+    let b232 = floatToF32(0.98);
+    let eps32 = floatToF32(1.0e-8);
+    let wd32 = floatToF32(wd);
+
+    let cuDev = cellNew(-1);
+    let auxCudaCount = cellNew(0);
+    cudaAdamwBatchReset();
+
+    let i = cellNew(0);
+    while (cellGet(i) < n) {
+        let idx = cellGet(i);
+        match (vecGet(pVec, idx), vecGet(gVec, idx), vecGet(mVec, idx), vecGet(vVec, idx)) {
+            (Some(p), Some(g), Some(m), Some(v)) -> {
+                let isHidden2d = listLen(p.shape) == 2
+                    && dimAt(p.shape, 0) >= 2 && dimAt(p.shape, 1) >= 2
+                    && dimAt(p.shape, 0) < 4096 && dimAt(p.shape, 1) < 4096;
+                if (isHidden2d) {
+                    let newM = add(scale(detach(m), mom), detach(g));
+                    let ortho = newtonSchulz5Fast(newM, nsSteps);
+                    let r = intToFloat(dimAt(p.shape, 0));
+                    let c = intToFloat(dimAt(p.shape, 1));
+                    let aspect = if (r > c) f32ToFloat(mathSqrtF32(floatToF32(r / c))) else 1.0;
+                    let decayed = scale(detach(p), 1.0 - lr * wd);
+                    let newP = add(decayed, scale(ortho, -lr * aspect));
+                    vecPush(pOutVec, newP);
+                    vecPush(mOutVec, newM);
+                    vecPush(vOutVec, detach(v))
+                } else {
+                    let pOut = allocTensorOn(p.shape, p.device);
+                    let mOut = allocTensorOn(m.shape, m.device);
+                    let vOut = allocTensorOn(v.shape, v.device);
+                    if (isCuda(p.device)) {
+                        cellSet(cuDev, devId(p.device));
+                        cudaAdamwBatchPush(p.buf, g.buf, m.buf, v.buf, pOut.buf, mOut.buf, vOut.buf, p.numel);
+                        cellSet(auxCudaCount, cellGet(auxCudaCount) + 1)
+                    } else if (isMetal(p.device)) {
+                        metalAdamwStep(p.gpuBuf, g.gpuBuf, m.gpuBuf, v.gpuBuf, pOut.gpuBuf, mOut.gpuBuf, vOut.gpuBuf, p.numel, auxLr32, b132, b232, eps32, wd32, bc1, bc2)
+                    } else {
+                        cpuAdamwStep(p.buf, g.buf, m.buf, v.buf, pOut.buf, mOut.buf, vOut.buf, p.numel, auxLr32, b132, b232, eps32, wd32, bc1, bc2)
+                    };
+                    vecPush(pOutVec, pOut);
+                    vecPush(mOutVec, mOut);
+                    vecPush(vOutVec, vOut)
+                }
+            },
+            _ -> (),
+        };
+        cellSet(i, idx + 1)
+    };
+
+    if (cellGet(auxCudaCount) > 0 && cellGet(cuDev) >= 0) {
+        cudaAdamwBatchRun(cellGet(cuDev), auxLr32, b132, b232, eps32, wd32, bc1, bc2)
+    } else ();
+
+    let newModel = rebuildModelFromVec(model, pOutVec);
+    let newBuf = rebuildModelFromVec(st.buf, mOutVec);
+    let newV2 = rebuildModelFromVec(st.v2, vOutVec);
+    (newModel, MuonState { step: nextStep, buf: newBuf, v2: newV2 })
+}
 
 def stepOptimizer(
     optState: OptState,
@@ -268,7 +419,7 @@ def stepOptimizer(
                 nsSteps: baseM.nsSteps,
                 auxLr: lr * 0.25,
             };
-            let (nm, nst) = muonStep(mCfg, st, curModel, grads);
+            let (nm, nst) = muonStepFast(mCfg, st, curModel, grads);
             (nm, OptMuon(nst))
         },
     }
