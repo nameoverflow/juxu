@@ -951,7 +951,7 @@ pub def generateTeacherCache(
                         _ -> 1,
                     };
                     let maxRows = batchSeqs * chunkLen;
-                    let outBuf = allocBuf(maxRows * topK * 4);
+                    let outBuf = allocBuf(TCpu, intToI64(maxRows * topK * 4));
                     let t0 = nowMs();
                     let nextLog = cellNew(100000);
                     let pos = cellNew(0);
@@ -966,7 +966,7 @@ pub def generateTeacherCache(
                         let seqLen = if (remToks >= chunkLen) chunkLen else remToks;
                         let nRows = bsz * seqLen;
 
-                        let xHost = allocBuf(nRows * 4);
+                        let xHost = allocBuf(TCpu, intToI64(nRows * 4));
                         let bosCpu = allocTensorOn(Cons(bsz, Cons(seqLen, Nil)), TCpu);
                         withForeignPtr(xHost, (spX) -> {
                             withForeignPtr(bosCpu.buf, (spBos) -> {
