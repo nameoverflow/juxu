@@ -1,4 +1,4 @@
-name: Release macOS
+name: Release macOS & iOS
 
 on:
   push:
@@ -39,12 +39,12 @@ jobs:
           SHA="$(git ls-remote https://github.com/geisha-lang/geisha.gsa.git refs/heads/main | awk '{print $1}')"
           echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
 
-      - name: Cache Geisha toolchain
+      - name: Cache Geisha toolchain (macOS + iOS + iOS Simulator)
         id: cache-geisha
         uses: actions/cache@v4
         with:
           path: ~/.geisha
-          key: geisha-juxu-macos-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.geisha-rev.outputs.sha }}
+          key: geisha-juxu-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.geisha-rev.outputs.sha }}
 
       - name: Build Geisha toolchain (on cache miss)
         if: steps.cache-geisha.outputs.cache-hit != 'true'
@@ -54,10 +54,12 @@ jobs:
           git init "$SRC"
           git -C "$SRC" fetch --depth 1 https://github.com/geisha-lang/geisha.gsa.git "${{ steps.geisha-rev.outputs.sha }}"
           git -C "$SRC" checkout --detach FETCH_HEAD
-          make -C "$SRC" runtime stage1 stage2
+          make -C "$SRC" runtime runtime-ios runtime-ios-sim stage1 stage2
           mkdir -p "$HOME/.geisha/bin" "$HOME/.geisha/lib"
           cp "$SRC/build/geisha2" "$HOME/.geisha/bin/geisha"
           cp "$SRC/build/libgeisha_runtime.a" "$HOME/.geisha/lib/libgeisha_runtime.a"
+          cp "$SRC/build/libgeisha_runtime_ios.a" "$HOME/.geisha/lib/libgeisha_runtime_ios.a"
+          cp "$SRC/build/libgeisha_runtime_ios_sim.a" "$HOME/.geisha/lib/libgeisha_runtime_ios_sim.a"
           rm -rf "$SRC"
 
       - name: Add Geisha to PATH
@@ -81,6 +83,10 @@ jobs:
         run: |
           /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${{ steps.meta.outputs.version }}" resources/Info.plist
           /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${{ steps.meta.outputs.build }}" resources/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${{ steps.meta.outputs.version }}" ios-app/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${{ steps.meta.outputs.build }}" ios-app/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${{ steps.meta.outputs.version }}" ios-keyboard/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${{ steps.meta.outputs.build }}" ios-keyboard/Info.plist
 
       - name: Run Typecheck & Tests
         run: |
@@ -169,10 +175,15 @@ jobs:
             sleep 3
           done
 
+          # 4. Build unsigned / ad-hoc signed iOS .ipa (for AltStore / SideStore / Sideloadly / TrollStore / Xcode resign)
+          make ios-ipa
+          cp "build/Juxu-${VERSION}-iOS-arm64.ipa" "dist/Juxu-${VERSION}-iOS-arm64.ipa"
+
           (cd dist && shasum -a 256 \
             "Juxu-${VERSION}-macOS-arm64.pkg" \
             "Juxu-${VERSION}-macOS-arm64.dmg" \
-            "Juxu-${VERSION}-macOS-arm64.zip" > SHA256SUMS.txt)
+            "Juxu-${VERSION}-macOS-arm64.zip" \
+            "Juxu-${VERSION}-iOS-arm64.ipa" > SHA256SUMS.txt)
 
           TAG="${{ steps.meta.outputs.tag }}"
           PREV_TAG="$(git tag --list 'v*' --sort=-v:refname --merged HEAD | grep -Fxv "$TAG" | head -n 1 || true)"
@@ -197,6 +208,11 @@ jobs:
           2. 双击运行（若系统拦截未公证包，在 **系统设置 → 隐私与安全性** 底部点一次「仍要打开」，或右键安装器选「打开」）；
           3. 安装完成后已自动注册启用输入法，**无需找隐藏目录、无需注销重启**。
 
+          ### iOS 安装（iOS 16+，侧载自签）
+          1. 下载下方 **\`Juxu-${VERSION}-iOS-arm64.ipa\`**；
+          2. 通过 **AltStore / SideStore / Sideloadly / TrollStore** 侧载安装（安装时保留键盘扩展 \`JuxuKeyboard.appex\`），或使用 macOS + Xcode 重签直装真机（详见 README 中的 iOS 安装说明与 Agent Prompt）；
+          3. 前往 **设置 → 通用 → 键盘 → 键盘 → 添加新键盘 → 句序** 启用即可离线使用。
+
           ## What's Changed
           ${COMMITS}
           EOF
@@ -218,4 +234,5 @@ jobs:
             dist/Juxu-${{ steps.meta.outputs.version }}-macOS-arm64.pkg
             dist/Juxu-${{ steps.meta.outputs.version }}-macOS-arm64.dmg
             dist/Juxu-${{ steps.meta.outputs.version }}-macOS-arm64.zip
+            dist/Juxu-${{ steps.meta.outputs.version }}-iOS-arm64.ipa
             dist/SHA256SUMS.txt

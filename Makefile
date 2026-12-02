@@ -8,7 +8,7 @@ export DEVELOPER_DIR ?= /Applications/Xcode.app/Contents/Developer
 QWEN_HELPER = build/qwen/release/juxu-qwen-asr
 QWEN_SOURCES = helpers/juxu-qwen-asr/Package.swift $(wildcard helpers/juxu-qwen-asr/src/*.swift) $(wildcard helpers/juxu-qwen-asr/src/vendor/*.swift)
 
-.PHONY: all check macos-app app qwen-helper previews install pkg ios-sim-app ios-app train-cli all-targets test clean
+.PHONY: all check macos-app app qwen-helper previews install pkg ios-sim-app ios-app ios-ipa train-cli all-targets test clean
 
 all: macos-app ios-sim-app
 
@@ -80,6 +80,14 @@ ios-app:
 	cd ios-keyboard && $(GEISHA) build --target ios-app -o build/JuxuKeyboard.appex
 	cp -R ios-keyboard/build/JuxuKeyboard.appex ios-keyboard/build/JuxuKeyboard-device.appex
 	cd ios-app && $(GEISHA) build --target ios-app -o build/Juxu-device.app
+
+ios-ipa: ios-app
+	mkdir -p build/ipa-stage/Payload
+	rm -rf build/ipa-stage/Payload/Juxu.app
+	cp -R ios-app/build/Juxu-device.app build/ipa-stage/Payload/Juxu.app
+	@ver="$$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' ios-app/Info.plist)"; \
+	rm -f "build/Juxu-$$ver-iOS-arm64.ipa"; \
+	(cd build/ipa-stage && zip -qry "../Juxu-$$ver-iOS-arm64.ipa" Payload)
 
 train-cli:
 	cd train && MACOSX_DEPLOYMENT_TARGET=14.0 $(GEISHA) build -o build/juxu-train

@@ -9,7 +9,7 @@
 <p align="center">
   <a href="#核心优势">核心优势</a> ·
   <a href="#支持方案">支持方案</a> ·
-  <a href="#快速安装macos-apple-silicon">快速安装</a> ·
+  <a href="#快速安装">快速安装</a> ·
   <a href="#双端架构与原生体验">双端体验</a> ·
   <a href="#构建与验证">构建与验证</a> ·
   <a href="#参与贡献">参与贡献</a> ·
@@ -53,9 +53,11 @@
 
 ---
 
-## 快速安装（macOS Apple Silicon）
+## 快速安装
 
-### 方式一：一行命令安装 / 升级（推荐，免注销、零拦截）
+### macOS（Apple Silicon）
+
+#### 方式一：一行命令安装 / 升级（推荐，免注销、零拦截）
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/nameoverflow/juxu/main/scripts/install-macos.sh | sh
@@ -63,9 +65,27 @@ curl -fsSL https://raw.githubusercontent.com/nameoverflow/juxu/main/scripts/inst
 
 脚本会自动校验 SHA-256、安装至 `/Library/Input Methods/Juxu.app`（首次写入需验证一次管理员密码 / Touch ID，设为 `staff` 组可写后后续升级免密）并自动注册拉起启用确认，**无需手动寻找隐藏目录、无需注销或重启**，安装完成后按 `Ctrl + Space`（或地球键 🌐）即可切换使用。
 
-### 方式二：`.pkg` 安装向导
+#### 方式二：`.pkg` 安装向导
 
 前往 [GitHub Releases](https://github.com/nameoverflow/juxu/releases/latest) 下载 `Juxu-*-macOS-arm64.pkg` 打开安装（首次若提示无法验证开发者，在「系统设置 → 隐私与安全性」底部点击一次「仍要打开」即可），安装器会自动写入 `/Library/Input Methods/Juxu.app` 并立即启用输入法。
+
+---
+
+### iOS（iOS 16+，侧载自签）
+
+#### 方式一：下载 `.ipa` 侧载（AltStore / SideStore / Sideloadly / TrollStore）
+
+1. 前往 [GitHub Releases](https://github.com/nameoverflow/juxu/releases/latest) 下载最新的 `Juxu-*-iOS-arm64.ipa`。
+2. 使用 **AltStore / SideStore / Sideloadly**（免费 Apple ID 可 7 天自动续签）或 **TrollStore** 安装到 iPhone / iPad；**安装时请保留键盘扩展（`JuxuKeyboard.appex`）**。
+3. 前往手机「设置 → 通用 → 键盘 → 键盘 → 添加新键盘 → **句序**」启用即可离线打字（宿主 App 与键盘扩展通过同 Team Keychain 自动同步设置与个人词库）。
+
+#### 方式二：macOS + Xcode 重签直装真机（给 AI Agent 的一行 Prompt）
+
+如果你在 Mac 上连着 iPhone 且装了 Xcode，直接把下面这一行发给 Claude Code / Codex / Cursor 等 AI 助手，让它自动下载最新 `.ipa`、用你的 Apple ID 个人证书重签并安装到真机：
+
+```text
+请从 https://github.com/nameoverflow/juxu/releases/latest 下载最新的 Juxu-*-iOS-arm64.ipa 并解压 Payload/Juxu.app，查找我本机 Xcode 已登录的 Apple Development 签名证书、Team ID 和对应设备（通过 `xcrun devicectl list devices`），为宿主 App（`Juxu.app`）和键盘扩展（`PlugIns/JuxuKeyboard.appex`）改写唯一的 Bundle ID 与匹配的个人 `.mobileprovision`，注意将两者 `Info.plist` 中的 `JuxuSettingsGroup` 与签名 entitlements 中的 `keychain-access-groups` 均设为显式 `<TEAM_ID>.im.juxu.settings`（不要原样嵌入通配 `<TEAM_ID>.*`，否则 iOS Keychain 会报 -34018），先签 `JuxuKeyboard.appex` 再签 `Juxu.app`，最后通过 `xcrun devicectl device install app` 安装到我连接的 iPhone。
+```
 
 ---
 
@@ -95,6 +115,7 @@ make install      # 安装并注册启用至 /Library/Input Methods/Juxu.app
 make previews     # 渲染 macOS 2x Retina 候选窗与设置页预览图至 build/previews/
 make ios-sim-app  # 编译并签名 iOS 模拟器包 ios-app/build/Juxu.app (含 JuxuKeyboard.appex)
 make ios-app      # 编译 iOS 真机包 ios-app/build/Juxu-device.app (arm64-apple-ios16.0)
+make ios-ipa      # 打包 iOS 侧载安装包 build/Juxu-*-iOS-arm64.ipa
 make train-cli    # 编译 Micro-RWKV-7 训练命令行工具 train/build/juxu-train
 ```
 
