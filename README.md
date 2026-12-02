@@ -115,6 +115,14 @@ make train-cli    # 编译 Micro-RWKV-7 训练命令行工具 train/build/juxu-t
 3. **提交前验证**：
    - 改动代码后请运行 `make check && make test` 确保全部包的类型检查、静态诊断与单元测试通过；涉及 macOS / iOS 端改动请同时验证 `make macos-app` 或 `make ios-sim-app`。
 
+### 给 AI Coding Agent 的一行 Prompt 参考
+
+如果你使用 Claude Code、Codex、Cursor 等 AI 编程助手参与贡献，可以直接把下面这一行发给它：
+
+```text
+本项目 100% 由 Geisha（https://github.com/geisha-lang/geisha.gsa）编写，修改代码前请先确认已安装 geisha 编译器，务必先运行 `geisha guide` 阅读语法与避坑指南、用 `geisha doc <module>` 查清精确 API 签名，改动后执行 `make check && make test` 验证全部包通过后再提交。
+```
+
 ---
 
 ## 开源协议与词库来源
