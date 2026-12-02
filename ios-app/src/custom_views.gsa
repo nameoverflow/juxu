@@ -14,7 +14,7 @@ use uikit_kit.{
     ViewHandle, VCHandle, ColorHandle, FontHandle,
     vhNull, vhIsNull, vhCreatePlainView, vhCreateSettingsCard, vhCreateDivider, vhCreateLabel,
     vhCreateSymbolImageView, vhCreatePlainButton, vhCreateActionButton, vhCreateSwitch,
-    vhCreateSlider, vhCreateScrollContainer, vhCreateHostedDrawView,
+    vhCreateSlider, vhCreateSegmentedControl, vhCreateScrollContainer, vhCreateHostedDrawView,
     vhAddSubview, vhSetFrame, vhBounds, vhSetBackgroundColor, vhSetClipsToBounds,
     vhApplyContinuousCorner, vhSetBorder, vhSetAccessibility, vhSetAccessibilityValue,
     vhSetNeedsDisplay, vhMeasureSize, vhSetLabelText, vhSetTextAlignment,
@@ -23,7 +23,7 @@ use uikit_kit.{
     chPrimary08, chEvalCellFill,
     fontWeightRegular, fontWeightMedium, fontWeightSemibold,
     fhSystem, fhRounded, fhMonospaced, hairlineHeight, roundPx,
-    drawLinearGradientV, drawFillRoundedRect, drawStrokeRoundedRect,
+    drawFillRoundedRect, drawStrokeRoundedRect,
     drawFillOval, drawFillPolygon, drawStrokeLine, drawTextCenteredAt,
 }
 
@@ -82,6 +82,41 @@ pub def layoutSliderRow(r: SliderRowViews, x: Float, y: Float, w: Float): Float 
     y + hdrH + 34.0
 }
 
+pub def makeSectionHeaderLabel(title: String): ViewHandle =
+    vhCreateLabel(title, fhSystem(12.5, fontWeightSemibold()), chSecondaryLabel(), 1)
+
+pub def layoutSectionHeader(lbl: ViewHandle, x: Float, y: Float, w: Float): Float = {
+    let sz = vhMeasureSize(lbl, w);
+    vhSetFrame(lbl, cgRect(x + 4.0, y, w - 8.0, sz.height));
+    y + sz.height + 7.0
+}
+
+pub data SegmentedRowViews { sgrTitle: ViewHandle, sgrSub: ViewHandle, sgrSeg: ViewHandle }
+
+pub def addSegmentedRowToCard(card: ViewHandle, title: String, sub: String, items: Vec String, selectedIdx: Int, onChange: Int -> Void): SegmentedRowViews = {
+    let t = vhCreateLabel(title, fhSystem(14.5, fontWeightMedium()), chLabel(), 0);
+    let s = vhCreateLabel(sub, fhSystem(11.5, fontWeightRegular()), chSecondaryLabel(), 0);
+    let seg = vhCreateSegmentedControl(items, selectedIdx, onChange);
+    vhAddSubview(card, t); vhAddSubview(card, s); vhAddSubview(card, seg);
+    SegmentedRowViews { sgrTitle: t, sgrSub: s, sgrSeg: seg }
+}
+
+pub def layoutSegmentedRow(r: SegmentedRowViews, x: Float, y: Float, w: Float, minSegW: Float): Float = {
+    let segSz = vhMeasureSize(r.sgrSeg, 180.0);
+    let segW = if (segSz.width > minSegW) segSz.width else minSegW;
+    let segH = if (segSz.height > 28.0) segSz.height else 30.0;
+    let txtW = w - segW - 10.0;
+    let tSz = vhMeasureSize(r.sgrTitle, txtW);
+    let sSz = vhMeasureSize(r.sgrSub, txtW);
+    let txtH = tSz.height + 2.0 + sSz.height;
+    let rowH = if (txtH > segH) txtH else segH;
+    let txtTop = y + roundPx((rowH - txtH) * 0.5);
+    vhSetFrame(r.sgrTitle, cgRect(x, txtTop, txtW, tSz.height));
+    vhSetFrame(r.sgrSub, cgRect(x, txtTop + tSz.height + 2.0, txtW, sSz.height));
+    vhSetFrame(r.sgrSeg, cgRect(x + w - segW, y + roundPx((rowH - segH) * 0.5), segW, segH));
+    y + rowH
+}
+
 pub def makeNonInteractiveChild(v: ViewHandle): ViewHandle = {
     vhSetUserInteractionEnabled(v, false);
     vhSetAccessibility(v, false, "", "", "");
@@ -109,7 +144,7 @@ def drawHeroIcon(_v: ViewHandle, bounds: CGRect): Void = {
     let w = bounds.size.width;
     let h = bounds.size.height;
     if (w > 1.0 && h > 1.0) {
-        drawLinearGradientV(bounds, 0.98, 0.97, 0.94, 1.0, 0.91, 0.89, 0.85, 1.0);
+        drawFillRoundedRect(bounds, 0.0, chRgba(0.95, 0.94, 0.91, 1.0));
         let canvasSz = (if (w < h) w else h) * (38.0 / 54.0);
         let ox = (w - canvasSz) * 0.5;
         let oy = (h - canvasSz) * 0.5;

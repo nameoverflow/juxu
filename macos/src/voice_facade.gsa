@@ -93,9 +93,11 @@ pub def voiceBuildSettingsPageView(session: JuxuSession, width: Float): NSViewHa
 pub def voiceOnSettingsWindowClosed(): Void =
     onVoiceWindowClosedImpl()
 
-pub def voiceConfigurePreviewState(cloudMode: Bool): Void = {
+pub def voiceConfigurePreviewMode(mode: VoiceProviderMode): Void = {
     ensureVoiceHooksWired();
     voicePrefsSetInMemoryForTesting(true);
-    let mode = if (cloudMode) VpmCloudBYOK else VpmLocal;
     voicePrefsPatchMany(Cons(VpEnabled(true), Cons(VpProviderMode(mode), Nil)), false)
 }
+
+pub def voiceConfigurePreviewState(cloudMode: Bool): Void =
+    voiceConfigurePreviewMode(if (cloudMode) VpmCloudBYOK else VpmLocal)

@@ -11,7 +11,7 @@ use juxu_shared.{
     SetZOmnipotent, SetSmartPunctuation, SetAutoSpaceZhEn, SetAutoSpaceDigits,
     SetClipboardSuggestion, SetCangjieKeycapRadicals, SetWubiKeycapRadicals,
     SetKeySwipeUpInput, SetSpaceCommaKey, SetKeyLongPressAlternates, SetBackspaceSwipeClear,
-    SetKeyboardHoldCursor, SetPinyinInitialAbbr, SetPinyinT9Layout, SetEmojiCandidates,
+    SetKeyboardHoldCursor, SetEnableRareCharset, SetPinyinInitialAbbr, SetPinyinT9Layout, SetEmojiCandidates,
     cgSize, cgRect,
     CatPinyin, CatWubi, CatCangjie,
     categoryRawValue, categorySymbolName, categoryDefaultSchemaId, allSchemaCategories,
@@ -23,15 +23,19 @@ use juxu_shared.{
 use uikit_kit.{
     ViewHandle, VCHandle,
     vhNull, vhCreatePlainView, vhCreateSettingsCard, vhCreateDivider, vhCreateLabel,
-    vhCreateSymbolImageView, vhCreatePlainButton, vhCreateSegmentedControl,
+    vhCreateSymbolImageView, vhCreatePlainButton,
     vhAddSubview, vhRemoveAllSubviews, vhSetFrame, vhBounds,
-    vhSetBackgroundColor, vhApplyContinuousCorner, vhSetHidden, vhMeasureSize,
+    vhSetBackgroundColor, vhApplyContinuousCorner, vhMeasureSize,
     vhSetLabelText, vhSetLabelTextColor, vhSetTextAlignment, vhSetTintColor, vhSetAccessibility,
     vhSetScrollContentSize, vhLayoutToggleRow, vcView, HostedVCCallbacks, registerHostedVCClass,
     chLabel, chSecondaryLabel, chAccent, chWhite, chClear, chWithAlpha, chPrimary06,
     fontWeightRegular, fontWeightMedium, fontWeightSemibold, fhSystem, hairlineHeight, roundPx,
 }
-use custom_views.{initTabScrollView, ToggleRowViews, addToggleRowToCard, addDividerToCard, makeNonInteractiveChild}
+use custom_views.{
+    initTabScrollView, ToggleRowViews, addToggleRowToCard, addDividerToCard,
+    SegmentedRowViews, addSegmentedRowToCard, layoutSegmentedRow,
+    makeSectionHeaderLabel, layoutSectionHeader, makeNonInteractiveChild,
+}
 use tab_home.{refreshHomeTab}
 
 data CategorySegItem { csiBtn: ViewHandle, csiSym: ViewHandle, csiLbl: ViewHandle }
@@ -39,16 +43,18 @@ data SchemaVerItem { sviBtn: ViewHandle, sviNameLbl: ViewHandle, sviTagLbl: View
 data CardRowItem {
     RowToggle(ToggleRowViews),
     RowDivider(ViewHandle),
-    RowEmptyPicker(ViewHandle, ViewHandle, ViewHandle),
+    RowSegmented(SegmentedRowViews),
 }
 
 data TypingTabUi {
     ttuVc: VCHandle, ttuScroll: ViewHandle,
-    ttuSchemaCard: ViewHandle, ttuCatHdrTitle: ViewHandle, ttuActiveSchemaLbl: ViewHandle,
+    ttuSec1Hdr: ViewHandle, ttuSchemaCard: ViewHandle,
+    ttuCatHdrTitle: ViewHandle, ttuActiveSchemaLbl: ViewHandle,
     ttuCatPillBox: ViewHandle, ttuCatItems: Vec CategorySegItem,
     ttuSchemaDiv: ViewHandle, ttuVerHdrTitle: ViewHandle, ttuVerItems: Vec SchemaVerItem,
-    ttuHasCard2: Cell Bool, ttuCard2: ViewHandle, ttuCard2Rows: Vec CardRowItem,
-    ttuCard3: ViewHandle, ttuCard3Rows: Vec CardRowItem,
+    ttuSec2Hdr: ViewHandle, ttuCard2: ViewHandle, ttuCard2Rows: Vec CardRowItem,
+    ttuSec3Hdr: ViewHandle, ttuCard3: ViewHandle, ttuCard3Rows: Vec CardRowItem,
+    ttuSec4Hdr: ViewHandle, ttuCard4: ViewHandle, ttuCard4Rows: Vec CardRowItem,
 }
 
 def gTypingUi: Cell (Option TypingTabUi) = cellNew(None)
@@ -74,7 +80,7 @@ def rebuildTypingCards(ui: TypingTabUi): Void = {
     let maxD = intToStr(maxCodeDigits(isCangjie));
     let pushD = intToStr(pushCodeDigits(isCangjie));
 
-    // 1. Update Card 1
+    // 1. Update Schema Card
     vhSetLabelText(ui.ttuActiveSchemaLbl, (cellGet(s.jsState)).asSchemaName);
     let cats = allSchemaCategories();
     let dummyCat = CategorySegItem { csiBtn: vhNull(), csiSym: vhNull(), csiLbl: vhNull() };
@@ -108,60 +114,60 @@ def rebuildTypingCards(ui: TypingTabUi): Void = {
         cellSet(vi, idx + 1)
     };
 
-    // 2. Rebuild Card 2 (`!isPinyinFamily`)
-    vhRemoveAllSubviews(ui.ttuCard2); vecClear(ui.ttuCard2Rows);
-    cellSet(ui.ttuHasCard2, !isPinyin);
-    vhSetHidden(ui.ttuCard2, isPinyin);
-    if (!isPinyin) {
-        let c2 = ui.ttuCard2;
-        let r2 = ui.ttuCard2Rows;
-        if (isCangjie) addToggle(c2, r2, "键盘键帽显示仓颉码", "将字母键替换为仓颉字根（日月金木水火土…），切英文或大写时自动恢复字母", cfg.cangjieKeycapRadicals, SetCangjieKeycapRadicals, false)
-        else if (isWubi) addToggle(c2, r2, "键盘键帽显示五笔字根", "在字母键下方显示当前五笔版本（86 / 98 / 新世纪）的核心字根，切英文或大写时自动隐藏", cfg.wubiKeycapRadicals, SetWubiKeycapRadicals, false);
-        addToggle(c2, r2, maxL + "码唯一自动上屏", "精确" + maxL + "码唯一匹配时直接上屏", cfg.fourthCodeAutoCommit, SetFourthCodeAutoCommit, false);
-        addToggle(c2, r2, "第" + pushL + "码自动顶字", maxL + "码重码时敲第 " + pushD + " 码将首选词顶上屏", cfg.fifthCodePushCommit, SetFifthCodePushCommit, false);
-        vecPush(r2, RowDivider(addDividerToCard(c2)));
-        let tLbl = vhCreateLabel(maxL + "码空码行为", fhSystem(15.0, fontWeightRegular()), chLabel(), 0);
-        let sLbl = vhCreateLabel("无匹配且无高置信度纠错时的动作", fhSystem(12.0, fontWeightRegular()), chSecondaryLabel(), 0);
-        let items: Vec String = vecWithCap(2);
-        vecPush(items, "阻断第" + maxD + "码"); vecPush(items, "清空重输");
-        let seg = vhCreateSegmentedControl(items, if (cfg.fourthEmptyBehavior == FourthClear) 1 else 0, (idx) ->
-            bridgePatchConfig(bridgeShared(), SetFourthEmptyBehavior(if (idx == 1) FourthClear else FourthBlock), true));
-        vhAddSubview(c2, tLbl); vhAddSubview(c2, sLbl); vhAddSubview(c2, seg);
-        vecPush(r2, RowEmptyPicker(tLbl, sLbl, seg))
-    };
-
-    // 3. Rebuild Card 3
-    let c3 = ui.ttuCard3;
-    let r3 = ui.ttuCard3Rows;
-    vhRemoveAllSubviews(c3); vecClear(r3);
+    // 2. Card 2: Encoding, Commit & Dictionary Rules
+    let c2 = ui.ttuCard2;
+    let r2 = ui.ttuCard2Rows;
+    vhRemoveAllSubviews(c2); vecClear(r2);
+    vhSetLabelText(ui.ttuSec2Hdr, if (isPinyin) "拼音解码与词典" else "编码与上屏规则");
     if (isPinyin) {
-        if (sid == 20) addToggle(c3, r3, "九宫格全拼键盘（T9）", "触屏中文全拼切为九宫格，支持键级高斯触点纠错、动态热区与左侧音节筛选；切英文自动恢复 26 键", cfg.pinyinT9Layout, SetPinyinT9Layout, false);
-        addToggle(c3, r3, "声母简拼",
+        addToggle(c2, r2, "声母简拼",
             if (sid == 21) "支持单键声母简拼（u/i/v 对应 sh/ch/zh，如 urf → 输入法）" else "支持首字母简拼及混拼（如 srf / shurf → 输入法）",
             cfg.pinyinInitialAbbr, SetPinyinInitialAbbr, false)
     } else {
-        addToggle(c3, r3, "流式无空格连打（实验）", "连续输入词组和简码。标点确认中文，回车输入原始字母", cfg.spaceless, SetSpaceless, true);
-        addToggle(c3, r3, "最短编码（简码）优先", if (isCangjie) "1–4 码精确匹配始终排在补全项之前" else "1–3 码简码始终排在补全项之前", cfg.shortestCodeFirst, SetShortestCodeFirst, false);
-        addToggle(c3, r3, "全码显示 ⚡ 简码提示", "打全码时提示更短简码", cfg.showShortcodeHint, SetShowShortcodeHint, false);
-        addToggle(c3, r3, "补全显示 … 剩余码提示", "输入部分编码时提示剩余键位", cfg.showCompletionHint, SetShowCompletionHint, false);
-        addToggle(c3, r3, "出简不出全",
-            if (cfg.spaceless) "优先按首选简码切分单字，较长的编码仍可出字" else "有首选简码的单字在" + maxL + "码全码时后置",
+        addToggle(c2, r2, maxL + "码唯一自动上屏", "精确" + maxL + "码唯一匹配时直接上屏", cfg.fourthCodeAutoCommit, SetFourthCodeAutoCommit, false);
+        addToggle(c2, r2, "第" + pushL + "码自动顶字", maxL + "码重码时敲第 " + pushD + " 码将首选词顶上屏", cfg.fifthCodePushCommit, SetFifthCodePushCommit, false);
+        vecPush(r2, RowDivider(addDividerToCard(c2)));
+        let emptyItems: Vec String = vecWithCap(2);
+        vecPush(emptyItems, "阻断第" + maxD + "码"); vecPush(emptyItems, "清空重输");
+        vecPush(r2, RowSegmented(addSegmentedRowToCard(c2, maxL + "码空码行为", "无匹配且无高置信度纠错时的动作",
+            emptyItems, if (cfg.fourthEmptyBehavior == FourthClear) 1 else 0, (idx) ->
+                bridgePatchConfig(bridgeShared(), SetFourthEmptyBehavior(if (idx == 1) FourthClear else FourthBlock), true))));
+        addToggle(c2, r2, "流式无空格连打（实验）", "连续输入词组和简码；标点确认中文，回车输入原始字母", cfg.spaceless, SetSpaceless, true);
+        addToggle(c2, r2, "最短编码（简码）优先", if (isCangjie) "1–4 码精确匹配始终排在补全项之前" else "1–3 码简码始终排在补全项之前", cfg.shortestCodeFirst, SetShortestCodeFirst, false);
+        addToggle(c2, r2, "出简不出全",
+            if (cfg.spaceless) "优先按首选简码切分单字，较长编码仍可出字" else "有首选简码的单字在" + maxL + "码全码时后置",
             cfg.strictShortcode, SetStrictShortcode, false);
-        if (isWubi || isCangjie) addToggle(c3, r3,
+        addToggle(c2, r2, "全码显示简码提示", "打全码时在候选旁标注更短简码（⚡）", cfg.showShortcodeHint, SetShowShortcodeHint, false);
+        addToggle(c2, r2, "补全显示剩余码提示", "输入部分编码时在候选旁提示剩余键位（…）", cfg.showCompletionHint, SetShowCompletionHint, false);
+        if (isWubi || isCangjie) addToggle(c2, r2,
             if (isCangjie) "z 键拼音反查" else "z 键通配与拼音反查",
-            if (isCangjie) "首键按重(z)后自动切字母键帽，输拼音反查当前仓颉拆码" else "z 查码 + 输拼音反查五笔拆码",
+            if (isCangjie) "首键按重(z)后自动切字母键帽，输拼音反查当前仓颉拆码" else "z 键通配码元，首键按 z 接拼音反查五笔拆码",
             cfg.zOmnipotent, SetZOmnipotent, false)
     };
+    addToggle(c2, r2, "启用 Unicode 扩展区生僻字", "包含 CJK 扩展 B–I 生僻古籍字（日常输入建议关闭以保持候选精简）", cfg.enableRareCharset, SetEnableRareCharset, false);
+
+    // 3. Card 3: Punctuation, Spacing, Emoji & Clipboard
+    let c3 = ui.ttuCard3;
+    let r3 = ui.ttuCard3Rows;
+    vhRemoveAllSubviews(c3); vecClear(r3);
     addToggle(c3, r3, "中文标点与引号智能配对", "打左引号、括号或书名号时自动补全右半边，光标停在中间", cfg.smartPunctuation, SetSmartPunctuation, false);
     addToggle(c3, r3, "中英文之间自动加空格", "中英混输、直输英文及剪贴板插入时自动补全空格", cfg.autoSpaceZhEn, SetAutoSpaceZhEn, true);
     if (cfg.autoSpaceZhEn) addToggle(c3, r3, "数字与中文之间也加空格", "在汉字与数字边界自动加空格（如「iOS 26 版」）", cfg.autoSpaceDigits, SetAutoSpaceDigits, false);
-    addToggle(c3, r3, "候选栏剪贴板提示", "空闲时在候选栏中央显示最近复制内容，并自动提取剪贴板验证码（需开启完全访问）", cfg.clipboardSuggestion, SetClipboardSuggestion, false);
-    addToggle(c3, r3, "Emoji 候选", "输入时，在匹配的词语后显示 Emoji 作为次要候选（如 思考 → 🤔）", cfg.emojiCandidates, SetEmojiCandidates, false);
-    addToggle(c3, r3, "上滑输入数字和符号", "在字母键上滑，输入键帽顶部的小字符", cfg.keySwipeUpInput, SetKeySwipeUpInput, false);
-    addToggle(c3, r3, "空格旁逗号键（上滑句号）", "在 26 键空格左侧显示逗号键，点按输入逗号，上滑输入句号；不受上一项开关影响", cfg.spaceCommaKey, SetSpaceCommaKey, false);
-    addToggle(c3, r3, "长按弹出更多字符", "长按字母键后左右滑动，选择声调字母、大小写、数字或符号", cfg.keyLongPressAlternates, SetKeyLongPressAlternates, false);
-    addToggle(c3, r3, "退格键上滑清空本行", "上滑删除光标左侧到行首的内容，下滑依次撤回；正在输入拼音时只清空拼音", cfg.backspaceSwipeClear, SetBackspaceSwipeClear, false);
-    addToggle(c3, r3, "全键盘长按移动光标", "在键盘任意键上长按即可滑动光标；继续按住不放则会弹出按键的特殊字符", cfg.keyboardHoldCursor, SetKeyboardHoldCursor, false);
+    addToggle(c3, r3, "Emoji 候选", "输入时在匹配词语后显示 Emoji 作为次要候选（如 思考 → 🤔）", cfg.emojiCandidates, SetEmojiCandidates, false);
+    addToggle(c3, r3, "候选栏剪贴板提示", "空闲时显示最近复制内容并自动提取验证码（需开启完全访问）", cfg.clipboardSuggestion, SetClipboardSuggestion, false);
+
+    // 4. Card 4: Keyboard Layout & Gestures
+    let c4 = ui.ttuCard4;
+    let r4 = ui.ttuCard4Rows;
+    vhRemoveAllSubviews(c4); vecClear(r4);
+    if (sid == 20) addToggle(c4, r4, "九宫格全拼键盘（T9）", "触屏中文全拼切为九宫格，支持触点纠错与左侧音节筛选；切英文自动恢复 26 键", cfg.pinyinT9Layout, SetPinyinT9Layout, true);
+    if (isCangjie) addToggle(c4, r4, "键帽显示仓颉字根", "将字母键替换为仓颉字根（日月金木水火土…），切英文或大写时自动恢复字母", cfg.cangjieKeycapRadicals, SetCangjieKeycapRadicals, false)
+    else if (isWubi) addToggle(c4, r4, "键帽显示五笔字根", "在字母键下方显示当前五笔版本的核心字根，切英文或大写时自动隐藏", cfg.wubiKeycapRadicals, SetWubiKeycapRadicals, false);
+    if (!(sid == 20 && cfg.pinyinT9Layout)) addToggle(c4, r4, "空格旁逗号键（上滑句号）", "在 26 键空格左侧显示逗号键，点按输逗号、上滑输句号", cfg.spaceCommaKey, SetSpaceCommaKey, false);
+    addToggle(c4, r4, "上滑输入数字和符号", "在字母键上滑，输入键帽顶部的小字符", cfg.keySwipeUpInput, SetKeySwipeUpInput, false);
+    addToggle(c4, r4, "长按弹出更多字符", "长按字母键后左右滑动，选择声调字母、大小写、数字或符号", cfg.keyLongPressAlternates, SetKeyLongPressAlternates, false);
+    addToggle(c4, r4, "退格键上滑清空本行", "上滑删除光标左侧到行首的内容，下滑依次撤回；输入拼音时仅清空编码", cfg.backspaceSwipeClear, SetBackspaceSwipeClear, false);
+    addToggle(c4, r4, "全键盘长按移动光标", "在键盘任意键上长按即可滑动光标；继续按住不放则弹出特殊字符", cfg.keyboardHoldCursor, SetKeyboardHoldCursor, false);
 
     layoutTypingTab(ui)
 }
@@ -178,21 +184,7 @@ def layoutCardRows(card: ViewHandle, rows: Vec CardRowItem, cardX: Float, cardY:
         match vecGetOr(rows, idx, dummy) {
             RowToggle(r) -> cellSet(curY, vhLayoutToggleRow(r.trTitle, r.trSub, r.trSwitch, pad, cellGet(curY), innerW)),
             RowDivider(d) -> { let hh = hairlineHeight(); vhSetFrame(d, cgRect(pad, cellGet(curY), innerW, hh)); cellSet(curY, cellGet(curY) + hh) },
-            RowEmptyPicker(tLbl, sLbl, seg) -> {
-                let segSz = vhMeasureSize(seg, 180.0);
-                let segW = if (segSz.width > 120.0) segSz.width else 148.0;
-                let segH = if (segSz.height > 26.0) segSz.height else 30.0;
-                let txtW = innerW - segW - 10.0;
-                let tSz = vhMeasureSize(tLbl, txtW);
-                let sSz = vhMeasureSize(sLbl, txtW);
-                let txtH = tSz.height + 2.0 + sSz.height;
-                let rowH = if (txtH > segH) txtH else segH;
-                let txtTop = cellGet(curY) + roundPx((rowH - txtH) * 0.5);
-                vhSetFrame(tLbl, cgRect(pad, txtTop, txtW, tSz.height));
-                vhSetFrame(sLbl, cgRect(pad, txtTop + tSz.height + 2.0, txtW, sSz.height));
-                vhSetFrame(seg, cgRect(pad + innerW - segW, cellGet(curY) + roundPx((rowH - segH) * 0.5), segW, segH));
-                cellSet(curY, cellGet(curY) + rowH)
-            },
+            RowSegmented(r) -> cellSet(curY, layoutSegmentedRow(r, pad, cellGet(curY), innerW, 148.0)),
         };
         cellSet(i, idx + 1)
     };
@@ -208,6 +200,8 @@ def layoutTypingTab(ui: TypingTabUi): Void = {
         let contentW = viewW - 32.0;
         let cardPad = 14.0;
         let innerW = contentW - 28.0;
+
+        let curY = cellNew(layoutSectionHeader(ui.ttuSec1Hdr, outerPad, outerPad, contentW));
 
         let c1HdrSz = vhMeasureSize(ui.ttuCatHdrTitle, innerW * 0.5);
         let actSz = vhMeasureSize(ui.ttuActiveSchemaLbl, innerW * 0.5);
@@ -255,11 +249,18 @@ def layoutTypingTab(ui: TypingTabUi): Void = {
         };
 
         let c1H = verBtnY + 51.0 + cardPad;
-        vhSetFrame(ui.ttuSchemaCard, cgRect(outerPad, outerPad, contentW, c1H));
-        let curY = cellNew(outerPad + c1H + 14.0);
-        if (cellGet(ui.ttuHasCard2)) cellSet(curY, cellGet(curY) + layoutCardRows(ui.ttuCard2, ui.ttuCard2Rows, outerPad, cellGet(curY), contentW) + 14.0);
-        let c3H = layoutCardRows(ui.ttuCard3, ui.ttuCard3Rows, outerPad, cellGet(curY), contentW);
-        vhSetScrollContentSize(ui.ttuScroll, cgSize(viewW, cellGet(curY) + c3H + outerPad))
+        vhSetFrame(ui.ttuSchemaCard, cgRect(outerPad, cellGet(curY), contentW, c1H));
+        cellSet(curY, cellGet(curY) + c1H + 18.0);
+
+        cellSet(curY, layoutSectionHeader(ui.ttuSec2Hdr, outerPad, cellGet(curY), contentW));
+        cellSet(curY, cellGet(curY) + layoutCardRows(ui.ttuCard2, ui.ttuCard2Rows, outerPad, cellGet(curY), contentW) + 18.0);
+
+        cellSet(curY, layoutSectionHeader(ui.ttuSec3Hdr, outerPad, cellGet(curY), contentW));
+        cellSet(curY, cellGet(curY) + layoutCardRows(ui.ttuCard3, ui.ttuCard3Rows, outerPad, cellGet(curY), contentW) + 18.0);
+
+        cellSet(curY, layoutSectionHeader(ui.ttuSec4Hdr, outerPad, cellGet(curY), contentW));
+        let c4H = layoutCardRows(ui.ttuCard4, ui.ttuCard4Rows, outerPad, cellGet(curY), contentW);
+        vhSetScrollContentSize(ui.ttuScroll, cgSize(viewW, cellGet(curY) + c4H + outerPad))
     }
 }
 
@@ -272,6 +273,7 @@ def switchAndRefresh(sid: Int): Void = match cellGet(gTypingUi) {
 
 def typingVcViewDidLoad(vc: VCHandle): Void = {
     let (_, sv) = initTabScrollView(vc, false);
+    let sec1Hdr = makeSectionHeaderLabel("输入方案");
     let schemaCard = vhCreateSettingsCard();
     let catHdrTitle = vhCreateLabel("方案大类", fhSystem(13.0, fontWeightSemibold()), chSecondaryLabel(), 1);
     let activeSchemaLbl = vhCreateLabel("", fhSystem(12.0, fontWeightMedium()), chAccent(), 1);
@@ -311,14 +313,27 @@ def typingVcViewDidLoad(vc: VCHandle): Void = {
     };
     vhAddSubview(schemaCard, catHdrTitle); vhAddSubview(schemaCard, activeSchemaLbl);
     vhAddSubview(schemaCard, catPillBox); vhAddSubview(schemaCard, schemaDiv); vhAddSubview(schemaCard, verHdrTitle);
+
+    let sec2Hdr = makeSectionHeaderLabel("编码与上屏规则");
     let card2 = vhCreateSettingsCard();
+    let sec3Hdr = makeSectionHeaderLabel("标点与排版");
     let card3 = vhCreateSettingsCard();
-    vhAddSubview(sv, schemaCard); vhAddSubview(sv, card2); vhAddSubview(sv, card3);
+    let sec4Hdr = makeSectionHeaderLabel("键盘布局与手势");
+    let card4 = vhCreateSettingsCard();
+    vhAddSubview(sv, sec1Hdr); vhAddSubview(sv, schemaCard);
+    vhAddSubview(sv, sec2Hdr); vhAddSubview(sv, card2);
+    vhAddSubview(sv, sec3Hdr); vhAddSubview(sv, card3);
+    vhAddSubview(sv, sec4Hdr); vhAddSubview(sv, card4);
 
     let ui = TypingTabUi {
-        ttuVc: vc, ttuScroll: sv, ttuSchemaCard: schemaCard, ttuCatHdrTitle: catHdrTitle, ttuActiveSchemaLbl: activeSchemaLbl,
-        ttuCatPillBox: catPillBox, ttuCatItems: catItems, ttuSchemaDiv: schemaDiv, ttuVerHdrTitle: verHdrTitle, ttuVerItems: verItems,
-        ttuHasCard2: cellNew(true), ttuCard2: card2, ttuCard2Rows: vecNew(), ttuCard3: card3, ttuCard3Rows: vecNew(),
+        ttuVc: vc, ttuScroll: sv,
+        ttuSec1Hdr: sec1Hdr, ttuSchemaCard: schemaCard,
+        ttuCatHdrTitle: catHdrTitle, ttuActiveSchemaLbl: activeSchemaLbl,
+        ttuCatPillBox: catPillBox, ttuCatItems: catItems, ttuSchemaDiv: schemaDiv,
+        ttuVerHdrTitle: verHdrTitle, ttuVerItems: verItems,
+        ttuSec2Hdr: sec2Hdr, ttuCard2: card2, ttuCard2Rows: vecNew(),
+        ttuSec3Hdr: sec3Hdr, ttuCard3: card3, ttuCard3Rows: vecNew(),
+        ttuSec4Hdr: sec4Hdr, ttuCard4: card4, ttuCard4Rows: vecNew(),
     };
     cellSet(gTypingUi, Some(ui));
     rebuildTypingCards(ui)

@@ -1,7 +1,7 @@
 /// Tab 2 (`IOSHostTab.typo` — `"误触与热区"`).
 
 use std.option.{Option, Some, None}
-use std.vec.{Vec, vecWithCap, vecLen, vecPush, vecGetOr}
+use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGetOr, vecClear}
 use std.str.{intToStr}
 use std.math.{abs}
 use sys.fs.{removeFile}
@@ -10,6 +10,7 @@ use juxu_shared.{
     ConfigPatch, PatchTypo, SetEvalLogging,
     SetTypoEnabled, SetTypoTouchHitboxAdapt, SetTypoPromoteThreshold,
     SetTypoSuggestThreshold, SetTypoSuppressAutoCommit, SetTypoMissedSpace,
+    configIsPinyinFamily, configIsCangjieFamily, maxCodeChineseNumeral, pushCodeDigits,
     EvalLogMetricItem, evalLogMetrics,
     bridgeShared, bridgePatchConfig,
     bridgeReloadTouchCalibration, bridgeResetTouchCalibration,
@@ -17,32 +18,33 @@ use juxu_shared.{
 }
 use uikit_kit.{
     ViewHandle, VCHandle,
-    vhCreateSettingsCard, vhCreatePlainButton,
-    vhAddSubview, vhSetFrame, vhBounds, vhSetBackgroundColor, vhApplyContinuousCorner,
+    vhNull, vhCreateSettingsCard, vhCreatePlainButton,
+    vhAddSubview, vhRemoveAllSubviews, vhSetFrame, vhBounds, vhSetBackgroundColor, vhApplyContinuousCorner,
     vhSetHidden, vhMeasureSize, vhSetLabelText, vhSetButtonDisabledColor, vhSetButtonEnabled,
-    vhSetButtonTitle, vhSetSwitchOn, vhSetSliderValue, vhSetScrollContentSize,
+    vhSetButtonTitle, vhSetSwitchOn, vhSetSliderValue, vhSetScrollContentSize, vhLayoutToggleRow,
     vcView, vcPresentShareFile, HostedVCCallbacks, registerHostedVCClass,
     chTertiaryLabel, chAccent, chRed, chWhite, chPrimary08,
-    fontWeightMedium, fontWeightSemibold, fhSystem, roundPx,
+    fontWeightMedium, fontWeightSemibold, fhSystem, hairlineHeight, roundPx,
 }
 use custom_views.{
     initTabScrollView, ToggleRowViews, addToggleRowToCard, addDividerToCard, layoutToggleAndDiv,
     SliderRowViews, addSliderRowToCard, layoutSliderRow, makeIconTextButton,
+    makeSectionHeaderLabel, layoutSectionHeader,
     HitboxMapCard, buildHitboxMapCard, updateHitboxMapCard, layoutHitboxMapCard,
     EvalMetricCell, emptyEvalMetricCell, buildEvalMetricCell, updateEvalMetricCell, layoutEvalMetricCell,
 }
 
+data DecoderRowItem {
+    DecToggle(ToggleRowViews),
+    DecSlider(SliderRowViews),
+    DecDivider(ViewHandle),
+}
+
 data TypoTabUi {
     tyuVc: VCHandle, tyuScroll: ViewHandle,
-    tyuHitboxCard: HitboxMapCard,
-    tyuDecoderCard: ViewHandle,
-    tyuSw1: ToggleRowViews, tyuDiv1: ViewHandle,
-    tyuSw2: ToggleRowViews, tyuDiv2: ViewHandle,
-    tyuSw3: ToggleRowViews, tyuDiv3: ViewHandle,
-    tyuSw4: ToggleRowViews, tyuDiv4: ViewHandle,
-    tyuProm: SliderRowViews, tyuDiv5: ViewHandle,
-    tyuSugg: SliderRowViews,
-    tyuEvalCard: ViewHandle, tyuEvalRow: ToggleRowViews, tyuEvalDiv: ViewHandle,
+    tyuSec1Hdr: ViewHandle, tyuHitboxCard: HitboxMapCard,
+    tyuSec2Hdr: ViewHandle, tyuDecoderCard: ViewHandle, tyuDecRows: Vec DecoderRowItem,
+    tyuSec3Hdr: ViewHandle, tyuEvalCard: ViewHandle, tyuEvalRow: ToggleRowViews, tyuEvalDiv: ViewHandle,
     tyuMetricCells: Vec EvalMetricCell,
     tyuRefreshBtn: ViewHandle, tyuExportBtn: ViewHandle, tyuExportSym: ViewHandle, tyuExportLbl: ViewHandle,
     tyuClearBtn: ViewHandle, tyuExportedPath: Cell (Option String),
@@ -56,19 +58,64 @@ def snapStep(raw: Float, lo: Float, hi: Float, stepSz: Float): Float = {
 }
 def pctLabelText(v: Float): String = intToStr(floatToInt(v * 100.0 + 0.5)) + "%"
 
-def syncTypoControlsFromSession(ui: TypoTabUi): Void = {
+def rebuildDecoderCard(ui: TypoTabUi): Void = {
     let s = bridgeShared();
     let cfg = cellGet(s.jsConfig);
     let t = cfg.typo;
+    let isPinyin = configIsPinyinFamily(cfg);
+    let isCangjie = configIsCangjieFamily(cfg);
+    let maxL = maxCodeChineseNumeral(isCangjie);
+    let pushD = intToStr(pushCodeDigits(isCangjie));
+    let card = ui.tyuDecoderCard;
+    let rows = ui.tyuDecRows;
+    vhRemoveAllSubviews(card); vecClear(rows);
+
+    let addDecToggle = (title: String, sub: String, isOn: Bool, onCh: Bool -> Void) -> {
+        if (vecLen(rows) > 0) vecPush(rows, DecDivider(addDividerToCard(card)));
+        vecPush(rows, DecToggle(addToggleRowToCard(card, title, sub, isOn, onCh)))
+    };
+
+    addDecToggle("启用智能误触纠正", "融合 2D 触点高斯似然、RWKV-7 语境与个人输入习惯", t.enabled, (v) -> {
+        bridgePatchConfig(bridgeShared(), PatchTypo(SetTypoEnabled(v)), true);
+        rebuildDecoderCard(ui); layoutTypoTab(ui)
+    });
+    if (t.enabled) {
+        if (!isPinyin) {
+            addDecToggle("纠错项抑制「" + maxL + "码自动上屏」", "非精确救回项留待空格或第 " + pushD + " 码确认，防顶错字", t.suppressAutoCommitOnCorrection, (v) ->
+                bridgePatchConfig(bridgeShared(), PatchTypo(SetTypoSuppressAutoCommit(v)), true));
+            addDecToggle("漏空格切分纠错", "简码或短码字漏按空格续打时智能顶屏切分，减少空码截停", t.missedSpaceCorrection, (v) ->
+                bridgePatchConfig(bridgeShared(), PatchTypo(SetTypoMissedSpace(v)), true))
+        };
+        addDecToggle("个人拇指热区 EMA 自适应", "确认选词后微调每键判定中心（限幅 ±0.20 键宽）", t.touchHitboxAdapt, (v) ->
+            bridgePatchConfig(bridgeShared(), PatchTypo(SetTypoTouchHitboxAdapt(v)), true));
+
+        vecPush(rows, DecDivider(addDividerToCard(card)));
+        let promRef: Cell (Option SliderRowViews) = cellNew(None);
+        let prom = addSliderRowToCard(card, "空码 / 边缘滑偏直推首选阈值", pctLabelText(t.promoteThreshold), 0.60, 0.96, t.promoteThreshold, (raw) -> {
+            let sn = snapStep(raw, 0.60, 0.96, 0.02);
+            match cellGet(promRef) { Some(r) -> { vhSetSliderValue(r.srSlider, sn); vhSetLabelText(r.srVal, pctLabelText(sn)) }, None -> () };
+            if (abs((cellGet((bridgeShared()).jsConfig)).typo.promoteThreshold - sn) > 0.001) bridgePatchConfig(bridgeShared(), PatchTypo(SetTypoPromoteThreshold(sn)), true)
+        });
+        cellSet(promRef, Some(prom));
+        vecPush(rows, DecSlider(prom));
+
+        vecPush(rows, DecDivider(addDividerToCard(card)));
+        let suggRef: Cell (Option SliderRowViews) = cellNew(None);
+        let sugg = addSliderRowToCard(card, "次选纠错候选提示阈值", pctLabelText(t.suggestThreshold), 0.15, 0.70, t.suggestThreshold, (raw) -> {
+            let sn = snapStep(raw, 0.15, 0.70, 0.05);
+            match cellGet(suggRef) { Some(r) -> { vhSetSliderValue(r.srSlider, sn); vhSetLabelText(r.srVal, pctLabelText(sn)) }, None -> () };
+            if (abs((cellGet((bridgeShared()).jsConfig)).typo.suggestThreshold - sn) > 0.001) bridgePatchConfig(bridgeShared(), PatchTypo(SetTypoSuggestThreshold(sn)), true)
+        });
+        cellSet(suggRef, Some(sugg));
+        vecPush(rows, DecSlider(sugg))
+    }
+}
+
+def syncTypoControlsFromSession(ui: TypoTabUi): Void = {
+    let s = bridgeShared();
+    let cfg = cellGet(s.jsConfig);
     updateHitboxMapCard(ui.tyuHitboxCard, cellGet(s.touchCalibrations));
-    vhSetSwitchOn(ui.tyuSw1.trSwitch, t.enabled);
-    vhSetSwitchOn(ui.tyuSw2.trSwitch, t.suppressAutoCommitOnCorrection);
-    vhSetSwitchOn(ui.tyuSw3.trSwitch, t.missedSpaceCorrection);
-    vhSetSwitchOn(ui.tyuSw4.trSwitch, t.touchHitboxAdapt);
-    vhSetLabelText(ui.tyuProm.srVal, pctLabelText(t.promoteThreshold));
-    vhSetSliderValue(ui.tyuProm.srSlider, t.promoteThreshold);
-    vhSetLabelText(ui.tyuSugg.srVal, pctLabelText(t.suggestThreshold));
-    vhSetSliderValue(ui.tyuSugg.srSlider, t.suggestThreshold);
+    rebuildDecoderCard(ui);
     vhSetSwitchOn(ui.tyuEvalRow.trSwitch, cfg.evalLogging);
 
     let summary = cellGet(s.evalLogSummary);
@@ -104,6 +151,27 @@ def layoutMetricRow(cells: Vec EvalMetricCell, baseIdx: Int, x: Float, y: Float,
     if (h0 >= h1 && h0 >= h2) h0 else if (h1 >= h2) h1 else h2
 }
 
+def layoutDecoderCard(ui: TypoTabUi, cardX: Float, cardY: Float, cardW: Float): Float = {
+    let pad = 14.0;
+    let innerW = cardW - 28.0;
+    let curY = cellNew(pad);
+    let dummy = DecDivider(vhNull());
+    let i = cellNew(0);
+    while (cellGet(i) < vecLen(ui.tyuDecRows)) {
+        let idx = cellGet(i);
+        if (idx > 0) cellSet(curY, cellGet(curY) + 12.0);
+        match vecGetOr(ui.tyuDecRows, idx, dummy) {
+            DecToggle(r) -> cellSet(curY, vhLayoutToggleRow(r.trTitle, r.trSub, r.trSwitch, pad, cellGet(curY), innerW)),
+            DecSlider(r) -> cellSet(curY, layoutSliderRow(r, pad, cellGet(curY), innerW)),
+            DecDivider(d) -> { let hh = hairlineHeight(); vhSetFrame(d, cgRect(pad, cellGet(curY), innerW, hh)); cellSet(curY, cellGet(curY) + hh) },
+        };
+        cellSet(i, idx + 1)
+    };
+    let cardH = cellGet(curY) + pad;
+    vhSetFrame(ui.tyuDecoderCard, cgRect(cardX, cardY, cardW, cardH));
+    cardH
+}
+
 def layoutTypoTab(ui: TypoTabUi): Void = {
     let viewW = (vhBounds(vcView(ui.tyuVc))).size.width;
     if (viewW > 40.0) {
@@ -112,19 +180,16 @@ def layoutTypoTab(ui: TypoTabUi): Void = {
         let cardPad = 14.0;
         let innerW = contentW - 28.0;
 
-        let c1H = layoutHitboxMapCard(ui.tyuHitboxCard, outerPad, outerPad, contentW);
-        let c2Y = outerPad + c1H + 14.0;
-        let y2 = layoutToggleAndDiv(ui.tyuSw1, ui.tyuDiv1, cardPad, cardPad, innerW, 12.0);
-        let y3 = layoutToggleAndDiv(ui.tyuSw2, ui.tyuDiv2, cardPad, y2, innerW, 12.0);
-        let y4 = layoutToggleAndDiv(ui.tyuSw3, ui.tyuDiv3, cardPad, y3, innerW, 12.0);
-        let y5 = layoutToggleAndDiv(ui.tyuSw4, ui.tyuDiv4, cardPad, y4, innerW, 12.0);
-        let pEnd = layoutSliderRow(ui.tyuProm, cardPad, y5, innerW);
-        vhSetFrame(ui.tyuDiv5, cgRect(cardPad, pEnd + 12.0, innerW, 0.5));
-        let y6 = layoutSliderRow(ui.tyuSugg, cardPad, pEnd + 24.5, innerW);
-        let c2H = y6 + cardPad;
-        vhSetFrame(ui.tyuDecoderCard, cgRect(outerPad, c2Y, contentW, c2H));
+        let curY = cellNew(layoutSectionHeader(ui.tyuSec1Hdr, outerPad, outerPad, contentW));
+        let c1H = layoutHitboxMapCard(ui.tyuHitboxCard, outerPad, cellGet(curY), contentW);
+        cellSet(curY, cellGet(curY) + c1H + 18.0);
 
-        let c3Y = c2Y + c2H + 14.0;
+        cellSet(curY, layoutSectionHeader(ui.tyuSec2Hdr, outerPad, cellGet(curY), contentW));
+        let c2H = layoutDecoderCard(ui, outerPad, cellGet(curY), contentW);
+        cellSet(curY, cellGet(curY) + c2H + 18.0);
+
+        cellSet(curY, layoutSectionHeader(ui.tyuSec3Hdr, outerPad, cellGet(curY), contentW));
+        let c3Y = cellGet(curY);
         let r1Y = layoutToggleAndDiv(ui.tyuEvalRow, ui.tyuEvalDiv, cardPad, cardPad, innerW, 11.0);
         let cellW = (innerW - 20.0) / 3.0;
         let r2Y = r1Y + layoutMetricRow(ui.tyuMetricCells, 0, cardPad, r1Y, cellW) + 11.0;
@@ -143,49 +208,26 @@ def layoutTypoTab(ui: TypoTabUi): Void = {
     }
 }
 
-def makeSliderHandler(lo: Float, hi: Float, stepSz: Float, getRow: TypoTabUi -> SliderRowViews, getCur: Float -> Bool, mkPatch: Float -> ConfigPatch): Float -> Void =
-    (raw: Float) -> match cellGet(gTypoUi) {
-        Some(ui) -> {
-            let snapped = snapStep(raw, lo, hi, stepSz);
-            let r = getRow(ui);
-            vhSetSliderValue(r.srSlider, snapped);
-            vhSetLabelText(r.srVal, pctLabelText(snapped));
-            if (getCur(snapped)) bridgePatchConfig(bridgeShared(), mkPatch(snapped), true)
-        },
-        None -> (),
-    }
-
 def typoVcViewDidLoad(vc: VCHandle): Void = {
     let s = bridgeShared();
     let cfg = cellGet(s.jsConfig);
-    let t = cfg.typo;
     let (_, sv) = initTabScrollView(vc, false);
 
+    let sec1Hdr = makeSectionHeaderLabel("触控热区校准");
     let hmc = buildHitboxMapCard(() -> match cellGet(gTypoUi) {
         Some(ui) -> { bridgeResetTouchCalibration(bridgeShared(), true); updateHitboxMapCard(ui.tyuHitboxCard, cellGet((bridgeShared()).touchCalibrations)) },
         None -> (),
     });
-    vhAddSubview(sv, hmc.hmcCardView);
+    vhAddSubview(sv, sec1Hdr); vhAddSubview(sv, hmc.hmcCardView);
 
+    let sec2Hdr = makeSectionHeaderLabel("智能误触纠正");
     let decCard = vhCreateSettingsCard();
-    let patchBool = (mk: Bool -> ConfigPatch) -> (v: Bool) -> bridgePatchConfig(bridgeShared(), mk(v), true);
-    let sw1 = addToggleRowToCard(decCard, "统计 + 触控高斯误触纠正", "融合 2D 触点似然、语料 Bigram 与个人输入历史", t.enabled, patchBool((v) -> PatchTypo(SetTypoEnabled(v))));
-    let div1 = addDividerToCard(decCard);
-    let sw2 = addToggleRowToCard(decCard, "纠错项抑制四码盲目上屏", "非精确救回项留待空格或第 5 码确认，防顶错字", t.suppressAutoCommitOnCorrection, patchBool((v) -> PatchTypo(SetTypoSuppressAutoCommit(v))));
-    let div2 = addDividerToCard(decCard);
-    let sw3 = addToggleRowToCard(decCard, "语言模型漏空格切分纠错", "简码/三码字漏按空格续打时智能顶屏切分，减少空码截停与误上屏", t.missedSpaceCorrection, patchBool((v) -> PatchTypo(SetTypoMissedSpace(v))));
-    let div3 = addDividerToCard(decCard);
-    let sw4 = addToggleRowToCard(decCard, "个人拇指热区 EMA 自适应", "确认选词后微调每键判定中心（限幅 ±0.20 键宽）", t.touchHitboxAdapt, patchBool((v) -> PatchTypo(SetTypoTouchHitboxAdapt(v))));
-    let div4 = addDividerToCard(decCard);
-    let prom = addSliderRowToCard(decCard, "空码 / 边缘滑偏直推首选阈值", pctLabelText(t.promoteThreshold), 0.60, 0.96, t.promoteThreshold,
-        makeSliderHandler(0.60, 0.96, 0.02, (ui) -> ui.tyuProm, (sn) -> abs((cellGet((bridgeShared()).jsConfig)).typo.promoteThreshold - sn) > 0.001, (sn) -> PatchTypo(SetTypoPromoteThreshold(sn))));
-    let div5 = addDividerToCard(decCard);
-    let sugg = addSliderRowToCard(decCard, "次选纠错候选提示阈值", pctLabelText(t.suggestThreshold), 0.15, 0.70, t.suggestThreshold,
-        makeSliderHandler(0.15, 0.70, 0.05, (ui) -> ui.tyuSugg, (sn) -> abs((cellGet((bridgeShared()).jsConfig)).typo.suggestThreshold - sn) > 0.001, (sn) -> PatchTypo(SetTypoSuggestThreshold(sn))));
-    vhAddSubview(sv, decCard);
+    vhAddSubview(sv, sec2Hdr); vhAddSubview(sv, decCard);
 
+    let sec3Hdr = makeSectionHeaderLabel("本地诊断日志");
     let evalCard = vhCreateSettingsCard();
-    let evalRow = addToggleRowToCard(evalCard, "记录输入与选词诊断日志", "仅本地保存手选非首选、纠错、退格重打与 2D 落点，用于制作 eval set 改进排序策略", cfg.evalLogging, patchBool(SetEvalLogging));
+    let evalRow = addToggleRowToCard(evalCard, "记录输入与选词诊断日志", "仅保存在本机，不自动联网上传；可随时导出或清空", cfg.evalLogging, (v) ->
+        bridgePatchConfig(bridgeShared(), SetEvalLogging(v), true));
     let evalDiv = addDividerToCard(evalCard);
 
     let initMetrics = evalLogMetrics(cellGet(s.evalLogSummary), true);
@@ -222,13 +264,13 @@ def typoVcViewDidLoad(vc: VCHandle): Void = {
     vhSetButtonTitle(clrBtn, "清空", fhSystem(12.5, fontWeightMedium()), chRed());
     vhSetButtonDisabledColor(clrBtn, chTertiaryLabel());
     vhAddSubview(evalCard, refBtn); vhAddSubview(evalCard, expBtn); vhAddSubview(evalCard, clrBtn);
-    vhAddSubview(sv, evalCard);
+    vhAddSubview(sv, sec3Hdr); vhAddSubview(sv, evalCard);
 
     let ui = TypoTabUi {
-        tyuVc: vc, tyuScroll: sv, tyuHitboxCard: hmc, tyuDecoderCard: decCard,
-        tyuSw1: sw1, tyuDiv1: div1, tyuSw2: sw2, tyuDiv2: div2, tyuSw3: sw3, tyuDiv3: div3,
-        tyuSw4: sw4, tyuDiv4: div4, tyuProm: prom, tyuDiv5: div5, tyuSugg: sugg,
-        tyuEvalCard: evalCard, tyuEvalRow: evalRow, tyuEvalDiv: evalDiv, tyuMetricCells: mCells,
+        tyuVc: vc, tyuScroll: sv,
+        tyuSec1Hdr: sec1Hdr, tyuHitboxCard: hmc,
+        tyuSec2Hdr: sec2Hdr, tyuDecoderCard: decCard, tyuDecRows: vecNew(),
+        tyuSec3Hdr: sec3Hdr, tyuEvalCard: evalCard, tyuEvalRow: evalRow, tyuEvalDiv: evalDiv, tyuMetricCells: mCells,
         tyuRefreshBtn: refBtn, tyuExportBtn: expBtn, tyuExportSym: expSym, tyuExportLbl: expLbl,
         tyuClearBtn: clrBtn, tyuExportedPath: cellNew(None),
     };

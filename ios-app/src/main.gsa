@@ -3,7 +3,7 @@
 
 use std.vec.{Vec, vecWithCap, vecPush}
 use juxu_shared.{
-    systemUptimeSeconds,
+    systemUptimeSeconds, hasProcessArgument, dispatchMainAfterMs,
     bridgeShared, bridgeLoadConfigAndUser, bridgeFlushUserDataSync, bridgeHandleMemoryWarning,
 }
 use uikit_kit.{
@@ -88,6 +88,19 @@ def main(): Void = {
     registerTypingTabClass();
     registerTypoTabClass();
     registerLexiconTabClass();
+    let initialTab =
+        if (hasProcessArgument("--tab-typing")) 1
+        else if (hasProcessArgument("--tab-typo")) 2
+        else if (hasProcessArgument("--tab-lexicon")) 3
+        else 0;
+    if (initialTab > 0) {
+        dispatchMainAfterMs(150, () -> {
+            appSelectTab(initialTab);
+            if (initialTab == 1) refreshTypingTab()
+            else if (initialTab == 2) refreshTypoTab()
+            else refreshLexiconTab()
+        })
+    };
     runIOSApp(IOSAppCallbacks {
         onMakeTabs: makeTabSpecs,
         onForegroundSync: performForegroundSync,
