@@ -1,5 +1,5 @@
 // Official Pretrained RWKV-x070 (World-2.9B / 1.5B / G1) Teacher Inference &
-// `teacher_topk.bin` (`JXKD0001`) Cache Generator in 100% Pure Geisha (`kernel.gsa` + `tensor.gsa`).
+// `teacher_topk.bin` (`JXKD0001`) Cache Generator (`kernel.gsa` + `tensor.gsa`).
 // Zero C / CUDA source files!
 
 use std.option.{Option, Some, None}
@@ -74,7 +74,7 @@ pub data Rwkv7Teacher {
 }
 
 // ============================================================================
-// Pure Geisha Multi-shard Safetensors Reader (F32 / BF16 / F16)
+// Multi-shard Safetensors Reader (F32 / BF16 / F16)
 // ============================================================================
 
 data StEntry {
@@ -429,7 +429,7 @@ pub def loadRwkv7Teacher(teacherDir: String, dev: TDev): Result Rwkv7Teacher Str
     }
 
 // ============================================================================
-// Pure Geisha Official RWKV-x070 Forward Pass (`kernel.gsa` eDSL, head_dim=64)
+// Official RWKV-x070 Forward Pass (`kernel.gsa` eDSL, head_dim=64)
 // ============================================================================
 
 def shiftPrev(x: Tensor, bos: Tensor): Tensor = {
@@ -649,7 +649,7 @@ def buildStudentLmHead(lmHead: Tensor, align: VocabAlign, vt: Int, dev: TDev): (
     (embedding(lmHead, gatherIds), validMask)
 }
 
-/// Pure Geisha GPU/CPU Top-K + Softmax kernel over pre-sliced student logits `[N, V_student]`.
+/// GPU/CPU Top-K + Softmax kernel over pre-sliced student logits `[N, V_student]`.
 /// Returns `(topIdsF [N, topK], topProbs [N, topK])` on `dev`.
 def gpuTopKSoftmax(
     logits: Tensor,

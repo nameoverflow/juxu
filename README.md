@@ -18,7 +18,7 @@
 
 ---
 
-**句序（Juxu）** 是一款 100% 纯 **[Geisha](https://github.com/geisha-lang/geisha.gsa)** 编写、面向 **macOS** 与 **iOS** 的纯本地神经中文输入法。所有词典与模型权重均在设备端离线运行，统一驱动**全拼（26 键 / 九宫格 T9）、小鹤双拼、小鹤音形、86 / 98 / 新世纪五笔与仓颉三 / 五 / 六代**，让每一种中文输入方式都能享受由 **RWKV-7** 驱动的整句上下文感知与低延迟输入体验。
+**句序（Juxu）** 是一款面向 **macOS** 与 **iOS** 的纯本地神经中文输入法。所有词典与模型权重均在设备端离线运行，统一驱动**全拼（26 键 / 九宫格 T9）、小鹤双拼、小鹤音形、86 / 98 / 新世纪五笔与仓颉三 / 五 / 六代**，让每一种中文输入方式都能享受由 **RWKV-7** 驱动的整句上下文感知与低延迟输入体验。
 
 ---
 
@@ -71,13 +71,13 @@ curl -fsSL https://raw.githubusercontent.com/nameoverflow/juxu/main/scripts/inst
 
 ## 双端架构与原生体验
 
-整个仓库分为 5 个纯 Geisha 包，直接依赖 [`juxu_core`](https://github.com/nameoverflow/juxu-core)（`v0.1.16`，热路径零 C FFI / 零 JSON 编解码）、[`objc`](https://github.com/geisha-lang/objc.gsa)（Geisha 原生 Objective-C Runtime 与 Blocks 桥接）与 [`json`](https://github.com/geisha-lang/json.gsa)：
+整个仓库分为 5 个 Geisha 包，直接依赖 [`juxu_core`](https://github.com/nameoverflow/juxu-core)（`v0.1.16`，热路径零 C FFI / 零 JSON 编解码）、[`objc`](https://github.com/geisha-lang/objc.gsa)（Geisha 原生 Objective-C Runtime 与 Blocks 桥接）与 [`json`](https://github.com/geisha-lang/json.gsa)：
 
 - **`shared/`（`juxu_shared`）**：跨端数据模型、智能成对标点、中英/数字自动空格状态机，以及异步串行持久化的 `JuxuSession`（单激活方案词典懒加载、iOS 同 Team Keychain `zlib` 压缩同步）。
 - **`macos/`**：纯 AppKit 驱动的 `InputMethodKit` 输入法，含单行/竖排候选浮窗（深浅色自适应）、液态玻璃模式提示 `FloatingHUD`、5 分栏偏好设置窗与 26 键触控演练台，以及按需加载的语音输入模块（`AVAudioEngine` + `vDSP` 11 频段频谱浮窗）。
 - **`ios-keyboard/`**：对齐 iOS 原生 4 行几何（竖屏 `273pt` / 横屏与 iPad `204pt`）、全键因果序多指 Rollover、按键放大气泡与长按派生字符、退格上滑清行与下滑撤回、全键盘长按光标触控板、剪贴板与短信验证码提取胶囊、自绘边缘渐隐候选条与折行展开面板。
 - **`ios-app/`**：4 分栏原生 UIKit 宿主应用，提供启用指南与实时试打区、输入方案与规则设置、**26 键个人触控热区偏移图**与评测统计、个人词库管理。
-- **`train/`**：基于 Geisha 编写的端侧 Micro-RWKV-7 语料打包与蒸馏 / QAT 训练管线。
+- **`train/`**：端侧 Micro-RWKV-7 语料打包与蒸馏 / QAT 训练管线。
 
 ---
 
@@ -104,14 +104,14 @@ make train-cli    # 编译 Micro-RWKV-7 训练命令行工具 train/build/juxu-t
 
 欢迎提交 Issue、功能建议或 Pull Request！
 
-**句序（包括本仓库全部双端壳层与底层通用输入法内核）100% 由 [Geisha](https://github.com/geisha-lang/geisha.gsa) 编程语言开发。** 如果你想参与代码贡献或自行定制构建，请先了解并安装 Geisha：
+**句序由 [Geisha](https://github.com/geisha-lang/geisha.gsa) 编程语言开发。** 如果你想参与代码贡献或自行定制构建，请先了解并安装 Geisha：
 
 1. **安装与了解 Geisha**：
    - 前往 Geisha 语言官方仓库：**[github.com/geisha-lang/geisha.gsa](https://github.com/geisha-lang/geisha.gsa)** 查看语言规范、安装步骤与工具链说明。
    - 安装完成后，可直接在终端运行 `geisha guide` 阅读与当前编译器版本严格同步的语言速查指南，或运行 `geisha doc <module>` 查阅标准库与项目模块 API。
 2. **明确仓库分工**：
    - **本仓库（`nameoverflow/juxu`）**：macOS / iOS 双端壳层、UI 交互、词典资源、安装脚本与模型训练管线。
-   - **内核仓库（[`nameoverflow/juxu-core`](https://github.com/nameoverflow/juxu-core)）**：纯 Geisha 零依赖通用输入法内核、词典格式编译、整句束搜索、触控热区模型与 Micro-RWKV-7 推理引擎。
+   - **内核仓库（[`nameoverflow/juxu-core`](https://github.com/nameoverflow/juxu-core)）**：零依赖通用输入法内核、词典格式编译、整句束搜索、触控热区模型与 Micro-RWKV-7 推理引擎。
 3. **提交前验证**：
    - 改动代码后请运行 `make check && make test` 确保全部包的类型检查、静态诊断与单元测试通过；涉及 macOS / iOS 端改动请同时验证 `make macos-app` 或 `make ios-sim-app`。
 
@@ -120,7 +120,7 @@ make train-cli    # 编译 Micro-RWKV-7 训练命令行工具 train/build/juxu-t
 如果你使用 Claude Code、Codex、Cursor 等 AI 编程助手参与贡献，可以直接把下面这一行发给它：
 
 ```text
-本项目 100% 由 Geisha（https://github.com/geisha-lang/geisha.gsa）编写，修改代码前请先确认已安装 geisha 编译器，务必先运行 `geisha guide` 阅读语法与避坑指南、用 `geisha doc <module>` 查清精确 API 签名，改动后执行 `make check && make test` 验证全部包通过后再提交。
+本项目由 Geisha（https://github.com/geisha-lang/geisha.gsa）编写，修改代码前请先确认已安装 geisha 编译器，务必先运行 `geisha guide` 阅读语法与避坑指南、用 `geisha doc <module>` 查清精确 API 签名，改动后执行 `make check && make test` 验证全部包通过后再提交。
 ```
 
 ---
