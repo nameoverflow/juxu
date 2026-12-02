@@ -11,8 +11,10 @@ use std.math.{exp as mathExp, floor}
 use std.str.{intToStr}
 use std.codec.{Value, VObj, VArr, VStr, VInt}
 use sys.fs.{Mmap, readFile, mmapOpen, mmapClose, fileExists}
+use sys.time.{nowMs}
 use json.{parse}
-use tensor.backend.{Device as TDev, Cpu as TCpu}
+use tensor.backend.{Device as TDev, Cpu as TCpu, Cuda as TCuda}
+use tensor.cuda.{setCudaBf16}
 use tensor.tensor.{
     Tensor, IntTensor, dimAt, allocTensorOn, onesOn, zerosOn, fromList, fromI32ListOn,
     toDevice, syncDevice, getAt,
@@ -27,7 +29,7 @@ use kernel.edsl.{
     i32, f32, blockId, localId,
     varNewI, varGetI, varSetI, varNewF, varGetF, varSetF,
     sharedNewF, sharedReadF, sharedWriteF, barrier,
-    ltI, gtF, ifThen, whileLoop,
+    ltI, gtI, gtF, kExp, andB, ifThen, whileLoop,
 }
 use kernel.run.{launchTiled, sync as kSync}
 use rwkv7_scan.{toKernelDevice, tensorFieldF}
@@ -541,8 +543,8 @@ def rwkv7X070Scan(
     y
 }
 
-/// Run official RWKV-x070 forward pass and return logits `[B, T, V_teacher]`.
-pub def rwkv7TeacherForward(t: Rwkv7Teacher, xIds: IntTensor, bos: Tensor): Tensor = {
+/// Run official RWKV-x070 forward pass and return final LayerNorm hidden states `[B, T, D]`.
+pub def rwkv7TeacherHidden(t: Rwkv7Teacher, xIds: IntTensor, bos: Tensor): Tensor = {
     let bsz = dimAt(xIds.shape, 0);
     let seqLen = dimAt(xIds.shape, 1);
     let d = t.cfg.hiddenSize;
@@ -618,8 +620,134 @@ pub def rwkv7TeacherForward(t: Rwkv7Teacher, xIds: IntTensor, bos: Tensor): Tens
         cellSet(li, cellGet(li) + 1)
     };
 
-    let hOut = layerNorm(cellGet(xCell), t.lnOutW, t.lnOutB, 1.0e-5);
-    matmulNT(hOut, t.lmHead)
+    layerNorm(cellGet(xCell), t.lnOutW, t.lnOutB, 1.0e-5)
+}
+
+/// Run official RWKV-x070 forward pass and return logits `[B, T, V_teacher]`.
+pub def rwkv7TeacherForward(t: Rwkv7Teacher, xIds: IntTensor, bos: Tensor): Tensor =
+    matmulNT(rwkv7TeacherHidden(t, xIds, bos), t.lmHead)
+
+/// Pre-slice teacher `lmHead [V_teacher, D]` into student vocab `[V_student, D]` + `validMask [V_student]`.
+def buildStudentLmHead(lmHead: Tensor, align: VocabAlign, vt: Int, dev: TDev): (Tensor, Tensor) = {
+    let vs = align.studentVocab;
+    let idList: Cell (List Int) = cellNew(Nil);
+    let maskList: Cell (List Float) = cellNew(Nil);
+    let s = cellNew(0);
+    while (cellGet(s) < vs) {
+        let tid = vecGetOr(align.studentToTeacher, cellGet(s), -1);
+        if (tid >= 0 && tid < vt) {
+            cellSet(idList, Cons(tid, cellGet(idList)));
+            cellSet(maskList, Cons(1.0, cellGet(maskList)))
+        } else {
+            cellSet(idList, Cons(0, cellGet(idList)));
+            cellSet(maskList, Cons(0.0, cellGet(maskList)))
+        };
+        cellSet(s, cellGet(s) + 1)
+    };
+    let gatherIds = fromI32ListOn(Cons(vs, Nil), listRev(cellGet(idList)), dev);
+    let validMask = toDevice(fromList(Cons(vs, Nil), listRev(cellGet(maskList))), dev);
+    (embedding(lmHead, gatherIds), validMask)
+}
+
+/// Pure Geisha GPU/CPU Top-K + Softmax kernel over pre-sliced student logits `[N, V_student]`.
+/// Returns `(topIdsF [N, topK], topProbs [N, topK])` on `dev`.
+def gpuTopKSoftmax(
+    logits: Tensor,
+    validMask: Tensor,
+    nRows: Int,
+    vStudent: Int,
+    topK: Int,
+    temp: Float,
+): (Tensor, Tensor) = {
+    let dev = logits.device;
+    let kDev = toKernelDevice(dev);
+    let invT = 1.0 / (if (temp > 1.0e-6) temp else 1.0);
+    let outSh = Cons(nRows, Cons(topK, Nil));
+    let outIds = allocTensorOn(outSh, dev);
+    let outProbs = allocTensorOn(outSh, dev);
+
+    syncDevice(dev);
+    let fLog = tensorFieldF(logits);
+    let fMask = tensorFieldF(validMask);
+    let fIds = tensorFieldF(outIds);
+    let fProbs = tensorFieldF(outProbs);
+
+    let blk = 64;
+    let nBlocks = (nRows + blk - 1) / blk;
+    launchTiled(kDev, "juxu_teacher_topk", nBlocks, blk, () -> {
+        let hLog = useFieldF(fLog);
+        let hMask = useFieldF(fMask);
+        let hIds = useFieldF(fIds);
+        let hProbs = useFieldF(fProbs);
+
+        let row = blockId() * blk + localId();
+        ifThen(ltI(row, i32(nRows)), () -> {
+            let outBase = row * topK;
+            let logBase = row * vStudent;
+
+            let k0 = varNewI(i32(0));
+            whileLoop(() -> ltI(varGetI(k0), i32(topK)), () -> {
+                let kv = varGetI(k0);
+                write1F(hIds, outBase + kv, f32(-1.0));
+                write1F(hProbs, outBase + kv, f32(-1.0e30));
+                varSetI(k0, kv + 1)
+            });
+
+            let s = varNewI(i32(0));
+            let sf = varNewF(f32(0.0));
+            whileLoop(() -> ltI(varGetI(s), i32(vStudent)), () -> {
+                let sv = varGetI(s);
+                ifThen(gtF(read1F(hMask, sv), f32(0.5)), () -> {
+                    let v = read1F(hLog, logBase + sv) * f32(invT);
+                    let last = read1F(hProbs, outBase + topK - 1);
+                    ifThen(gtF(v, last), () -> {
+                        let p = varNewI(i32(topK - 1));
+                        whileLoop(
+                            () -> andB(gtI(varGetI(p), i32(0)), gtF(v, read1F(hProbs, outBase + varGetI(p) - 1))),
+                            () -> {
+                                let pv = varGetI(p);
+                                write1F(hProbs, outBase + pv, read1F(hProbs, outBase + pv - 1));
+                                write1F(hIds, outBase + pv, read1F(hIds, outBase + pv - 1));
+                                varSetI(p, pv - 1)
+                            }
+                        );
+                        let pf = varGetI(p);
+                        write1F(hProbs, outBase + pf, v);
+                        write1F(hIds, outBase + pf, varGetF(sf))
+                    })
+                });
+                varSetI(s, sv + 1);
+                varSetF(sf, varGetF(sf) + f32(1.0))
+            });
+
+            let top0 = read1F(hProbs, outBase);
+            let sumE = varNewF(f32(0.0));
+            let k1 = varNewI(i32(0));
+            whileLoop(() -> ltI(varGetI(k1), i32(topK)), () -> {
+                let kv = varGetI(k1);
+                let idf = read1F(hIds, outBase + kv);
+                ifThen(gtF(idf, f32(-0.5)), () -> {
+                    let e = kExp(read1F(hProbs, outBase + kv) - top0);
+                    write1F(hProbs, outBase + kv, e);
+                    varSetF(sumE, varGetF(sumE) + e)
+                });
+                varSetI(k1, kv + 1)
+            });
+
+            let se = varGetF(sumE);
+            let k2 = varNewI(i32(0));
+            whileLoop(() -> ltI(varGetI(k2), i32(topK)), () -> {
+                let kv = varGetI(k2);
+                let idf = read1F(hIds, outBase + kv);
+                ifThen(andB(gtF(idf, f32(-0.5)), gtF(se, f32(0.0))), () -> {
+                    write1F(hProbs, outBase + kv, read1F(hProbs, outBase + kv) / se)
+                });
+                varSetI(k2, kv + 1)
+            })
+        })
+    });
+    kSync(kDev);
+    (outIds, outProbs)
 }
 
 def readU16LePtr(ptr: Ptr, tokIdx: Int): Int = {
@@ -627,83 +755,23 @@ def readU16LePtr(ptr: Ptr, tokIdx: Int): Int = {
     (ptrByteAt(ptr, off) & 255) | ((ptrByteAt(ptr, off + 1) & 255) << 8)
 }
 
-def writeProjectedTopkRow(
+def writeGpuTopkRow(
     fp: Ptr,
-    logitsCpu: Tensor,
+    idsCpu: Tensor,
+    probsCpu: Tensor,
     rowOffset: Int,
-    t2s: Vec Int,
-    vTeacher: Int,
-    vStudent: Int,
     topK: Int,
-    temp: Float,
 ): Void = {
-    let invT = 1.0 / (if (temp > 1.0e-6) temp else 1.0);
-    let sLogits: Vec Float = vecWithCap(vStudent);
-    let si = cellNew(0);
-    while (cellGet(si) < vStudent) {
-        vecPush(sLogits, -1.0e30);
-        cellSet(si, cellGet(si) + 1)
-    };
-
-    let maxL = cellNew(-1.0e30);
-    let ti = cellNew(0);
-    while (cellGet(ti) < vTeacher) {
-        let sid = vecGetOr(t2s, cellGet(ti), -1);
-        if (sid >= 0 && sid < vStudent) {
-            let v = getAt(logitsCpu, rowOffset + cellGet(ti)) * invT;
-            if (v > vecGetOr(sLogits, sid, -1.0e30)) vecSet(sLogits, sid, v) else ();
-            if (v > cellGet(maxL)) cellSet(maxL, v) else ()
-        } else ();
-        cellSet(ti, cellGet(ti) + 1)
-    };
-
-    let topIds: Vec Int = vecWithCap(topK);
-    let topVals: Vec Float = vecWithCap(topK);
-    let ki = cellNew(0);
-    while (cellGet(ki) < topK) {
-        vecPush(topIds, -1);
-        vecPush(topVals, -1.0e30);
-        cellSet(ki, cellGet(ki) + 1)
-    };
-
-    if (cellGet(maxL) > -1.0e20) {
-        let s = cellNew(0);
-        while (cellGet(s) < vStudent) {
-            let v = vecGetOr(sLogits, cellGet(s), -1.0e30);
-            if (v > vecGetOr(topVals, topK - 1, -1.0e30)) {
-                let p = cellNew(topK - 1);
-                while (cellGet(p) > 0 && v > vecGetOr(topVals, cellGet(p) - 1, -1.0e30)) {
-                    vecSet(topVals, cellGet(p), vecGetOr(topVals, cellGet(p) - 1, -1.0e30));
-                    vecSet(topIds, cellGet(p), vecGetOr(topIds, cellGet(p) - 1, -1));
-                    cellSet(p, cellGet(p) - 1)
-                };
-                vecSet(topVals, cellGet(p), v);
-                vecSet(topIds, cellGet(p), cellGet(s))
-            } else ();
-            cellSet(s, cellGet(s) + 1)
-        }
-    } else ();
-
-    let top0 = vecGetOr(topVals, 0, 0.0);
-    let sumE = cellNew(0.0);
-    let exps: Vec Float = vecWithCap(topK);
-    let k2 = cellNew(0);
-    while (cellGet(k2) < topK) {
-        let id = vecGetOr(topIds, cellGet(k2), -1);
-        let e = if (id >= 0) mathExp(vecGetOr(topVals, cellGet(k2), -1.0e30) - top0) else 0.0;
-        vecPush(exps, e);
-        cellSet(sumE, cellGet(sumE) + e);
-        cellSet(k2, cellGet(k2) + 1)
-    };
-
     let outIds: Vec Int = vecWithCap(topK);
     let outProbs: Vec Int = vecWithCap(topK);
     let rem = cellNew(65535);
-    let k3 = cellNew(0);
-    while (cellGet(k3) < topK) {
-        let id = vecGetOr(topIds, cellGet(k3), -1);
-        if (id >= 0 && cellGet(sumE) > 0.0) {
-            let qRaw = floatToInt(floor((vecGetOr(exps, cellGet(k3), 0.0) / cellGet(sumE)) * 65535.0 + 0.5));
+    let k = cellNew(0);
+    while (cellGet(k) < topK) {
+        let idF = getAt(idsCpu, rowOffset + cellGet(k));
+        let pF = getAt(probsCpu, rowOffset + cellGet(k));
+        if (idF >= -0.5) {
+            let id = floatToInt(floor(idF + 0.5));
+            let qRaw = floatToInt(floor(pF * 65535.0 + 0.5));
             let q = if (qRaw < 0) 0 else if (qRaw > cellGet(rem)) cellGet(rem) else qRaw;
             vecPush(outIds, id);
             vecPush(outProbs, q);
@@ -712,7 +780,7 @@ def writeProjectedTopkRow(
             vecPush(outIds, 65535);
             vecPush(outProbs, 0)
         };
-        cellSet(k3, cellGet(k3) + 1)
+        cellSet(k, cellGet(k) + 1)
     };
     if (cellGet(rem) > 0 && topK > 0 && vecGetOr(outIds, 0, 65535) != 65535) {
         vecSet(outProbs, 0, vecGetOr(outProbs, 0, 0) + cellGet(rem))
@@ -720,7 +788,8 @@ def writeProjectedTopkRow(
     writeTeacherCacheRecord(fp, outIds, outProbs, topK)
 }
 
-/// Generate `teacher_topk.bin` (`JXKD0001`) by streaming `tokens.bin` through a loaded `Rwkv7Teacher`.
+/// Generate `teacher_topk.bin` (`JXKD0001`) by streaming `tokens.bin` through a loaded `Rwkv7Teacher`
+/// using batched GPU forward (`B=16 x chunkLen`), pre-sliced `lmHeadStudent`, and GPU Top-K Softmax.
 pub def generateTeacherCache(
     teacher: Rwkv7Teacher,
     align: VocabAlign,
@@ -740,18 +809,37 @@ pub def generateTeacherCache(
                 Err(e) -> { mmapClose(mm); Err(e) },
                 Ok(fp) -> {
                     let dev = teacher.cfg.device;
+                    match dev {
+                        TCuda(_) -> setCudaBf16(true),
+                        _ -> (),
+                    };
                     let vt = teacher.cfg.vocabSize;
                     let vs = align.studentVocab;
+                    let (lmHeadStudent, validMask) = buildStudentLmHead(teacher.lmHead, align, vt, dev);
+                    let batchSeqs = match dev {
+                        TCuda(_) -> 16,
+                        _ -> 1,
+                    };
+                    let t0 = nowMs();
+                    let nextLog = cellNew(100000);
                     let pos = cellNew(0);
                     while (cellGet(pos) < nToks) {
                         let start = cellGet(pos);
-                        let len = if (nToks - start < chunkLen) nToks - start else chunkLen;
+                        let remToks = nToks - start;
+                        let bsz = if (remToks >= batchSeqs * chunkLen) {
+                            batchSeqs
+                        } else if (remToks >= chunkLen) {
+                            remToks / chunkLen
+                        } else 1;
+                        let seqLen = if (remToks >= chunkLen) chunkLen else remToks;
+                        let nRows = bsz * seqLen;
+
                         let xList: Cell (List Int) = cellNew(Nil);
                         let bosList: Cell (List Float) = cellNew(Nil);
                         let i = cellNew(0);
-                        while (cellGet(i) < len) {
+                        while (cellGet(i) < nRows) {
                             let sid = readU16LePtr(mm.ptr, start + cellGet(i));
-                            let tidRaw = if (sid >= 0 && sid < align.studentVocab) {
+                            let tidRaw = if (sid >= 0 && sid < vs) {
                                 vecGetOr(align.studentToTeacher, sid, 0)
                             } else 0;
                             let tid = if (tidRaw >= 0 && tidRaw < vt) tidRaw else 0;
@@ -759,17 +847,28 @@ pub def generateTeacherCache(
                             cellSet(bosList, Cons(if (sid == 0) 1.0 else 0.0, cellGet(bosList)));
                             cellSet(i, cellGet(i) + 1)
                         };
-                        let xIds = fromI32ListOn(Cons(1, Cons(len, Nil)), listRev(cellGet(xList)), dev);
-                        let bos = toDevice(fromList(Cons(1, Cons(len, Nil)), listRev(cellGet(bosList))), dev);
-                        let logitsCpu = toDevice(rwkv7TeacherForward(teacher, xIds, bos), TCpu);
+                        let xIds = fromI32ListOn(Cons(bsz, Cons(seqLen, Nil)), listRev(cellGet(xList)), dev);
+                        let bos = toDevice(fromList(Cons(bsz, Cons(seqLen, Nil)), listRev(cellGet(bosList))), dev);
+                        let hOut = rwkv7TeacherHidden(teacher, xIds, bos);
+                        let sLogits = matmulNT(hOut, lmHeadStudent);
+                        let (idsDev, probsDev) = gpuTopKSoftmax(sLogits, validMask, nRows, vs, topK, temp);
+                        let idsCpu = toDevice(idsDev, TCpu);
+                        let probsCpu = toDevice(probsDev, TCpu);
                         syncDevice(TCpu);
 
                         let r = cellNew(0);
-                        while (cellGet(r) < len) {
-                            writeProjectedTopkRow(fp, logitsCpu, cellGet(r) * vt, align.teacherToStudent, vt, vs, topK, temp);
+                        while (cellGet(r) < nRows) {
+                            writeGpuTopkRow(fp, idsCpu, probsCpu, cellGet(r) * topK, topK);
                             cellSet(r, cellGet(r) + 1)
                         };
-                        cellSet(pos, start + len)
+                        let done = start + nRows;
+                        cellSet(pos, done);
+                        if (done >= cellGet(nextLog) || done == nToks) {
+                            let ms = i64ToInt(nowMs() - t0);
+                            let tps = if (ms > 0) (done * 1000) / ms else 0;
+                            printLn("[teacher-cache] " + intToStr(done) + "/" + intToStr(nToks) + " tokens (" + intToStr(tps) + " tok/s)");
+                            cellSet(nextLog, done + 100000)
+                        } else ()
                     };
                     mmapClose(mm);
                     finishTeacherCache(fp)
