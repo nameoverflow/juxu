@@ -133,10 +133,10 @@ make train-cli    # 编译 Micro-RWKV-7 训练命令行工具 train/build/juxu-t
 
 ### 用 AI Agent 从日志收集并反馈问题（Prompt 参考）
 
-如果你想让 Claude Code、Codex、Cursor 等 AI 助手帮你从本地日志里提取复现样例并整理成 GitHub Issue，可以直接使用下面这段 Prompt（**要求必须先征得你同意读取，并在脱敏确认后才可提交**）：
+如果你想让 Claude Code、Codex、Cursor 等 AI 助手帮你从本地日志里收集问题并整理成 GitHub Issue，可以直接使用下面这段 Prompt（**会先让你确认是否包含隐私，再决定原样提交还是脱敏处理**）：
 
 ```text
-请帮我从句序的本地诊断日志（macOS 默认路径 ~/Library/Application Support/Juxu/eval_log.jsonl，或我提供的 juxu_ios_eval_log.jsonl）中分析并整理输入法问题（如首选不准、切分错误、纠错误判、退格重打等），准备提交给 https://github.com/nameoverflow/juxu/issues。注意：1. 读取日志前必须先向我说明要读取的文件路径和用途并征得我明确同意；2. 严禁直接上传原始日志文件，必须剔除所有可能包含个人隐私、姓名、账号、地址、密码或私密聊天上下文的内容，只保留最小化、脱敏后的编码与候选对比复现样例；3. 整理好的 Issue 标题、复现样例与脱敏结果必须先完整展示给我逐条核对并经我明确同意后，才可提交或发布。
+请帮我从句序的本地诊断日志（macOS 默认路径 ~/Library/Application Support/Juxu/eval_log.jsonl，或我提供的 juxu_ios_eval_log.jsonl）中分析并整理输入法问题（如首选不准、切分错误、纠错误判、退格重打等），准备提交给 https://github.com/nameoverflow/juxu/issues。注意：1. 读取日志前必须先向我说明要读取的文件路径和用途并征得我同意；2. 提取出要反馈的日志片段和复现样例后，必须先完整展示给我，由我确认这些内容是否包含隐私、是否同意上传；3. 如果我指出其中包含隐私或不同意原样上传，请对敏感部分做脱敏替换或构造等价的脱敏复现样例，再次经我确认同意后再提交。
 ```
 
 ---

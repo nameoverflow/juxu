@@ -73,8 +73,8 @@ Juxu includes an opt-in local diagnostic logging feature for debugging ranking, 
 
 **Mandatory privacy protocol when analyzing logs for issue reports:**
 1. **Informed consent before reading**: Always state the exact log file path and purpose and obtain explicit user approval before reading any diagnostic log.
-2. **Strict redaction & minimization**: Never upload raw `.jsonl` logs or include personal names, accounts, addresses, credentials, or private message context. Extract only minimal, anonymized reproduction cases (input scheme, key sequence, expected vs. actual candidates, and high-level failure pattern).
-3. **Explicit user sign-off before submitting**: Present the complete redacted Issue draft to the user for line-by-line review and get explicit approval before creating a GitHub Issue or sharing externally.
+2. **User privacy review before submission**: Show the extracted log snippets and reproduction cases to the user first and ask them to confirm whether the content contains private information and whether they consent to uploading it.
+3. **Redact on request**: If the user flags private information or declines uploading the raw snippet, redact sensitive details or construct an equivalent anonymized reproduction case, and get explicit user confirmation again before creating a GitHub Issue or sharing externally.
 
 ## 6. Licensing Notes
 
