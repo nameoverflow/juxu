@@ -50,8 +50,7 @@ pub data PackedCorpusInfo {
 // UTF-8 decoding & CJK / ASCII classification
 // ============================================================================
 
-def utf8Next(s: String, pos: Int): (Int, Int) = {
-    let n = strLen(s);
+def utf8Next(s: String, pos: Int, n: Int): (Int, Int) = {
     if (pos >= n) (0, n)
     else {
         let b0 = strByteAt(s, pos) & 255;
@@ -127,9 +126,8 @@ pub def cleanText(raw: String): String = {
         } else if (cellGet(inTag)) {
             if (b == 62) cellSet(inTag, false) else ();
             cellSet(i, pos + 1)
-        } else if ((pos + 7 < n && strSlice(raw, pos, pos + 7) == "http://")
-            || (pos + 8 < n && strSlice(raw, pos, pos + 8) == "https://")
-            || (pos + 4 < n && strSlice(raw, pos, pos + 4) == "www.")) {
+        } else if ((b == 104 && pos + 7 < n && (strByteAt(raw, pos + 1) & 255) == 116 && (strByteAt(raw, pos + 2) & 255) == 116 && (strByteAt(raw, pos + 3) & 255) == 112 && ((strByteAt(raw, pos + 4) & 255) == 58 || (strByteAt(raw, pos + 4) & 255) == 115))
+            || (b == 119 && pos + 4 < n && (strByteAt(raw, pos + 1) & 255) == 119 && (strByteAt(raw, pos + 2) & 255) == 119 && (strByteAt(raw, pos + 3) & 255) == 46)) {
             // Skip until whitespace
             let j = cellNew(pos);
             while (cellGet(j) < n && (strByteAt(raw, cellGet(j)) & 255) > 32) {
@@ -149,7 +147,7 @@ pub def cleanText(raw: String): String = {
         } else if (b < 32) {
             cellSet(i, pos + 1)
         } else {
-            let (cp, nextPos) = utf8Next(raw, pos);
+            let (cp, nextPos) = utf8Next(raw, pos, n);
             bufPushUtf8(out, cp);
             cellSet(prevSpace, false);
             cellSet(i, nextPos)
@@ -161,16 +159,19 @@ pub def cleanText(raw: String): String = {
 def splitLines(s: String): Vec String = {
     let out: Vec String = vecNew();
     let n = strLen(s);
-    let start = cellNew(0);
+    let cur = cellNew(bufNew());
     let i = cellNew(0);
     while (cellGet(i) < n) {
-        if ((strByteAt(s, cellGet(i)) & 255) == 10) {
-            vecPush(out, strSlice(s, cellGet(start), cellGet(i)));
-            cellSet(start, cellGet(i) + 1)
-        } else ();
+        let b = strByteAt(s, cellGet(i)) & 255;
+        if (b == 10) {
+            vecPush(out, bufToString(cellGet(cur)));
+            cellSet(cur, bufNew())
+        } else {
+            bufPushByte(cellGet(cur), b)
+        };
         cellSet(i, cellGet(i) + 1)
     };
-    if (cellGet(start) <= n) vecPush(out, strSlice(s, cellGet(start), n)) else ();
+    if (bufLen(cellGet(cur)) > 0) vecPush(out, bufToString(cellGet(cur))) else ();
     out
 }
 
@@ -187,7 +188,7 @@ pub def splitParagraphs(text: String, minChars: Int, maxChars: Int): Vec String 
             let pos = cellNew(0);
             let n = strLen(line);
             while (cellGet(pos) < n) {
-                let (cp, nextPos) = utf8Next(line, cellGet(pos));
+                let (cp, nextPos) = utf8Next(line, cellGet(pos), n);
                 bufPushUtf8(cellGet(cur), cp);
                 cellSet(curChars, cellGet(curChars) + 1);
                 cellSet(pos, nextPos);
@@ -387,7 +388,7 @@ pub def encodeMixedLine(
                 cellSet(pos, p + 1)
             }
         } else {
-            let (cp, nextPos) = utf8Next(line, p);
+            let (cp, nextPos) = utf8Next(line, p, n);
             let tid = match mapGet(cjkMap, cp) {
                 Some(id) -> id,
                 None -> tokUnk(),
@@ -436,7 +437,7 @@ pub def packLinesToDir(
                     cellSet(pos, p + 1)
                 }
             } else {
-                let (cp, nextPos) = utf8Next(line, p);
+                let (cp, nextPos) = utf8Next(line, p, n);
                 if (isCjk(cp)) {
                     let prev = match mapGet(cjkCounts, cp) { Some(c) -> c, None -> 0 };
                     mapInsert(cjkCounts, cp, prev + 1)
@@ -647,7 +648,7 @@ def utf8CharLen(s: String): Int = {
     let pos = cellNew(0);
     let cnt = cellNew(0);
     while (cellGet(pos) < n) {
-        let (_, nextPos) = utf8Next(s, cellGet(pos));
+        let (_, nextPos) = utf8Next(s, cellGet(pos), n);
         cellSet(cnt, cellGet(cnt) + 1);
         cellSet(pos, nextPos)
     };
@@ -665,7 +666,7 @@ pub def extractShortPhrases(lines: Vec String, maxPhrases: Int): Vec String = {
         let pos = cellNew(0);
         while (cellGet(pos) < n && vecLen(out) < maxPhrases) {
             let p = cellGet(pos);
-            let (cp, nextPos) = utf8Next(line, p);
+            let (cp, nextPos) = utf8Next(line, p, n);
             if (isCjk(cp)) {
                 // Collect contiguous CJK run
                 let runStart = p;
@@ -673,7 +674,7 @@ pub def extractShortPhrases(lines: Vec String, maxPhrases: Int): Vec String = {
                 let runChars = cellNew(1);
                 let go = cellNew(true);
                 while (cellGet(go) && cellGet(runEnd) < n && cellGet(runChars) < 8) {
-                    let (cp2, np2) = utf8Next(line, cellGet(runEnd));
+                    let (cp2, np2) = utf8Next(line, cellGet(runEnd), n);
                     if (isCjk(cp2)) {
                         cellSet(runEnd, np2);
                         cellSet(runChars, cellGet(runChars) + 1)
@@ -693,7 +694,7 @@ pub def extractShortPhrases(lines: Vec String, maxPhrases: Int): Vec String = {
                     let p2 = cellNew(runStart);
                     let k = cellNew(0);
                     while (cellGet(k) < 2 && cellGet(p2) < cellGet(runEnd)) {
-                        let (_, np) = utf8Next(line, cellGet(p2));
+                        let (_, np) = utf8Next(line, cellGet(p2), n);
                         cellSet(p2, np);
                         cellSet(k, cellGet(k) + 1)
                     };

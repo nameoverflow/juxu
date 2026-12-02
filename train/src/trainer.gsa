@@ -357,8 +357,9 @@ pub def runTraining(tc: TrainConfig): Result TrainResult String = {
                         cosineLr(s - distillEnd, 0, if (tc.qatSteps > 0) tc.qatSteps else 1, tc.minLr, tc.minLr * 0.1)
                     };
 
+                    let useTeacher = isDistill || isQat;
                     let sampleCap = match teacherOpt {
-                        Some(cache) if (isDistill && cache.nTokens < nTokens) -> cache.nTokens,
+                        Some(cache) if (useTeacher && cache.nTokens < nTokens) -> cache.nTokens,
                         _ -> nTokens,
                     };
                     let batch = sampleBatch(
@@ -368,7 +369,7 @@ pub def runTraining(tc: TrainConfig): Result TrainResult String = {
 
                     let curModel = cellGet(modelCell);
                     let (lossVal, grads) = match teacherOpt {
-                        Some(cache) if (isDistill) -> {
+                        Some(cache) if (useTeacher) -> {
                             let (t1Ids, t1Probs) = gatherTeacherBatch(
                                 cache, batch.starts, tc.seqLen, 0, batch.y1MaskFlat, tc.modelCfg.device
                             );
@@ -379,7 +380,7 @@ pub def runTraining(tc: TrainConfig): Result TrainResult String = {
                                 microRwkv7DistillLoss(
                                     m, tc.modelCfg, batch.xIds, batch.y1Ids, batch.y2Ids, batch.y1SafeIds,
                                     batch.bosMask, t1Ids, t1Probs, t2Ids, t2Probs,
-                                    false, tc.mtpWeight, tc.logzWeight,
+                                    isQat, tc.mtpWeight, tc.logzWeight,
                                     tc.klAlpha, tc.mtpKlAlpha, tc.klTemp
                                 )
                             )
