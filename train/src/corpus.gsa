@@ -10,7 +10,7 @@ use std.buf.{StringBuf, bufNew, bufPushByte, bufPushStr, bufLen, bufToString}
 use std.str.{intToStr, strStartsWith, strContains}
 use std.math.{log}
 use std.codec.{Value, VObj, VArr, VStr, VInt}
-use sys.fs.{readFile, writeFile, mkdirAll, fileExists}
+use sys.fs.{Mmap, mmapOpen, mmapClose, readFile, writeFile, mkdirAll, fileExists}
 use sys.proc.{command, run, Exited}
 use json.{stringify}
 use export_wblm.{cjkLutBase, cjkLutLen}
@@ -766,6 +766,43 @@ def appendToCharBudget(dst: Vec String, src: Vec String, budgetChars: Int): Void
     }
 }
 
+/// Stream-read a potentially multi-GB text file via `mmapOpen` in 64 MB newline-aligned chunks,
+/// cleaning and splitting paragraphs without ever allocating a >2 GB single `String` or `StringBuf`.
+def readCleanedParagraphs(path: String, minChars: Int, maxChars: Int): Result (Vec String) String =
+    match mmapOpen(path) {
+        Err(e) -> Err("mmap failed (" + path + "): " + e),
+        Ok(mm) -> {
+            let totalBytes = i64ToInt(mm.len);
+            let chunkMax = 64 * 1024 * 1024;
+            let out: Vec String = vecNew();
+            let pos = cellNew(0);
+            while (cellGet(pos) < totalBytes) {
+                let start = cellGet(pos);
+                let rem = totalBytes - start;
+                let endPos = if (rem <= chunkMax) {
+                    totalBytes
+                } else {
+                    let probe = cellNew(start + chunkMax);
+                    while (cellGet(probe) > start && (ptrByteAt(mm.ptr, cellGet(probe) - 1) & 255) != 10) {
+                        cellSet(probe, cellGet(probe) - 1)
+                    };
+                    if (cellGet(probe) > start) cellGet(probe) else start + chunkMax
+                };
+                let sliceLen = endPos - start;
+                let chunk = ptrSliceToString(ptrOffset(mm.ptr, start), sliceLen);
+                let lines = splitParagraphs(cleanText(chunk), minChars, maxChars);
+                let li = cellNew(0);
+                while (cellGet(li) < vecLen(lines)) {
+                    vecPush(out, vecGetOr(lines, cellGet(li), ""));
+                    cellSet(li, cellGet(li) + 1)
+                };
+                cellSet(pos, endPos)
+            };
+            mmapClose(mm);
+            Ok(out)
+        },
+    }
+
 /// V8 dual-manifold corpus packer:
 /// - Modern simplified corpus (`modernPath`)
 /// - Optional Classical / Traditional Chinese corpus (`classicalPath`, default ~4% char mix)
@@ -785,10 +822,9 @@ pub def packCorpusV8(
     shortWordsRatio: Float,
     seed: Int,
 ): Result PackedCorpusInfo String =
-    match readFile(modernPath) {
+    match readCleanedParagraphs(modernPath, minChars, maxChars) {
         Err(e) -> Err("read modern corpus failed: " + e),
-        Ok(rawModern) -> {
-            let modernLines = splitParagraphs(cleanText(rawModern), minChars, maxChars);
+        Ok(modernLines) -> {
             let modernChars = cellNew(0);
             let mi = cellNew(0);
             while (cellGet(mi) < vecLen(modernLines)) {
@@ -805,9 +841,8 @@ pub def packCorpusV8(
 
             // Mix Classical / Traditional Chinese corpus if provided
             if (strLen(classicalPath) > 0 && fileExists(classicalPath) && classicalRatio > 0.0) {
-                match readFile(classicalPath) {
-                    Ok(rawCls) -> {
-                        let clsLines = splitParagraphs(cleanText(rawCls), minChars, maxChars);
+                match readCleanedParagraphs(classicalPath, minChars, maxChars) {
+                    Ok(clsLines) -> {
                         let budget = floatToInt(intToFloat(cellGet(modernChars)) * classicalRatio);
                         appendToCharBudget(combined, clsLines, budget)
                     },
@@ -818,8 +853,8 @@ pub def packCorpusV8(
             // Mix standalone 2..4 char short phrases for `<BOS>` cold-start accuracy
             if (shortWordsRatio > 0.0) {
                 let shortLines = if (strLen(shortWordsPath) > 0 && fileExists(shortWordsPath)) {
-                    match readFile(shortWordsPath) {
-                        Ok(rawSw) -> splitParagraphs(cleanText(rawSw), 2, 16),
+                    match readCleanedParagraphs(shortWordsPath, 2, 16) {
+                        Ok(sw) -> sw,
                         Err(_) -> extractShortPhrases(modernLines, 20000),
                     }
                 } else {
