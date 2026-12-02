@@ -16,7 +16,7 @@ use json.{parse}
 use tensor.backend.{Device as TDev, Cpu as TCpu, Cuda as TCuda}
 use tensor.cuda.{setCudaBf16}
 use tensor.tensor.{
-    Tensor, IntTensor, dimAt, allocTensorOn, onesOn, zerosOn, fromList, fromI32ListOn,
+    Tensor, IntTensor, dimAt, allocBuf, allocTensorOn, onesOn, zerosOn, fromList, fromI32ListOn,
     toDevice, syncDevice, getAt,
 }
 use tensor.ops.{
@@ -29,12 +29,13 @@ use kernel.edsl.{
     i32, f32, blockId, localId,
     varNewI, varGetI, varSetI, varNewF, varGetF, varSetF,
     sharedNewF, sharedReadF, sharedWriteF, barrier,
-    ltI, gtI, gtF, kExp, andB, ifThen, whileLoop,
+    ltI, gtI, geI, eqI, gtF, ltF, eqF, kExp, andB, orB, i2f, f2i, ifThen, whileLoop,
 }
 use kernel.run.{launchTiled, sync as kSync}
 use rwkv7_scan.{toKernelDevice, tensorFieldF, syncIfNotCuda, kSyncIfNotCuda}
 use vocab_align.{VocabAlign}
-use distill.{createTeacherCacheHeader, writeTeacherCacheRecord, finishTeacherCache}
+use bin_io.{binForeign}
+use distill.{createTeacherCacheHeader, writeTeacherCacheRecord, finishTeacherCache, intTensorFromHostBuf}
 
 pub data Rwkv7TeacherConfig {
     vocabSize: Int,
@@ -650,6 +651,7 @@ def buildStudentLmHead(lmHead: Tensor, align: VocabAlign, vt: Int, dev: TDev): (
 }
 
 /// GPU/CPU Top-K + Softmax kernel over pre-sliced student logits `[N, V_student]`.
+/// 1 block (128 threads) per row: 100% coalesced HBM reads + shared-memory exact Top-K + Softmax.
 /// Returns `(topIdsF [N, topK], topProbs [N, topK])` on `dev`.
 def gpuTopKSoftmax(
     logits: Tensor,
@@ -672,75 +674,125 @@ def gpuTopKSoftmax(
     let fIds = tensorFieldF(outIds);
     let fProbs = tensorFieldF(outProbs);
 
-    let blk = 64;
-    let nBlocks = (nRows + blk - 1) / blk;
-    launchTiled(kDev, "juxu_teacher_topk", nBlocks, blk, () -> {
+    let blk = 128;
+    launchTiled(kDev, "juxu_teacher_topk_v2", nRows, blk, () -> {
         let hLog = useFieldF(fLog);
         let hMask = useFieldF(fMask);
         let hIds = useFieldF(fIds);
         let hProbs = useFieldF(fProbs);
 
-        let row = blockId() * blk + localId();
-        ifThen(ltI(row, i32(nRows)), () -> {
-            let outBase = row * topK;
-            let logBase = row * vStudent;
+        let shVal = sharedNewF(blk);
+        let shId = sharedNewF(blk);
+        let shRedVal = sharedNewF(blk);
+        let shRedLane = sharedNewF(blk);
+        let shTopVal = sharedNewF(topK);
+        let shTopId = sharedNewF(topK);
 
-            let k0 = varNewI(i32(0));
-            whileLoop(() -> ltI(varGetI(k0), i32(topK)), () -> {
-                let kv = varGetI(k0);
-                write1F(hIds, outBase + kv, f32(-1.0));
-                write1F(hProbs, outBase + kv, f32(-1.0e30));
-                varSetI(k0, kv + 1)
+        let row = blockId();
+        let tid = localId();
+        let outBase = row * topK;
+        let logBase = row * vStudent;
+
+        // Pass 1: 100% coalesced full scan; each lane finds its maximum valid (val, id).
+        let bestV = varNewF(f32(-1.0e30));
+        let bestId = varNewI(i32(-1));
+        let s = varNewI(tid);
+        whileLoop(() -> ltI(varGetI(s), i32(vStudent)), () -> {
+            let sv = varGetI(s);
+            ifThen(gtF(read1F(hMask, sv), f32(0.5)), () -> {
+                let v = read1F(hLog, logBase + sv) * f32(invT);
+                ifThen(gtF(v, varGetF(bestV)), () -> {
+                    varSetF(bestV, v);
+                    varSetI(bestId, sv)
+                })
             });
+            varSetI(s, sv + blk)
+        });
+        sharedWriteF(shVal, tid, varGetF(bestV));
+        sharedWriteF(shId, tid, i2f(varGetI(bestId)));
+        barrier();
 
-            let s = varNewI(i32(0));
-            let sf = varNewF(f32(0.0));
-            whileLoop(() -> ltI(varGetI(s), i32(vStudent)), () -> {
-                let sv = varGetI(s);
-                ifThen(gtF(read1F(hMask, sv), f32(0.5)), () -> {
-                    let v = read1F(hLog, logBase + sv) * f32(invT);
-                    let last = read1F(hProbs, outBase + topK - 1);
-                    ifThen(gtF(v, last), () -> {
-                        let p = varNewI(i32(topK - 1));
-                        whileLoop(
-                            () -> andB(gtI(varGetI(p), i32(0)), gtF(v, read1F(hProbs, outBase + varGetI(p) - 1))),
-                            () -> {
-                                let pv = varGetI(p);
-                                write1F(hProbs, outBase + pv, read1F(hProbs, outBase + pv - 1));
-                                write1F(hIds, outBase + pv, read1F(hIds, outBase + pv - 1));
-                                varSetI(p, pv - 1)
-                            }
-                        );
-                        let pf = varGetI(p);
-                        write1F(hProbs, outBase + pf, v);
-                        write1F(hIds, outBase + pf, varGetF(sf))
+        // Extract exact global Top-K via shared-memory reduction + single-lane rescan.
+        let k = varNewI(i32(0));
+        whileLoop(() -> ltI(varGetI(k), i32(topK)), () -> {
+            let kv = varGetI(k);
+            sharedWriteF(shRedVal, tid, sharedReadF(shVal, tid));
+            sharedWriteF(shRedLane, tid, i2f(tid));
+            barrier();
+
+            let st = varNewI(i32(blk / 2));
+            whileLoop(() -> gtI(varGetI(st), i32(0)), () -> {
+                let sv = varGetI(st);
+                ifThen(ltI(tid, sv), () -> {
+                    let vA = sharedReadF(shRedVal, tid);
+                    let vB = sharedReadF(shRedVal, tid + sv);
+                    ifThen(gtF(vB, vA), () -> {
+                        sharedWriteF(shRedVal, tid, vB);
+                        sharedWriteF(shRedLane, tid, sharedReadF(shRedLane, tid + sv))
                     })
                 });
-                varSetI(s, sv + 1);
-                varSetF(sf, varGetF(sf) + f32(1.0))
+                barrier();
+                varSetI(st, sv / 2)
             });
 
-            let top0 = read1F(hProbs, outBase);
+            let winLane = f2i(sharedReadF(shRedLane, i32(0)));
+            let winVal = sharedReadF(shRedVal, i32(0));
+            let winId = f2i(sharedReadF(shId, winLane));
+
+            ifThen(eqI(tid, i32(0)), () -> {
+                sharedWriteF(shTopVal, kv, winVal);
+                sharedWriteF(shTopId, kv, i2f(winId))
+            });
+
+            ifThen(andB(eqI(tid, winLane), geI(winId, i32(0))), () -> {
+                let nextV = varNewF(f32(-1.0e30));
+                let nextId = varNewI(i32(-1));
+                let s2 = varNewI(tid);
+                whileLoop(() -> ltI(varGetI(s2), i32(vStudent)), () -> {
+                    let sv2 = varGetI(s2);
+                    ifThen(gtF(read1F(hMask, sv2), f32(0.5)), () -> {
+                        let v = read1F(hLog, logBase + sv2) * f32(invT);
+                        let afterPrev = orB(ltF(v, winVal), andB(eqF(v, winVal), gtI(sv2, winId)));
+                        ifThen(andB(afterPrev, gtF(v, varGetF(nextV))), () -> {
+                            varSetF(nextV, v);
+                            varSetI(nextId, sv2)
+                        })
+                    });
+                    varSetI(s2, sv2 + blk)
+                });
+                sharedWriteF(shVal, tid, varGetF(nextV));
+                sharedWriteF(shId, tid, i2f(varGetI(nextId)))
+            });
+            barrier();
+            varSetI(k, kv + 1)
+        });
+
+        // Softmax over Top-K in shared memory and write outputs.
+        ifThen(eqI(tid, i32(0)), () -> {
+            let top0 = sharedReadF(shTopVal, i32(0));
             let sumE = varNewF(f32(0.0));
             let k1 = varNewI(i32(0));
             whileLoop(() -> ltI(varGetI(k1), i32(topK)), () -> {
                 let kv = varGetI(k1);
-                let idf = read1F(hIds, outBase + kv);
+                let idf = sharedReadF(shTopId, kv);
                 ifThen(gtF(idf, f32(-0.5)), () -> {
-                    let e = kExp(read1F(hProbs, outBase + kv) - top0);
-                    write1F(hProbs, outBase + kv, e);
+                    let e = kExp(sharedReadF(shTopVal, kv) - top0);
+                    sharedWriteF(shTopVal, kv, e);
                     varSetF(sumE, varGetF(sumE) + e)
                 });
                 varSetI(k1, kv + 1)
             });
-
             let se = varGetF(sumE);
             let k2 = varNewI(i32(0));
             whileLoop(() -> ltI(varGetI(k2), i32(topK)), () -> {
                 let kv = varGetI(k2);
-                let idf = read1F(hIds, outBase + kv);
+                let idf = sharedReadF(shTopId, kv);
+                write1F(hIds, outBase + kv, idf);
                 ifThen(andB(gtF(idf, f32(-0.5)), gtF(se, f32(0.0))), () -> {
-                    write1F(hProbs, outBase + kv, read1F(hProbs, outBase + kv) / se)
+                    write1F(hProbs, outBase + kv, sharedReadF(shTopVal, kv) / se)
+                });
+                ifThen(orB(ltF(idf, f32(-0.5)), ltF(se, f32(1.0e-30))), () -> {
+                    write1F(hProbs, outBase + kv, f32(0.0))
                 });
                 varSetI(k2, kv + 1)
             })
@@ -788,8 +840,86 @@ def writeGpuTopkRow(
     writeTeacherCacheRecord(fp, outIds, outProbs, topK)
 }
 
+/// Bulk-serialize an entire batch `[nRows, topK]` into `outBuf` and flush in one `fwrite`.
+def writeGpuTopkBatch(
+    fp: Ptr,
+    idsCpu: Tensor,
+    probsCpu: Tensor,
+    outBuf: ForeignPtr,
+    nRows: Int,
+    topK: Int,
+): Void =
+    if (topK % 2 != 0) {
+        let r = cellNew(0);
+        while (cellGet(r) < nRows) {
+            writeGpuTopkRow(fp, idsCpu, probsCpu, cellGet(r) * topK, topK);
+            cellSet(r, cellGet(r) + 1)
+        }
+    } else {
+        let recBytes = topK * 4;
+        let idsBytes = topK * 2;
+        withForeignPtr(idsCpu.buf, (spIds) -> {
+            withForeignPtr(probsCpu.buf, (spProbs) -> {
+                withForeignPtr(outBuf, (spOut) -> {
+                    let r = cellNew(0);
+                    while (cellGet(r) < nRows) {
+                        let rv = cellGet(r);
+                        let inBase = rv * topK;
+                        let outBase = rv * recBytes;
+                        let rem = cellNew(65535);
+                        let id0 = cellNew(65535);
+                        let q0 = cellNew(0);
+                        let q1 = cellNew(0);
+                        let k = cellNew(0);
+                        while (cellGet(k) < topK) {
+                            let kv = cellGet(k);
+                            let idx0 = (inBase + kv) * 4;
+                            let idx1 = (inBase + kv + 1) * 4;
+                            let idF0 = bitsToF32(scopedPtrReadI32Le(spIds, idx0));
+                            let pF0 = bitsToF32(scopedPtrReadI32Le(spProbs, idx0));
+                            let (uId0, uQ0) = if (idF0 >= -0.5) {
+                                let id = floatToInt(floor(idF0 + 0.5));
+                                let qr = floatToInt(floor(pF0 * 65535.0 + 0.5));
+                                let q = if (qr < 0) 0 else if (qr > cellGet(rem)) cellGet(rem) else qr;
+                                cellSet(rem, cellGet(rem) - q);
+                                (id, q)
+                            } else (65535, 0);
+
+                            let idF1 = bitsToF32(scopedPtrReadI32Le(spIds, idx1));
+                            let pF1 = bitsToF32(scopedPtrReadI32Le(spProbs, idx1));
+                            let (uId1, uQ1) = if (idF1 >= -0.5) {
+                                let id = floatToInt(floor(idF1 + 0.5));
+                                let qr = floatToInt(floor(pF1 * 65535.0 + 0.5));
+                                let q = if (qr < 0) 0 else if (qr > cellGet(rem)) cellGet(rem) else qr;
+                                cellSet(rem, cellGet(rem) - q);
+                                (id, q)
+                            } else (65535, 0);
+
+                            if (kv == 0) {
+                                cellSet(id0, uId0);
+                                cellSet(q0, uQ0);
+                                cellSet(q1, uQ1)
+                            } else ();
+
+                            scopedPtrWriteI32Le(spOut, outBase + kv * 2, (uId0 & 65535) | ((uId1 & 65535) << 16));
+                            scopedPtrWriteI32Le(spOut, outBase + idsBytes + kv * 2, (uQ0 & 65535) | ((uQ1 & 65535) << 16));
+                            cellSet(k, kv + 2)
+                        };
+                        if (cellGet(rem) > 0 && topK > 0 && cellGet(id0) != 65535) {
+                            let newQ0 = cellGet(q0) + cellGet(rem);
+                            scopedPtrWriteI32Le(spOut, outBase + idsBytes, (newQ0 & 65535) | ((cellGet(q1) & 65535) << 16))
+                        } else ();
+                        cellSet(r, rv + 1)
+                    }
+                })
+            })
+        });
+        binForeign(fp, outBuf, nRows * recBytes)
+    }
+
 /// Generate `teacher_topk.bin` (`JXKD0001`) by streaming `tokens.bin` through a loaded `Rwkv7Teacher`
-/// using batched GPU forward (`B=16 x chunkLen`), pre-sliced `lmHeadStudent`, and GPU Top-K Softmax.
+/// using batched GPU forward (`B=32 x chunkLen`), pre-sliced `lmHeadStudent`, coalesced GPU Top-K Softmax,
+/// and single-call bulk binary I/O.
 pub def generateTeacherCache(
     teacher: Rwkv7Teacher,
     align: VocabAlign,
@@ -817,9 +947,11 @@ pub def generateTeacherCache(
                     let vs = align.studentVocab;
                     let (lmHeadStudent, validMask) = buildStudentLmHead(teacher.lmHead, align, vt, dev);
                     let batchSeqs = match dev {
-                        TCuda(_) -> 16,
+                        TCuda(_) -> 32,
                         _ -> 1,
                     };
+                    let maxRows = batchSeqs * chunkLen;
+                    let outBuf = allocBuf(maxRows * topK * 4);
                     let t0 = nowMs();
                     let nextLog = cellNew(100000);
                     let pos = cellNew(0);
@@ -834,21 +966,26 @@ pub def generateTeacherCache(
                         let seqLen = if (remToks >= chunkLen) chunkLen else remToks;
                         let nRows = bsz * seqLen;
 
-                        let xList: Cell (List Int) = cellNew(Nil);
-                        let bosList: Cell (List Float) = cellNew(Nil);
-                        let i = cellNew(0);
-                        while (cellGet(i) < nRows) {
-                            let sid = readU16LePtr(mm.ptr, start + cellGet(i));
-                            let tidRaw = if (sid >= 0 && sid < vs) {
-                                vecGetOr(align.studentToTeacher, sid, 0)
-                            } else 0;
-                            let tid = if (tidRaw >= 0 && tidRaw < vt) tidRaw else 0;
-                            cellSet(xList, Cons(tid, cellGet(xList)));
-                            cellSet(bosList, Cons(if (sid == 0) 1.0 else 0.0, cellGet(bosList)));
-                            cellSet(i, cellGet(i) + 1)
-                        };
-                        let xIds = fromI32ListOn(Cons(bsz, Cons(seqLen, Nil)), listRev(cellGet(xList)), dev);
-                        let bos = toDevice(fromList(Cons(bsz, Cons(seqLen, Nil)), listRev(cellGet(bosList))), dev);
+                        let xHost = allocBuf(nRows * 4);
+                        let bosCpu = allocTensorOn(Cons(bsz, Cons(seqLen, Nil)), TCpu);
+                        withForeignPtr(xHost, (spX) -> {
+                            withForeignPtr(bosCpu.buf, (spBos) -> {
+                                let i = cellNew(0);
+                                while (cellGet(i) < nRows) {
+                                    let iv = cellGet(i);
+                                    let sid = readU16LePtr(mm.ptr, start + iv);
+                                    let tidRaw = if (sid >= 0 && sid < vs) {
+                                        vecGetOr(align.studentToTeacher, sid, 0)
+                                    } else 0;
+                                    let tid = if (tidRaw >= 0 && tidRaw < vt) tidRaw else 0;
+                                    scopedPtrWriteI32Le(spX, iv * 4, tid);
+                                    scopedPtrWriteF32Le(spBos, iv * 4, floatToF32(if (sid == 0) 1.0 else 0.0));
+                                    cellSet(i, iv + 1)
+                                }
+                            })
+                        });
+                        let xIds = intTensorFromHostBuf(Cons(bsz, Cons(seqLen, Nil)), xHost, nRows, dev);
+                        let bos = toDevice(bosCpu, dev);
                         let hOut = rwkv7TeacherHidden(teacher, xIds, bos);
                         let sLogits = matmulNT(hOut, lmHeadStudent);
                         let (idsDev, probsDev) = gpuTopKSoftmax(sLogits, validMask, nRows, vs, topK, temp);
@@ -856,16 +993,13 @@ pub def generateTeacherCache(
                         let probsCpu = toDevice(probsDev, TCpu);
                         syncDevice(TCpu);
 
-                        let r = cellNew(0);
-                        while (cellGet(r) < nRows) {
-                            writeGpuTopkRow(fp, idsCpu, probsCpu, cellGet(r) * topK, topK);
-                            cellSet(r, cellGet(r) + 1)
-                        };
+                        writeGpuTopkBatch(fp, idsCpu, probsCpu, outBuf, nRows, topK);
+
                         let done = start + nRows;
                         cellSet(pos, done);
                         if (done >= cellGet(nextLog) || done == nToks) {
                             let ms = i64ToInt(nowMs() - t0);
-                            let tps = if (ms > 0) (done * 1000) / ms else 0;
+                            let tps = if (ms > 0) floatToInt(intToFloat(done) * 1000.0 / intToFloat(ms)) else 0;
                             printLn("[teacher-cache] " + intToStr(done) + "/" + intToStr(nToks) + " tokens (" + intToStr(tps) + " tok/s)");
                             cellSet(nextLog, done + 100000)
                         } else ()

@@ -59,6 +59,14 @@ pub def binPtr(fp: Ptr, p: Ptr, off: Int, len: Int): Void =
         ()
     } else ()
 
+pub def binForeign(fp: Ptr, buf: ForeignPtr, len: Int): Void =
+    if (len > 0) {
+        withForeignPtr(buf, (sp) -> {
+            let _ = c_fwrite(sp, intToI64(1), intToI64(len), fp);
+            ()
+        })
+    } else ()
+
 pub def binTell(fp: Ptr): Int = {
     let pos = c_ftell(fp);
     if (pos >= intToI64(0)) i64ToInt(pos) else 0
