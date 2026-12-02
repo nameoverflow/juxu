@@ -1,0 +1,71 @@
+# README for AI Agents (`nameoverflow/juxu`)
+
+This document is the fast-start technical reference for AI coding agents working on, building, or installing **Juxu (句序)**.
+
+## 1. Project Overview & Repository Layout
+
+**Juxu** is an offline neural Chinese IME for **macOS** (`InputMethodKit`) and **iOS** (`UIInputViewController` keyboard extension + UIKit host app). It drives 9 input schemes (Full Pinyin 26-key / T9, Xiaohe Shuangpin & YinXing, Wubi 86/98/06, Cangjie 3/5/6) on a unified local **Micro-RWKV-7** engine.
+
+- **`shared/` (`juxu_shared`)**: Cross-platform session state, punctuation/spacing rules, Apple Keychain sync (`JuxuSettingsGroup`), and C ABI shim (`csrc/apple_abi.c`).
+- **`macos/`**: Native AppKit `InputMethodKit` app (`im.juxu.inputmethod.Juxu`), candidate panel, floating HUD, settings window, and optional local voice input (`helpers/juxu-qwen-asr`).
+- **`ios-keyboard/`**: Native UIKit keyboard extension (`JuxuKeyboard.appex`, `im.juxu.app.keyboard`).
+- **`ios-app/`**: Native UIKit host app (`Juxu.app`, `im.juxu.app`, embeds `JuxuKeyboard.appex`).
+- **`train/`**: Micro-RWKV-7 corpus packing, distillation, and QAT training CLI (`juxu-train`).
+- **`resources/`**: Compiled read-only `mmap` dictionaries (`dicts/`), third-party raw tables (`raw-tables/`), icons, and macOS `Info.plist`.
+- **Core engine repository**: [`nameoverflow/juxu-core`](https://github.com/nameoverflow/juxu-core) (`juxu_core` dependency — dictionary formats `WBDICT03`/`PYDICT03`/`WBAUX003`, beam search, touch-error model, Micro-RWKV-7 inference).
+
+## 2. Geisha Toolchain & Zero-Hallucination Workflow
+
+Juxu is written in **[Geisha](https://github.com/geisha-lang/geisha.gsa)** (`.gsa`), a statically typed functional-systems language not present in LLM pretraining corpora. **Do not guess syntax or stdlib APIs.** Before editing any `.gsa` file:
+
+1. **Ensure Geisha is installed** (default `~/.geisha/bin/geisha`; see `https://github.com/geisha-lang/geisha.gsa` to build/install if missing).
+2. **Read the language guide**: run `geisha guide` — built into the compiler and always synced with the installed version.
+3. **Check exact module signatures**: run `geisha doc` (lists modules) and `geisha doc <module>` (e.g. `geisha doc std.str`, `geisha doc juxu_core`) before writing code.
+4. **Iterate with fast typechecking**: run `geisha check` (frontend-only, compact 1D errors) inside a package directory, and verify with `make check && make test` across all packages.
+
+## 3. Build, Test & Packaging Commands
+
+Always set `MACOSX_DEPLOYMENT_TARGET=14.0` for macOS builds and `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` when invoking Xcode tools (`xcodebuild`, `simctl`, `devicectl`).
+
+```sh
+make check        # Typecheck shared, macos, ios-keyboard, ios-app, train
+make test         # Run all Geisha unit & snapshot test suites
+make macos-app    # Build & sign macos/build/Juxu.app (arm64-apple-macosx14.0)
+make app          # Build Qwen3-ASR helper + full macOS build/Juxu.app
+make pkg          # Build macOS installer build/Juxu-*-macOS-arm64.pkg
+make install      # Install & register /Library/Input Methods/Juxu.app
+make previews     # Render 2x Retina macOS UI previews to build/previews/
+make ios-sim-app  # Build iOS Simulator bundle ios-app/build/Juxu.app
+make ios-app      # Build iOS device bundle ios-app/build/Juxu-device.app
+make ios-ipa      # Package sideloadable build/Juxu-*-iOS-arm64.ipa
+make train-cli    # Build Micro-RWKV-7 training CLI train/build/juxu-train
+```
+
+## 4. Platform Rules & Known Pitfalls
+
+### macOS
+- **System install path only**: Install to `/Library/Input Methods/Juxu.app` (`root:staff`, `0775`), never `~/Library/Input Methods/`. On first install, run `Juxu --register-system-cache` as root to refresh `/System/Library/Caches/com.apple.IntlDataCache.le.kbdx`.
+- **Quarantine cleanup**: Only strip `com.apple.quarantine`; **never** run `xattr -cr` over signed `Contents/MacOS/mlx.metallib` (it strips code-signature extended attributes).
+- **Candidate window**: Pure AppKit single-line layout, `NSPanel` with `animationBehavior = .none` and `.floatingWindow + 2`.
+
+### iOS Keyboard & Host App
+- **Fixed keyboard height**: `273pt` portrait (`53pt` candidate bar + `220pt` 4-row keys), `204pt` landscape/iPad (`UILayoutPriority` `999.0`); **never** set `preferredContentSize`.
+- **Flat visual style**: Pure flat fills and crisp borders — no drop shadows or gradients on keycaps.
+- **Text commit safety**: When replacing inline pre-edit text, commit atomically via `setMarkedText(committed, ...)` + `unmarkText()`, and schedule any remaining pre-edit on the next main RunLoop tick. Guard against `nil` `documentIdentifier` during focus transitions.
+
+### iOS Device Resigning & Installation (from `.ipa` or `make ios-app`)
+When asked to install Juxu onto a user's physical iPhone/iPad:
+1. Obtain `Payload/Juxu.app` by downloading the latest `Juxu-*-iOS-arm64.ipa` from `https://github.com/nameoverflow/juxu/releases/latest` (or build locally via `make ios-app` → `ios-app/build/Juxu-device.app`).
+2. Discover the user's `Apple Development` signing identity, `<TEAM_ID>`, and target device (`xcrun devicectl list devices`).
+3. Assign unique Bundle IDs and embed matching personal `.mobileprovision` profiles for both `Juxu.app` and `PlugIns/JuxuKeyboard.appex`.
+4. **CRITICAL — Keychain Access Group (`-34018` pitfall)**: Do **NOT** copy wildcard `keychain-access-groups: ["<TEAM_ID>.*"]` verbatim from `.mobileprovision` (iOS `securityd` requires exact string matching and returns `-34018` `errSecMissingEntitlement`). Set explicit `["<TEAM_ID>.im.juxu.settings"]` in both signing entitlements **and** set `JuxuSettingsGroup` to `<TEAM_ID>.im.juxu.settings` in both `Info.plist` files.
+5. Sign `PlugIns/JuxuKeyboard.appex` first, then sign `Juxu.app`, then install with `xcrun devicectl device install app --device <DEVICE_ID> <PATH_TO_JUXU_APP>`.
+
+### Engine & Model Invariants (`juxu-core` / `train/`)
+- Keep `Micro-RWKV-7` scheme-agnostic (no scheme-specific heads or supervision terms).
+- Never introduce hardcoded function-word blacklists or manual English/casing whitelists; keep scoring unified in probability space.
+
+## 5. Licensing Notes
+
+- Repository source code is licensed under **[WTFPL v2](LICENSE)**.
+- `resources/raw-tables/` and derived binary dictionaries in `resources/dicts/` retain their respective upstream licenses (`GPL-3.0`, `LGPL-3.0`, `Apache-2.0`, `MIT`) — see [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).

@@ -1,3 +1,5 @@
+> **If you are an AI agent**, read [README_AGENTS.md](README_AGENTS.md) first.
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.svg">
@@ -141,7 +143,7 @@ make train-cli    # 编译 Micro-RWKV-7 训练命令行工具 train/build/juxu-t
 如果你使用 Claude Code、Codex、Cursor 等 AI 编程助手参与贡献，可以直接把下面这一行发给它：
 
 ```text
-本项目由 Geisha（https://github.com/geisha-lang/geisha.gsa）编写，修改代码前请先确认已安装 geisha 编译器，务必先运行 `geisha guide` 阅读语法与避坑指南、用 `geisha doc <module>` 查清精确 API 签名，改动后执行 `make check && make test` 验证全部包通过后再提交。
+请先阅读 README_AGENTS.md；本项目由 Geisha（https://github.com/geisha-lang/geisha.gsa）编写，修改代码前请确认已安装 geisha 编译器，先运行 `geisha guide` 与 `geisha doc <module>` 查清语法和精确 API，改动后执行 `make check && make test` 验证全部包通过。
 ```
 
 ---
