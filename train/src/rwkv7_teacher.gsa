@@ -285,13 +285,81 @@ def loadStTensor(idx: StIndex, name: String, dev: TDev): Result Tensor String =
             },
     }
 
+/// Load a 2D `[R, C]` safetensors weight and transpose it to `[C, R]` on CPU before uploading.
+/// Used for `RWKV/RWKV7-G1m` (`RwkvForCausalLM`) LoRA weights (`w1/w2`, `a1/a2`, `v1/v2`, `g1/g2`).
+def loadStTensorTransposed(idx: StIndex, name: String, dev: TDev): Result Tensor String =
+    match mapGet(idx.entries, name) {
+        None -> Err("missing teacher weight: " + name),
+        Some(ent) ->
+            match std.vec.vecGet(idx.shards, ent.shardIdx) {
+                None -> Err("invalid shard index for: " + name),
+                Some(mm) -> {
+                    let rows = dimAt(ent.shape, 0);
+                    let cols = dimAt(ent.shape, 1);
+                    let tSh = Cons(cols, Cons(rows, Nil));
+                    let cpuT = allocTensorOn(tSh, TCpu);
+                    let srcPtr = ptrOffset64(mm.ptr, ent.byteOff);
+                    withForeignPtr(cpuT.buf, (dst) -> {
+                        let r = cellNew(0);
+                        while (cellGet(r) < rows) {
+                            let rv = cellGet(r);
+                            let c = cellNew(0);
+                            while (cellGet(c) < cols) {
+                                let cv = cellGet(c);
+                                let srcIdx = rv * cols + cv;
+                                let v = if (ent.dtypeCode == 0) {
+                                    bitsToF32(ptrReadU32Le(srcPtr, srcIdx * 4))
+                                } else if (ent.dtypeCode == 1) {
+                                    let lo = ptrByteAt(srcPtr, srcIdx * 2) & 255;
+                                    let hi = ptrByteAt(srcPtr, srcIdx * 2 + 1) & 255;
+                                    bf16BitsToFloat(lo | (hi << 8))
+                                } else {
+                                    let lo = ptrByteAt(srcPtr, srcIdx * 2) & 255;
+                                    let hi = ptrByteAt(srcPtr, srcIdx * 2 + 1) & 255;
+                                    f16BitsToFloat(lo | (hi << 8))
+                                };
+                                scopedPtrWriteF32Le(dst, (cv * rows + rv) * 4, floatToF32(v));
+                                cellSet(c, cv + 1)
+                            };
+                            cellSet(r, rv + 1)
+                        }
+                    });
+                    Ok(toDevice(cpuT, dev))
+                },
+            },
+    }
+
+def loadStTensor2(idx: StIndex, name1: String, name2: String, dev: TDev): Result Tensor String =
+    match loadStTensor(idx, name1, dev) {
+        Ok(t) -> Ok(t),
+        Err(_) -> loadStTensor(idx, name2, dev),
+    }
+
+def loadStTensorOrT(idx: StIndex, nameDirect: String, nameTransposed: String, dev: TDev): Result Tensor String =
+    match loadStTensor(idx, nameDirect, dev) {
+        Ok(t) -> Ok(t),
+        Err(_) -> loadStTensorTransposed(idx, nameTransposed, dev),
+    }
+
 def loadStTensorOpt(idx: StIndex, name: String, dev: TDev): Option Tensor =
     match loadStTensor(idx, name, dev) {
         Ok(t) -> Some(t),
         Err(_) -> None,
     }
 
-/// Load a pretrained `fla-hub/rwkv7-*-world` Safetensors directory into `Rwkv7Teacher`.
+def loadStTensorOpt2(idx: StIndex, name1: String, name2: String, dev: TDev): Option Tensor =
+    match loadStTensor2(idx, name1, name2, dev) {
+        Ok(t) -> Some(t),
+        Err(_) -> None,
+    }
+
+def loadStTensorOptOrT(idx: StIndex, nameDirect: String, nameTransposed: String, dev: TDev): Option Tensor =
+    match loadStTensorOrT(idx, nameDirect, nameTransposed, dev) {
+        Ok(t) -> Some(t),
+        Err(_) -> None,
+    }
+
+/// Load a pretrained `fla-hub/rwkv7-*-world` or `RWKV/RWKV7-G1m-*` Safetensors directory into `Rwkv7Teacher`.
 pub def loadRwkv7Teacher(teacherDir: String, dev: TDev): Result Rwkv7Teacher String =
     match readFile(teacherDir + "/config.json") {
         Err(e) -> Err("read teacher config.json failed: " + e),
@@ -302,7 +370,10 @@ pub def loadRwkv7Teacher(teacherDir: String, dev: TDev): Result Rwkv7Teacher Str
                     let vocabSize = match objGet(cf, "vocab_size") { Some(VInt(v)) -> i64ToInt(v), _ -> 65536 };
                     let hiddenSize = match objGet(cf, "hidden_size") { Some(VInt(v)) -> i64ToInt(v), _ -> 2560 };
                     let nLayers = match objGet(cf, "num_hidden_layers") { Some(VInt(v)) -> i64ToInt(v), _ -> 32 };
-                    let headDim = match objGet(cf, "head_dim") { Some(VInt(v)) -> i64ToInt(v), _ -> 64 };
+                    let headDim = match objGet(cf, "head_dim") {
+                        Some(VInt(v)) -> i64ToInt(v),
+                        _ -> match objGet(cf, "head_size") { Some(VInt(v)) -> i64ToInt(v), _ -> 64 },
+                    };
                     let nHeads = hiddenSize / headDim;
                     let cfg = Rwkv7TeacherConfig {
                         vocabSize: vocabSize,
@@ -316,7 +387,7 @@ pub def loadRwkv7Teacher(teacherDir: String, dev: TDev): Result Rwkv7Teacher Str
                         Err(e) -> Err(e),
                         Ok(stIdx) -> {
                             let res = match (
-                                loadStTensor(stIdx, "model.embeddings.weight", dev),
+                                loadStTensor2(stIdx, "model.embeddings.weight", "model.embed_tokens.weight", dev),
                                 loadStTensor(stIdx, "model.norm.weight", dev),
                                 loadStTensor(stIdx, "model.norm.bias", dev),
                                 loadStTensor(stIdx, "lm_head.weight", dev),
@@ -326,63 +397,72 @@ pub def loadRwkv7Teacher(teacherDir: String, dev: TDev): Result Rwkv7Teacher Str
                                     let errCell: Cell (Option String) = cellNew(None);
                                     let li = cellNew(0);
                                     while (cellGet(li) < nLayers && match cellGet(errCell) { None -> true, Some(_) -> false }) {
-                                        let pfx = "model.layers." + intToStr(cellGet(li)) + ".";
+                                        let layerIdx = cellGet(li);
+                                        let pfx = "model.layers." + intToStr(layerIdx) + ".";
                                         let (hasPre, preW, preB) = match (
-                                            loadStTensorOpt(stIdx, pfx + "pre_norm.weight", dev),
-                                            loadStTensorOpt(stIdx, pfx + "pre_norm.bias", dev),
+                                            if (layerIdx == 0) {
+                                                loadStTensorOpt2(stIdx, pfx + "pre_norm.weight", "model.embedding_norm.weight", dev)
+                                            } else {
+                                                loadStTensorOpt(stIdx, pfx + "pre_norm.weight", dev)
+                                            },
+                                            if (layerIdx == 0) {
+                                                loadStTensorOpt2(stIdx, pfx + "pre_norm.bias", "model.embedding_norm.bias", dev)
+                                            } else {
+                                                loadStTensorOpt(stIdx, pfx + "pre_norm.bias", dev)
+                                            },
                                         ) {
                                             (Some(w), Some(b)) -> (true, w, b),
                                             _ -> (false, onesOn(Cons(hiddenSize, Nil), dev), zerosOn(Cons(hiddenSize, Nil), dev)),
                                         };
                                         let (hasV, vL0, vL2, vL2B) = match (
-                                            loadStTensorOpt(stIdx, pfx + "attn.v_lora.lora.0.weight", dev),
-                                            loadStTensorOpt(stIdx, pfx + "attn.v_lora.lora.2.weight", dev),
-                                            loadStTensorOpt(stIdx, pfx + "attn.v_lora.lora.2.bias", dev),
+                                            loadStTensorOptOrT(stIdx, pfx + "attn.v_lora.lora.0.weight", pfx + "linear_attn.v1", dev),
+                                            loadStTensorOptOrT(stIdx, pfx + "attn.v_lora.lora.2.weight", pfx + "linear_attn.v2", dev),
+                                            loadStTensorOpt2(stIdx, pfx + "attn.v_lora.lora.2.bias", pfx + "linear_attn.v0", dev),
                                         ) {
                                             (Some(w0), Some(w2), Some(b2)) -> (true, w0, w2, b2),
                                             _ -> (false, zerosOn(Cons(1, Nil), dev), zerosOn(Cons(1, Nil), dev), zerosOn(Cons(1, Nil), dev)),
                                         };
                                         let req = (
-                                            loadStTensor(stIdx, pfx + "attn_norm.weight", dev),
-                                            loadStTensor(stIdx, pfx + "attn_norm.bias", dev),
-                                            loadStTensor(stIdx, pfx + "ffn_norm.weight", dev),
-                                            loadStTensor(stIdx, pfx + "ffn_norm.bias", dev),
+                                            loadStTensor2(stIdx, pfx + "attn_norm.weight", pfx + "input_layernorm.weight", dev),
+                                            loadStTensor2(stIdx, pfx + "attn_norm.bias", pfx + "input_layernorm.bias", dev),
+                                            loadStTensor2(stIdx, pfx + "ffn_norm.weight", pfx + "post_attention_layernorm.weight", dev),
+                                            loadStTensor2(stIdx, pfx + "ffn_norm.bias", pfx + "post_attention_layernorm.bias", dev),
                                         );
                                         let req2 = (
-                                            loadStTensor(stIdx, pfx + "attn.x_r", dev),
-                                            loadStTensor(stIdx, pfx + "attn.x_w", dev),
-                                            loadStTensor(stIdx, pfx + "attn.x_k", dev),
-                                            loadStTensor(stIdx, pfx + "attn.x_v", dev),
-                                            loadStTensor(stIdx, pfx + "attn.x_a", dev),
-                                            loadStTensor(stIdx, pfx + "attn.x_g", dev),
+                                            loadStTensor2(stIdx, pfx + "attn.x_r", pfx + "linear_attn.x_r", dev),
+                                            loadStTensor2(stIdx, pfx + "attn.x_w", pfx + "linear_attn.x_w", dev),
+                                            loadStTensor2(stIdx, pfx + "attn.x_k", pfx + "linear_attn.x_k", dev),
+                                            loadStTensor2(stIdx, pfx + "attn.x_v", pfx + "linear_attn.x_v", dev),
+                                            loadStTensor2(stIdx, pfx + "attn.x_a", pfx + "linear_attn.x_a", dev),
+                                            loadStTensor2(stIdx, pfx + "attn.x_g", pfx + "linear_attn.x_g", dev),
                                         );
                                         let req3 = (
-                                            loadStTensor(stIdx, pfx + "attn.r_proj.weight", dev),
-                                            loadStTensor(stIdx, pfx + "attn.k_proj.weight", dev),
-                                            loadStTensor(stIdx, pfx + "attn.v_proj.weight", dev),
-                                            loadStTensor(stIdx, pfx + "attn.o_proj.weight", dev),
+                                            loadStTensor2(stIdx, pfx + "attn.r_proj.weight", pfx + "linear_attn.r_proj.weight", dev),
+                                            loadStTensor2(stIdx, pfx + "attn.k_proj.weight", pfx + "linear_attn.k_proj.weight", dev),
+                                            loadStTensor2(stIdx, pfx + "attn.v_proj.weight", pfx + "linear_attn.v_proj.weight", dev),
+                                            loadStTensor2(stIdx, pfx + "attn.o_proj.weight", pfx + "linear_attn.o_proj.weight", dev),
                                         );
                                         let req4 = (
-                                            loadStTensor(stIdx, pfx + "attn.w_lora.lora.0.weight", dev),
-                                            loadStTensor(stIdx, pfx + "attn.w_lora.lora.2.weight", dev),
-                                            loadStTensor(stIdx, pfx + "attn.w_lora.lora.2.bias", dev),
-                                            loadStTensor(stIdx, pfx + "attn.a_lora.lora.0.weight", dev),
-                                            loadStTensor(stIdx, pfx + "attn.a_lora.lora.2.weight", dev),
-                                            loadStTensor(stIdx, pfx + "attn.a_lora.lora.2.bias", dev),
+                                            loadStTensorOrT(stIdx, pfx + "attn.w_lora.lora.0.weight", pfx + "linear_attn.w1", dev),
+                                            loadStTensorOrT(stIdx, pfx + "attn.w_lora.lora.2.weight", pfx + "linear_attn.w2", dev),
+                                            loadStTensor2(stIdx, pfx + "attn.w_lora.lora.2.bias", pfx + "linear_attn.w0", dev),
+                                            loadStTensorOrT(stIdx, pfx + "attn.a_lora.lora.0.weight", pfx + "linear_attn.a1", dev),
+                                            loadStTensorOrT(stIdx, pfx + "attn.a_lora.lora.2.weight", pfx + "linear_attn.a2", dev),
+                                            loadStTensor2(stIdx, pfx + "attn.a_lora.lora.2.bias", pfx + "linear_attn.a0", dev),
                                         );
                                         let req5 = (
-                                            loadStTensor(stIdx, pfx + "attn.g_lora.lora.0.weight", dev),
-                                            loadStTensor(stIdx, pfx + "attn.g_lora.lora.2.weight", dev),
-                                            loadStTensor(stIdx, pfx + "attn.k_k", dev),
-                                            loadStTensor(stIdx, pfx + "attn.k_a", dev),
-                                            loadStTensor(stIdx, pfx + "attn.r_k", dev),
-                                            loadStTensor(stIdx, pfx + "attn.g_norm.weight", dev),
-                                            loadStTensor(stIdx, pfx + "attn.g_norm.bias", dev),
+                                            loadStTensorOrT(stIdx, pfx + "attn.g_lora.lora.0.weight", pfx + "linear_attn.g1", dev),
+                                            loadStTensorOrT(stIdx, pfx + "attn.g_lora.lora.2.weight", pfx + "linear_attn.g2", dev),
+                                            loadStTensor2(stIdx, pfx + "attn.k_k", pfx + "linear_attn.k_k", dev),
+                                            loadStTensor2(stIdx, pfx + "attn.k_a", pfx + "linear_attn.k_a", dev),
+                                            loadStTensor2(stIdx, pfx + "attn.r_k", pfx + "linear_attn.r_k", dev),
+                                            loadStTensor2(stIdx, pfx + "attn.g_norm.weight", pfx + "linear_attn.g_norm.weight", dev),
+                                            loadStTensor2(stIdx, pfx + "attn.g_norm.bias", pfx + "linear_attn.g_norm.bias", dev),
                                         );
                                         let req6 = (
-                                            loadStTensor(stIdx, pfx + "ffn.x_k", dev),
-                                            loadStTensor(stIdx, pfx + "ffn.key.weight", dev),
-                                            loadStTensor(stIdx, pfx + "ffn.value.weight", dev),
+                                            loadStTensor2(stIdx, pfx + "ffn.x_k", pfx + "mlp.x_k", dev),
+                                            loadStTensor2(stIdx, pfx + "ffn.key.weight", pfx + "mlp.key.weight", dev),
+                                            loadStTensor2(stIdx, pfx + "ffn.value.weight", pfx + "mlp.value.weight", dev),
                                         );
                                         match (req, req2, req3, req4, req5, req6) {
                                             ((Ok(anW), Ok(anB), Ok(fnW), Ok(fnB)),
