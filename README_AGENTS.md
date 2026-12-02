@@ -65,7 +65,18 @@ When asked to install Juxu onto a user's physical iPhone/iPad:
 - Keep `Micro-RWKV-7` scheme-agnostic (no scheme-specific heads or supervision terms).
 - Never introduce hardcoded function-word blacklists or manual English/casing whitelists; keep scoring unified in probability space.
 
-## 5. Licensing Notes
+## 5. Local Diagnostic Logs & Privacy-First Issue Reporting
+
+Juxu includes an opt-in local diagnostic logging feature for debugging ranking, segmentation, typo-correction, and touch-offset issues:
+- **macOS**: `~/Library/Application Support/Juxu/eval_log.jsonl` (plus rotated `eval_log.prev.jsonl`), toggled in Preferences (**记录输入与选词诊断日志**).
+- **iOS**: Stored locally in Keychain (`eval-log-ring`) and exported via the host app as `juxu_ios_eval_log.jsonl`.
+
+**Mandatory privacy protocol when analyzing logs for issue reports:**
+1. **Informed consent before reading**: Always state the exact log file path and purpose and obtain explicit user approval before reading any diagnostic log.
+2. **Strict redaction & minimization**: Never upload raw `.jsonl` logs or include personal names, accounts, addresses, credentials, or private message context. Extract only minimal, anonymized reproduction cases (input scheme, key sequence, expected vs. actual candidates, and high-level failure pattern).
+3. **Explicit user sign-off before submitting**: Present the complete redacted Issue draft to the user for line-by-line review and get explicit approval before creating a GitHub Issue or sharing externally.
+
+## 6. Licensing Notes
 
 - Repository source code is licensed under **[WTFPL v2](LICENSE)**.
 - `resources/raw-tables/` and derived binary dictionaries in `resources/dicts/` retain their respective upstream licenses (`GPL-3.0`, `LGPL-3.0`, `Apache-2.0`, `MIT`) — see [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).

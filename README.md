@@ -14,6 +14,7 @@
   <a href="#快速安装">快速安装</a> ·
   <a href="#双端架构与原生体验">双端体验</a> ·
   <a href="#构建与验证">构建与验证</a> ·
+  <a href="#问题反馈与本地诊断日志">问题反馈</a> ·
   <a href="#参与贡献">参与贡献</a> ·
   <a href="#开源协议与词库来源">开源协议</a>
 </p>
@@ -119,6 +120,23 @@ make ios-sim-app  # 编译并签名 iOS 模拟器包 ios-app/build/Juxu.app (含
 make ios-app      # 编译 iOS 真机包 ios-app/build/Juxu-device.app (arm64-apple-ios16.0)
 make ios-ipa      # 打包 iOS 侧载安装包 build/Juxu-*-iOS-arm64.ipa
 make train-cli    # 编译 Micro-RWKV-7 训练命令行工具 train/build/juxu-train
+```
+
+---
+
+## 问题反馈与本地诊断日志
+
+句序内置**纯本地输入与选词诊断日志**功能（用于排查选词不准、切分异常、纠错误判或触控误触），**全程仅保存在本地，不会自动联网上传**，你可以按需随时开启或清空：
+
+- **macOS**：在偏好设置中开启「记录输入与选词诊断日志」，日志保存于 `~/Library/Application Support/Juxu/eval_log.jsonl`，可在设置页直接点击「在 Finder 中显示日志」或「清空日志」。
+- **iOS**：在句序 App 中开启「记录输入与选词诊断日志」，可在 App 内一键导出 `juxu_ios_eval_log.jsonl` 或清空日志。
+
+### 用 AI Agent 从日志收集并反馈问题（Prompt 参考）
+
+如果你想让 Claude Code、Codex、Cursor 等 AI 助手帮你从本地日志里提取复现样例并整理成 GitHub Issue，可以直接使用下面这段 Prompt（**要求必须先征得你同意读取，并在脱敏确认后才可提交**）：
+
+```text
+请帮我从句序的本地诊断日志（macOS 默认路径 ~/Library/Application Support/Juxu/eval_log.jsonl，或我提供的 juxu_ios_eval_log.jsonl）中分析并整理输入法问题（如首选不准、切分错误、纠错误判、退格重打等），准备提交给 https://github.com/nameoverflow/juxu/issues。注意：1. 读取日志前必须先向我说明要读取的文件路径和用途并征得我明确同意；2. 严禁直接上传原始日志文件，必须剔除所有可能包含个人隐私、姓名、账号、地址、密码或私密聊天上下文的内容，只保留最小化、脱敏后的编码与候选对比复现样例；3. 整理好的 Issue 标题、复现样例与脱敏结果必须先完整展示给我逐条核对并经我明确同意后，才可提交或发布。
 ```
 
 ---
