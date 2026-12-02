@@ -14,14 +14,15 @@ use sys.fs.{Mmap, readFile, mmapOpen, mmapClose, fileExists}
 use sys.time.{nowMs}
 use json.{parse}
 use tensor.backend.{Device as TDev, Cpu as TCpu, Cuda as TCuda}
-use tensor.cuda.{setCudaBf16}
+use tensor.cuda.{setCudaBf16, cudaFp8Supported, cudaFp8LastUsedNative}
 use tensor.tensor.{
-    Tensor, IntTensor, dimAt, allocBuf, allocTensorOn, onesOn, zerosOn, fromList, fromI32ListOn,
-    toDevice, syncDevice, getAt,
+    Tensor, IntTensor, Bf16Weight, Fp8Weight, dimAt, allocBuf, allocTensorOn, onesOn, zerosOn,
+    fromList, fromI32ListOn, toDevice, syncDevice, getAt, toBf16Weight, toFp8Weight,
 }
 use tensor.ops.{
     add, sub, mul, scale, addScalar, exp, sigmoid, tanh, relu, square,
-    layerNorm, l2NormLast, matmulNT, reshape, padAxis, sliceAxis, unsqueeze, embedding, sumAxis,
+    layerNorm, l2NormLast, matmulNT, matmulNTBf16, matmulNTFp8,
+    reshape, padAxis, sliceAxis, unsqueeze, embedding, sumAxis,
 }
 use kernel.device.{bf16BitsToFloat, f16BitsToFloat, bitsToF32}
 use kernel.field.{useFieldF, read1F, write1F}
@@ -55,14 +56,14 @@ pub data Rwkv7TeacherLayer {
     ffnNormW: Tensor,
     ffnNormB: Tensor,
     xR: Tensor, xW: Tensor, xK: Tensor, xV: Tensor, xA: Tensor, xG: Tensor,
-    rProj: Tensor, kProj: Tensor, vProj: Tensor, oProj: Tensor,
+    rProj: Fp8Weight, kProj: Fp8Weight, vProj: Fp8Weight, oProj: Fp8Weight,
     wLora0: Tensor, wLora2: Tensor, wLora2B: Tensor,
     aLora0: Tensor, aLora2: Tensor, aLora2B: Tensor,
     hasVLora: Bool, vLora0: Tensor, vLora2: Tensor, vLora2B: Tensor,
     gLora0: Tensor, gLora2: Tensor,
     kK: Tensor, kA: Tensor, rK: Tensor,
     gNormW: Tensor, gNormB: Tensor,
-    ffnXK: Tensor, ffnKey: Tensor, ffnValue: Tensor,
+    ffnXK: Tensor, ffnKey: Fp8Weight, ffnValue: Fp8Weight,
 }
 
 pub data Rwkv7Teacher {
@@ -477,14 +478,17 @@ pub def loadRwkv7Teacher(teacherDir: String, dev: TDev): Result Rwkv7Teacher Str
                                                     attnNormW: anW, attnNormB: anB,
                                                     ffnNormW: fnW, ffnNormB: fnB,
                                                     xR: xR, xW: xW, xK: xK, xV: xV, xA: xA, xG: xG,
-                                                    rProj: rP, kProj: kP, vProj: vP, oProj: oP,
+                                                    rProj: toFp8Weight(rP), kProj: toFp8Weight(kP),
+                                                    vProj: toFp8Weight(vP), oProj: toFp8Weight(oP),
                                                     wLora0: w0, wLora2: w2, wLora2B: w2b,
                                                     aLora0: a0, aLora2: a2, aLora2B: a2b,
                                                     hasVLora: hasV, vLora0: vL0, vLora2: vL2, vLora2B: vL2B,
                                                     gLora0: g0, gLora2: g2,
                                                     kK: kK, kA: kA, rK: rK,
                                                     gNormW: gnW, gNormB: gnB,
-                                                    ffnXK: fxK, ffnKey: fKey, ffnValue: fVal,
+                                                    ffnXK: fxK,
+                                                    ffnKey: toFp8Weight(fKey),
+                                                    ffnValue: toFp8Weight(fVal),
                                                 }),
                                             _ -> cellSet(errCell, Some("incomplete weights in teacher layer " + intToStr(cellGet(li)))),
                                         };
@@ -659,9 +663,9 @@ pub def rwkv7TeacherHidden(t: Rwkv7Teacher, xIds: IntTensor, bos: Tensor): Tenso
                 let xa = add(xn, mul(delta, ly.xA));
                 let xg = add(xn, mul(delta, ly.xG));
 
-                let r = matmulNT(xr, ly.rProj);
-                let k = matmulNT(xk, ly.kProj);
-                let v0 = matmulNT(xv, ly.vProj);
+                let r = matmulNTFp8(xr, ly.rProj);
+                let k = matmulNTFp8(xk, ly.kProj);
+                let v0 = matmulNTFp8(xv, ly.vProj);
 
                 let v = match cellGet(vFirstCell) {
                     None -> { cellSet(vFirstCell, Some(v0)); v0 },
@@ -689,13 +693,13 @@ pub def rwkv7TeacherHidden(t: Rwkv7Teacher, xIds: IntTensor, bos: Tensor): Tenso
                 let rkH = reshape(ly.rK, Cons(1, Cons(1, Cons(h, Cons(hd, Nil)))));
                 let bonusDot = sumAxis(mul(mul(rH, reshape(k, headSh)), rkH), -1, true);
                 let bonus = reshape(mul(bonusDot, vH), flatSh);
-                let yTm = matmulNT(mul(add(yGn, bonus), g), ly.oProj);
+                let yTm = matmulNTFp8(mul(add(yGn, bonus), g), ly.oProj);
                 let xMid = add(xIn, yTm);
 
                 let xn2 = layerNorm(xMid, ly.ffnNormW, ly.ffnNormB, 1.0e-5);
                 let delta2 = shiftPrev(xn2, bos);
                 let xk2 = add(xn2, mul(delta2, ly.ffnXK));
-                let ffn = matmulNT(square(relu(matmulNT(xk2, ly.ffnKey))), ly.ffnValue);
+                let ffn = matmulNTFp8(square(relu(matmulNTFp8(xk2, ly.ffnKey))), ly.ffnValue);
                 cellSet(xCell, add(xMid, ffn))
             },
         };
@@ -1029,7 +1033,12 @@ pub def generateTeacherCache(
                     };
                     let vt = teacher.cfg.vocabSize;
                     let vs = align.studentVocab;
-                    let (lmHeadStudent, validMask) = buildStudentLmHead(teacher.lmHead, align, vt, dev);
+                    let (lmHeadStudentT, validMask) = buildStudentLmHead(teacher.lmHead, align, vt, dev);
+                    let lmHeadStudent = toBf16Weight(lmHeadStudentT);
+                    match dev {
+                        TCuda(id) -> printLn("[teacher-cache] CUDA FP8 E4M3 supported=" + (if (cudaFp8Supported(id)) "true" else "false")),
+                        _ -> (),
+                    };
                     let batchSeqs = match dev {
                         TCuda(_) -> 32,
                         _ -> 1,
@@ -1071,7 +1080,7 @@ pub def generateTeacherCache(
                         let xIds = intTensorFromHostBuf(Cons(bsz, Cons(seqLen, Nil)), xHost, nRows, dev);
                         let bos = toDevice(bosCpu, dev);
                         let hOut = rwkv7TeacherHidden(teacher, xIds, bos);
-                        let sLogits = matmulNT(hOut, lmHeadStudent);
+                        let sLogits = matmulNTBf16(hOut, lmHeadStudent);
                         let (idsDev, probsDev) = gpuTopKSoftmax(sLogits, validMask, nRows, vs, topK, temp);
                         let idsCpu = toDevice(idsDev, TCpu);
                         let probsCpu = toDevice(probsDev, TCpu);
