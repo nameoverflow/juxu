@@ -4,7 +4,7 @@ This document is the fast-start technical reference for AI coding agents working
 
 ## 1. Project Overview & Repository Layout
 
-**Juxu** is an offline neural Chinese IME for **macOS** (`InputMethodKit`) and **iOS** (`UIInputViewController` keyboard extension + UIKit host app). It drives 9 input schemes (Full Pinyin 26-key / T9, Xiaohe Shuangpin & YinXing, Wubi 86/98/06, Cangjie 3/5/6) on a unified local **Micro-RWKV-7** engine.
+**Juxu** is an offline Chinese IME for **macOS** (`InputMethodKit`) and **iOS** (`UIInputViewController` keyboard extension + UIKit host app). It drives 9 input schemes (Full Pinyin 26-key / T9, Xiaohe Shuangpin & YinXing, Wubi 86/98/06, Cangjie 3/5/6) on a unified local **Micro-RWKV-7** engine.
 
 - **`shared/` (`juxu_shared`)**: Cross-platform session state, punctuation/spacing rules, Apple Keychain sync (`JuxuSettingsGroup`), and C ABI shim (`csrc/apple_abi.c`).
 - **`macos/`**: Native AppKit `InputMethodKit` app (`im.juxu.inputmethod.Juxu`), candidate panel, floating HUD, settings window, and optional local voice input (`helpers/juxu-qwen-asr`).
