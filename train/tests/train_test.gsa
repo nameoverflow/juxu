@@ -261,6 +261,14 @@ def testV8PipelineAndMuonDistill(): Void = {
         Err(e) -> { fail("runTraining (Muon + KL + QAT) failed: " + e); TrainResult { finalLoss: 0.0, finalPpl: 0.0, wblmPath: "", wblmBytes: 0 } },
     };
     assertTrue(tr.wblmBytes > 1000, "exported WBLM0003 > 1000 bytes");
+    assertTrue(fileExists(outDir + "/metrics.jsonl"), "metrics.jsonl written");
+    match sys.fs.readFile(outDir + "/metrics.jsonl") {
+        Ok(ms) -> {
+            assertTrue(std.str.strContains(ms, "\"type\":\"train\""), "metrics.jsonl records train steps");
+            assertTrue(std.str.strContains(ms, "\"type\":\"eval\""), "metrics.jsonl records held-out eval steps")
+        },
+        Err(e) -> fail("read metrics.jsonl failed: " + e),
+    };
 
     match inspectWblmFile(tr.wblmPath) {
         Ok(wi) -> {

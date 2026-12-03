@@ -17,7 +17,7 @@ use sys.time.{nowMs}
 use tensor.backend.{Device, Cpu, Cuda, Metal, devId, autoDevice, cudaAvailable}
 use tensor.tensor.{
     Tensor, IntTensor, dimAt, allocBuf, allocTensorOn, zerosLike, detach, isCuda, isMetal,
-    fromList, fromI32ListOn, toDevice, syncDevice,
+    fromList, fromI32ListOn, toDevice, syncDevice, getAt,
 }
 use tensor.ops.{add, mul, scale, addScalar, square, rsqrt, sumAxis, matmul, transpose2d}
 use tensor.ad.{valueAndGrad, paramCount, mapParams, zipParams, collectParams}
@@ -35,7 +35,7 @@ use tensor.safetensors.{saveSafetensors, loadSafetensors}
 use model.{ModelConfig, MicroRwkv7, initMicroRwkv7, microRwkv7Loss, microRwkv7DistillLoss}
 use distill.{TeacherCache, openTeacherCache, closeTeacherCache, gatherTeacherBatch, intTensorFromHostBuf}
 use export_wblm.{cjkLutLen, exportWblm0003}
-use bin_io.{bitsToF32}
+use bin_io.{bitsToF32, binOpenAppend, binStr, binFlush, binClose}
 use corpus.{tokBos, tokUnk}
 
 pub data TrainConfig {
@@ -170,17 +170,19 @@ data SampledBatch {
     bosMask: Tensor,
 }
 
-/// Sample a random batch from mmapped `tokens.bin` using flat zero-allocation host buffers.
-def sampleBatch(
+/// Sample a random batch from mmapped `tokens.bin` in `[minStart, maxEnd)` using flat zero-allocation host buffers.
+def sampleBatchRange(
     ptr: Ptr,
-    nTokens: Int,
+    minStart: Int,
+    maxEnd: Int,
     bsz: Int,
     seqLen: Int,
     vocabSize: Int,
     rngState: Cell Int64,
     dev: Device,
 ): SampledBatch = {
-    let maxStart = if (nTokens > seqLen + 3) nTokens - seqLen - 2 else 1;
+    let span = maxEnd - minStart;
+    let maxOffset = if (span > seqLen + 3) span - seqLen - 2 else 1;
     let total = bsz * seqLen;
     let sh = Cons(bsz, Cons(seqLen, Nil));
     let nb = intToI64(if (total > 0) total * 4 else 4);
@@ -205,7 +207,7 @@ def sampleBatch(
                             let nextSeed = cellGet(rngState) * intToI64(1664525) + intToI64(1013904223);
                             cellSet(rngState, nextSeed);
                             let rawIdx = i64ToInt((nextSeed >>> 16) & intToI64(2147483647));
-                            let start = if (maxStart > 1) rawIdx % maxStart else 0;
+                            let start = minStart + (if (maxOffset > 1) rawIdx % maxOffset else 0);
                             vecPush(starts, start);
 
                             let t = cellNew(0);
@@ -424,6 +426,47 @@ def stepOptimizer(
         },
     }
 
+def writeMetricsLine(fpOpt: Option Ptr, line: String): Void =
+    match fpOpt {
+        Some(fp) -> {
+            binStr(fp, line + "\n");
+            binFlush(fp)
+        },
+        None -> (),
+    }
+
+/// Forward-only held-out validation loss over `nBatches` deterministic batches in `[evalStart, evalEnd)`.
+def evalHeldOut(
+    model: MicroRwkv7,
+    tc: TrainConfig,
+    ptr: Ptr,
+    evalStart: Int,
+    evalEnd: Int,
+    isQat: Bool,
+    nBatches: Int,
+): (Float, Float) = {
+    let evalRng = cellNew(intToI64(99991));
+    let sumLoss = cellNew(0.0);
+    let bi = cellNew(0);
+    while (cellGet(bi) < nBatches) {
+        let batch = sampleBatchRange(
+            ptr, evalStart, evalEnd, tc.batchSize, tc.seqLen, tc.modelCfg.vocabSize,
+            evalRng, tc.modelCfg.device
+        );
+        let lossT = microRwkv7Loss(
+            model, tc.modelCfg, batch.xIds, batch.y1Ids, batch.y2Ids, batch.y1SafeIds,
+            batch.bosMask, isQat, tc.mtpWeight, tc.logzWeight
+        );
+        let lossCpu = toDevice(lossT, Cpu);
+        syncDevice(Cpu);
+        cellSet(sumLoss, cellGet(sumLoss) + getAt(lossCpu, 0));
+        cellSet(bi, cellGet(bi) + 1)
+    };
+    let meanLoss = cellGet(sumLoss) / intToFloat(if (nBatches > 0) nBatches else 1);
+    let ppl = exp(if (meanLoss < 20.0) meanLoss else 20.0);
+    (meanLoss, ppl)
+}
+
 /// Run full Micro-RWKV-7 V8 training (Stage 1 CE -> Stage 2 Teacher KL -> Stage 3 STE QAT) and export `WBLM0003`.
 pub def runTraining(tc: TrainConfig): Result TrainResult String = {
     let _ = mkdirAll(tc.outDir);
@@ -493,6 +536,24 @@ pub def runTraining(tc: TrainConfig): Result TrainResult String = {
                 let lastLoss = cellNew(0.0);
                 let t0 = nowMs();
 
+                let evalToks = if (nTokens > 200000) {
+                    let onePct = nTokens / 100;
+                    if (onePct > 1048576) 1048576 else onePct
+                } else 0;
+                let trainEnd = nTokens - evalToks;
+                let evalStart = if (evalToks > 0) trainEnd else 0;
+                let evalEnd = nTokens;
+                let evalBatches = if (evalToks > 0) 8 else 2;
+                let evalEvery = if (tc.logEvery > 0 && totalSteps >= 2000) {
+                    let e = tc.logEvery * 5;
+                    if (e < 1000) 1000 else e
+                } else totalSteps;
+
+                let metricsFpOpt: Option Ptr = match binOpenAppend(tc.outDir + "/metrics.jsonl") {
+                    Ok(fp) -> Some(fp),
+                    Err(_) -> None,
+                };
+
                 let step = cellNew(1);
                 while (cellGet(step) <= totalSteps) {
                     let s = cellGet(step);
@@ -510,11 +571,11 @@ pub def runTraining(tc: TrainConfig): Result TrainResult String = {
 
                     let useTeacher = isDistill || isQat;
                     let sampleCap = match teacherOpt {
-                        Some(cache) if (useTeacher && cache.nTokens < nTokens) -> cache.nTokens,
-                        _ -> nTokens,
+                        Some(cache) if (useTeacher && cache.nTokens < trainEnd) -> cache.nTokens,
+                        _ -> trainEnd,
                     };
-                    let batch = sampleBatch(
-                        mm.ptr, sampleCap, tc.batchSize, tc.seqLen, tc.modelCfg.vocabSize,
+                    let batch = sampleBatchRange(
+                        mm.ptr, 0, sampleCap, tc.batchSize, tc.seqLen, tc.modelCfg.vocabSize,
                         rngState, tc.modelCfg.device
                     );
 
@@ -551,6 +612,7 @@ pub def runTraining(tc: TrainConfig): Result TrainResult String = {
                     cellSet(optCell, nextOpt);
                     cellSet(lastLoss, lossVal);
 
+                    let stageTag = if (isQat) "QAT" else if (isDistill) "KL" else "PRE";
                     if (s == 1 || (tc.logEvery > 0 && (s % tc.logEvery) == 0) || s == totalSteps) {
                         syncDevice(tc.modelCfg.device);
                         let elapsedMs = i64ToInt(nowMs() - t0);
@@ -558,13 +620,50 @@ pub def runTraining(tc: TrainConfig): Result TrainResult String = {
                             intToFloat(s) * intToFloat(tc.batchSize * tc.seqLen) * 1000.0 / intToFloat(elapsedMs)
                         } else 0.0;
                         let ppl = exp(if (lossVal < 20.0) lossVal else 20.0);
-                        let stageTag = if (isQat) "QAT" else if (isDistill) "KL" else "PRE";
+                        let seenTokens = intToI64(s) * intToI64(tc.batchSize * tc.seqLen);
                         printLn(
                             "[" + stageTag + " step " + intToStr(s) + "/" + intToStr(totalSteps)
                             + "] loss=" + floatToStr(lossVal)
                             + " ppl=" + floatToStr(ppl)
                             + " lr=" + floatToStr(lr)
                             + " tok/s=" + intToStr(floatToInt(tokPerSec))
+                        );
+                        writeMetricsLine(
+                            metricsFpOpt,
+                            "{\"type\":\"train\",\"step\":" + intToStr(s)
+                            + ",\"total_steps\":" + intToStr(totalSteps)
+                            + ",\"stage\":\"" + stageTag + "\""
+                            + ",\"tokens\":" + intToStr(i64ToInt(seenTokens / intToI64(1000))) + "000"
+                            + ",\"loss\":" + floatToStr(lossVal)
+                            + ",\"ppl\":" + floatToStr(ppl)
+                            + ",\"lr\":" + floatToStr(lr)
+                            + ",\"tok_s\":" + intToStr(floatToInt(tokPerSec))
+                            + ",\"elapsed_ms\":" + intToStr(elapsedMs) + "}"
+                        )
+                    } else ();
+
+                    let doEval = s == 1 || s == tc.steps || s == distillEnd || s == totalSteps
+                        || (evalEvery > 0 && (s % evalEvery) == 0);
+                    if (doEval) {
+                        let (evLoss, evPpl) = evalHeldOut(
+                            cellGet(modelCell), tc, mm.ptr, evalStart, evalEnd, isQat, evalBatches
+                        );
+                        let elapsedMs = i64ToInt(nowMs() - t0);
+                        let seenTokens = intToI64(s) * intToI64(tc.batchSize * tc.seqLen);
+                        printLn(
+                            "[EVAL step " + intToStr(s) + "/" + intToStr(totalSteps) + " (" + stageTag + ")]"
+                            + " eval_loss=" + floatToStr(evLoss)
+                            + " eval_ppl=" + floatToStr(evPpl)
+                        );
+                        writeMetricsLine(
+                            metricsFpOpt,
+                            "{\"type\":\"eval\",\"step\":" + intToStr(s)
+                            + ",\"total_steps\":" + intToStr(totalSteps)
+                            + ",\"stage\":\"" + stageTag + "\""
+                            + ",\"tokens\":" + intToStr(i64ToInt(seenTokens / intToI64(1000))) + "000"
+                            + ",\"eval_loss\":" + floatToStr(evLoss)
+                            + ",\"eval_ppl\":" + floatToStr(evPpl)
+                            + ",\"elapsed_ms\":" + intToStr(elapsedMs) + "}"
                         )
                     } else ();
 
@@ -575,6 +674,11 @@ pub def runTraining(tc: TrainConfig): Result TrainResult String = {
                     } else ();
 
                     cellSet(step, s + 1)
+                };
+
+                match metricsFpOpt {
+                    Some(fp) -> { let _ = binClose(fp); () },
+                    None -> (),
                 };
 
                 match teacherOpt {

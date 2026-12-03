@@ -10,6 +10,7 @@ extern "fwrite" def c_fwrite(buf: ScopedPtr, size: Int64, count: Int64, fp: Ptr)
 extern "fwrite" def c_fwrite_ptr(buf: Ptr, size: Int64, count: Int64, fp: Ptr): Int64
 extern "fwrite" def c_fwrite_str(buf: String, size: Int64, count: Int64, fp: Ptr): Int64
 extern "ftell" def c_ftell(fp: Ptr): Int64
+extern "fflush" def c_fflush(fp: Ptr): Int
 extern "fclose" def c_fclose(fp: Ptr): Int
 
 pub def f32ToBits(v: Float): Int = kF32ToBits(v)
@@ -20,6 +21,17 @@ pub def binOpen(path: String): Result Ptr String =
         None -> Err("failed to open for binary write: " + path),
         Some(fp) -> Ok(fp),
     }
+
+pub def binOpenAppend(path: String): Result Ptr String =
+    match c_fopen(path, "ab") {
+        None -> Err("failed to open for append: " + path),
+        Some(fp) -> Ok(fp),
+    }
+
+pub def binFlush(fp: Ptr): Void = {
+    let _ = c_fflush(fp);
+    ()
+}
 
 pub def binU8(fp: Ptr, v: Int): Void =
     withAlloca(4, (sp) -> {
