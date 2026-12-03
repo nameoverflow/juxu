@@ -165,8 +165,8 @@ data SampledBatch {
     y1Ids: IntTensor,
     y2Ids: IntTensor,
     y1SafeIds: IntTensor,
-    y1MaskFlat: Vec Int,
-    y2MaskFlat: Vec Int,
+    kl1MaskFlat: Vec Int,
+    kl2MaskFlat: Vec Int,
     bosMask: Tensor,
 }
 
@@ -188,8 +188,8 @@ def sampleBatchRange(
     let nb = intToI64(if (total > 0) total * 4 else 4);
 
     let starts: Vec Int = vecWithCap(bsz);
-    let y1MaskFlat: Vec Int = vecWithCap(total);
-    let y2MaskFlat: Vec Int = vecWithCap(total);
+    let kl1MaskFlat: Vec Int = vecWithCap(total);
+    let kl2MaskFlat: Vec Int = vecWithCap(total);
     let xHost = allocBuf(Cpu, nb);
     let y1Host = allocBuf(Cpu, nb);
     let y2Host = allocBuf(Cpu, nb);
@@ -222,6 +222,9 @@ def sampleBatchRange(
                                 let y1Masked = if (y1Tok == tokBos() || y1Tok == tokUnk()) -100 else y1Tok;
                                 let y2Masked = if (y1Tok == tokBos() || y2Tok == tokBos() || y2Tok == tokUnk()) -100 else y2Tok;
                                 let y1Safe = if (y1Tok == tokBos()) 0 else y1Tok;
+                                // Never distill teacher KL immediately after <BOS> (teacher <|endoftext|> has English/code prior)
+                                let kl1Masked = if (xTok == tokBos()) -100 else y1Masked;
+                                let kl2Masked = if (xTok == tokBos()) -100 else y2Masked;
 
                                 let byteOff = (bv * seqLen + tv) * 4;
                                 scopedPtrWriteI32Le(spX, byteOff, xTok);
@@ -229,8 +232,8 @@ def sampleBatchRange(
                                 scopedPtrWriteI32Le(spY2, byteOff, y2Masked);
                                 scopedPtrWriteI32Le(spY1S, byteOff, y1Safe);
                                 scopedPtrWriteF32Le(spBos, byteOff, floatToF32(isBos));
-                                vecPush(y1MaskFlat, y1Masked);
-                                vecPush(y2MaskFlat, y2Masked);
+                                vecPush(kl1MaskFlat, kl1Masked);
+                                vecPush(kl2MaskFlat, kl2Masked);
                                 cellSet(t, tv + 1)
                             };
                             cellSet(b, bv + 1)
@@ -247,8 +250,8 @@ def sampleBatchRange(
         y1Ids: intTensorFromHostBuf(sh, y1Host, total, dev),
         y2Ids: intTensorFromHostBuf(sh, y2Host, total, dev),
         y1SafeIds: intTensorFromHostBuf(sh, y1SafeHost, total, dev),
-        y1MaskFlat: y1MaskFlat,
-        y2MaskFlat: y2MaskFlat,
+        kl1MaskFlat: kl1MaskFlat,
+        kl2MaskFlat: kl2MaskFlat,
         bosMask: toDevice(bosCpu, dev),
     }
 }
@@ -564,9 +567,14 @@ pub def runTraining(tc: TrainConfig): Result TrainResult String = {
                     let lr = if (isPre) {
                         cosineLr(s, tc.warmupSteps, if (tc.steps > 0) tc.steps else 1, tc.maxLr, tc.minLr)
                     } else if (isDistill) {
-                        cosineLr(s - tc.steps, 0, if (tc.distillSteps > 0) tc.distillSteps else 1, tc.maxLr * 0.5, tc.minLr)
+                        // Keep LR continuous with PRE end (no 5x spike); when resuming directly into KL (steps==0), use maxLr->minLr.
+                        let klStart = if (tc.steps > 0) tc.minLr else tc.maxLr;
+                        let klEnd = if (tc.steps > 0) tc.minLr * 0.25 else tc.minLr;
+                        cosineLr(s - tc.steps, 0, if (tc.distillSteps > 0) tc.distillSteps else 1, klStart, klEnd)
                     } else {
-                        cosineLr(s - distillEnd, 0, if (tc.qatSteps > 0) tc.qatSteps else 1, tc.minLr, tc.minLr * 0.1)
+                        let qatStart = if (tc.steps == 0 && tc.distillSteps == 0) tc.maxLr else tc.minLr;
+                        let qatEnd = if (tc.steps == 0 && tc.distillSteps == 0) tc.minLr else tc.minLr * 0.1;
+                        cosineLr(s - distillEnd, 0, if (tc.qatSteps > 0) tc.qatSteps else 1, qatStart, qatEnd)
                     };
 
                     let useTeacher = isDistill || isQat;
@@ -583,10 +591,10 @@ pub def runTraining(tc: TrainConfig): Result TrainResult String = {
                     let (lossVal, grads) = match teacherOpt {
                         Some(cache) if (useTeacher) -> {
                             let (t1Ids, t1Probs) = gatherTeacherBatch(
-                                cache, batch.starts, tc.seqLen, 0, batch.y1MaskFlat, tc.modelCfg.device
+                                cache, batch.starts, tc.seqLen, 0, batch.kl1MaskFlat, tc.modelCfg.device
                             );
                             let (t2Ids, t2Probs) = gatherTeacherBatch(
-                                cache, batch.starts, tc.seqLen, 1, batch.y2MaskFlat, tc.modelCfg.device
+                                cache, batch.starts, tc.seqLen, 1, batch.kl2MaskFlat, tc.modelCfg.device
                             );
                             valueAndGrad(curModel, (m: MicroRwkv7) ->
                                 microRwkv7DistillLoss(
