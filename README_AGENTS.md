@@ -14,14 +14,14 @@ This document is the fast-start technical reference for AI coding agents working
 - **`resources/`**: Compiled read-only `mmap` dictionaries (`dicts/`), third-party raw tables (`raw-tables/`), icons, and macOS `Info.plist`.
 - **Core engine repository**: [`nameoverflow/juxu-core`](https://github.com/nameoverflow/juxu-core) (`juxu_core` dependency — dictionary formats `WBDICT03`/`PYDICT03`/`WBAUX003`, beam search, touch-error model, Micro-RWKV-7 inference).
 
-## 2. Geisha Toolchain & Zero-Hallucination Workflow
+## 2. Sidra Toolchain & Zero-Hallucination Workflow
 
-Juxu is written in **[Geisha](https://github.com/geisha-lang/geisha.gsa)** (`.gsa`), a statically typed functional-systems language not present in LLM pretraining corpora. **Do not guess syntax or stdlib APIs.** Before editing any `.gsa` file:
+Juxu is written in **[Sidra](https://github.com/sidra-lang/sidra.sdr)** (`.sdr`), a statically typed functional-systems language not present in LLM pretraining corpora. **Do not guess syntax or stdlib APIs.** Before editing any `.sdr` file:
 
-1. **Ensure Geisha is installed** (default `~/.geisha/bin/geisha`; see `https://github.com/geisha-lang/geisha.gsa` to build/install if missing).
-2. **Read the language guide**: run `geisha guide` — built into the compiler and always synced with the installed version.
-3. **Check exact module signatures**: run `geisha doc` (lists modules) and `geisha doc <module>` (e.g. `geisha doc std.str`, `geisha doc juxu_core`) before writing code.
-4. **Iterate with fast typechecking**: run `geisha check` (frontend-only, compact 1D errors) inside a package directory, and verify with `make check && make test` across all packages.
+1. **Ensure Sidra is installed** (default `~/.sidra/bin/sidra`; see `https://github.com/sidra-lang/sidra.sdr` to build/install if missing).
+2. **Read the language guide**: run `sidra guide` — built into the compiler and always synced with the installed version.
+3. **Check exact module signatures**: run `sidra doc` (lists modules) and `sidra doc <module>` (e.g. `sidra doc std.str`, `sidra doc juxu_core`) before writing code.
+4. **Iterate with fast typechecking**: run `sidra check` (frontend-only, compact 1D errors) inside a package directory, and verify with `make check && make test` across all packages.
 
 ## 3. Build, Test & Packaging Commands
 
@@ -29,7 +29,7 @@ Always set `MACOSX_DEPLOYMENT_TARGET=14.0` for macOS builds and `DEVELOPER_DIR=/
 
 ```sh
 make check        # Typecheck shared, macos, ios-keyboard, ios-app, train
-make test         # Run all Geisha unit & snapshot test suites
+make test         # Run all Sidra unit & snapshot test suites
 make macos-app    # Build & sign macos/build/Juxu.app (arm64-apple-macosx14.0)
 make app          # Build Qwen3-ASR helper + full macOS build/Juxu.app
 make pkg          # Build macOS installer build/Juxu-*-macOS-arm64.pkg

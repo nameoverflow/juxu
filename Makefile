@@ -1,4 +1,4 @@
-GEISHA ?= $(HOME)/.geisha/bin/geisha
+SIDRA ?= $(HOME)/.sidra/bin/sidra
 CERT_NAME ?= Talus Local Code Signing
 CODESIGN_IDENTITY ?= auto
 
@@ -10,14 +10,14 @@ export DEVELOPER_DIR ?= /Applications/Xcode.app/Contents/Developer
 all: macos-app ios-sim-app
 
 check:
-	cd shared && $(GEISHA) check
-	cd macos && $(GEISHA) check
-	cd ios-keyboard && $(GEISHA) check
-	cd ios-app && $(GEISHA) check
-	cd train && $(GEISHA) check
+	cd shared && $(SIDRA) check
+	cd macos && $(SIDRA) check
+	cd ios-keyboard && $(SIDRA) check
+	cd ios-app && $(SIDRA) check
+	cd train && $(SIDRA) check
 
 macos-app:
-	cd macos && MACOSX_DEPLOYMENT_TARGET=14.0 $(GEISHA) build --target macos-app -o build/Juxu.app
+	cd macos && MACOSX_DEPLOYMENT_TARGET=14.0 $(SIDRA) build --target macos-app -o build/Juxu.app
 	@id="$$(sh scripts/resolve-codesign-identity.sh "$(CODESIGN_IDENTITY)" "$(CERT_NAME)")"; \
 	echo "Signing macos/build/Juxu.app with identity: $$id"; \
 	codesign --force --deep --sign "$$id" macos/build/Juxu.app
@@ -41,13 +41,13 @@ install: macos-app
 	sh scripts/install-macos.sh --local-app macos/build/Juxu.app
 
 ios-sim-app:
-	cd ios-keyboard && $(GEISHA) build --target ios-sim-app -o build/JuxuKeyboard.appex
+	cd ios-keyboard && $(SIDRA) build --target ios-sim-app -o build/JuxuKeyboard.appex
 	plutil -replace CFBundleSupportedPlatforms -json '["iPhoneSimulator"]' ios-keyboard/build/JuxuKeyboard.appex/Info.plist
 	plutil -replace DTPlatformName -string "iphonesimulator" ios-keyboard/build/JuxuKeyboard.appex/Info.plist
 	plutil -replace MinimumOSVersion -string "16.0" ios-keyboard/build/JuxuKeyboard.appex/Info.plist
 	plutil -replace JuxuSettingsGroup -string "LBDWT733YM.im.juxu.settings" ios-keyboard/build/JuxuKeyboard.appex/Info.plist
 	codesign --force --sign - ios-keyboard/build/JuxuKeyboard.appex
-	cd ios-app && $(GEISHA) build --target ios-sim-app -o build/Juxu.app
+	cd ios-app && $(SIDRA) build --target ios-sim-app -o build/Juxu.app
 	plutil -replace CFBundleSupportedPlatforms -json '["iPhoneSimulator"]' ios-app/build/Juxu.app/PlugIns/JuxuKeyboard.appex/Info.plist
 	plutil -replace DTPlatformName -string "iphonesimulator" ios-app/build/Juxu.app/PlugIns/JuxuKeyboard.appex/Info.plist
 	plutil -replace MinimumOSVersion -string "16.0" ios-app/build/Juxu.app/PlugIns/JuxuKeyboard.appex/Info.plist
@@ -60,9 +60,9 @@ ios-sim-app:
 	codesign --force --sign - ios-app/build/Juxu.app
 
 ios-app:
-	cd ios-keyboard && $(GEISHA) build --target ios-app -o build/JuxuKeyboard.appex
+	cd ios-keyboard && $(SIDRA) build --target ios-app -o build/JuxuKeyboard.appex
 	cp -R ios-keyboard/build/JuxuKeyboard.appex ios-keyboard/build/JuxuKeyboard-device.appex
-	cd ios-app && $(GEISHA) build --target ios-app -o build/Juxu-device.app
+	cd ios-app && $(SIDRA) build --target ios-app -o build/Juxu-device.app
 
 ios-ipa: ios-app
 	mkdir -p build/ipa-stage/Payload
@@ -73,15 +73,15 @@ ios-ipa: ios-app
 	(cd build/ipa-stage && zip -qry "../Juxu-$$ver-iOS-arm64.ipa" Payload)
 
 train-cli:
-	cd train && MACOSX_DEPLOYMENT_TARGET=14.0 $(GEISHA) build -o build/juxu-train
+	cd train && MACOSX_DEPLOYMENT_TARGET=14.0 $(SIDRA) build -o build/juxu-train
 
 all-targets: macos-app ios-sim-app ios-app train-cli
 
 test:
-	cd shared && $(GEISHA) test
-	cd ios-keyboard && $(GEISHA) test
-	cd macos && $(GEISHA) test
-	cd train && $(GEISHA) test
+	cd shared && $(SIDRA) test
+	cd ios-keyboard && $(SIDRA) test
+	cd macos && $(SIDRA) test
+	cd train && $(SIDRA) test
 
 clean:
 	rm -rf build shared/build macos/build ios-keyboard/build ios-app/build train/build

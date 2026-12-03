@@ -1,0 +1,323 @@
+/// iOS Keyboard gestures & editing helpers: line clear & undo, backspace repeat/chunk delete,
+/// vertical cursor navigation, key alternates, and trackpad hold/accumulator.
+
+use std.option.{Option, Some, None}
+use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGetOr, vecClear}
+use std.str.{strStartsWith, strEndsWith}
+use std.math.{abs, floor, sqrt}
+use juxu_shared.{
+    CGPoint, CGRect, cgPoint, cgRect, rectMidX, minInt, maxInt, minFloat, maxFloat,
+    utf8ToScalars, utf8ScalarCount, tailScalars, dropLastScalars,
+}
+use layout_engine.{IOSKeyKind, KeyBackspace, KeyGlobe, KeyPlaneSwitch, KeySpace, swipeUpSymbolForLetter}
+pub use layout_engine.{swipeUpSymbolForLetter, swipeUpArmDistance, swipeUpIsActive, swipeUpIsInUpwardCorridor}
+
+pub def isNewlineScalar(cp: Int): Bool =
+    cp == 10 || cp == 11 || cp == 12 || cp == 13 || cp == 0x85 || cp == 0x2028 || cp == 0x2029
+
+pub def isSingleNewlineString(s: String): Bool =
+    s == "\r\n" || (utf8ScalarCount(s) == 1 && isNewlineScalar(vecGetOr(utf8ToScalars(s), 0, 0)))
+
+// ============================================================================
+// IOSLineClear & IOSLineClearUndo
+// ============================================================================
+
+pub data LineClearPlan : Eq { lcpDeleteCount: Int, lcpReachesLineStart: Bool }
+
+pub def lineClearPlan(before: String, maxBatch: Int): LineClearPlan = {
+    let scs = utf8ToScalars(before);
+    let n = vecLen(scs);
+    let lineLen = cellNew(0);
+    let i = cellNew(n - 1);
+    while (cellGet(i) >= 0 && !isNewlineScalar(vecGetOr(scs, cellGet(i), 0))) {
+        cellSet(lineLen, cellGet(lineLen) + 1); cellSet(i, cellGet(i) - 1)
+    };
+    let ll = cellGet(lineLen);
+    if (ll > maxBatch) LineClearPlan { lcpDeleteCount: maxBatch, lcpReachesLineStart: false }
+    else LineClearPlan { lcpDeleteCount: ll, lcpReachesLineStart: ll < n }
+}
+
+pub data LineClearExpected : Eq { lcePrevious: String, lceRemaining: String }
+pub def lineClearExpectedNew(previous: String, removed: Int): LineClearExpected =
+    LineClearExpected { lcePrevious: previous, lceRemaining: dropLastScalars(previous, removed) }
+pub def lineClearExpectedIsSatisfied(exp: LineClearExpected, before: String): Bool =
+    if (strLen(exp.lceRemaining) == 0) !strStartsWith(exp.lcePrevious, before) else strEndsWith(before, exp.lceRemaining)
+
+pub data LineClearRecord : Eq { lcrText: String, lcrContextAfter: String, lcrDocumentId: String }
+pub def lineClearUndoMaxRecords(): Int = 8
+pub data IOSLineClearUndo { lcuRecords: Vec LineClearRecord }
+pub def lineClearUndoNew(): IOSLineClearUndo = IOSLineClearUndo { lcuRecords: vecNew() }
+pub def lineClearUndoCount(u: IOSLineClearUndo): Int = vecLen(u.lcuRecords)
+pub def lineClearUndoRemoveAll(u: IOSLineClearUndo): Void = vecClear(u.lcuRecords)
+
+def emptyLcr(): LineClearRecord = LineClearRecord { lcrText: "", lcrContextAfter: "", lcrDocumentId: "" }
+
+def rewriteRecords(dst: Vec LineClearRecord, kept: Vec LineClearRecord): Void = {
+    vecClear(dst);
+    let j = cellNew(0);
+    while (cellGet(j) < vecLen(kept)) { vecPush(dst, vecGetOr(kept, cellGet(j), emptyLcr())); cellSet(j, cellGet(j) + 1) }
+}
+
+pub def lineClearUndoPush(u: IOSLineClearUndo, text: String, contextBefore: String, documentIdOpt: Option String): Void =
+    match documentIdOpt {
+        Some(docId) if (strLen(text) > 0 && strLen(docId) > 0) -> {
+            vecPush(u.lcuRecords, LineClearRecord { lcrText: text, lcrContextAfter: tailScalars(contextBefore, 32), lcrDocumentId: docId });
+            let n = vecLen(u.lcuRecords);
+            if (n > 8) {
+                let kept: Vec LineClearRecord = vecWithCap(8);
+                let i = cellNew(n - 8);
+                while (cellGet(i) < n) { vecPush(kept, vecGetOr(u.lcuRecords, cellGet(i), emptyLcr())); cellSet(i, cellGet(i) + 1) };
+                rewriteRecords(u.lcuRecords, kept)
+            }
+        },
+        _ -> (),
+    }
+
+pub def lineClearUndoRestorableIndex(u: IOSLineClearUndo, before: String, documentIdOpt: Option String): Option Int =
+    match documentIdOpt {
+        Some(docId) if (strLen(docId) > 0) -> {
+            let i = cellNew(vecLen(u.lcuRecords) - 1);
+            let found: Cell (Option Int) = cellNew(None);
+            while (cellGet(i) >= 0 && match cellGet(found) { None -> true, Some(_) -> false }) {
+                let idx = cellGet(i);
+                let rec = vecGetOr(u.lcuRecords, idx, emptyLcr());
+                if (rec.lcrDocumentId == docId && (if (strLen(rec.lcrContextAfter) == 0) strLen(before) == 0 else strEndsWith(before, rec.lcrContextAfter)))
+                    cellSet(found, Some(idx));
+                cellSet(i, idx - 1)
+            };
+            cellGet(found)
+        },
+        _ -> None,
+    }
+
+pub def lineClearUndoTake(u: IOSLineClearUndo, before: String, documentIdOpt: Option String): Option String =
+    match lineClearUndoRestorableIndex(u, before, documentIdOpt) {
+        None -> None,
+        Some(targetIdx) -> {
+            let targetText = vecGetOr(u.lcuRecords, targetIdx, emptyLcr()).lcrText;
+            let n = vecLen(u.lcuRecords);
+            let kept: Vec LineClearRecord = vecWithCap(maxInt(0, n - 1));
+            let i = cellNew(0);
+            while (cellGet(i) < n) {
+                if (cellGet(i) != targetIdx) vecPush(kept, vecGetOr(u.lcuRecords, cellGet(i), emptyLcr()));
+                cellSet(i, cellGet(i) + 1)
+            };
+            rewriteRecords(u.lcuRecords, kept);
+            Some(targetText)
+        },
+    }
+
+// ============================================================================
+// Backspace Chunk Delete, Repeat Schedule & Vertical Navigation
+// ============================================================================
+
+pub def acceleratedDeleteCount(before: String): Int = {
+    let scs = utf8ToScalars(before);
+    let n = vecLen(scs);
+    if (n == 0) 0
+    else if (vecGetOr(scs, n - 1, 0) == 10) 1
+    else {
+        let count = cellNew(0);
+        let i = cellNew(n - 1);
+        let stop = cellNew(false);
+        while (cellGet(i) >= 0 && !cellGet(stop)) {
+            let cp = vecGetOr(scs, cellGet(i), 0);
+            if (cp == 10 || cellGet(count) >= 3) cellSet(stop, true)
+            else {
+                let nextCnt = cellGet(count) + 1;
+                cellSet(count, nextCnt);
+                if (nextCnt >= 2 && (cp == 32 || cp == 0xFF0C || cp == 0x3002 || cp == 44 || cp == 46)) cellSet(stop, true)
+            };
+            cellSet(i, cellGet(i) - 1)
+        };
+        maxInt(1, cellGet(count))
+    }
+}
+
+pub def backspaceRepeatInterval(): Float = 0.068
+pub def backspaceInitialHoldDelay(): Float = 0.36
+pub def backspaceFastHoldDelay(): Float = 1.55
+pub def backspaceShouldFireRepeat(heldSeconds: Float): Bool = heldSeconds >= 0.36
+pub def backspaceShouldUseFastChunk(heldSeconds: Float, isComposing: Bool): Bool = heldSeconds >= 1.55 && !isComposing
+
+def findNL(scs: Vec Int, start: Int, end: Int, rev: Bool): Option Int = {
+    let i = cellNew(if (rev) end - 1 else start);
+    let found: Cell (Option Int) = cellNew(None);
+    while ((if (rev) cellGet(i) >= start else cellGet(i) < end) && match cellGet(found) { None -> true, Some(_) -> false }) {
+        if (vecGetOr(scs, cellGet(i), 0) == 10) cellSet(found, Some(cellGet(i)));
+        cellSet(i, cellGet(i) + (if (rev) -1 else 1))
+    };
+    cellGet(found)
+}
+
+pub def verticalMoveOffset(before: String, after: String, lines: Int): Option Int =
+    if (lines == 0) None
+    else {
+        let bScs = utf8ToScalars(before);
+        let bLen = vecLen(bScs);
+        let lastNL = findNL(bScs, 0, bLen, true);
+        let currentCol = match lastNL { Some(idx) -> bLen - (idx + 1), None -> bLen };
+        if (lines < 0) match lastNL {
+            None -> if (bLen == 0) None else Some(0 - bLen),
+            Some(lnl) -> {
+                let prevLineLen = lnl - match findNL(bScs, 0, lnl, true) { Some(p) -> p + 1, None -> 0 };
+                Some(0 - (currentCol + 1 + (prevLineLen - minInt(currentCol, prevLineLen))))
+            },
+        } else {
+            let aScs = utf8ToScalars(after);
+            let aLen = vecLen(aScs);
+            match findNL(aScs, 0, aLen, false) {
+                None -> if (aLen == 0) None else Some(aLen),
+                Some(nnl) -> {
+                    let nextLineLen = (match findNL(aScs, nnl + 1, aLen, false) { Some(e) -> e, None -> aLen }) - (nnl + 1);
+                    Some(nnl + 1 + minInt(currentCol, nextLineLen))
+                },
+            }
+        }
+    }
+
+// ============================================================================
+// IOSKeyAlternates
+// ============================================================================
+
+def push2(a: String, b: String): Vec String = { let v = vecWithCap(2); vecPush(v, a); vecPush(v, b); v }
+def push3(a: String, b: String, c: String): Vec String = { let v = push2(a, b); vecPush(v, c); v }
+def push4(a: String, b: String, c: String, d: String): Vec String = { let v = push3(a, b, c); vecPush(v, d); v }
+def push5(a: String, b: String, c: String, d: String, e: String): Vec String = { let v = push4(a, b, c, d); vecPush(v, e); v }
+def push6(a: String, b: String, c: String, d: String, e: String, f: String): Vec String = { let v = push5(a, b, c, d, e); vecPush(v, f); v }
+def push7(a: String, b: String, c: String, d: String, e: String, f: String, g: String): Vec String = { let v = push6(a, b, c, d, e, f); vecPush(v, g); v }
+
+def letterStr(ascii: Int, upper: Bool): String = {
+    let idx = if (ascii >= 97 && ascii <= 122) ascii - 97 else if (ascii >= 65 && ascii <= 90) ascii - 65 else -1;
+    if (idx >= 0 && idx < 26) strSlice(if (upper) "ABCDEFGHIJKLMNOPQRSTUVWXYZ" else "abcdefghijklmnopqrstuvwxyz", idx, idx + 1) else ""
+}
+
+pub def keyAlternatesOptions(letter: Int, asciiMode: Bool): (Vec String, Int) = {
+    let norm = if (letter >= 65 && letter <= 90) letter + 32 else letter;
+    let items: Vec String = vecWithCap(8);
+    if (norm == 97) { vecPush(items, "ā"); vecPush(items, "á"); vecPush(items, "ǎ"); vecPush(items, "à") }
+    else if (norm == 101) { vecPush(items, "ē"); vecPush(items, "é"); vecPush(items, "ě"); vecPush(items, "è") }
+    else if (norm == 105) { vecPush(items, "ī"); vecPush(items, "í"); vecPush(items, "ǐ"); vecPush(items, "ì") }
+    else if (norm == 111) { vecPush(items, "ō"); vecPush(items, "ó"); vecPush(items, "ǒ"); vecPush(items, "ò") }
+    else if (norm == 117) { vecPush(items, "ū"); vecPush(items, "ú"); vecPush(items, "ǔ"); vecPush(items, "ù") }
+    else if (norm == 118) { vecPush(items, "ǖ"); vecPush(items, "ǘ"); vecPush(items, "ǚ"); vecPush(items, "ǜ"); vecPush(items, "ü") };
+    vecPush(items, letterStr(norm, true));
+    let defIdx = cellNew(vecLen(items) - 1);
+    match swipeUpSymbolForLetter(norm, asciiMode) {
+        Some(sym) -> { vecPush(items, sym); cellSet(defIdx, vecLen(items) - 1) },
+        None -> (),
+    };
+    vecPush(items, letterStr(norm, false));
+    (items, cellGet(defIdx))
+}
+
+pub def keyAlternatesSymbolOptions(s: String, asciiMode: Bool): Option (Vec String, Int) =
+    if (s == "-" && !asciiMode) Some((push5("-", "－", "—", "–", "•"), 0))
+    else if (s == "0") Some((push2("0", "°"), 0)) else if (s == "-") Some((push4("-", "–", "—", "•"), 0))
+    else if (s == "/") Some((push2("/", "\\"), 0)) else if (s == ":") Some((push2(":", "："), 0))
+    else if (s == "：") Some((push2("：", ":"), 0)) else if (s == ";") Some((push2(";", "；"), 0))
+    else if (s == "；") Some((push2("；", ";"), 0)) else if (s == "(") Some((push4("(", "（", "[", "{"), 0))
+    else if (s == "（") Some((push6("（", "(", "「", "『", "【", "{"), 0)) else if (s == ")") Some((push4(")", "）", "]", "}"), 0))
+    else if (s == "）") Some((push6("）", ")", "」", "』", "】", "}"), 0)) else if (s == "$") Some((push7("$", "￥", "€", "£", "¥", "₩", "¢"), 0))
+    else if (s == "￥") Some((push7("￥", "$", "€", "£", "¥", "₩", "¢"), 0)) else if (s == "&") Some((push2("&", "§"), 0))
+    else if (s == "\"") Some((push6("\"", "“", "”", "„", "«", "»"), 0)) else if (s == "“") Some((push6("“", "\"", "”", "„", "«", "»"), 0))
+    else if (s == "”") Some((push6("”", "\"", "“", "„", "«", "»"), 0)) else if (s == ".") Some((push3(".", "…", "。"), 0))
+    else if (s == "。") Some((push4("。", ".", "…", "．"), 0)) else if (s == ",") Some((push2(",", "，"), 0))
+    else if (s == "，") Some((push3("，", ",", "、"), 0)) else if (s == "、") Some((push3("、", "\\", "|"), 0))
+    else if (s == "?") Some((push3("?", "¿", "？"), 0)) else if (s == "？") Some((push3("？", "?", "¿"), 0))
+    else if (s == "!") Some((push3("!", "¡", "！"), 0)) else if (s == "！") Some((push3("！", "!", "¡"), 0))
+    else if (s == "'") Some((push4("'", "‘", "’", "`"), 0)) else if (s == "‘") Some((push4("‘", "'", "’", "`"), 0))
+    else if (s == "’") Some((push4("’", "'", "‘", "`"), 0)) else if (s == "[") Some((push5("[", "【", "「", "『", "〔"), 0))
+    else if (s == "]") Some((push5("]", "】", "」", "』", "〕"), 0)) else if (s == "{") Some((push4("{", "「", "『", "【"), 0))
+    else if (s == "}") Some((push4("}", "」", "』", "】"), 0)) else if (s == "%") Some((push2("%", "‰"), 0))
+    else if (s == "=") Some((push3("=", "≠", "≈"), 0)) else if (s == "+") Some((push2("+", "±"), 0))
+    else if (s == "*") Some((push3("*", "×", "•"), 0)) else if (s == "~") Some((push2("~", "～"), 0))
+    else if (s == "～") Some((push2("～", "~"), 0)) else if (s == "<") Some((push4("<", "《", "〈", "≤"), 0))
+    else if (s == ">") Some((push4(">", "》", "〉", "≥"), 0)) else if (s == "《") Some((push4("《", "〈", "<", "«"), 0))
+    else if (s == "》") Some((push4("》", "〉", ">", "»"), 0)) else if (s == "〈") Some((push3("〈", "《", "<"), 0))
+    else if (s == "〉") Some((push3("〉", "》", ">"), 0)) else if (s == "【") Some((push5("【", "「", "『", "[", "〔"), 0))
+    else if (s == "】") Some((push5("】", "」", "』", "]", "〕"), 0)) else if (s == "…") Some((push3("…", "……", "..."), 0))
+    else if (s == "·") Some((push3("·", "•", "°"), 0)) else if (s == "•") Some((push3("•", "·", "°"), 0))
+    else if (s == "——") Some((push5("——", "—", "–", "-", "_"), 0)) else if (s == "_") Some((push4("_", "——", "—", "–"), 0))
+    else if (s == "€") Some((push5("€", "$", "￥", "£", "¥"), 0)) else if (s == "£") Some((push5("£", "$", "￥", "€", "¥"), 0))
+    else if (s == "¥") Some((push5("¥", "￥", "$", "€", "£"), 0)) else None
+
+pub def keyAlternatesCellWidth(count: Int, containerWidth: Float): Float =
+    minFloat(42.0, (containerWidth - 8.0) / intToFloat(maxInt(count, 1)))
+
+pub def keyAlternatesStripFrameWithHeight(keyFrame: CGRect, count: Int, defaultIndex: Int, containerWidth: Float, height: Float): CGRect = {
+    let cellW = keyAlternatesCellWidth(count, containerWidth);
+    let width = cellW * intToFloat(count);
+    let x = minFloat(maxFloat(4.0, rectMidX(keyFrame) - cellW * (intToFloat(defaultIndex) + 0.5)), maxFloat(4.0, containerWidth - width - 4.0));
+    cgRect(x, maxFloat(2.0, keyFrame.origin.y - height - 5.0), width, height)
+}
+
+pub def keyAlternatesStripFrame(keyFrame: CGRect, count: Int, defaultIndex: Int, containerWidth: Float): CGRect =
+    keyAlternatesStripFrameWithHeight(keyFrame, count, defaultIndex, containerWidth, 50.0)
+
+pub def keyAlternatesIndexAtX(x: Float, strip: CGRect, count: Int): Int =
+    if (count <= 0 || strip.size.width <= 0.0) 0
+    else {
+        let rel = (x - strip.origin.x) / (strip.size.width / intToFloat(count));
+        if (rel <= 0.0) 0 else minInt(maxInt(0, floatToInt(floor(rel))), count - 1)
+    }
+
+// ============================================================================
+// Trackpad Hold & SpaceTrackpadAccumulator
+// ============================================================================
+
+pub def trackpadDelay(): Float = 0.35
+pub def defaultSpaceHoldDelay(): Float = 0.42
+pub def defaultAlternatesDelay(): Float = 0.40
+pub def alternatesPromotionDelay(): Float = 0.78
+pub def trackpadMoveCancelDistance(): Float = 12.0
+
+pub def supportsTrackpadHold(kind: IOSKeyKind, wholeKeyboardEnabled: Bool): Bool =
+    kind == KeySpace || (wholeKeyboardEnabled && match kind { KeyBackspace -> false, KeyGlobe -> false, KeyPlaneSwitch { targetPlane: _, switchLabel: _ } -> false, _ -> true })
+
+pub def trackpadHoldDelay(wholeKeyboardEnabled: Bool): Float = if (wholeKeyboardEnabled) 0.35 else 0.42
+pub def alternatesDelay(wholeKeyboardEnabled: Bool): Float = if (wholeKeyboardEnabled) 0.78 else 0.40
+pub def shouldCancelAlternatesOnMove(start: CGPoint, current: CGPoint): Bool = {
+    let dx = current.x - start.x;
+    let dy = current.y - start.y;
+    sqrt(dx * dx + dy * dy) > 12.0
+}
+pub def shouldCancelAlternatesInTrackpad(start: CGPoint, current: CGPoint, dx: Int, dy: Int): Bool =
+    dx != 0 || dy != 0 || shouldCancelAlternatesOnMove(start, current)
+
+pub def trackpadStepPoints(): Float = 9.5
+pub def trackpadLineStepPoints(): Float = 24.0
+
+pub data SpaceTrackpadAccumulator { tpIsActive: Cell Bool, tpAnchorX: Cell Float, tpAnchorY: Cell Float, tpLastUpdateTimestamp: Cell Float }
+pub def trackpadNew(): SpaceTrackpadAccumulator =
+    SpaceTrackpadAccumulator { tpIsActive: cellNew(false), tpAnchorX: cellNew(0.0), tpAnchorY: cellNew(0.0), tpLastUpdateTimestamp: cellNew(0.0) }
+pub def trackpadIsActive(tp: SpaceTrackpadAccumulator): Bool = cellGet(tp.tpIsActive)
+pub def trackpadBegin(tp: SpaceTrackpadAccumulator, point: CGPoint, timestamp: Float): Void = {
+    cellSet(tp.tpIsActive, true); cellSet(tp.tpAnchorX, point.x); cellSet(tp.tpAnchorY, point.y); cellSet(tp.tpLastUpdateTimestamp, timestamp)
+}
+pub def trackpadBeginX(tp: SpaceTrackpadAccumulator, x: Float): Void = trackpadBegin(tp, cgPoint(x, 0.0), 0.0)
+
+pub def trackpadUpdate(tp: SpaceTrackpadAccumulator, point: CGPoint, timestamp: Float): (Int, Int) =
+    if (!cellGet(tp.tpIsActive)) (0, 0)
+    else {
+        let diffX = point.x - cellGet(tp.tpAnchorX);
+        let diffY = point.y - cellGet(tp.tpAnchorY);
+        let rawX = floatToInt(diffX / 9.5);
+        let finalX = cellNew(rawX);
+        if (rawX != 0) {
+            cellSet(tp.tpAnchorX, cellGet(tp.tpAnchorX) + intToFloat(rawX) * 9.5);
+            let prevTs = cellGet(tp.tpLastUpdateTimestamp);
+            if (timestamp > 0.0 && prevTs > 0.0 && abs(diffX) / maxFloat(0.004, timestamp - prevTs) > 520.0 && (rawX == 1 || rawX == -1))
+                cellSet(finalX, rawX * 2)
+        };
+        let dySteps = floatToInt(diffY / 24.0);
+        if (dySteps != 0) cellSet(tp.tpAnchorY, cellGet(tp.tpAnchorY) + intToFloat(dySteps) * 24.0);
+        let outDx = cellGet(finalX);
+        if (outDx != 0 || dySteps != 0) cellSet(tp.tpLastUpdateTimestamp, timestamp);
+        (outDx, dySteps)
+    }
+
+pub def trackpadUpdateX(tp: SpaceTrackpadAccumulator, x: Float): Int = {
+    let (dx, _) = trackpadUpdate(tp, cgPoint(x, cellGet(tp.tpAnchorY)), 0.0); dx
+}
+pub def trackpadEnd(tp: SpaceTrackpadAccumulator): Void = cellSet(tp.tpIsActive, false)

@@ -94,7 +94,7 @@ curl -fsSL https://raw.githubusercontent.com/nameoverflow/juxu/main/scripts/inst
 
 ## 双端架构与原生体验
 
-仓库包含 5 个 Geisha 包，核心引擎来自 [`juxu_core`](https://github.com/nameoverflow/juxu-core)（`v0.1.16`），通过 [`objc`](https://github.com/geisha-lang/objc.gsa) 直接调用 Apple 原生框架：
+仓库包含 5 个 Sidra 包，核心引擎来自 [`juxu_core`](https://github.com/nameoverflow/juxu-core)（`v0.1.16`），通过 [`objc`](https://github.com/sidra-lang/objc.sdr) 直接调用 Apple 原生框架：
 
 - **`macos/`**：原生 AppKit 输入法，支持横 / 竖排候选浮窗（深浅色自适应）、毛玻璃模式切换提示、偏好设置窗与 26 键打字演练台，以及可选的本地语音输入浮窗。
 - **`ios-keyboard/`**：贴合 iOS 原生手感与尺寸的键盘扩展，支持多指快速连打、按键放大气泡与长按选符号、退格上滑清行与下滑撤回、长按键盘变触控板移动光标、剪贴板与短信验证码快捷胶囊。
@@ -106,11 +106,11 @@ curl -fsSL https://raw.githubusercontent.com/nameoverflow/juxu/main/scripts/inst
 
 ## 构建与验证
 
-确保本机已安装 [Geisha](https://github.com/geisha-lang/geisha.gsa) 编译器（默认路径 `~/.geisha/bin/geisha`）与 Apple Command Line Tools / Xcode：
+确保本机已安装 [Sidra](https://github.com/sidra-lang/sidra.sdr) 编译器（默认路径 `~/.sidra/bin/sidra`）与 Apple Command Line Tools / Xcode：
 
 ```sh
 make check        # 对 shared、macos、ios-keyboard、ios-app、train 全部 5 个包执行类型检查
-make test         # 运行全部 Geisha 单元与快照对偶测试套件
+make test         # 运行全部 Sidra 单元与快照对偶测试套件
 make macos-app    # 编译并签名 macOS 输入法 macos/build/Juxu.app (arm64-apple-macosx14.0)
 make app          # 编译 Qwen3-ASR 辅助进程与完整 macOS 输入法包 build/Juxu.app
 make pkg          # 构建 macOS 向导安装包 build/Juxu-*-macOS-arm64.pkg
@@ -145,11 +145,11 @@ make train-cli    # 编译 Micro-RWKV-7 训练命令行工具 train/build/juxu-t
 
 欢迎提交 Issue、功能建议或 Pull Request！
 
-**句序由 [Geisha](https://github.com/geisha-lang/geisha.gsa) 编程语言开发。** 如果你想参与代码贡献或自行定制构建，请先了解并安装 Geisha：
+**句序由 [Sidra](https://github.com/sidra-lang/sidra.sdr) 编程语言开发。** 如果你想参与代码贡献或自行定制构建，请先了解并安装 Sidra：
 
-1. **安装与了解 Geisha**：
-   - 前往 Geisha 语言官方仓库：**[github.com/geisha-lang/geisha.gsa](https://github.com/geisha-lang/geisha.gsa)** 查看语言规范、安装步骤与工具链说明。
-   - 安装完成后，可直接在终端运行 `geisha guide` 阅读与当前编译器版本严格同步的语言速查指南，或运行 `geisha doc <module>` 查阅标准库与项目模块 API。
+1. **安装与了解 Sidra**：
+   - 前往 Sidra 语言官方仓库：**[github.com/sidra-lang/sidra.sdr](https://github.com/sidra-lang/sidra.sdr)** 查看语言规范、安装步骤与工具链说明。
+   - 安装完成后，可直接在终端运行 `sidra guide` 阅读与当前编译器版本严格同步的语言速查指南，或运行 `sidra doc <module>` 查阅标准库与项目模块 API。
 2. **明确仓库分工**：
    - **本仓库（`nameoverflow/juxu`）**：macOS / iOS 双端壳层、UI 交互、词典资源、安装脚本与模型训练管线。
    - **内核仓库（[`nameoverflow/juxu-core`](https://github.com/nameoverflow/juxu-core)）**：零依赖通用输入法内核、词典格式编译、整句束搜索、触控热区模型与 Micro-RWKV-7 推理引擎。
@@ -161,7 +161,7 @@ make train-cli    # 编译 Micro-RWKV-7 训练命令行工具 train/build/juxu-t
 如果你使用 Claude Code、Codex、Cursor 等 AI 编程助手参与贡献，可以直接把下面这一行发给它：
 
 ```text
-请先阅读 README_AGENTS.md；本项目由 Geisha（https://github.com/geisha-lang/geisha.gsa）编写，修改代码前请确认已安装 geisha 编译器，先运行 `geisha guide` 与 `geisha doc <module>` 查清语法和精确 API，改动后执行 `make check && make test` 验证全部包通过。
+请先阅读 README_AGENTS.md；本项目由 Sidra（https://github.com/sidra-lang/sidra.sdr）编写，修改代码前请确认已安装 sidra 编译器，先运行 `sidra guide` 与 `sidra doc <module>` 查清语法和精确 API，改动后执行 `make check && make test` 验证全部包通过。
 ```
 
 ---

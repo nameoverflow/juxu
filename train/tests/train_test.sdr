@@ -1,0 +1,304 @@
+// End-to-end test suite for `juxu_train` V8:
+// 1. RWKV-7 delta-rule scan finite-difference gradcheck (with <BOS> reset)
+// 2. Sparse Top-K Forward KL distillation finite-difference gradcheck
+// 3. V8 dual-manifold corpus packing (modern + classical/traditional + short phrases)
+// 4. RWKV-World vocabulary alignment (`rwkv_vocab_v20230424` <-> Juxu vocab) roundtrip
+// 5. 3-stage Muon training (PRE -> Top-K KL Distillation -> STE QAT) + WBLM0003 export + live juxu-core load!
+
+use std.option.{Option, Some, None}
+use std.result.{Result, Ok, Err}
+use std.vec.{Vec, vecNew, vecLen, vecPush, vecGetOr}
+use std.str.{intToStr, floatToStr}
+use sys.fs.{mkdirAll, fileExists, writeFile}
+use sys.proc.{exit}
+use tensor.backend.{Cpu}
+use tensor.tensor.{Tensor, randnOn, zerosOn, fromList, fromI32ListOn, getAt}
+use tensor.ops.{sumAll, sigmoid, l2NormLast, mul}
+use tensor.ad.{valueAndGrad}
+use rwkv7_scan.{rwkv7DeltaScan, headDim}
+use distill.{klDistillTopK, createTeacherCacheHeader, writeTeacherCacheRecord, finishTeacherCache}
+use model.{ModelConfig, smokeConfig}
+use corpus.{PackedCorpusInfo, tokBos, tokUnk, tokComma, tokPeriod, cleanText, splitParagraphs, packCorpusV8}
+use vocab_align.{buildRwkvVocabAlign, saveVocabAlign, loadVocabAlign}
+use export_wblm.{inspectWblmFile, patchWbaux}
+use trainer.{TrainConfig, TrainResult, runTraining}
+use juxu_core.{engineNew, loadDict, AuxModel}
+
+def fail(msg: String): Void = {
+    printLn("FAIL: " + msg);
+    exit(1)
+}
+
+def assertTrue(cond: Bool, msg: String): Void =
+    if (cond) () else fail(msg)
+
+def absF(x: Float): Float = if (x < 0.0) 0.0 - x else x
+
+def setTensorF32(t: Tensor, idx: Int, v: Float): Void =
+    withForeignPtr(t.buf, (sp) -> scopedPtrWriteF32Le(sp, idx * 4, floatToF32(v)))
+
+def testScanGradcheck(): Void = {
+    let sh = Cons(1, Cons(4, Cons(1, Cons(headDim(), Nil))));
+    let r = randnOn(sh, intToI64(11), 0.5, Cpu);
+    let kRaw = randnOn(sh, intToI64(22), 0.5, Cpu);
+    let kHat = l2NormLast(kRaw, 1.0e-8);
+    let v = randnOn(sh, intToI64(33), 0.5, Cpu);
+    let wDec = sigmoid(randnOn(sh, intToI64(44), 0.5, Cpu));
+    let beta = sigmoid(randnOn(sh, intToI64(55), 0.5, Cpu));
+    let bos = fromList(Cons(1, Cons(4, Nil)), Cons(1.0, Cons(0.0, Cons(1.0, Cons(0.0, Nil)))));
+    let weights = randnOn(sh, intToI64(66), 0.5, Cpu);
+
+    let (_, gradV) = valueAndGrad(v, (vIn: Tensor) ->
+        sumAll(mul(rwkv7DeltaScan(r, kHat, vIn, wDec, beta, bos), weights))
+    );
+
+    let eps = 1.0e-3;
+    let checkIdx = (idx: Int) -> {
+        let orig = getAt(v, idx);
+        setTensorF32(v, idx, orig + eps);
+        let lp = getAt(sumAll(mul(rwkv7DeltaScan(r, kHat, v, wDec, beta, bos), weights)), 0);
+        setTensorF32(v, idx, orig - eps);
+        let lm = getAt(sumAll(mul(rwkv7DeltaScan(r, kHat, v, wDec, beta, bos), weights)), 0);
+        setTensorF32(v, idx, orig);
+        let numG = (lp - lm) / (2.0 * eps);
+        let anaG = getAt(gradV, idx);
+        assertTrue(absF(numG - anaG) < 2.0e-3, "scan gradcheck mismatch at idx=" + intToStr(idx) + " num=" + floatToStr(numG) + " ana=" + floatToStr(anaG))
+    };
+    checkIdx(3);
+    checkIdx(2 * headDim() + 7);
+    printLn("[test] rwkv7DeltaScan gradcheck OK")
+}
+
+def testTopkKlGradcheck(): Void = {
+    // 2 rows (row 0 valid, row 1 masked), V=8, K=3, temp=1.5
+    let logits = randnOn(Cons(1, Cons(2, Cons(8, Nil))), intToI64(77), 0.8, Cpu);
+    let tkIds = fromI32ListOn(
+        Cons(1, Cons(2, Cons(3, Nil))),
+        Cons(2, Cons(5, Cons(7, Cons(-1, Cons(-1, Cons(-1, Nil)))))),
+        Cpu
+    );
+    let tkProbs = fromList(
+        Cons(1, Cons(2, Cons(3, Nil))),
+        Cons(0.6, Cons(0.3, Cons(0.1, Cons(0.0, Cons(0.0, Cons(0.0, Nil))))))
+    );
+    let temp = 1.5;
+
+    let (lossVal, gradL) = valueAndGrad(logits, (z: Tensor) -> klDistillTopK(z, tkIds, tkProbs, temp));
+    assertTrue(lossVal >= 0.0, "KL loss must be non-negative");
+
+    let eps = 1.0e-3;
+    let checkIdx = (idx: Int) -> {
+        let orig = getAt(logits, idx);
+        setTensorF32(logits, idx, orig + eps);
+        let lp = getAt(klDistillTopK(logits, tkIds, tkProbs, temp), 0);
+        setTensorF32(logits, idx, orig - eps);
+        let lm = getAt(klDistillTopK(logits, tkIds, tkProbs, temp), 0);
+        setTensorF32(logits, idx, orig);
+        let numG = (lp - lm) / (2.0 * eps);
+        let anaG = getAt(gradL, idx);
+        assertTrue(absF(numG - anaG) < 2.0e-3, "klDistillTopK gradcheck mismatch at idx=" + intToStr(idx) + " num=" + floatToStr(numG) + " ana=" + floatToStr(anaG))
+    };
+    checkIdx(0); // non-topK entry in valid row
+    checkIdx(2); // topK entry in valid row
+    checkIdx(5); // topK entry in valid row
+    checkIdx(9); // entry in masked row (must be 0)
+    assertTrue(absF(getAt(gradL, 9)) < 1.0e-6, "masked row gradient must be 0");
+    printLn("[test] klDistillTopK gradcheck OK (loss=" + floatToStr(lossVal) + ")")
+}
+
+def testV8PipelineAndMuonDistill(): Void = {
+    let workDir = "/tmp/juxu_train_v8_test_work";
+    let corpDir = workDir + "/corpus";
+    let outDir = workDir + "/out";
+    let _ = mkdirAll(corpDir);
+    let _ = mkdirAll(outDir);
+
+    let modernPath = workDir + "/modern.txt";
+    let classicalPath = workDir + "/classical.txt";
+    let rawModern = "<b>今天天气真好</b>，我们用 Sidra 和 RWKV 训练句序输入法！https://example.com\n"
+        + "五笔输入法打字手感非常丝滑，支持 macOS 和 iOS。\n"
+        + "开新分支重写一遍，先平移过去再回滚，铃铛图标里跳到详情页。\n";
+    let rawClassical = "子曰学而时习之不亦说乎，有朋自远方来不亦乐乎。\n"
+        + "關關雎鳩在河之洲，窈窕淑女君子好逑。\n";
+    // Repeat to give enough tokens for batch sampling
+    let repModern = rawModern + rawModern + rawModern + rawModern + rawModern + rawModern + rawModern + rawModern;
+    let repCls = rawClassical + rawClassical + rawClassical;
+    let _ = writeFile(modernPath, repModern);
+    let _ = writeFile(classicalPath, repCls);
+
+    let cleaned = cleanText(rawModern);
+    assertTrue(!std.str.strContains(cleaned, "http://") && !std.str.strContains(cleaned, "<b>"), "cleanText strips HTML & URLs");
+
+    let info = match packCorpusV8(modernPath, classicalPath, "", corpDir, 2, 128, 230, 120, 134, 0.15, 0.10, 42) {
+        Ok(i) -> i,
+        Err(e) -> { fail("packCorpusV8 failed: " + e); PackedCorpusInfo { vocabTotal: 0, cjkVocab: 0, extBaseId: 0, extCount: 0, totalTokens: 0, totalLines: 0 } },
+    };
+    assertTrue(info.totalTokens > 250, "packed V8 tokens > 250");
+    assertTrue(fileExists(corpDir + "/tokens.bin"), "tokens.bin exists");
+    printLn("[test] V8 dual-manifold corpus pack OK (tokens=" + intToStr(info.totalTokens) + ", vocab=" + intToStr(info.vocabTotal) + ")");
+
+    // Verify CJK LUT reserves 0=BOS, 1=UNK, 2=COMMA, 3=PERIOD and uni_logp clamps BOS/UNK
+    match juxu_core.util.mmapOpen(corpDir + "/cjk_lut.bin") {
+        Ok(mm) -> {
+            let li = cellNew(0);
+            while (cellGet(li) < 27648) {
+                let off = cellGet(li) * 2;
+                let tid = (ptrByteAt(mm.ptr, off) & 255) | ((ptrByteAt(mm.ptr, off + 1) & 255) << 8);
+                assertTrue(tid != tokComma() && tid != tokPeriod(), "cjk_lut must reserve tid=2 (COMMA) and tid=3 (PERIOD)");
+                cellSet(li, cellGet(li) + 1)
+            };
+            juxu_core.util.mmapClose(mm)
+        },
+        Err(e) -> fail("mmap cjk_lut.bin failed: " + e),
+    };
+    match juxu_core.util.mmapOpen(corpDir + "/uni_logp.bin") {
+        Ok(mm) -> {
+            let u0 = bin_io.bitsToF32(ptrReadU32Le(mm.ptr, 0));
+            let u1 = bin_io.bitsToF32(ptrReadU32Le(mm.ptr, 4));
+            let u2 = bin_io.bitsToF32(ptrReadU32Le(mm.ptr, 8));
+            let u3 = bin_io.bitsToF32(ptrReadU32Le(mm.ptr, 12));
+            juxu_core.util.mmapClose(mm);
+            assertTrue(u0 <= -16.5 && u1 <= -16.5, "uni_logp[0..1] (BOS/UNK) must be <= -16.5");
+            assertTrue(u2 > -10.0 && u3 > -10.0, "uni_logp[2..3] (COMMA/PERIOD) must be normal punct logp")
+        },
+        Err(e) -> fail("mmap uni_logp.bin failed: " + e),
+    };
+
+    // Test RWKV-World vocabulary alignment parser & binary roundtrip
+    let sampleVocabPath = workDir + "/rwkv_vocab_sample.txt";
+    let sampleVocab = "1 '\\x00' 1\n"
+        + "65 'A' 1\n"
+        + "10248 '，' 3\n"
+        + "10249 '。' 3\n"
+        + "10250 '五' 3\n"
+        + "10251 '笔' 3\n"
+        + "10252 '重' 3\n"
+        + "10253 '写' 3\n"
+        + "10254 '關' 3\n"
+        + "10255 '雎' 3\n"
+        + "10256 'Sidra' 6\n";
+    let _ = writeFile(sampleVocabPath, sampleVocab);
+    let alignPath = workDir + "/teacher_align.bin";
+    match buildRwkvVocabAlign(corpDir, sampleVocabPath) {
+        Err(e) -> fail("buildRwkvVocabAlign failed: " + e),
+        Ok(al) -> {
+            assertTrue(al.cjkMapped >= 6, "expected >= 6 CJK chars aligned (incl. Traditional 關/雎)");
+            assertTrue(al.extMapped >= 1, "expected >= 1 ASCII token aligned");
+            assertTrue(vecGetOr(al.studentToTeacher, tokComma(), -1) == 10248, "tokComma aligned to RWKV '，'");
+            assertTrue(vecGetOr(al.studentToTeacher, tokPeriod(), -1) == 10249, "tokPeriod aligned to RWKV '。'");
+            match saveVocabAlign(al, alignPath) {
+                Err(e) -> fail("saveVocabAlign failed: " + e),
+                Ok(_) ->
+                    match loadVocabAlign(alignPath) {
+                        Err(e) -> fail("loadVocabAlign failed: " + e),
+                        Ok(al2) -> {
+                            assertTrue(al2.cjkMapped == al.cjkMapped, "align roundtrip cjkMapped matches");
+                            printLn("[test] RWKV-World vocab align OK (cjk=" + intToStr(al.cjkMapped) + ", ascii=" + intToStr(al.extMapped) + ")")
+                        },
+                    },
+            }
+        },
+    };
+
+    // Build a synthetic teacher_topk.bin cache (`K=4`) to test Stage 2 Top-K KL distillation end-to-end
+    let topkPath = workDir + "/teacher_topk.bin";
+    match createTeacherCacheHeader(topkPath, info.totalTokens, 4, info.vocabTotal, 1.0) {
+        Err(e) -> fail("createTeacherCacheHeader failed: " + e),
+        Ok(fp) -> {
+            let ids: Vec Int = vecNew();
+            vecPush(ids, 2); vecPush(ids, 3); vecPush(ids, 4); vecPush(ids, 5);
+            let ps: Vec Int = vecNew();
+            vecPush(ps, 32768); vecPush(ps, 16384); vecPush(ps, 9830); vecPush(ps, 6553);
+            let ti = cellNew(0);
+            while (cellGet(ti) < info.totalTokens) {
+                writeTeacherCacheRecord(fp, ids, ps, 4);
+                cellSet(ti, cellGet(ti) + 1)
+            };
+            let _ = finishTeacherCache(fp);
+            ()
+        },
+    };
+
+    let baseCfg = smokeConfig(Cpu);
+    let mCfg = ModelConfig {
+        vocabSize: info.vocabTotal,
+        rank: baseCfg.rank,
+        dModel: baseCfg.dModel,
+        nHeads: baseCfg.nHeads,
+        nLayers: baseCfg.nLayers,
+        ffnDim: baseCfg.ffnDim,
+        device: Cpu,
+    };
+    let tc = TrainConfig {
+        corpusDir: corpDir,
+        outDir: outDir,
+        modelCfg: mCfg,
+        steps: 6,
+        distillSteps: 4,
+        qatSteps: 2,
+        batchSize: 4,
+        seqLen: 24,
+        maxLr: 8.0e-3,
+        minLr: 1.0e-3,
+        warmupSteps: 2,
+        weightDecay: 0.01,
+        gradClip: 1.0,
+        mtpWeight: 0.08,
+        logzWeight: 0.02,
+        teacherTopkPath: topkPath,
+        klAlpha: 0.5,
+        mtpKlAlpha: 0.08,
+        klTemp: 1.0,
+        optim: "muon",
+        logEvery: 4,
+        saveEvery: 0,
+        seed: 42,
+        bf16: false,
+        resumePath: "",
+    };
+    let tr = match runTraining(tc) {
+        Ok(r) -> r,
+        Err(e) -> { fail("runTraining (Muon + KL + QAT) failed: " + e); TrainResult { finalLoss: 0.0, finalPpl: 0.0, wblmPath: "", wblmBytes: 0 } },
+    };
+    assertTrue(tr.wblmBytes > 1000, "exported WBLM0003 > 1000 bytes");
+    assertTrue(fileExists(outDir + "/metrics.jsonl"), "metrics.jsonl written");
+    match sys.fs.readFile(outDir + "/metrics.jsonl") {
+        Ok(ms) -> {
+            assertTrue(std.str.strContains(ms, "\"type\":\"train\""), "metrics.jsonl records train steps");
+            assertTrue(std.str.strContains(ms, "\"type\":\"eval\""), "metrics.jsonl records held-out eval steps")
+        },
+        Err(e) -> fail("read metrics.jsonl failed: " + e),
+    };
+
+    match inspectWblmFile(tr.wblmPath) {
+        Ok(wi) -> {
+            assertTrue(wi.vocabSize == info.vocabTotal, "inspect vocabSize matches");
+            assertTrue(wi.dModel == 64 && wi.nLayers == 2, "inspect dims match");
+            printLn("[test] Muon 3-stage (PRE+KL+QAT) + WBLM0003 inspect OK (" + intToStr(wi.totalBytes) + " bytes)")
+        },
+        Err(e) -> fail("inspectWblmFile failed: " + e),
+    };
+
+    let realAux = "../resources/dicts/wubi_aux.wbaux";
+    if (fileExists(realAux)) {
+        let patchedAux = outDir + "/patched.wbaux";
+        match patchWbaux(realAux, tr.wblmPath, patchedAux) {
+            Ok(nb) -> {
+                assertTrue(nb > tr.wblmBytes, "patched wbaux larger than wblm");
+                let eng = engineNew();
+                match loadDict(eng, AuxModel, patchedAux) {
+                    Ok(_) -> printLn("[test] patchWbaux + juxu-core live mmap load OK"),
+                    Err(_) -> fail("juxu-core failed to load patched wbaux"),
+                }
+            },
+            Err(e) -> fail("patchWbaux failed: " + e),
+        }
+    } else ()
+}
+
+def main(): Void = {
+    testScanGradcheck();
+    testTopkKlGradcheck();
+    testV8PipelineAndMuonDistill();
+    printLn("train_test: ALL PASSED!")
+}

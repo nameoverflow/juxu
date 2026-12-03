@@ -1,0 +1,956 @@
+/// iOS Candidate Ribbon, Clipboard Pill, Chevron Button, and Expanded Candidate Grid.
+
+use std.option.{Option, Some, None}
+use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGet, vecGetOr, vecClear}
+use std.str.{intToStr, strContains}
+use std.math.{abs, floor, ceil}
+use juxu_core.{Candidate, candidateBadge, Shortcode, TypoCorrected, PinyinLookup}
+use juxu_shared.{
+    CGPoint, CGRect, cgSize, cgRect, rectContainsPoint, rectInset, rectMaxX,
+    JuxuActionState, maxInt, minFloat, maxFloat, roundHalf, optEq, cleanCandidateAnnotation,
+}
+use layout_engine.{keyCornerRadius}
+use clipboard_suggestion.{IOSClipboardSuggestion}
+use ios_ui_kit.{
+    ViewHandle, OwnedView, LayerHandle, OwnedLayer, ColorHandle, FontHandle,
+    HostedViewCallbacks, defaultHostedViewCallbacks,
+    viewHandleNull, viewHandleIsNull, viewHandleEq, fhNull,
+    vhAllocInitFrame, vhLabelAllocInitFrame, vhImageViewAllocInitFrame,
+    vhCreateHostedView, vhCreateHostedControl, vhCreateHostedScrollView, vhCreateHostedButton,
+    vhSetHostedCallbacks, vhAddSubview, vhRemoveFromSuperview,
+    vhSetHidden, vhIsHidden, vhBounds, vhFrame, vhSetFrame, vhAlpha,
+    vhSetBgColor, vhSetOpaque, vhSetUserInteraction, vhSetClipsToBounds,
+    vhSetTranslatesAutoresizingMask, vhSetNeedsLayout, vhLayoutIfNeeded, vhSizeThatFits,
+    vhSetAccessibilityId, vhSetAccessibilityLabel, vhSetIsAccessibilityElement, vhSetAccessibilityTraitButton,
+    vhDisplayScale, vhIsUserInteractionEnabled, vhIsHighlighted,
+    vhTintColor, vhSetTintColor, vhConvertPoint, vhLayer, vhRemoveAllAnimations,
+    vhImageViewSetImage, vhImageViewSetTintColor, vhImageViewSetContentMode,
+    vhAddControlTap, vhAddPanGesture,
+    lhGradientOwnedNew, lhSetContinuousCorner, lhInitEdgeFade, lhApplyEdgeFadeMask, lhSetShadowOpacity,
+    chRgba, chWhite, chSystemBlue, chSystemBgAlpha, chLabelAlpha, chPureWhite, chBlack, chClear,
+    fhSystem, fhMonospaced, fhMonospacedDigit, fhMeasureWidth, ihSymbolImage,
+    lblSetText, lblSetTextColor, lblSetFont, lblSetAlignment, lblSetNumberOfLines,
+    lblSetLineBreakMode, lblSetAdjustsFontSize, lblSetDualAttributed, lblLineHeight,
+    btnSystemNew, btnSetImage, btnSetTitle, btnSetTitleColor, btnSetTitleFont,
+    svSetContentOffsetZero, svSetContentSize, svSetScrollDefaults,
+    svSetPanDelaysTouchesBegan, svSetContentInsetAdjustmentNever, svSuppressIOS26EdgeEffects,
+    stackAllocInitVertical, stackAddArrangedSubview, chPinExpandedGrid,
+    uiPerformWithoutAnimation, uiAnimate,
+    uiAnimOptCurveEaseOut, uiAnimOptAllowUserInteraction, uiAnimOptBeginFromCurrentState,
+}
+
+pub use juxu_shared.{cleanCandidateAnnotation as cleanIOSCandidateAnnotation}
+
+pub def expandedCandidateDisplayHint(item: Candidate): Option String = match candidateBadge(item) {
+    PinyinLookup -> { let c = cleanCandidateAnnotation(item); if (strLen(c) == 0) None else Some(c) },
+    Shortcode -> { let c = cleanCandidateAnnotation(item); if (strLen(c) == 0) None else Some(c) },
+    TypoCorrected -> { let c = cleanCandidateAnnotation(item); if (strLen(c) == 0) None else Some(c) },
+    _ -> None,
+}
+
+def makeLayoutHighlightCallbacks(onLayout: () -> Void, onHighlight: Bool -> Void): HostedViewCallbacks = {
+    let d = defaultHostedViewCallbacks();
+    HostedViewCallbacks {
+        hvcOnLayout: Some(onLayout), hvcOnPointInside: d.hvcOnPointInside, hvcOnHitTest: d.hvcOnHitTest,
+        hvcOnSetHighlighted: Some(onHighlight), hvcOnTintColorDidChange: d.hvcOnTintColorDidChange,
+        hvcOnWillMoveToWindow: d.hvcOnWillMoveToWindow, hvcOnSetHidden: d.hvcOnSetHidden,
+        hvcOnTouchesBegan: d.hvcOnTouchesBegan, hvcOnTouchesMoved: d.hvcOnTouchesMoved,
+        hvcOnTouchesEnded: d.hvcOnTouchesEnded, hvcOnTouchesCancelled: d.hvcOnTouchesCancelled,
+        hvcOnTouchesShouldCancelInContentView: d.hvcOnTouchesShouldCancelInContentView, hvcEnableInputClicks: false,
+    }
+}
+
+def callOptVoid(c: Cell (Option (() -> Void))): Void = match cellGet(c) { Some(cb) -> cb(), None -> () }
+
+// ============================================================================
+// IOSRibbonSlotControl
+// ============================================================================
+
+data SlotTitleCacheKey : Eq { sckPrimary: String, sckSecondary: String, sckFontSize: Float, sckIsEmphasized: Bool, sckDark: Bool }
+
+data IOSRibbonSlotControl {
+    rscView: ViewHandle, rscOwner: OwnedView, rscLabel: ViewHandle,
+    rscSlotIndex: Cell Int, rscStarterWord: Cell (Option String),
+    rscSlotWidth: Cell Float, rscCachedKey: Cell (Option SlotTitleCacheKey),
+}
+
+def ribbonSlotNew(): IOSRibbonSlotControl = {
+    let z = cgRect(0.0, 0.0, 0.0, 0.0);
+    let ownedV = vhCreateHostedControl(z, defaultHostedViewCallbacks());
+    let v = ownedV.ovView;
+    let lbl = vhLabelAllocInitFrame(z);
+    if (!viewHandleIsNull(v)) {
+        vhSetOpaque(v, false); vhSetBgColor(v, chWhite(0.5, 0.01)); lhSetContinuousCorner(vhLayer(v), 9.0);
+        if (!viewHandleIsNull(lbl)) {
+            lblSetNumberOfLines(lbl, 1); lblSetAlignment(lbl, 1); lblSetLineBreakMode(lbl, 2);
+            vhSetUserInteraction(lbl, false); vhAddSubview(v, lbl)
+        }
+    };
+    let slot = IOSRibbonSlotControl {
+        rscView: v, rscOwner: ownedV, rscLabel: lbl,
+        rscSlotIndex: cellNew(0), rscStarterWord: cellNew(None), rscSlotWidth: cellNew(0.0), rscCachedKey: cellNew(None),
+    };
+    vhSetHostedCallbacks(v, makeLayoutHighlightCallbacks(
+        () -> vhSetFrame(slot.rscLabel, vhBounds(slot.rscView)),
+        (hl) -> vhSetBgColor(slot.rscView, if (hl) chLabelAlpha(0.10) else chWhite(0.5, 0.01))
+    ));
+    slot
+}
+
+def ribbonSlotSetContent(slot: IOSRibbonSlotControl, primary: String, secondary: String, fontSize: Float, isEmphasized: Bool, primaryColor: ColorHandle, subtleColor: ColorHandle, dark: Bool): Void = {
+    let key = SlotTitleCacheKey { sckPrimary: primary, sckSecondary: secondary, sckFontSize: fontSize, sckIsEmphasized: isEmphasized, sckDark: dark };
+    if (!optEq(cellGet(slot.rscCachedKey), Some(key))) {
+        cellSet(slot.rscCachedKey, Some(key));
+        let hasSec = strLen(secondary) > 0;
+        let w = lblSetDualAttributed(
+            slot.rscLabel, primary, fhSystem(fontSize, if (isEmphasized) 1 else 0), primaryColor,
+            if (hasSec) " " + secondary else "", if (hasSec) fhMonospaced(11.0, 0) else fhNull(), subtleColor
+        );
+        cellSet(slot.rscSlotWidth, w + 24.0)
+    }
+}
+
+// ============================================================================
+// IOSClipboardPillControl
+// ============================================================================
+
+data IOSClipboardPillControl {
+    cpcView: ViewHandle, cpcOwner: OwnedView, cpcIconView: ViewHandle,
+    cpcSubtitleLabel: ViewHandle, cpcValueLabel: ViewHandle,
+    cpcIsDarkTheme: Cell Bool, cpcIsCompactLandscape: Cell Bool, cpcIntrinsicWidth: Cell Float,
+}
+
+def pillUpdateSurface(pill: IOSClipboardPillControl): Void =
+    if (!viewHandleIsNull(pill.cpcView)) {
+        let hl = vhIsHighlighted(pill.cpcView);
+        let dark = cellGet(pill.cpcIsDarkTheme);
+        vhSetBgColor(pill.cpcView,
+            if (hl) { if (dark) chWhite(1.0, 0.22) else chWhite(0.0, 0.11) }
+            else { if (dark) chWhite(1.0, 0.11) else chWhite(0.0, 0.048) })
+    }
+
+def cpcLayoutSubviews(pill: IOSClipboardPillControl): Void = {
+    let b = vhBounds(pill.cpcView);
+    let w = b.size.width;
+    let bh = b.size.height;
+    if (cellGet(pill.cpcIsCompactLandscape)) {
+        let maxTextW = maxFloat(20.0, w - 43.0);
+        let textW = minFloat(maxTextW, ceil((vhSizeThatFits(pill.cpcValueLabel, cgSize(maxTextW, bh))).width));
+        let startX = floor((w - (19.0 + textW)) * 0.5);
+        vhSetFrame(pill.cpcIconView, cgRect(startX, floor((bh - 14.0) * 0.5), 14.0, 14.0));
+        vhSetFrame(pill.cpcValueLabel, cgRect(startX + 19.0, 0.0, textW, bh))
+    } else {
+        let subW = minFloat(maxFloat(20.0, w - 38.5), ceil((vhSizeThatFits(pill.cpcSubtitleLabel, cgSize(maxFloat(20.0, w - 24.0), 14.0))).width));
+        let topStartX = floor((w - (14.5 + subW)) * 0.5);
+        vhSetFrame(pill.cpcIconView, cgRect(topStartX, 4.5, 11.0, 11.0));
+        vhSetFrame(pill.cpcSubtitleLabel, cgRect(topStartX + 14.5, 3.5, subW, 13.0));
+        vhSetFrame(pill.cpcValueLabel, cgRect(12.0, 16.5, maxFloat(20.0, w - 24.0), maxFloat(18.0, bh - 19.0)))
+    }
+}
+
+def clipboardPillNew(): IOSClipboardPillControl = {
+    let z = cgRect(0.0, 0.0, 0.0, 0.0);
+    let ownedV = vhCreateHostedControl(z, defaultHostedViewCallbacks());
+    let v = ownedV.ovView;
+    let iconV = vhImageViewAllocInitFrame(z);
+    let subLbl = vhLabelAllocInitFrame(z);
+    let valLbl = vhLabelAllocInitFrame(z);
+    if (!viewHandleIsNull(v)) {
+        vhSetOpaque(v, false); lhSetContinuousCorner(vhLayer(v), 11.0);
+        vhSetIsAccessibilityElement(v, true); vhSetAccessibilityTraitButton(v); vhSetAccessibilityId(v, "JuxuClipboardPill");
+        vhImageViewSetContentMode(iconV, 1); vhSetUserInteraction(iconV, false);
+        lblSetNumberOfLines(subLbl, 1); lblSetAlignment(subLbl, 0); lblSetLineBreakMode(subLbl, 2); vhSetUserInteraction(subLbl, false);
+        lblSetNumberOfLines(valLbl, 1); lblSetAlignment(valLbl, 1); lblSetLineBreakMode(valLbl, 4); vhSetUserInteraction(valLbl, false);
+        vhAddSubview(v, iconV); vhAddSubview(v, subLbl); vhAddSubview(v, valLbl)
+    };
+    let pill = IOSClipboardPillControl {
+        cpcView: v, cpcOwner: ownedV, cpcIconView: iconV, cpcSubtitleLabel: subLbl, cpcValueLabel: valLbl,
+        cpcIsDarkTheme: cellNew(false), cpcIsCompactLandscape: cellNew(false), cpcIntrinsicWidth: cellNew(140.0),
+    };
+    vhSetHostedCallbacks(v, makeLayoutHighlightCallbacks(() -> cpcLayoutSubviews(pill), (_hl) -> pillUpdateSurface(pill)));
+    pill
+}
+
+def clipboardPillConfigure(pill: IOSClipboardPillControl, suggestion: IOSClipboardSuggestion, dark: Bool, compact: Bool): Void =
+    if (!viewHandleIsNull(pill.cpcView)) {
+        cellSet(pill.cpcIsDarkTheme, dark); cellSet(pill.cpcIsCompactLandscape, compact);
+        let textCol = if (dark) chPureWhite() else chBlack();
+        let subtleCol = if (dark) chWhite(0.70, 1.0) else chWhite(0.42, 1.0);
+        let otpTint = if (dark) chRgba(0.40, 0.70, 1.0, 1.0) else chSystemBlue(1.0);
+        vhImageViewSetImage(pill.cpcIconView, ihSymbolImage(if (suggestion.csIsOTP) "key.fill" else "doc.on.clipboard", if (compact) 12.0 else 9.5, 1, true));
+        vhImageViewSetTintColor(pill.cpcIconView, if (suggestion.csIsOTP) otpTint else subtleCol);
+        vhSetHidden(pill.cpcSubtitleLabel, compact);
+        let subFont = fhSystem(10.5, 0);
+        lblSetFont(pill.cpcSubtitleLabel, subFont); lblSetTextColor(pill.cpcSubtitleLabel, subtleCol); lblSetText(pill.cpcSubtitleLabel, suggestion.csSubtitle);
+        let valFont = if (suggestion.csIsOTP) fhMonospacedDigit(if (compact) 15.5 else 16.5, 2) else fhSystem(if (compact) 14.5 else 15.0, 1);
+        lblSetFont(pill.cpcValueLabel, valFont); lblSetTextColor(pill.cpcValueLabel, textCol); lblSetText(pill.cpcValueLabel, suggestion.csDisplayText);
+        let valueW = ceil(fhMeasureWidth(suggestion.csDisplayText, valFont));
+        cellSet(pill.cpcIntrinsicWidth, if (compact) 43.0 + valueW else maxFloat(15.0 + ceil(fhMeasureWidth(suggestion.csSubtitle, subFont)), valueW) + 28.0);
+        vhSetAccessibilityLabel(pill.cpcView, suggestion.csSubtitle + "：" + suggestion.csDisplayText);
+        pillUpdateSurface(pill); vhSetNeedsLayout(pill.cpcView)
+    }
+
+// ============================================================================
+// IOSRibbonChevronButton
+// ============================================================================
+
+data IOSRibbonChevronButton {
+    rcbView: ViewHandle, rcbOwner: OwnedView, rcbHighlightPill: ViewHandle, rcbIconView: ViewHandle,
+    rcbBandTopInset: Cell Float, rcbBandBottomInset: Cell Float,
+}
+
+def ribbonChevronNew(): IOSRibbonChevronButton = {
+    let z = cgRect(0.0, 0.0, 0.0, 0.0);
+    let ownedV = vhCreateHostedControl(z, defaultHostedViewCallbacks());
+    let v = ownedV.ovView;
+    let pill = vhAllocInitFrame(z);
+    let iconV = vhImageViewAllocInitFrame(z);
+    if (!viewHandleIsNull(v)) {
+        vhSetOpaque(v, false); vhSetBgColor(v, chWhite(0.5, 0.01));
+        vhSetIsAccessibilityElement(v, true); vhSetAccessibilityTraitButton(v);
+        vhSetUserInteraction(pill, false); vhSetBgColor(pill, chClear()); lhSetContinuousCorner(vhLayer(pill), 9.0); vhAddSubview(v, pill);
+        vhImageViewSetContentMode(iconV, 4); vhSetUserInteraction(iconV, false); vhAddSubview(v, iconV)
+    };
+    let btn = IOSRibbonChevronButton {
+        rcbView: v, rcbOwner: ownedV, rcbHighlightPill: pill, rcbIconView: iconV,
+        rcbBandTopInset: cellNew(4.0), rcbBandBottomInset: cellNew(7.0),
+    };
+    let d = defaultHostedViewCallbacks();
+    vhSetHostedCallbacks(v, HostedViewCallbacks {
+        hvcOnLayout: Some(() -> {
+            let b = vhBounds(btn.rcbView);
+            let topIns = cellGet(btn.rcbBandTopInset);
+            let bandH = maxFloat(20.0, b.size.height - topIns - cellGet(btn.rcbBandBottomInset));
+            let cy = topIns + bandH * 0.5;
+            let cx = b.size.width * 0.5;
+            vhSetFrame(btn.rcbIconView, cgRect(roundHalf(cx - 9.0), roundHalf(cy - 9.0), 18.0, 18.0));
+            let pw = minFloat(36.0, b.size.width - 8.0);
+            let ph = minFloat(34.0, bandH - 4.0);
+            vhSetFrame(btn.rcbHighlightPill, cgRect(roundHalf(cx - pw * 0.5), roundHalf(cy - ph * 0.5), pw, ph))
+        }),
+        hvcOnPointInside: Some((pt) -> {
+            let b = vhBounds(btn.rcbView);
+            rectContainsPoint(cgRect(b.origin.x - 12.0, b.origin.y - 4.0, b.size.width + 16.0, b.size.height + 10.0), pt)
+        }),
+        hvcOnHitTest: d.hvcOnHitTest,
+        hvcOnSetHighlighted: Some((hl) -> vhSetBgColor(btn.rcbHighlightPill, if (hl) chLabelAlpha(0.10) else chClear())),
+        hvcOnTintColorDidChange: Some(() -> vhImageViewSetTintColor(btn.rcbIconView, vhTintColor(btn.rcbView))),
+        hvcOnWillMoveToWindow: d.hvcOnWillMoveToWindow, hvcOnSetHidden: d.hvcOnSetHidden,
+        hvcOnTouchesBegan: d.hvcOnTouchesBegan, hvcOnTouchesMoved: d.hvcOnTouchesMoved,
+        hvcOnTouchesEnded: d.hvcOnTouchesEnded, hvcOnTouchesCancelled: d.hvcOnTouchesCancelled,
+        hvcOnTouchesShouldCancelInContentView: d.hvcOnTouchesShouldCancelInContentView, hvcEnableInputClicks: false,
+    });
+    btn
+}
+
+def ribbonChevronSetImage(btn: IOSRibbonChevronButton, sym: String): Void =
+    if (!viewHandleIsNull(btn.rcbIconView)) vhImageViewSetImage(btn.rcbIconView, ihSymbolImage(sym, 15.0, 2, true))
+
+// ============================================================================
+// IOSCandidateRibbonView
+// ============================================================================
+
+pub def ribbonStarterWords(): Vec String = {
+    let v: Vec String = vecWithCap(8);
+    vecPush(v, "我"); vecPush(v, "我们"); vecPush(v, "不是"); vecPush(v, "怎么");
+    vecPush(v, "你"); vecPush(v, "在"); vecPush(v, "这"); vecPush(v, "可以");
+    v
+}
+
+pub data IOSCandidateRibbonView {
+    rvView: ViewHandle, rvOwner: OwnedView, rvClipContainer: ViewHandle, rvContentTrack: ViewHandle,
+    rvEdgeFadeMask: LayerHandle, rvEdgeFadeOwner: OwnedLayer,
+    rvChevronDivider: ViewHandle, rvChevronBtn: IOSRibbonChevronButton,
+    rvClipboardPill: IOSClipboardPillControl, rvClipboardDismissBtn: ViewHandle,
+    rvSlotControls: Vec IOSRibbonSlotControl, rvSlotDividers: Vec ViewHandle,
+    rvContentWidth: Cell Float, rvScrollOffsetX: Cell Float, rvPanStartOffsetX: Cell Float,
+    rvActiveClipboard: Cell (Option IOSClipboardSuggestion), rvLastClipboardCompact: Cell (Option Bool),
+    rvLastCandidates: Cell (Option (Vec Candidate)), rvLastIdleWords: Cell (Option (Vec String)),
+    rvLastPreeditEmpty: Cell (Option Bool), rvLastDark: Cell (Option Bool),
+    rvOnSelectCandidate: Cell (Option ((Int) -> Void)), rvOnSelectStarterWord: Cell (Option ((String) -> Void)),
+    rvOnSelectClipboard: Cell (Option ((IOSClipboardSuggestion) -> Void)),
+    rvOnDismissClipboard: Cell (Option ((IOSClipboardSuggestion) -> Void)),
+    rvOnTapChevron: Cell (Option (() -> Void)),
+}
+
+def ribbonIsCompactBar(rv: IOSCandidateRibbonView): Bool = { let h = vhBounds(rv.rvView).size.height; h > 0.0 && h < 46.0 }
+
+def isInsideChevronHitZone(rv: IOSCandidateRibbonView, pt: CGPoint): Bool =
+    if (vhIsHidden(rv.rvChevronBtn.rcbView)) false
+    else {
+        let minX = vhFrame(rv.rvChevronBtn.rcbView).origin.x - 10.0;
+        let b = vhBounds(rv.rvView);
+        rectContainsPoint(cgRect(minX, -4.0, b.size.width - minX + 4.0, b.size.height + 10.0), pt)
+    }
+
+def ribbonApplyScrollOffset(rv: IOSCandidateRibbonView): Void =
+    if (!viewHandleIsNull(rv.rvClipContainer) && !viewHandleIsNull(rv.rvContentTrack)) {
+        let cb = vhBounds(rv.rvClipContainer);
+        let availW = cb.size.width;
+        let barH = cb.size.height;
+        let scrollX = cellGet(rv.rvScrollOffsetX);
+        let contentW = cellGet(rv.rvContentWidth);
+        vhSetFrame(rv.rvContentTrack, cgRect(0.0 - scrollX, 0.0, maxFloat(availW, contentW), barH));
+        lhApplyEdgeFadeMask(rv.rvEdgeFadeMask, rv.rvClipContainer, scrollX > 0.5, (contentW - scrollX) > availW + 2.0, availW, barH)
+    }
+
+def ribbonLayoutSubviewsImpl(rv: IOSCandidateRibbonView): Void =
+    if (!viewHandleIsNull(rv.rvView)) {
+        let b = vhBounds(rv.rvView);
+        let compact = ribbonIsCompactBar(rv);
+        let topInset = if (compact) 2.0 else 4.0;
+        let bottomInset = if (compact) 5.0 else 7.0;
+        if (cellGet(rv.rvChevronBtn.rcbBandTopInset) != topInset || cellGet(rv.rvChevronBtn.rcbBandBottomInset) != bottomInset) {
+            cellSet(rv.rvChevronBtn.rcbBandTopInset, topInset);
+            cellSet(rv.rvChevronBtn.rcbBandBottomInset, bottomInset);
+            vhSetNeedsLayout(rv.rvChevronBtn.rcbView)
+        };
+        let chevX = maxFloat(0.0, b.size.width - 48.0);
+        vhSetFrame(rv.rvChevronBtn.rcbView, cgRect(chevX, 0.0, 48.0, b.size.height));
+        let barH = maxFloat(0.0, b.size.height - topInset - bottomInset);
+        let clipWidth = if (vhIsHidden(rv.rvChevronBtn.rcbView)) maxFloat(0.0, b.size.width - 6.0) else maxFloat(0.0, chevX);
+        vhSetFrame(rv.rvClipContainer, cgRect(0.0, topInset, clipWidth, barH));
+
+        let scale = vhDisplayScale(rv.rvView);
+        let hairline = 1.0 / scale;
+        let slotH = minFloat(36.0, barH);
+        let slotY = floor((barH - slotH) * 0.5);
+        if (!vhIsHidden(rv.rvChevronBtn.rcbView)) {
+            let dh = minFloat(20.0, maxFloat(14.0, barH - 20.0));
+            vhSetFrame(rv.rvChevronDivider, cgRect(b.size.width - 48.0, roundHalf((topInset + (barH - dh) * 0.5) * scale) / scale, hairline, roundHalf(dh * scale) / scale))
+        };
+        if (!vhIsHidden(rv.rvClipboardPill.cpcView)) {
+            match cellGet(rv.rvActiveClipboard) {
+                Some(suggestion) -> {
+                    let isComp = b.size.height < 46.0;
+                    if (!optEq(cellGet(rv.rvLastClipboardCompact), Some(isComp))) {
+                        cellSet(rv.rvLastClipboardCompact, Some(isComp));
+                        clipboardPillConfigure(rv.rvClipboardPill, suggestion, match cellGet(rv.rvLastDark) { Some(d) -> d, None -> false }, isComp)
+                    };
+                    let totalW = b.size.width;
+                    let pillH = if (isComp) minFloat(30.0, maxFloat(26.0, b.size.height - 8.0)) else 38.0;
+                    let pillY = if (isComp) floor((maxFloat(pillH, b.size.height - 8.0) - pillH) * 0.5)
+                        else minFloat(b.size.height - 8.5 - pillH, floor((b.size.height - pillH) * 0.5) - 1.0);
+                    let desiredW = minFloat(maxFloat(120.0, minFloat(totalW - 100.0, 292.0)), maxFloat(126.0, cellGet(rv.rvClipboardPill.cpcIntrinsicWidth)));
+                    vhSetFrame(rv.rvClipboardPill.cpcView, cgRect(floor((totalW - desiredW) * 0.5), pillY, desiredW, pillH));
+                    vhSetFrame(rv.rvClipboardDismissBtn, cgRect(totalW - 42.0, pillY, 38.0, pillH))
+                },
+                None -> (),
+            }
+        };
+
+        let visibleSlots: Vec IOSRibbonSlotControl = vecNew();
+        let totalSlotWidths = cellNew(0.0);
+        let si = cellNew(0);
+        while (cellGet(si) < vecLen(rv.rvSlotControls)) {
+            match vecGet(rv.rvSlotControls, cellGet(si)) {
+                Some(slot) if (!vhIsHidden(slot.rscView)) -> { vecPush(visibleSlots, slot); cellSet(totalSlotWidths, cellGet(totalSlotWidths) + cellGet(slot.rscSlotWidth)) },
+                _ -> (),
+            };
+            cellSet(si, cellGet(si) + 1)
+        };
+        let visCount = vecLen(visibleSlots);
+        let preeditWasEmpty = match cellGet(rv.rvLastPreeditEmpty) { Some(v) -> v, None -> false };
+        let spacing = if (preeditWasEmpty && visCount > 1 && clipWidth > 200.0) {
+            if (6.0 + cellGet(totalSlotWidths) + intToFloat(visCount - 1) * 6.0 + 10.0 <= clipWidth)
+                minFloat(14.0, floor((clipWidth - 16.0 - cellGet(totalSlotWidths)) / intToFloat(visCount - 1)))
+            else 4.0
+        } else 6.0;
+        let divH = minFloat(18.0, maxFloat(12.0, slotH - 16.0));
+        let divY = slotY + (slotH - divH) * 0.5;
+        let x = cellNew(6.0);
+        let vi = cellNew(0);
+        while (cellGet(vi) < visCount) {
+            let idx = cellGet(vi);
+            match vecGet(visibleSlots, idx) {
+                Some(slot) -> {
+                    let sf = cgRect(cellGet(x), slotY, cellGet(slot.rscSlotWidth), slotH);
+                    vhSetFrame(slot.rscView, sf);
+                    let sMaxX = rectMaxX(sf);
+                    if (idx + 1 < visCount) match vecGet(rv.rvSlotDividers, idx) {
+                        Some(div) -> {
+                            vhSetHidden(div, false);
+                            vhSetFrame(div, cgRect(roundHalf((sMaxX + spacing * 0.5) * scale) / scale, roundHalf(divY * scale) / scale, hairline, roundHalf(divH * scale) / scale))
+                        },
+                        None -> (),
+                    };
+                    cellSet(x, sMaxX + spacing)
+                },
+                None -> (),
+            };
+            cellSet(vi, idx + 1)
+        };
+        let di = cellNew(maxInt(0, visCount - 1));
+        while (cellGet(di) < vecLen(rv.rvSlotDividers)) {
+            match vecGet(rv.rvSlotDividers, cellGet(di)) { Some(div) -> vhSetHidden(div, true), None -> () };
+            cellSet(di, cellGet(di) + 1)
+        };
+        let cw = maxFloat(0.0, cellGet(x) - spacing + 10.0);
+        cellSet(rv.rvContentWidth, cw);
+        let maxOffset = maxFloat(0.0, cw - clipWidth);
+        if (cellGet(rv.rvScrollOffsetX) > maxOffset) cellSet(rv.rvScrollOffsetX, maxOffset);
+        ribbonApplyScrollOffset(rv)
+    }
+
+def ribbonEnsureSlotCapacity(rv: IOSCandidateRibbonView, count: Int): Void = {
+    while (vecLen(rv.rvSlotControls) < count) {
+        let ctrl = ribbonSlotNew();
+        if (!viewHandleIsNull(ctrl.rscView)) {
+            vhAddControlTap(ctrl.rscView, () -> match cellGet(ctrl.rscStarterWord) {
+                Some(w) -> match cellGet(rv.rvOnSelectStarterWord) { Some(cb) -> cb(w), None -> () },
+                None -> match cellGet(rv.rvOnSelectCandidate) { Some(cb) -> cb(cellGet(ctrl.rscSlotIndex)), None -> () },
+            });
+            vhSetHidden(ctrl.rscView, true); vhAddSubview(rv.rvContentTrack, ctrl.rscView)
+        };
+        vecPush(rv.rvSlotControls, ctrl)
+    };
+    while (vecLen(rv.rvSlotDividers) < maxInt(0, count - 1)) {
+        let div = vhAllocInitFrame(cgRect(0.0, 0.0, 0.0, 0.0));
+        if (!viewHandleIsNull(div)) { vhSetUserInteraction(div, false); vhSetHidden(div, true); vhAddSubview(rv.rvContentTrack, div) };
+        vecPush(rv.rvSlotDividers, div)
+    }
+}
+
+def rvPointInside(rv: IOSCandidateRibbonView, pt: CGPoint): Bool =
+    if (isInsideChevronHitZone(rv, pt)) true
+    else {
+        let b = vhBounds(rv.rvView);
+        if (!rectContainsPoint(b, pt) || pt.y > b.size.height - 8.0) false
+        else if (!vhIsHidden(rv.rvClipboardPill.cpcView)) {
+            (!vhIsHidden(rv.rvClipboardDismissBtn) && rectContainsPoint(rectInset(vhFrame(rv.rvClipboardDismissBtn), -6.0, -4.0), pt))
+                || rectContainsPoint(rectInset(vhFrame(rv.rvClipboardPill.cpcView), -10.0, -4.0), pt)
+                || pt.y < b.size.height * 0.45
+        } else if (cellGet(rv.rvContentWidth) <= vhBounds(rv.rvClipContainer).size.width + 2.0) {
+            let maxVisMaxX = cellNew(0.0);
+            let scrollX = cellGet(rv.rvScrollOffsetX);
+            let i = cellNew(0);
+            while (cellGet(i) < vecLen(rv.rvSlotControls)) {
+                match vecGet(rv.rvSlotControls, cellGet(i)) {
+                    Some(slot) if (!vhIsHidden(slot.rscView)) -> {
+                        let mx = rectMaxX(vhFrame(slot.rscView)) - scrollX;
+                        if (mx > cellGet(maxVisMaxX)) cellSet(maxVisMaxX, mx)
+                    },
+                    _ -> (),
+                };
+                cellSet(i, cellGet(i) + 1)
+            };
+            !(pt.x > cellGet(maxVisMaxX) + 10.0 && pt.y >= b.size.height * 0.45)
+        } else true
+    }
+
+def rvHitTest(rv: IOSCandidateRibbonView, superHitOpt: Option ViewHandle, pt: CGPoint): Option ViewHandle =
+    if (vhIsHidden(rv.rvView) || vhAlpha(rv.rvView) < 0.01 || !vhIsUserInteractionEnabled(rv.rvView)) None
+    else if (isInsideChevronHitZone(rv, pt)) Some(rv.rvChevronBtn.rcbView)
+    else match superHitOpt {
+        None -> None,
+        Some(superHit) -> {
+            let clipHit: Option ViewHandle = if (!vhIsHidden(rv.rvClipboardPill.cpcView)) {
+                if (!vhIsHidden(rv.rvClipboardDismissBtn) && rectContainsPoint(rectInset(vhFrame(rv.rvClipboardDismissBtn), -6.0, -4.0), pt)) Some(rv.rvClipboardDismissBtn)
+                else if (rectContainsPoint(rectInset(vhFrame(rv.rvClipboardPill.cpcView), -10.0, -4.0), pt)) Some(rv.rvClipboardPill.cpcView)
+                else None
+            } else None;
+            match clipHit {
+                Some(h) -> Some(h),
+                None -> if (viewHandleEq(superHit, rv.rvClipContainer) || viewHandleEq(superHit, rv.rvContentTrack) || (viewHandleEq(superHit, rv.rvView) && pt.y >= 4.0)) {
+                    let trackPt = vhConvertPoint(rv.rvView, pt, rv.rvContentTrack);
+                    let bestSlot: Cell (Option ViewHandle) = cellNew(None);
+                    let bestDx = cellNew(1.0e18);
+                    let i = cellNew(0);
+                    while (cellGet(i) < vecLen(rv.rvSlotControls)) {
+                        match vecGet(rv.rvSlotControls, cellGet(i)) {
+                            Some(slot) if (!vhIsHidden(slot.rscView)) -> {
+                                let sf = vhFrame(slot.rscView);
+                                let dx = maxFloat(sf.origin.x - trackPt.x, maxFloat(0.0, trackPt.x - rectMaxX(sf)));
+                                if (dx <= 10.0 && dx < cellGet(bestDx)) { cellSet(bestDx, dx); cellSet(bestSlot, Some(slot.rscView)) }
+                            },
+                            _ -> (),
+                        };
+                        cellSet(i, cellGet(i) + 1)
+                    };
+                    match cellGet(bestSlot) { Some(n) -> Some(n), None -> Some(superHit) }
+                } else Some(superHit),
+            }
+        },
+    }
+
+def rvHandleHorizontalPan(rv: IOSCandidateRibbonView, st: Int, tr: CGPoint, vel: CGPoint): Void = {
+    let maxOffset = maxFloat(0.0, cellGet(rv.rvContentWidth) - vhBounds(rv.rvClipContainer).size.width);
+    if (maxOffset > 0.0) {
+        if (st == 1) { vhRemoveAllAnimations(rv.rvContentTrack); cellSet(rv.rvPanStartOffsetX, cellGet(rv.rvScrollOffsetX)) }
+        else if (st == 2) {
+            let raw = cellGet(rv.rvPanStartOffsetX) - tr.x;
+            cellSet(rv.rvScrollOffsetX, if (raw < 0.0) raw * 0.25 else if (raw > maxOffset) maxOffset + (raw - maxOffset) * 0.25 else raw);
+            ribbonApplyScrollOffset(rv)
+        } else if (st == 3 || st == 4) {
+            let projected = minFloat(maxFloat(0.0, cellGet(rv.rvScrollOffsetX) - vel.x * 0.16), maxOffset);
+            uiAnimate(0.24, uiAnimOptCurveEaseOut() | uiAnimOptAllowUserInteraction() | uiAnimOptBeginFromCurrentState(), () -> {
+                cellSet(rv.rvScrollOffsetX, projected); ribbonApplyScrollOffset(rv)
+            })
+        }
+    }
+}
+
+pub def candidateRibbonViewNew(): IOSCandidateRibbonView = {
+    let z = cgRect(0.0, 0.0, 0.0, 0.0);
+    let ownedV = vhCreateHostedView(z, defaultHostedViewCallbacks());
+    let v = ownedV.ovView;
+    let clipCont = vhAllocInitFrame(z);
+    let track = vhAllocInitFrame(z);
+    let ownedGrad = lhGradientOwnedNew();
+    let chevDiv = vhAllocInitFrame(z);
+    let chevBtn = ribbonChevronNew();
+    let clipPill = clipboardPillNew();
+    let dismissBtn = btnSystemNew();
+    let rv = IOSCandidateRibbonView {
+        rvView: v, rvOwner: ownedV, rvClipContainer: clipCont, rvContentTrack: track,
+        rvEdgeFadeMask: ownedGrad.olLayer, rvEdgeFadeOwner: ownedGrad,
+        rvChevronDivider: chevDiv, rvChevronBtn: chevBtn, rvClipboardPill: clipPill, rvClipboardDismissBtn: dismissBtn,
+        rvSlotControls: vecNew(), rvSlotDividers: vecNew(),
+        rvContentWidth: cellNew(0.0), rvScrollOffsetX: cellNew(0.0), rvPanStartOffsetX: cellNew(0.0),
+        rvActiveClipboard: cellNew(None), rvLastClipboardCompact: cellNew(None),
+        rvLastCandidates: cellNew(None), rvLastIdleWords: cellNew(None), rvLastPreeditEmpty: cellNew(None), rvLastDark: cellNew(None),
+        rvOnSelectCandidate: cellNew(None), rvOnSelectStarterWord: cellNew(None),
+        rvOnSelectClipboard: cellNew(None), rvOnDismissClipboard: cellNew(None), rvOnTapChevron: cellNew(None),
+    };
+    if (!viewHandleIsNull(v)) {
+        vhSetAccessibilityId(v, "JuxuRibbon");
+        vhSetClipsToBounds(clipCont, true); vhSetBgColor(clipCont, chClear()); vhSetBgColor(track, chClear()); vhAddSubview(clipCont, track);
+        lhInitEdgeFade(ownedGrad.olLayer);
+        vhAddPanGesture(clipCont,
+            (vel: CGPoint) -> cellGet(rv.rvContentWidth) > vhBounds(rv.rvClipContainer).size.width + 2.0 && abs(vel.x) > abs(vel.y) * 1.2,
+            (st, tr, vel) -> rvHandleHorizontalPan(rv, st, tr, vel));
+        vhSetUserInteraction(chevDiv, false);
+        vhSetAccessibilityId(chevBtn.rcbView, "JuxuCandidateToggle"); vhSetAccessibilityLabel(chevBtn.rcbView, "展开候选");
+        ribbonChevronSetImage(chevBtn, "chevron.down");
+        vhAddControlTap(chevBtn.rcbView, () -> callOptVoid(rv.rvOnTapChevron));
+        vhSetHidden(clipPill.cpcView, true);
+        vhAddControlTap(clipPill.cpcView, () -> match cellGet(rv.rvActiveClipboard) {
+            Some(c) -> match cellGet(rv.rvOnSelectClipboard) { Some(cb) -> cb(c), None -> () }, None -> (),
+        });
+        if (!viewHandleIsNull(dismissBtn)) {
+            btnSetImage(dismissBtn, ihSymbolImage("xmark", 13.0, 1, false));
+            vhSetAccessibilityId(dismissBtn, "JuxuClipboardDismiss"); vhSetAccessibilityLabel(dismissBtn, "关闭剪贴板提示");
+            vhSetHidden(dismissBtn, true);
+            vhAddControlTap(dismissBtn, () -> match cellGet(rv.rvActiveClipboard) {
+                Some(c) -> match cellGet(rv.rvOnDismissClipboard) { Some(cb) -> cb(c), None -> () }, None -> (),
+            });
+            vhAddSubview(v, dismissBtn)
+        };
+        vhAddSubview(v, clipCont); vhAddSubview(v, chevDiv); vhAddSubview(v, chevBtn.rcbView); vhAddSubview(v, clipPill.cpcView);
+        let d = defaultHostedViewCallbacks();
+        vhSetHostedCallbacks(v, HostedViewCallbacks {
+            hvcOnLayout: Some(() -> ribbonLayoutSubviewsImpl(rv)),
+            hvcOnPointInside: Some((pt) -> rvPointInside(rv, pt)),
+            hvcOnHitTest: Some((sh, pt) -> rvHitTest(rv, sh, pt)),
+            hvcOnSetHighlighted: d.hvcOnSetHighlighted, hvcOnTintColorDidChange: d.hvcOnTintColorDidChange,
+            hvcOnWillMoveToWindow: d.hvcOnWillMoveToWindow, hvcOnSetHidden: d.hvcOnSetHidden,
+            hvcOnTouchesBegan: d.hvcOnTouchesBegan, hvcOnTouchesMoved: d.hvcOnTouchesMoved,
+            hvcOnTouchesEnded: d.hvcOnTouchesEnded, hvcOnTouchesCancelled: d.hvcOnTouchesCancelled,
+            hvcOnTouchesShouldCancelInContentView: d.hvcOnTouchesShouldCancelInContentView, hvcEnableInputClicks: false,
+        });
+        ribbonEnsureSlotCapacity(rv, 10)
+    };
+    rv
+}
+
+pub def candidateRibbonSetExpanded(rv: IOSCandidateRibbonView, expanded: Bool): Void = {
+    ribbonChevronSetImage(rv.rvChevronBtn, if (expanded) "chevron.up" else "chevron.down");
+    vhSetAccessibilityLabel(rv.rvChevronBtn.rcbView, if (expanded) "收起候选" else "展开候选")
+}
+
+def vecEqBy(a: Vec a, b: Vec a): Bool = {
+    let n = vecLen(a);
+    if (n != vecLen(b)) false
+    else {
+        let i = cellNew(0);
+        let same = cellNew(true);
+        while (cellGet(i) < n && cellGet(same)) {
+            match (vecGet(a, cellGet(i)), vecGet(b, cellGet(i))) {
+                (Some(x), Some(y)) -> if (x != y) cellSet(same, false),
+                _ -> cellSet(same, false),
+            };
+            cellSet(i, cellGet(i) + 1)
+        };
+        cellGet(same)
+    }
+}
+
+def cloneVec(src: Vec a): Vec a = {
+    let out = vecWithCap(vecLen(src));
+    let i = cellNew(0);
+    while (cellGet(i) < vecLen(src)) { match vecGet(src, cellGet(i)) { Some(x) -> vecPush(out, x), None -> () }; cellSet(i, cellGet(i) + 1) };
+    out
+}
+
+pub def candidateRibbonUpdate(rv: IOSCandidateRibbonView, st: JuxuActionState, dark: Bool, clipboardSuggestionOpt: Option IOSClipboardSuggestion, idleWordsOpt: Option (Vec String)): Void =
+    if (!viewHandleIsNull(rv.rvView)) {
+        let isEmpty = strLen(st.asPreedit) == 0;
+        let effectiveClipboard = if (isEmpty) clipboardSuggestionOpt else None;
+        let resolvedIdleWords = match idleWordsOpt { Some(w) -> w, None -> ribbonStarterWords() };
+        let sameList = if (isEmpty) match cellGet(rv.rvLastIdleWords) { Some(p) -> vecEqBy(p, resolvedIdleWords), None -> false }
+            else match cellGet(rv.rvLastCandidates) { Some(p) -> vecEqBy(p, st.asCandidates), None -> false };
+        if (!(optEq(cellGet(rv.rvLastPreeditEmpty), Some(isEmpty)) && optEq(cellGet(rv.rvLastDark), Some(dark)) && optEq(cellGet(rv.rvActiveClipboard), effectiveClipboard) && sameList)) {
+            cellSet(rv.rvLastPreeditEmpty, Some(isEmpty)); cellSet(rv.rvLastDark, Some(dark));
+            cellSet(rv.rvLastCandidates, Some(cloneVec(st.asCandidates)));
+            cellSet(rv.rvLastIdleWords, if (isEmpty) Some(cloneVec(resolvedIdleWords)) else None);
+            cellSet(rv.rvActiveClipboard, effectiveClipboard);
+
+            let primaryCol = if (dark) chPureWhite() else chWhite(0.08, 1.0);
+            let secondaryCol = if (dark) chWhite(0.90, 1.0) else chWhite(0.16, 1.0);
+            let subtleCol = if (dark) chWhite(0.62, 1.0) else chWhite(0.46, 1.0);
+            let compactBar = ribbonIsCompactBar(rv);
+            let hideChevron = match effectiveClipboard { Some(_) -> true, None -> false };
+            vhSetTintColor(rv.rvChevronBtn.rcbView, if (dark) chWhite(0.84, 1.0) else chWhite(0.26, 1.0));
+            vhSetHidden(rv.rvChevronBtn.rcbView, hideChevron);
+            vhSetBgColor(rv.rvChevronDivider, if (dark) chWhite(1.0, 0.22) else chWhite(0.0, 0.18));
+            vhSetHidden(rv.rvChevronDivider, hideChevron);
+
+            uiPerformWithoutAnimation(() -> {
+                match effectiveClipboard {
+                    Some(clip) -> {
+                        vhSetHidden(rv.rvClipContainer, true); vhSetHidden(rv.rvClipboardPill.cpcView, false);
+                        vhSetHidden(rv.rvClipboardDismissBtn, false); vhSetTintColor(rv.rvClipboardDismissBtn, subtleCol);
+                        let bh = vhBounds(rv.rvView).size.height;
+                        let compact = bh > 10.0 && bh < 46.0;
+                        cellSet(rv.rvLastClipboardCompact, Some(compact));
+                        clipboardPillConfigure(rv.rvClipboardPill, clip, dark, compact)
+                    },
+                    None -> {
+                        vhSetHidden(rv.rvClipContainer, false); vhSetHidden(rv.rvClipboardPill.cpcView, true);
+                        vhSetHidden(rv.rvClipboardDismissBtn, true); cellSet(rv.rvLastClipboardCompact, None);
+                        let cnt = if (isEmpty) vecLen(resolvedIdleWords) else vecLen(st.asCandidates);
+                        ribbonEnsureSlotCapacity(rv, cnt);
+                        let i = cellNew(0);
+                        while (cellGet(i) < vecLen(rv.rvSlotControls)) {
+                            let idx = cellGet(i);
+                            match vecGet(rv.rvSlotControls, idx) {
+                                Some(ctrl) -> if (idx < cnt) {
+                                    cellSet(ctrl.rscSlotIndex, idx);
+                                    if (isEmpty) {
+                                        let w = vecGetOr(resolvedIdleWords, idx, "");
+                                        cellSet(ctrl.rscStarterWord, Some(w));
+                                        ribbonSlotSetContent(ctrl, w, "", if (compactBar) 17.0 else 19.0, false, secondaryCol, subtleCol, dark);
+                                        vhSetHidden(ctrl.rscView, false)
+                                    } else match vecGet(st.asCandidates, idx) {
+                                        Some(item) -> {
+                                            cellSet(ctrl.rscStarterWord, None);
+                                            ribbonSlotSetContent(ctrl, item.text, cleanCandidateAnnotation(item), if (compactBar) 17.5 else 19.5, idx == 0, if (idx == 0) primaryCol else secondaryCol, subtleCol, dark);
+                                            vhSetHidden(ctrl.rscView, false)
+                                        },
+                                        None -> vhSetHidden(ctrl.rscView, true),
+                                    }
+                                } else vhSetHidden(ctrl.rscView, true),
+                                None -> (),
+                            };
+                            cellSet(i, idx + 1)
+                        };
+                        let slotDivCol = if (dark) chWhite(1.0, 0.16) else chWhite(0.0, 0.14);
+                        let di = cellNew(0);
+                        while (cellGet(di) < vecLen(rv.rvSlotDividers)) {
+                            match vecGet(rv.rvSlotDividers, cellGet(di)) { Some(div) -> vhSetBgColor(div, slotDivCol), None -> () };
+                            cellSet(di, cellGet(di) + 1)
+                        }
+                    },
+                };
+                cellSet(rv.rvScrollOffsetX, 0.0);
+                vhSetNeedsLayout(rv.rvView);
+                let curB = vhBounds(rv.rvView);
+                if (curB.size.width > 0.0 && curB.size.height > 0.0) ribbonLayoutSubviewsImpl(rv)
+            })
+        }
+    }
+
+// ============================================================================
+// IOSExpandedCellButton & IOSExpandedCandidateView
+// ============================================================================
+
+data IOSExpandedCellButton {
+    ecbView: ViewHandle, ecbCandidateLabel: ViewHandle, ecbHintLabel: ViewHandle,
+    ecbCandidateIndex: Cell Int, ecbIsCandidateCell: Cell Bool, ecbHasHint: Cell Bool,
+    ecbMeasuredTextHeight: Cell Float, ecbMeasuredHintHeight: Cell Float, ecbCurrentTextInset: Cell Float,
+    ecbIsDark: Cell Bool, ecbRailAction: Cell (Option (() -> Void)),
+}
+
+def ecbUpdateSurface(btn: IOSExpandedCellButton): Void =
+    if (!viewHandleIsNull(btn.ecbView)) {
+        let dark = cellGet(btn.ecbIsDark);
+        vhSetBgColor(btn.ecbView,
+            if (vhIsHighlighted(btn.ecbView)) { if (dark) chWhite(1.0, 0.30) else chRgba(214.0 / 255.0, 216.0 / 255.0, 222.0 / 255.0, 1.0) }
+            else { if (dark) chWhite(1.0, 0.175) else chPureWhite() })
+    }
+
+def ecbLayoutSubviews(btn: IOSExpandedCellButton): Void =
+    if (cellGet(btn.ecbIsCandidateCell)) {
+        let b = vhBounds(btn.ecbView);
+        let inset = cellGet(btn.ecbCurrentTextInset);
+        let textW = maxFloat(1.0, b.size.width - 2.0 * inset);
+        let textH = cellGet(btn.ecbMeasuredTextHeight);
+        if (cellGet(btn.ecbHasHint)) {
+            let hintH = cellGet(btn.ecbMeasuredHintHeight);
+            let textY = floor((b.size.height - (textH + 1.0 + hintH)) * 0.5);
+            vhSetFrame(btn.ecbCandidateLabel, cgRect(inset, textY, textW, textH));
+            vhSetFrame(btn.ecbHintLabel, cgRect(4.0, textY + textH + 1.0, maxFloat(1.0, b.size.width - 8.0), hintH))
+        } else vhSetFrame(btn.ecbCandidateLabel, cgRect(inset, floor((b.size.height - textH) * 0.5), textW, textH))
+    }
+
+def expandedCellNew(isSystemType: Bool): IOSExpandedCellButton = {
+    let v = vhCreateHostedButton(isSystemType, defaultHostedViewCallbacks());
+    let z = cgRect(0.0, 0.0, 0.0, 0.0);
+    let candLbl = if (!isSystemType) vhLabelAllocInitFrame(z) else viewHandleNull();
+    let hintLbl = if (!isSystemType) vhLabelAllocInitFrame(z) else viewHandleNull();
+    if (!viewHandleIsNull(v)) {
+        lhSetContinuousCorner(vhLayer(v), keyCornerRadius());
+        if (!isSystemType) {
+            vhSetTranslatesAutoresizingMask(v, true); vhSetIsAccessibilityElement(v, true);
+            vhSetTranslatesAutoresizingMask(candLbl, true); lblSetLineBreakMode(candLbl, 1); lblSetNumberOfLines(candLbl, 0);
+            vhSetUserInteraction(candLbl, false); vhSetIsAccessibilityElement(candLbl, false); vhAddSubview(v, candLbl);
+            vhSetTranslatesAutoresizingMask(hintLbl, true); lblSetFont(hintLbl, fhSystem(10.0, 0));
+            lblSetLineBreakMode(hintLbl, 5); lblSetAdjustsFontSize(hintLbl, true, 0.72); lblSetNumberOfLines(hintLbl, 1);
+            vhSetUserInteraction(hintLbl, false); vhSetIsAccessibilityElement(hintLbl, false); vhSetHidden(hintLbl, true); vhAddSubview(v, hintLbl)
+        }
+    };
+    let btn = IOSExpandedCellButton {
+        ecbView: v, ecbCandidateLabel: candLbl, ecbHintLabel: hintLbl,
+        ecbCandidateIndex: cellNew(0), ecbIsCandidateCell: cellNew(!isSystemType), ecbHasHint: cellNew(false),
+        ecbMeasuredTextHeight: cellNew(22.0), ecbMeasuredHintHeight: cellNew(12.0), ecbCurrentTextInset: cellNew(10.0),
+        ecbIsDark: cellNew(false), ecbRailAction: cellNew(None),
+    };
+    vhSetHostedCallbacks(v, makeLayoutHighlightCallbacks(() -> ecbLayoutSubviews(btn), (_hl) -> ecbUpdateSurface(btn)));
+    ecbUpdateSurface(btn);
+    btn
+}
+
+def expandedCellConfigureCandidate(btn: IOSExpandedCellButton, text: String, hintOpt: Option String, index: Int, font: FontHandle, dark: Bool): Void =
+    if (!viewHandleIsNull(btn.ecbView)) {
+        cellSet(btn.ecbCandidateIndex, index); cellSet(btn.ecbIsDark, dark); ecbUpdateSurface(btn);
+        vhSetAccessibilityLabel(btn.ecbView, text); vhSetAccessibilityId(btn.ecbView, "JuxuExpandedCandidate" + intToStr(index));
+        lblSetText(btn.ecbCandidateLabel, text); lblSetFont(btn.ecbCandidateLabel, font);
+        lblSetTextColor(btn.ecbCandidateLabel, if (dark) chPureWhite() else chBlack());
+        match hintOpt {
+            Some(hint) if (strLen(hint) > 0) -> {
+                cellSet(btn.ecbHasHint, true); lblSetText(btn.ecbHintLabel, hint);
+                lblSetTextColor(btn.ecbHintLabel, if (dark) chWhite(0.72, 1.0) else chWhite(0.42, 1.0));
+                vhSetHidden(btn.ecbHintLabel, false);
+                cellSet(btn.ecbMeasuredHintHeight, ceil(lblLineHeight(btn.ecbHintLabel, 12.0)))
+            },
+            _ -> { cellSet(btn.ecbHasHint, false); lblSetText(btn.ecbHintLabel, ""); vhSetHidden(btn.ecbHintLabel, true); cellSet(btn.ecbMeasuredHintHeight, 0.0) },
+        }
+    }
+
+def expandedCellMeasureHeight(btn: IOSExpandedCellButton, width: Float, fullWidth: Bool, textInset: Float): Float = {
+    cellSet(btn.ecbCurrentTextInset, textInset);
+    let align = if (fullWidth) 4 else 1;
+    lblSetAlignment(btn.ecbCandidateLabel, align); lblSetAlignment(btn.ecbHintLabel, align);
+    let textH = ceil((vhSizeThatFits(btn.ecbCandidateLabel, cgSize(maxFloat(1.0, width - 2.0 * textInset), 1.0e7))).height);
+    cellSet(btn.ecbMeasuredTextHeight, textH);
+    if (cellGet(btn.ecbHasHint)) maxFloat(48.0, textH + 13.0 + cellGet(btn.ecbMeasuredHintHeight)) else maxFloat(45.0, textH + 16.0)
+}
+
+pub data IOSExpandedCandidateView {
+    egView: ViewHandle, egOwner: OwnedView, egScrollView: ViewHandle, egRailStack: ViewHandle,
+    egRailButtons: Vec IOSExpandedCellButton, egCellPool: Vec IOSExpandedCellButton, egCandidates: Vec Candidate,
+    egDark: Cell Bool, egLastLaidOutWidth: Cell Float, egNeedsRelayout: Cell Bool,
+    egOnSelectAbsCandidate: Cell (Option ((Int) -> Void)), egOnCollapse: Cell (Option (() -> Void)),
+    egOnBackspace: Cell (Option (() -> Void)), egOnClear: Cell (Option (() -> Void)), egOnOpenSettings: Cell (Option (() -> Void)),
+}
+
+def expandedGridEnsureCapacity(eg: IOSExpandedCandidateView, count: Int): Void =
+    while (vecLen(eg.egCellPool) < count) {
+        let btn = expandedCellNew(false);
+        if (!viewHandleIsNull(btn.ecbView)) {
+            vhSetHidden(btn.ecbView, true);
+            vhAddControlTap(btn.ecbView, () -> match cellGet(eg.egOnSelectAbsCandidate) { Some(cb) -> cb(cellGet(btn.ecbCandidateIndex)), None -> () });
+            vhAddSubview(eg.egScrollView, btn.ecbView)
+        };
+        vecPush(eg.egCellPool, btn)
+    }
+
+def expandedGridLayoutImpl(eg: IOSExpandedCandidateView): Void =
+    if (!viewHandleIsNull(eg.egScrollView)) {
+        let width = vhBounds(eg.egScrollView).size.width;
+        if (width > 18.0 && (cellGet(eg.egNeedsRelayout) || abs(width - cellGet(eg.egLastLaidOutWidth)) > 0.5)) {
+            cellSet(eg.egLastLaidOutWidth, width); cellSet(eg.egNeedsRelayout, false);
+            let cellWidth = (width - 18.0) / 4.0;
+            let y = cellNew(0.0);
+            let compactIndices: Vec Int = vecWithCap(4);
+            let compactRowH = cellNew(0.0);
+            let flushCompactRow = () -> if (vecLen(compactIndices) > 0) {
+                if (cellGet(y) > 0.0) cellSet(y, cellGet(y) + 8.0);
+                let rowH = cellGet(compactRowH);
+                let curY = cellGet(y);
+                let ci = cellNew(0);
+                while (cellGet(ci) < vecLen(compactIndices)) {
+                    let col = cellGet(ci);
+                    match vecGet(eg.egCellPool, vecGetOr(compactIndices, col, 0)) {
+                        Some(btn) -> { vhSetFrame(btn.ecbView, cgRect(intToFloat(col) * (cellWidth + 6.0), curY, cellWidth, rowH)); vhSetNeedsLayout(btn.ecbView); vhLayoutIfNeeded(btn.ecbView) },
+                        None -> (),
+                    };
+                    cellSet(ci, col + 1)
+                };
+                cellSet(y, curY + rowH); vecClear(compactIndices); cellSet(compactRowH, 0.0)
+            };
+            let candidateFont = fhSystem(17.5, 0);
+            let firstFont = fhSystem(17.5, 1);
+            uiPerformWithoutAnimation(() -> {
+                let i = cellNew(0);
+                while (cellGet(i) < vecLen(eg.egCandidates)) {
+                    let index = cellGet(i);
+                    match (vecGet(eg.egCandidates, index), vecGet(eg.egCellPool, index)) {
+                        (Some(item), Some(btn)) -> {
+                            let fullWidth = fhMeasureWidth(item.text, if (index == 0) firstFont else candidateFont) > cellWidth - 20.0 || strContains(item.text, "\n");
+                            let height = expandedCellMeasureHeight(btn, if (fullWidth) width else cellWidth, fullWidth, 10.0);
+                            if (fullWidth) {
+                                flushCompactRow();
+                                if (cellGet(y) > 0.0) cellSet(y, cellGet(y) + 8.0);
+                                let curY = cellGet(y);
+                                vhSetFrame(btn.ecbView, cgRect(0.0, curY, width, height));
+                                vhSetNeedsLayout(btn.ecbView); vhLayoutIfNeeded(btn.ecbView);
+                                cellSet(y, curY + height)
+                            } else {
+                                vecPush(compactIndices, index);
+                                if (height > cellGet(compactRowH)) cellSet(compactRowH, height);
+                                if (vecLen(compactIndices) == 4) flushCompactRow()
+                            }
+                        },
+                        _ -> (),
+                    };
+                    cellSet(i, index + 1)
+                };
+                flushCompactRow();
+                svSetContentSize(eg.egScrollView, cgSize(width, cellGet(y)))
+            })
+        }
+    }
+
+def makeRailButton(titleOpt: Option String, symbolOpt: Option String, action: () -> Void): IOSExpandedCellButton = {
+    let btn = expandedCellNew(true);
+    cellSet(btn.ecbRailAction, Some(action));
+    if (!viewHandleIsNull(btn.ecbView)) {
+        match symbolOpt {
+            Some(sym) -> btnSetImage(btn.ecbView, ihSymbolImage(sym, 0.0, -1, false)),
+            None -> match titleOpt { Some(t) -> { btnSetTitle(btn.ecbView, t); btnSetTitleFont(btn.ecbView, fhSystem(14.0, 0)) }, None -> () },
+        };
+        vhAddControlTap(btn.ecbView, action)
+    };
+    btn
+}
+
+pub def expandedCandidateViewNew(): IOSExpandedCandidateView = {
+    let z = cgRect(0.0, 0.0, 0.0, 0.0);
+    let ownedV = vhCreateHostedView(z, defaultHostedViewCallbacks());
+    let v = ownedV.ovView;
+    let d = defaultHostedViewCallbacks();
+    let sv = vhCreateHostedScrollView(z, HostedViewCallbacks {
+        hvcOnLayout: None, hvcOnPointInside: None, hvcOnHitTest: None, hvcOnSetHighlighted: None,
+        hvcOnTintColorDidChange: None, hvcOnWillMoveToWindow: None, hvcOnSetHidden: None,
+        hvcOnTouchesBegan: None, hvcOnTouchesMoved: None, hvcOnTouchesEnded: None, hvcOnTouchesCancelled: None,
+        hvcOnTouchesShouldCancelInContentView: Some((_sub) -> true), hvcEnableInputClicks: false,
+    });
+    let rail = stackAllocInitVertical(8.0);
+    let railBtns: Vec IOSExpandedCellButton = vecWithCap(4);
+    let eg = IOSExpandedCandidateView {
+        egView: v, egOwner: ownedV, egScrollView: sv, egRailStack: rail, egRailButtons: railBtns,
+        egCellPool: vecNew(), egCandidates: vecNew(), egDark: cellNew(false),
+        egLastLaidOutWidth: cellNew(0.0), egNeedsRelayout: cellNew(false),
+        egOnSelectAbsCandidate: cellNew(None), egOnCollapse: cellNew(None),
+        egOnBackspace: cellNew(None), egOnClear: cellNew(None), egOnOpenSettings: cellNew(None),
+    };
+    if (!viewHandleIsNull(v)) {
+        vhSetHostedCallbacks(v, HostedViewCallbacks {
+            hvcOnLayout: Some(() -> expandedGridLayoutImpl(eg)),
+            hvcOnPointInside: d.hvcOnPointInside, hvcOnHitTest: d.hvcOnHitTest, hvcOnSetHighlighted: d.hvcOnSetHighlighted,
+            hvcOnTintColorDidChange: d.hvcOnTintColorDidChange, hvcOnWillMoveToWindow: d.hvcOnWillMoveToWindow, hvcOnSetHidden: d.hvcOnSetHidden,
+            hvcOnTouchesBegan: d.hvcOnTouchesBegan, hvcOnTouchesMoved: d.hvcOnTouchesMoved,
+            hvcOnTouchesEnded: d.hvcOnTouchesEnded, hvcOnTouchesCancelled: d.hvcOnTouchesCancelled,
+            hvcOnTouchesShouldCancelInContentView: d.hvcOnTouchesShouldCancelInContentView, hvcEnableInputClicks: false,
+        });
+        vhSetBgColor(v, chSystemBgAlpha(0.02));
+        if (!viewHandleIsNull(sv)) {
+            svSetScrollDefaults(sv, true); svSetPanDelaysTouchesBegan(sv, false); vhSetTranslatesAutoresizingMask(sv, false);
+            vhSetAccessibilityId(sv, "JuxuExpandedCandidates"); svSetContentInsetAdjustmentNever(sv); svSuppressIOS26EdgeEffects(sv); vhAddSubview(v, sv)
+        };
+        if (!viewHandleIsNull(rail)) { vhSetTranslatesAutoresizingMask(rail, false); vhAddSubview(v, rail) };
+        chPinExpandedGrid(sv, rail, v);
+        let addRail = (rb: IOSExpandedCellButton) -> {
+            vecPush(railBtns, rb);
+            if (!viewHandleIsNull(rb.ecbView)) stackAddArrangedSubview(rail, rb.ecbView)
+        };
+        addRail(makeRailButton(None, Some("chevron.up"), () -> callOptVoid(eg.egOnCollapse)));
+        addRail(makeRailButton(None, Some("delete.backward"), () -> callOptVoid(eg.egOnBackspace)));
+        addRail(makeRailButton(Some("重输"), None, () -> callOptVoid(eg.egOnClear)));
+        let settingsBtn = makeRailButton(None, Some("gearshape"), () -> callOptVoid(eg.egOnOpenSettings));
+        vhSetAccessibilityId(settingsBtn.ecbView, "JuxuOpenSettings"); vhSetAccessibilityLabel(settingsBtn.ecbView, "打开句序设置");
+        addRail(settingsBtn)
+    };
+    eg
+}
+
+pub def expandedCandidateReload(eg: IOSExpandedCandidateView, candidates: Vec Candidate, dark: Bool): Void =
+    if (!viewHandleIsNull(eg.egView)) {
+        vecClear(eg.egCandidates);
+        let n = vecLen(candidates);
+        let ci = cellNew(0);
+        while (cellGet(ci) < n) { match vecGet(candidates, cellGet(ci)) { Some(c) -> vecPush(eg.egCandidates, c), None -> () }; cellSet(ci, cellGet(ci) + 1) };
+        cellSet(eg.egDark, dark);
+        let textCol = if (dark) chPureWhite() else chBlack();
+        let rbi = cellNew(0);
+        while (cellGet(rbi) < vecLen(eg.egRailButtons)) {
+            match vecGet(eg.egRailButtons, cellGet(rbi)) {
+                Some(rb) -> { cellSet(rb.ecbIsDark, dark); ecbUpdateSurface(rb); vhSetTintColor(rb.ecbView, textCol); btnSetTitleColor(rb.ecbView, textCol); lhSetShadowOpacity(vhLayer(rb.ecbView), 0.0) },
+                None -> (),
+            };
+            cellSet(rbi, cellGet(rbi) + 1)
+        };
+        expandedGridEnsureCapacity(eg, n);
+        let candidateFont = fhSystem(17.5, 0);
+        let firstFont = fhSystem(17.5, 1);
+        uiPerformWithoutAnimation(() -> {
+            let idx = cellNew(0);
+            while (cellGet(idx) < vecLen(eg.egCellPool)) {
+                let i = cellGet(idx);
+                match vecGet(eg.egCellPool, i) {
+                    Some(btn) -> if (i < n) match vecGet(eg.egCandidates, i) {
+                        Some(item) -> {
+                            expandedCellConfigureCandidate(btn, item.text, expandedCandidateDisplayHint(item), i, if (i == 0) firstFont else candidateFont, dark);
+                            vhSetHidden(btn.ecbView, false)
+                        },
+                        None -> vhSetHidden(btn.ecbView, true),
+                    } else vhSetHidden(btn.ecbView, true),
+                    None -> (),
+                };
+                cellSet(idx, i + 1)
+            }
+        });
+        cellSet(eg.egNeedsRelayout, true); svSetContentOffsetZero(eg.egScrollView); vhSetNeedsLayout(eg.egView)
+    }
+
+pub def expandedCandidateTrimPool(eg: IOSExpandedCandidateView, maxKeep: Int): Void = {
+    let target = maxInt(vecLen(eg.egCandidates), maxInt(0, maxKeep));
+    let poolLen = vecLen(eg.egCellPool);
+    if (poolLen > target) {
+        let kept: Vec IOSExpandedCellButton = vecWithCap(target);
+        let i = cellNew(0);
+        while (cellGet(i) < poolLen) {
+            let idx = cellGet(i);
+            match vecGet(eg.egCellPool, idx) {
+                Some(btn) -> if (idx < target) vecPush(kept, btn) else if (!viewHandleIsNull(btn.ecbView)) vhRemoveFromSuperview(btn.ecbView),
+                None -> (),
+            };
+            cellSet(i, idx + 1)
+        };
+        vecClear(eg.egCellPool);
+        let j = cellNew(0);
+        while (cellGet(j) < vecLen(kept)) { match vecGet(kept, cellGet(j)) { Some(c) -> vecPush(eg.egCellPool, c), None -> () }; cellSet(j, cellGet(j) + 1) }
+    }
+}
+
+pub def expandedCandidateClearAndTrim(eg: IOSExpandedCandidateView, maxKeep: Int): Void = {
+    vecClear(eg.egCandidates);
+    let i = cellNew(0);
+    while (cellGet(i) < vecLen(eg.egCellPool)) {
+        match vecGet(eg.egCellPool, cellGet(i)) { Some(c) -> vhSetHidden(c.ecbView, true), None -> () };
+        cellSet(i, cellGet(i) + 1)
+    };
+    expandedCandidateTrimPool(eg, maxKeep);
+    if (!viewHandleIsNull(eg.egScrollView)) svSetContentSize(eg.egScrollView, cgSize(0.0, 0.0))
+}

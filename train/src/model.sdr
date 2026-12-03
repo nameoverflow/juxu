@@ -1,0 +1,387 @@
+// Scheme-free Micro-RWKV-7 (`WBLM0003`) model (`tensor.sdr`).
+// Matches `juxu-core/src/neural.sdr` bit-for-bit:
+// - Tied low-rank embedding (`vocabSize x rank`) + `uniBias` + `wUp` / `wDn`
+// - `nLayers` RWKV-7 delta-rule blocks with `<BOS>`-reset token shift, RMSNorm, L2-normalized k, ReLU^2 FFN
+// - Conditional MTP-2 head (`wMtpH`, `wMtpC1`) + self-normalization `|logZ|` loss
+// - Optional STE per-row INT8 fake quantization (`qat = true`)
+
+use std.option.{Option, Some, None}
+use std.list.{listRev}
+use std.math.{exp, log, sqrt}
+use tensor.backend.{Device, Cpu}
+use tensor.tensor.{
+    Tensor, IntTensor, dimAt, zerosOn, onesOn, fullOn, randnOn,
+    fromList, toDevice, syncDevice, detach,
+}
+use tensor.ops.{
+    add, sub, mul, divT, scale, addScalar, clamp, abs, square, round,
+    sigmoid, silu, relu, rmsNorm, l2NormLast, matmulNT, reshape,
+    sliceAxis, chunkAxis, padAxis, unsqueeze, meanAll, maxAxis,
+    logSumExpLast, crossEntropyIgnore, embedding,
+}
+use tensor.ad.Params
+use tensor.safetensors.StateDict
+use tensor.nn.{Rng, rngNew, rngNext, Linear, initLinear}
+use rwkv7_scan.{rwkv7DeltaScan, headDim}
+use distill.{klDistillTopK}
+
+pub data ModelConfig {
+    vocabSize: Int,
+    rank: Int,
+    dModel: Int,
+    nHeads: Int,
+    nLayers: Int,
+    ffnDim: Int,
+    device: Device,
+}
+
+pub def defaultV7Config(dev: Device): ModelConfig =
+    ModelConfig {
+        vocabSize: 12288,
+        rank: 192,
+        dModel: 320,
+        nHeads: 10,
+        nLayers: 7,
+        ffnDim: 1024,
+        device: dev,
+    }
+
+/// V8 production config: expands CJK vocab 8,190 -> 10,238 (+2,048 Traditional/Classical slots),
+/// total `V=14,336` (128-aligned), identical hidden dims (`+0.4 MB` INT8, zero runtime latency delta).
+pub def defaultV8Config(dev: Device): ModelConfig =
+    ModelConfig {
+        vocabSize: 14336,
+        rank: 192,
+        dModel: 320,
+        nHeads: 10,
+        nLayers: 7,
+        ffnDim: 1024,
+        device: dev,
+    }
+
+pub def smokeConfig(dev: Device): ModelConfig =
+    ModelConfig {
+        vocabSize: 256,
+        rank: 32,
+        dModel: 64,
+        nHeads: 2,
+        nLayers: 2,
+        ffnDim: 128,
+        device: dev,
+    }
+
+pub data Rwkv7Block : Params, StateDict {
+    ln1: Tensor,
+    muTm: Tensor,
+    tmProj: Linear,
+    rho: Tensor,
+    tmOut: Linear,
+    ln2: Tensor,
+    muCm: Tensor,
+    cmUp: Linear,
+    cmDn: Linear,
+}
+
+pub data MicroRwkv7 : Params, StateDict {
+    emb: Tensor,
+    uniBias: Tensor,
+    wUp: Linear,
+    blocks: List Rwkv7Block,
+    lnOut: Tensor,
+    wDn: Linear,
+    wMtpH: Linear,
+    wMtpC1: Linear,
+}
+
+pub data LossBreakdown {
+    total: Tensor,
+    ce1: Float,
+    ce2: Float,
+    logz: Float,
+}
+
+def detachTensor(t: Tensor): Tensor = detach(t)
+
+/// Per-row symmetric INT8 fake quantization with Straight-Through Estimator (STE).
+def fakeQuantInt8Ste(w: Tensor): Tensor = {
+    let maxAbs = clamp(maxAxis(abs(w), -1, true), 1.0e-7, 1.0e30);
+    let sc = detachTensor(scale(maxAbs, 1.0 / 127.0));
+    let q = mul(clamp(round(divT(w, sc)), -127.0, 127.0), sc);
+    add(w, detachTensor(sub(q, w)))
+}
+
+def qLinear(x: Tensor, l: Linear, qat: Bool): Tensor = {
+    let w = if (qat) fakeQuantInt8Ste(l.weight) else l.weight;
+    let y = matmulNT(x, w);
+    match l.bias {
+        Some(b) -> add(y, b),
+        None -> y,
+    }
+}
+
+def makeTmProjBias(dModel: Int, nHeads: Int, dev: Device): Tensor = {
+    let xs: Cell (List Float) = cellNew(Nil);
+    // Build in reverse then listRev for O(N) construction:
+    // 0..3D: 0.0 (r, k, v)
+    // 3D..4D: per-head decay logit spanning [-0.5, 4.0]
+    // 4D..5D: -0.8 (beta)
+    // 5D..6D: 1.0 (gate)
+    let i = cellNew(0);
+    while (cellGet(i) < 3 * dModel) {
+        cellSet(xs, Cons(0.0, cellGet(xs)));
+        cellSet(i, cellGet(i) + 1)
+    };
+    let h = cellNew(0);
+    while (cellGet(h) < nHeads) {
+        let baseDecay = -0.5 + 4.5 * (intToFloat(cellGet(h)) / intToFloat(if (nHeads > 1) nHeads - 1 else 1));
+        let j = cellNew(0);
+        while (cellGet(j) < headDim()) {
+            cellSet(xs, Cons(baseDecay, cellGet(xs)));
+            cellSet(j, cellGet(j) + 1)
+        };
+        cellSet(h, cellGet(h) + 1)
+    };
+    let bi = cellNew(0);
+    while (cellGet(bi) < dModel) {
+        cellSet(xs, Cons(-0.8, cellGet(xs)));
+        cellSet(bi, cellGet(bi) + 1)
+    };
+    let gi = cellNew(0);
+    while (cellGet(gi) < dModel) {
+        cellSet(xs, Cons(1.0, cellGet(xs)));
+        cellSet(gi, cellGet(gi) + 1)
+    };
+    toDevice(fromList(Cons(6 * dModel, Nil), listRev(cellGet(xs))), dev)
+}
+
+def initRwkv7Block(cfg: ModelConfig, layerId: Int, rng: Rng): (Rwkv7Block, Rng) = {
+    let dev = cfg.device;
+    let d = cfg.dModel;
+    let ffn = cfg.ffnDim;
+    let denom = intToFloat(if (cfg.nLayers > 1) cfg.nLayers - 1 else 1);
+    let ratio = intToFloat(layerId) / denom;
+
+    let ln1 = onesOn(Cons(d, Nil), dev);
+    let muTm = fullOn(Cons(d, Nil), 0.35 - 0.15 * ratio, dev);
+    let (s1, r1) = rngNext(rng);
+    let tmProjW = randnOn(Cons(6 * d, Cons(d, Nil)), s1, 0.5 / sqrt(intToFloat(d)), dev);
+    let tmProjB = makeTmProjBias(d, cfg.nHeads, dev);
+    let tmProj = Linear { weight: tmProjW, bias: Some(tmProjB) };
+    let rho = zerosOn(Cons(d, Nil), dev);
+    let tmOut = Linear { weight: zerosOn(Cons(d, Cons(d, Nil)), dev), bias: None };
+
+    let ln2 = onesOn(Cons(d, Nil), dev);
+    let muCm = fullOn(Cons(d, Nil), 0.40 - 0.15 * ratio, dev);
+    let (s2, r2) = rngNext(r1);
+    let cmUpW = randnOn(Cons(ffn, Cons(d, Nil)), s2, 0.5 / sqrt(intToFloat(d)), dev);
+    let cmUp = Linear { weight: cmUpW, bias: Some(zerosOn(Cons(ffn, Nil), dev)) };
+    let cmDn = Linear { weight: zerosOn(Cons(d, Cons(ffn, Nil)), dev), bias: None };
+
+    (Rwkv7Block {
+        ln1: ln1,
+        muTm: muTm,
+        tmProj: tmProj,
+        rho: rho,
+        tmOut: tmOut,
+        ln2: ln2,
+        muCm: muCm,
+        cmUp: cmUp,
+        cmDn: cmDn,
+    }, r2)
+}
+
+pub def initMicroRwkv7(cfg: ModelConfig, seed: Int, initUniBias: Option Tensor): MicroRwkv7 = {
+    let dev = cfg.device;
+    let r0 = rngNew(seed);
+    let (s0, r1) = rngNext(r0);
+    let emb = randnOn(Cons(cfg.vocabSize, Cons(cfg.rank, Nil)), s0, 0.12, dev);
+    let uniBias = match initUniBias {
+        Some(ub) -> toDevice(ub, dev),
+        None -> zerosOn(Cons(cfg.vocabSize, Nil), dev),
+    };
+    let (wUp, r2) = initLinear(cfg.rank, cfg.dModel, false, dev, r1);
+
+    let blksCell: Cell (List Rwkv7Block) = cellNew(Nil);
+    let rngCell = cellNew(r2);
+    let li = cellNew(0);
+    while (cellGet(li) < cfg.nLayers) {
+        let (blk, rNext) = initRwkv7Block(cfg, cellGet(li), cellGet(rngCell));
+        cellSet(blksCell, Cons(blk, cellGet(blksCell)));
+        cellSet(rngCell, rNext);
+        cellSet(li, cellGet(li) + 1)
+    };
+
+    let lnOut = onesOn(Cons(cfg.dModel, Nil), dev);
+    let (wDn, r3) = initLinear(cfg.dModel, cfg.rank, true, dev, cellGet(rngCell));
+    let (wMtpH, r4) = initLinear(cfg.dModel, cfg.rank, true, dev, r3);
+    let (wMtpC1, _) = initLinear(cfg.rank, cfg.rank, false, dev, r4);
+
+    MicroRwkv7 {
+        emb: emb,
+        uniBias: uniBias,
+        wUp: wUp,
+        blocks: listRev(cellGet(blksCell)),
+        lnOut: lnOut,
+        wDn: wDn,
+        wMtpH: wMtpH,
+        wMtpC1: wMtpC1,
+    }
+}
+
+/// Token shift with `<BOS>` reset: `u + mu * (u_prev * (1 - bos) - u)`.
+def tokenShift(u: Tensor, mu: Tensor, bos: Tensor): Tensor = {
+    let seqLen = dimAt(u.shape, 1);
+    let uPrevRaw = if (seqLen > 1) {
+        padAxis(sliceAxis(u, 1, 0, seqLen - 1), 1, 1, 0, 0.0)
+    } else {
+        zerosOn(u.shape, u.device)
+    };
+    let keepMask = addScalar(scale(unsqueeze(bos, -1), -1.0), 1.0);
+    let uPrev = mul(uPrevRaw, keepMask);
+    add(u, mul(mu, sub(uPrev, u)))
+}
+
+def rwkv7BlockFwd(blk: Rwkv7Block, cfg: ModelConfig, x: Tensor, bos: Tensor, qat: Bool): Tensor = {
+    let bsz = dimAt(x.shape, 0);
+    let seqLen = dimAt(x.shape, 1);
+    let d = cfg.dModel;
+    let h = cfg.nHeads;
+
+    let u = rmsNorm(x, blk.ln1, 1.0e-5);
+    let sTm = tokenShift(u, blk.muTm, bos);
+    let p6 = qLinear(sTm, blk.tmProj, qat);
+    let chunks = chunkAxis(p6, -1, 6);
+    let r = match chunks { Cons(c0, _) -> c0, Nil -> p6 };
+    let kRaw = match chunks { Cons(_, Cons(c1, _)) -> c1, _ -> p6 };
+    let v = match chunks { Cons(_, Cons(_, Cons(c2, _))) -> c2, _ -> p6 };
+    let wRaw = match chunks { Cons(_, Cons(_, Cons(_, Cons(c3, _)))) -> c3, _ -> p6 };
+    let bRaw = match chunks { Cons(_, Cons(_, Cons(_, Cons(_, Cons(c4, _))))) -> c4, _ -> p6 };
+    let g = match chunks { Cons(_, Cons(_, Cons(_, Cons(_, Cons(_, Cons(c5, _)))))) -> c5, _ -> p6 };
+
+    let headShape = Cons(bsz, Cons(seqLen, Cons(h, Cons(headDim(), Nil))));
+    let rH = reshape(r, headShape);
+    let kH = l2NormLast(reshape(kRaw, headShape), 1.0e-8);
+    let vH = reshape(v, headShape);
+    let wDec = sigmoid(clamp(reshape(wRaw, headShape), -20.0, 20.0));
+    let beta = sigmoid(clamp(reshape(bRaw, headShape), -20.0, 20.0));
+
+    let yScan = rwkv7DeltaScan(rH, kH, vH, wDec, beta, bos);
+    let yFlat = add(reshape(yScan, Cons(bsz, Cons(seqLen, Cons(d, Nil)))), mul(blk.rho, mul(r, v)));
+    let yTm = mul(yFlat, silu(g));
+    let x1 = add(x, qLinear(yTm, blk.tmOut, qat));
+
+    let u2 = rmsNorm(x1, blk.ln2, 1.0e-5);
+    let sCm = tokenShift(u2, blk.muCm, bos);
+    let ffn = square(relu(qLinear(sCm, blk.cmUp, qat)));
+    add(x1, qLinear(ffn, blk.cmDn, qat))
+}
+
+def runBlocks(blks: List Rwkv7Block, cfg: ModelConfig, x: Tensor, bos: Tensor, qat: Bool): Tensor =
+    match blks {
+        Nil -> x,
+        Cons(blk, rest) -> runBlocks(rest, cfg, rwkv7BlockFwd(blk, cfg, x, bos, qat), bos, qat),
+    }
+
+/// Forward pass returning `(logits1 [B, T, V], hOut [B, T, D])`.
+pub def microRwkv7Forward(
+    m: MicroRwkv7,
+    cfg: ModelConfig,
+    xIds: IntTensor,
+    bos: Tensor,
+    qat: Bool,
+): (Tensor, Tensor) = {
+    let embEff = if (qat) fakeQuantInt8Ste(m.emb) else m.emb;
+    let e = embedding(embEff, xIds);
+    let x0 = qLinear(e, m.wUp, qat);
+    let xL = runBlocks(m.blocks, cfg, x0, bos, qat);
+    let hOut = rmsNorm(xL, m.lnOut, 1.0e-5);
+    let hDn = qLinear(hOut, m.wDn, qat);
+    let logits1 = add(matmulNT(hDn, embEff), m.uniBias);
+    (logits1, hOut)
+}
+
+/// Full training loss: `CE1 + mtpWeight * CE2 + logzWeight * mean(logZ^2)`.
+pub def microRwkv7Loss(
+    m: MicroRwkv7,
+    cfg: ModelConfig,
+    xIds: IntTensor,
+    y1Ids: IntTensor,
+    y2Ids: IntTensor,
+    y1SafeIds: IntTensor,
+    bos: Tensor,
+    qat: Bool,
+    mtpWeight: Float,
+    logzWeight: Float,
+): Tensor = {
+    let (logits1, hOut) = microRwkv7Forward(m, cfg, xIds, bos, qat);
+    let ce1 = crossEntropyIgnore(logits1, y1Ids, -100);
+    let logZ = logSumExpLast(logits1);
+    let logzLoss = meanAll(square(logZ));
+
+    let totalBase = if (logzWeight > 0.0) {
+        add(ce1, scale(logzLoss, logzWeight))
+    } else {
+        ce1
+    };
+
+    if (mtpWeight > 0.0) {
+        let embEff = if (qat) fakeQuantInt8Ste(m.emb) else m.emb;
+        let eY1 = embedding(embEff, y1SafeIds);
+        let hMtp = add(qLinear(hOut, m.wMtpH, qat), qLinear(eY1, m.wMtpC1, qat));
+        let logits2 = add(matmulNT(hMtp, embEff), m.uniBias);
+        let ce2 = crossEntropyIgnore(logits2, y2Ids, -100);
+        add(totalBase, scale(ce2, mtpWeight))
+    } else {
+        totalBase
+    }
+}
+
+/// Stage 2 Distillation loss:
+/// `(1 - klAlpha) * CE1 + klAlpha * KL_TopK(logits1, t1) + mtpWeight * ((1 - mtpKlAlpha) * CE2 + mtpKlAlpha * KL_TopK(logits2, t2)) + logzWeight * mean(logZ^2)`.
+pub def microRwkv7DistillLoss(
+    m: MicroRwkv7,
+    cfg: ModelConfig,
+    xIds: IntTensor,
+    y1Ids: IntTensor,
+    y2Ids: IntTensor,
+    y1SafeIds: IntTensor,
+    bos: Tensor,
+    t1Ids: IntTensor,
+    t1Probs: Tensor,
+    t2Ids: IntTensor,
+    t2Probs: Tensor,
+    qat: Bool,
+    mtpWeight: Float,
+    logzWeight: Float,
+    klAlpha: Float,
+    mtpKlAlpha: Float,
+    klTemp: Float,
+): Tensor = {
+    let (logits1, hOut) = microRwkv7Forward(m, cfg, xIds, bos, qat);
+    let ce1 = crossEntropyIgnore(logits1, y1Ids, -100);
+    let kl1 = klDistillTopK(logits1, t1Ids, t1Probs, klTemp);
+    let mainLoss = add(scale(ce1, 1.0 - klAlpha), scale(kl1, klAlpha));
+
+    let logZ = logSumExpLast(logits1);
+    let logzLoss = meanAll(square(logZ));
+    let totalBase = if (logzWeight > 0.0) {
+        add(mainLoss, scale(logzLoss, logzWeight))
+    } else {
+        mainLoss
+    };
+
+    if (mtpWeight > 0.0) {
+        let embEff = if (qat) fakeQuantInt8Ste(m.emb) else m.emb;
+        let eY1 = embedding(embEff, y1SafeIds);
+        let hMtp = add(qLinear(hOut, m.wMtpH, qat), qLinear(eY1, m.wMtpC1, qat));
+        let logits2 = add(matmulNT(hMtp, embEff), m.uniBias);
+        let ce2 = crossEntropyIgnore(logits2, y2Ids, -100);
+        let mtpLoss = if (mtpKlAlpha > 0.0) {
+            let kl2 = klDistillTopK(logits2, t2Ids, t2Probs, klTemp);
+            add(scale(ce2, 1.0 - mtpKlAlpha), scale(kl2, mtpKlAlpha))
+        } else ce2;
+        add(totalBase, scale(mtpLoss, mtpWeight))
+    } else {
+        totalBase
+    }
+}

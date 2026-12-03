@@ -1,0 +1,816 @@
+/// macOS IMKInputController: key/flags handling, voice sink, bare-Shift toggle, context sync, auto-space, pairing, and status menu.
+
+use std.option.{Option, Some, None}
+use std.vec.{Vec, vecNew, vecLen, vecPush, vecGetOr}
+use std.str.{strTrim}
+use std.math.{abs}
+use juxu_core.{schemaId}
+use juxu_shared.{
+    CandidateOrientation, Horizontal, Vertical,
+    SetSpaceless, SetOrientation, SetAutoSpaceZhEn, PatchTypo, SetTypoEnabled,
+    JuxuSession, JuxuActionState, macOSPreedit,
+    bridgeShared, bridgeLoadConfigAndUser, bridgePatchConfig, bridgeSwitchSchema,
+    bridgeFlushPendingPersistence, bridgeFlushUserDataAsync,
+    bridgeHandleKey, bridgeSelectCandidate, bridgeTurnPage, bridgeToggleAsciiMode,
+    bridgeCommitPending, bridgeResetQuoteState, bridgeNotifyPostCommitBackspace, bridgeSetContext,
+    InputSchemaCategory, allSchemaCategories, categoryRawValue, categoryForSchemaId,
+    InputSchemaOption, schemaOptionsForCategory,
+    configIsPinyinFamily,
+    PunctuationAction, Plain, InsertPair, SkipClose, closerForOpen,
+    PunctuationPairingTracker, punctuationTrackerNew, punctuationTrackerReset,
+    punctuationTrackerHandleSymbol, punctuationTrackerConsumeBackspacePair,
+    autoSpaceOptionsFromConfig, isAutoSpaceRightTrigger, smartNumericPunctuation,
+    AutoSpaceCommitPlan, PassthroughPlain, PassthroughSkipTrailingSpace, PassthroughDeleteTrailingSpace,
+    AutoSpaceContextTracker, autoSpaceTrackerNew, autoSpaceTrackerInvalidate,
+    autoSpaceTrackerCurrentShadowBefore, autoSpaceTrackerEffectiveBefore,
+    autoSpaceTrackerPrepareCommitWithAfter, autoSpaceTrackerRecordPassthroughWithAfter,
+    autoSpaceTrackerWillDeleteBackwardWithAfter,
+    CGRect, NSRange, cgRect, nsRange, nsNotFound,
+    strUtf16Len, systemUptimeSeconds,
+    utf8FirstScalar, utf8ScalarCount, lastCharStr, tailScalars,
+    dispatchMainAfterMs,
+}
+use macos_ffi.{
+    IMKClientHandle, NSEventInfo, NSMenuHandle, MacMenuItemSpec, MacMenuAction, MacMenuSubmenu, MacMenuSeparator,
+    IMKControllerCallbacks, IMKInstanceCallbacks,
+    imkNull, imkIsNull, imkEq,
+    imkWindowLevel, imkLineHeightRectAtIndex, imkSelectedRange, imkMarkedRange,
+    imkSupportsSelectedRange, imkSetSelectedRange, imkFirstRectForRange,
+    imkLength, imkAttrSubstringOpt, imkInsertText, imkSetMarkedText,
+    buildMacMenu, registerIMKInputControllerClass, addGlobalFlagsChangedMonitor,
+    wallNowMs, isSecureEventInputEnabled, cgPreflightPostEventAccess,
+    postVirtualKey, hasInterveningHidInput, nsBeep, mouseScreenLocation,
+}
+use shift_tap.{
+    ShiftTapDetector, shiftTapDetectorNew, shiftTapReset,
+    shiftTapCancelPendingTap, shiftTapHandleKeyDown, shiftTapHandleFlagsChangedWithHid,
+    nsEventModifiersToShiftMask,
+}
+use floating_hud.{modeIndicatorShow, modeIndicatorHide}
+use candidate_panel.{
+    candidatePanelSetOnSelect, candidatePanelSetOnPage,
+    candidatePanelUpdateState, candidatePanelHide,
+}
+use voice_facade.{
+    voiceSetInputMethodSink, voiceClearInputMethodSink, voiceHandleDeactivate,
+    voiceHandleImkEvent, voiceIsEnabled, voiceProviderDisplayName,
+    voiceIsSmartPolishEnabled, voiceToggleProviderMode, voiceToggleSmartPolish,
+}
+use settings_window.{settingsWindowShow}
+
+// ============================================================================
+// Per-Instance Controller State & Session Binding
+// ============================================================================
+
+data ControllerState {
+    csActiveClient: Cell IMKClientHandle,
+    csShiftTap: ShiftTapDetector,
+    csAutoSpaceTracker: AutoSpaceContextTracker,
+    csPairingTracker: PunctuationPairingTracker,
+    csLastExpectedAnchor: Cell (Option Int64),
+    csSawClientSupportForRanges: Cell Bool,
+    csNeedsEngineContextSync: Cell Bool,
+    csSaveTimerGen: Cell Int64,
+    csLastFlagsTs: Cell Float,
+    csLastFlagsKc: Cell Int,
+    csLastFlagsMods: Cell Int,
+}
+
+def gOverrideSession: Cell (Option JuxuSession) = cellNew(None)
+def gNextControllerId: Cell Int64 = cellNew(intToI64(0))
+def gActiveController: Cell (Option (Int64, ControllerState)) = cellNew(None)
+def gFlagsMonitorInstalled: Cell Bool = cellNew(false)
+
+pub def inputControllerSetSession(s: JuxuSession): Void = cellSet(gOverrideSession, Some(s))
+
+def activeSession(): JuxuSession =
+    match cellGet(gOverrideSession) { Some(s) -> s, None -> bridgeShared() }
+
+def newControllerState(initialClient: IMKClientHandle): ControllerState = ControllerState {
+    csActiveClient: cellNew(initialClient),
+    csShiftTap: shiftTapDetectorNew(),
+    csAutoSpaceTracker: autoSpaceTrackerNew(),
+    csPairingTracker: punctuationTrackerNew(),
+    csLastExpectedAnchor: cellNew(None),
+    csSawClientSupportForRanges: cellNew(false),
+    csNeedsEngineContextSync: cellNew(true),
+    csSaveTimerGen: cellNew(intToI64(0)),
+    csLastFlagsTs: cellNew(-1.0),
+    csLastFlagsKc: cellNew(-1),
+    csLastFlagsMods: cellNew(-1),
+}
+
+def cancelSaveTimer(cs: ControllerState): Void =
+    cellSet(cs.csSaveTimerGen, cellGet(cs.csSaveTimerGen) + intToI64(1))
+
+def scheduleUserDataFlush(cs: ControllerState, s: JuxuSession): Void = {
+    let gen = cellGet(cs.csSaveTimerGen) + intToI64(1);
+    cellSet(cs.csSaveTimerGen, gen);
+    dispatchMainAfterMs(1500, () -> if (cellGet(cs.csSaveTimerGen) == gen) bridgeFlushUserDataAsync(s))
+}
+
+def advanceExpectedAnchor(cs: ControllerState, utf16Count: Int64): Void =
+    match cellGet(cs.csLastExpectedAnchor) {
+        Some(anchor) -> cellSet(cs.csLastExpectedAnchor, Some(anchor + utf16Count)),
+        None -> (),
+    }
+
+def resetTrackers(cs: ControllerState, s: JuxuSession): Void = {
+    autoSpaceTrackerInvalidate(cs.csAutoSpaceTracker);
+    punctuationTrackerReset(cs.csPairingTracker);
+    bridgeResetQuoteState(s)
+}
+
+def invalidateContextAndQuoteState(cs: ControllerState, s: JuxuSession): Void = {
+    resetTrackers(cs, s);
+    cellSet(cs.csLastExpectedAnchor, None);
+    cellSet(cs.csNeedsEngineContextSync, true)
+}
+
+// ============================================================================
+// Client Caret Geometry & Surrounding Host Context Sync
+// ============================================================================
+
+def isZeroOrigin(r: CGRect): Bool = r.origin.x == 0.0 && r.origin.y == 0.0
+
+def trySetRect(dst: Cell CGRect, opt: Option CGRect): Void =
+    match opt { Some(r) if (!isZeroOrigin(r)) -> cellSet(dst, r), _ -> () }
+
+def queryCaretRect(client: IMKClientHandle): CGRect = {
+    let lineRect = cellNew(cgRect(0.0, 0.0, 0.0, 0.0));
+    if (!imkIsNull(client)) {
+        match imkLineHeightRectAtIndex(client, intToI64(0)) { Some(r0) -> cellSet(lineRect, r0), None -> () };
+        let sel = imkSelectedRange(client);
+        let validSel = sel.location != nsNotFound() && sel.location >= intToI64(0);
+        if (isZeroOrigin(cellGet(lineRect)) && validSel && sel.location > intToI64(0)) {
+            match imkLineHeightRectAtIndex(client, sel.location) {
+                Some(r) if (!isZeroOrigin(r)) -> cellSet(lineRect, r),
+                _ -> trySetRect(lineRect, imkLineHeightRectAtIndex(client, sel.location - intToI64(1))),
+            }
+        };
+        if (isZeroOrigin(cellGet(lineRect))) {
+            let marked = imkMarkedRange(client);
+            if (marked.location != nsNotFound()) trySetRect(lineRect, imkFirstRectForRange(client, marked));
+            if (isZeroOrigin(cellGet(lineRect)) && validSel) {
+                match imkFirstRectForRange(client, nsRange(sel.location, intToI64(0))) {
+                    Some(r) if (!isZeroOrigin(r)) -> cellSet(lineRect, r),
+                    _ -> if (sel.location > intToI64(0)) {
+                        trySetRect(lineRect, imkFirstRectForRange(client, nsRange(sel.location - intToI64(1), intToI64(0))))
+                    },
+                }
+            }
+        }
+    };
+    let resolved = cellGet(lineRect);
+    if (isZeroOrigin(resolved)) {
+        let mouse = mouseScreenLocation();
+        cgRect(mouse.x, mouse.y, 1.0, 20.0)
+    } else resolved
+}
+
+def minI64(a: Int64, b: Int64): Int64 = if (a <= b) a else b
+def maxI64(a: Int64, b: Int64): Int64 = if (a >= b) a else b
+
+def fetchClientSubstringBefore(client: IMKClientHandle, safeAnchor: Int64, maxLen: Int64): Option String = {
+    let fetchLen = minI64(safeAnchor, maxLen);
+    let start = safeAnchor - fetchLen;
+    let subOpt = match imkAttrSubstringOpt(client, nsRange(start, fetchLen)) {
+        Some(sub) if (strLen(sub) > 0) -> Some(sub),
+        _ -> if (fetchLen > intToI64(1)) imkAttrSubstringOpt(client, nsRange(start + intToI64(1), fetchLen - intToI64(1))) else None,
+    };
+    match subOpt { Some(sub) if (strLen(sub) > 0) -> Some(sub), _ -> None }
+}
+
+def isStubbedZeroRange(cs: ControllerState, safeAnchor: Int64, docLen: Int64): Bool =
+    safeAnchor == intToI64(0)
+        && (docLen == nsNotFound() || docLen == intToI64(0))
+        && !cellGet(cs.csSawClientSupportForRanges)
+
+def clampAnchor(anchor: Int64, docLen: Int64): Int64 =
+    if (docLen != nsNotFound() && docLen >= intToI64(0)) minI64(anchor, docLen) else anchor
+
+def readHostContextBefore(cs: ControllerState, s: JuxuSession, client: IMKClientHandle): Option String =
+    if (imkIsNull(client)) None
+    else {
+        let marked = imkMarkedRange(client);
+        let sel = imkSelectedRange(client);
+        let anchor = if (marked.location != nsNotFound()) marked.location else sel.location;
+        if (anchor == nsNotFound() || anchor < intToI64(0)) {
+            cellSet(cs.csLastExpectedAnchor, None);
+            None
+        } else {
+            let docLen = imkLength(client);
+            let safeAnchor = clampAnchor(anchor, docLen);
+            if (isStubbedZeroRange(cs, safeAnchor, docLen)) {
+                match cellGet(cs.csLastExpectedAnchor) {
+                    Some(expected) if (expected > intToI64(0)) -> cellSet(cs.csLastExpectedAnchor, None),
+                    _ -> cellSet(cs.csLastExpectedAnchor, Some(intToI64(0))),
+                };
+                None
+            } else {
+                match cellGet(cs.csLastExpectedAnchor) {
+                    Some(expected) if (safeAnchor != expected) -> resetTrackers(cs, s),
+                    _ -> (),
+                };
+                cellSet(cs.csLastExpectedAnchor, Some(safeAnchor));
+                if (safeAnchor == intToI64(0)) {
+                    if (docLen != nsNotFound() && docLen > intToI64(0)) cellSet(cs.csSawClientSupportForRanges, true);
+                    Some("")
+                } else match fetchClientSubstringBefore(client, safeAnchor, intToI64(48)) {
+                    Some(sub) -> { cellSet(cs.csSawClientSupportForRanges, true); Some(sub) },
+                    None -> None,
+                }
+            }
+        }
+    }
+
+def readHostContextAfter(client: IMKClientHandle): String =
+    if (imkIsNull(client)) ""
+    else {
+        let marked = imkMarkedRange(client);
+        let sel = imkSelectedRange(client);
+        let anchor =
+            if (marked.location != nsNotFound()) marked.location + marked.length
+            else if (sel.location != nsNotFound()) sel.location + sel.length
+            else nsNotFound();
+        if (anchor == nsNotFound() || anchor < intToI64(0)) ""
+        else {
+            let docLen = imkLength(client);
+            if (docLen == nsNotFound() || docLen <= anchor) ""
+            else {
+                let fetchLen = minI64(docLen - anchor, intToI64(16));
+                match imkAttrSubstringOpt(client, nsRange(anchor, fetchLen)) {
+                    Some(sub) -> sub,
+                    None ->
+                        if (fetchLen > intToI64(1)) {
+                            match imkAttrSubstringOpt(client, nsRange(anchor, fetchLen - intToI64(1))) {
+                                Some(sub2) -> sub2,
+                                None -> "",
+                            }
+                        } else "",
+                }
+            }
+        }
+    }
+
+def syncEngineContextFromClient(cs: ControllerState, s: JuxuSession, client: IMKClientHandle): Void = {
+    cellSet(cs.csNeedsEngineContextSync, false);
+    if (strLen(cellGet(s.jsState).asPreedit) == 0) {
+        if (isSecureEventInputEnabled() || imkIsNull(client)) bridgeSetContext(s, "")
+        else {
+            let marked = imkMarkedRange(client);
+            if (!(marked.location != nsNotFound() && marked.length > intToI64(0))) {
+                let sel = imkSelectedRange(client);
+                if (sel.location == nsNotFound() || sel.location < intToI64(0)) {
+                    cellSet(cs.csLastExpectedAnchor, None);
+                    bridgeSetContext(s, "")
+                } else {
+                    let docLen = imkLength(client);
+                    let safeAnchor = clampAnchor(sel.location, docLen);
+                    let shadowTail = () -> tailScalars(autoSpaceTrackerCurrentShadowBefore(cs.csAutoSpaceTracker), 32);
+                    if (isStubbedZeroRange(cs, safeAnchor, docLen)) {
+                        cellSet(cs.csLastExpectedAnchor, Some(intToI64(0)));
+                        bridgeSetContext(s, shadowTail())
+                    } else {
+                        cellSet(cs.csLastExpectedAnchor, Some(safeAnchor));
+                        if (safeAnchor == intToI64(0)) {
+                            if (docLen != nsNotFound() && docLen > intToI64(0)) cellSet(cs.csSawClientSupportForRanges, true);
+                            bridgeSetContext(s, "")
+                        } else match fetchClientSubstringBefore(client, safeAnchor, intToI64(64)) {
+                            Some(sub) -> { cellSet(cs.csSawClientSupportForRanges, true); bridgeSetContext(s, tailScalars(sub, 32)) },
+                            None -> bridgeSetContext(s, shadowTail()),
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+def syncEngineContextBeforeFreshCompositionIfNeeded(cs: ControllerState, s: JuxuSession, client: IMKClientHandle): Void =
+    if (strLen(cellGet(s.jsState).asPreedit) == 0) {
+        let clearIfNeeded = () -> if (cellGet(cs.csNeedsEngineContextSync)) {
+            bridgeSetContext(s, "");
+            cellSet(cs.csNeedsEngineContextSync, false)
+        };
+        if (isSecureEventInputEnabled() || imkIsNull(client)) clearIfNeeded()
+        else {
+            let marked = imkMarkedRange(client);
+            if (!(marked.location != nsNotFound() && marked.length > intToI64(0))) {
+                let sel = imkSelectedRange(client);
+                if (sel.location == nsNotFound() || sel.location < intToI64(0)) clearIfNeeded()
+                else {
+                    let docLen = imkLength(client);
+                    let safeAnchor = clampAnchor(sel.location, docLen);
+                    if (isStubbedZeroRange(cs, safeAnchor, docLen)) {
+                        match cellGet(cs.csLastExpectedAnchor) {
+                            Some(expected) if (expected > intToI64(0)) -> cellSet(cs.csLastExpectedAnchor, None),
+                            _ -> cellSet(cs.csLastExpectedAnchor, Some(intToI64(0))),
+                        };
+                        if (cellGet(cs.csNeedsEngineContextSync)) syncEngineContextFromClient(cs, s, client)
+                    } else {
+                        let moved = match cellGet(cs.csLastExpectedAnchor) { Some(expected) -> safeAnchor != expected, None -> false };
+                        if (cellGet(cs.csNeedsEngineContextSync) || moved) {
+                            if (moved) resetTrackers(cs, s);
+                            syncEngineContextFromClient(cs, s, client)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+// ============================================================================
+// Auto-Spacing, Punctuation Pairing & Client Text Commit Helpers
+// ============================================================================
+
+pub def freshReplacementRange(client: IMKClientHandle): NSRange =
+    if (imkIsNull(client)) nsRange(nsNotFound(), intToI64(0))
+    else {
+        let marked = imkMarkedRange(client);
+        if (marked.location != nsNotFound() && marked.length > intToI64(0)) nsRange(nsNotFound(), intToI64(0))
+        else {
+            let sel = imkSelectedRange(client);
+            if (sel.location != nsNotFound() && sel.length > intToI64(0)) sel
+            else nsRange(nsNotFound(), intToI64(0))
+        }
+    }
+
+def insertTextToClient(client: IMKClientHandle, text: String, replRange: NSRange): Void =
+    if (!imkIsNull(client) && strLen(text) > 0) imkInsertText(client, text, replRange)
+
+def setMarkedTextPlainEmpty(client: IMKClientHandle): Void =
+    if (!imkIsNull(client)) {
+        imkSetMarkedText(client, "", nsRange(intToI64(0), intToI64(0)), nsRange(nsNotFound(), intToI64(0)), false)
+    }
+
+def readHostContextAfterOpt(client: IMKClientHandle): Option String = {
+    let s = readHostContextAfter(client);
+    if (strLen(s) > 0) Some(s) else None
+}
+
+def deleteForwardCharInClient(client: IMKClientHandle): Void =
+    if (cgPreflightPostEventAccess()) postVirtualKey(0x75)
+    else if (!imkIsNull(client)) {
+        let sel = imkSelectedRange(client);
+        if (sel.location != nsNotFound()) imkInsertText(client, "", nsRange(sel.location, intToI64(1)))
+    }
+
+def formatPlanForCommit(
+    cs: ControllerState, s: JuxuSession, text: String, splitInternal: Bool, allowTrailing: Bool, client: IMKClientHandle
+): AutoSpaceCommitPlan =
+    if (isSecureEventInputEnabled()) AutoSpaceCommitPlan {
+        ascpText: text, ascpInsertTrailingSpace: false, ascpDeleteExistingTrailingSpace: false,
+    } else autoSpaceTrackerPrepareCommitWithAfter(
+        cs.csAutoSpaceTracker, text, readHostContextBefore(cs, s, client), readHostContextAfterOpt(client),
+        true, None, splitInternal, allowTrailing && canAdjustClientCursor(client),
+        autoSpaceOptionsFromConfig(cellGet(s.jsConfig))
+    )
+
+def insertCommitPlanToClient(cs: ControllerState, client: IMKClientHandle, plan: AutoSpaceCommitPlan, replRange: NSRange): Void =
+    if (plan.ascpInsertTrailingSpace) {
+        insertTextToClient(client, plan.ascpText + " ", replRange);
+        if (plan.ascpDeleteExistingTrailingSpace) deleteForwardCharInClient(client);
+        moveClientCursorRelative(client, intToI64(-1));
+        advanceExpectedAnchor(cs, strUtf16Len(plan.ascpText))
+    } else {
+        insertTextToClient(client, plan.ascpText, replRange);
+        if (plan.ascpDeleteExistingTrailingSpace) deleteForwardCharInClient(client);
+        advanceExpectedAnchor(cs, strUtf16Len(plan.ascpText))
+    }
+
+def canAdjustClientCursor(client: IMKClientHandle): Bool =
+    imkSupportsSelectedRange(client) || cgPreflightPostEventAccess()
+
+def moveClientCursorRelative(client: IMKClientHandle, deltaUtf16: Int64): Void = {
+    let movedViaRange =
+        if (imkSupportsSelectedRange(client)) {
+            let sel = imkSelectedRange(client);
+            if (sel.location != nsNotFound() && sel.location + deltaUtf16 >= intToI64(0)) {
+                imkSetSelectedRange(client, nsRange(sel.location + deltaUtf16, intToI64(0)));
+                true
+            } else false
+        } else false;
+    if (!movedViaRange && cgPreflightPostEventAccess()) {
+        if (deltaUtf16 < intToI64(0)) postVirtualKey(0x7B)
+        else if (deltaUtf16 > intToI64(0)) postVirtualKey(0x7C)
+    }
+}
+
+def commitWithOptionalPairing(cs: ControllerState, s: JuxuSession, out: JuxuActionState, client: IMKClientHandle, replRange: NSRange): Bool =
+    if (!cellGet(s.jsConfig).smartPunctuation || out.asAsciiMode
+        || strLen(macOSPreedit(out)) > 0 || !canAdjustClientCursor(client) || strLen(out.asCommitText) == 0) false
+    else {
+        let sym = lastCharStr(out.asCommitText);
+        let hasCloser = match closerForOpen(sym) { Some(_) -> true, None -> false };
+        if (utf8ScalarCount(out.asCommitText) > 1 && !hasCloser) false
+        else match punctuationTrackerHandleSymbol(cs.csPairingTracker, sym, readHostContextAfter(client)) {
+            SkipClose -> {
+                let symU16 = strUtf16Len(sym);
+                moveClientCursorRelative(client, symU16);
+                autoSpaceTrackerInvalidate(cs.csAutoSpaceTracker);
+                advanceExpectedAnchor(cs, symU16);
+                cellSet(cs.csNeedsEngineContextSync, true);
+                true
+            },
+            InsertPair(close) -> {
+                let plan = formatPlanForCommit(cs, s, out.asCommitText, true, true, client);
+                insertTextToClient(client, plan.ascpText + close, replRange);
+                if (plan.ascpDeleteExistingTrailingSpace) deleteForwardCharInClient(client);
+                moveClientCursorRelative(client, intToI64(0) - strUtf16Len(close));
+                advanceExpectedAnchor(cs, strUtf16Len(plan.ascpText));
+                autoSpaceTrackerInvalidate(cs.csAutoSpaceTracker);
+                true
+            },
+            Plain -> false,
+        }
+    }
+
+def applyEngineOutputWithCommit(
+    cs: ControllerState, s: JuxuSession, out: JuxuActionState, commitText: String, client: IMKClientHandle
+): Void = {
+    if (out.asBell) nsBeep();
+    let replRange = freshReplacementRange(client);
+    let usedReplForCommit = cellNew(false);
+    let markedText = macOSPreedit(out);
+    if (strLen(commitText) > 0) {
+        let canPair = commitText == out.asCommitText && commitWithOptionalPairing(cs, s, out, client, replRange);
+        if (!canPair) {
+            let plan = formatPlanForCommit(cs, s, commitText, true, strLen(markedText) == 0, client);
+            insertCommitPlanToClient(cs, client, plan, replRange)
+        };
+        cellSet(usedReplForCommit, true);
+        scheduleUserDataFlush(cs, s)
+    };
+    if (strLen(markedText) == 0) {
+        if (strLen(commitText) == 0) setMarkedTextPlainEmpty(client);
+        candidatePanelHide()
+    } else {
+        if (!imkIsNull(client)) {
+            let markedReplRange = if (cellGet(usedReplForCommit)) nsRange(nsNotFound(), intToI64(0)) else replRange;
+            imkSetMarkedText(client, markedText, nsRange(strUtf16Len(markedText), intToI64(0)), markedReplRange, true)
+        };
+        let caret = queryCaretRect(client);
+        modeIndicatorHide();
+        candidatePanelUpdateState(out, caret, imkWindowLevel(client))
+    }
+}
+
+pub def applyEngineOutput(cs: ControllerState, s: JuxuSession, out: JuxuActionState, client: IMKClientHandle): Void =
+    applyEngineOutputWithCommit(cs, s, out, out.asCommitText, client)
+
+def commitPendingAndHide(cs: ControllerState, s: JuxuSession, sender: IMKClientHandle): Void = {
+    let clientObj = if (!imkIsNull(sender)) sender else cellGet(cs.csActiveClient);
+    if (strLen(cellGet(s.jsState).asPreedit) > 0) {
+        let out = bridgeCommitPending(s, wallNowMs());
+        if (strLen(out.asCommitText) > 0) {
+            let plan = formatPlanForCommit(cs, s, out.asCommitText, true, true, clientObj);
+            insertCommitPlanToClient(cs, clientObj, plan, nsRange(nsNotFound(), intToI64(0)))
+        } else setMarkedTextPlainEmpty(clientObj);
+        bridgeFlushUserDataAsync(s)
+    };
+    candidatePanelHide();
+    modeIndicatorHide()
+}
+
+def commitVoiceText(cs: ControllerState, s: JuxuSession, text: String, replaceSelection: Bool, client: IMKClientHandle): Void = {
+    let trimmed = strTrim(text);
+    if (strLen(trimmed) > 0) {
+        let targetClient = if (!imkIsNull(client)) client else cellGet(cs.csActiveClient);
+        let replaced =
+            if (replaceSelection && !imkIsNull(targetClient)) {
+                let sel = imkSelectedRange(targetClient);
+                if (sel.location != nsNotFound() && sel.length > intToI64(0)) {
+                    insertTextToClient(targetClient, trimmed, sel);
+                    invalidateContextAndQuoteState(cs, s);
+                    bridgeSetContext(s, tailScalars(trimmed, 32));
+                    true
+                } else false
+            } else false;
+        if (!replaced) {
+            let plan = formatPlanForCommit(cs, s, trimmed, false, true, targetClient);
+            insertCommitPlanToClient(cs, targetClient, plan, nsRange(nsNotFound(), intToI64(0)));
+            bridgeSetContext(s, tailScalars(autoSpaceTrackerCurrentShadowBefore(cs.csAutoSpaceTracker), 32))
+        }
+    }
+}
+
+def recordSimplePassthrough(cs: ControllerState, s: JuxuSession, client: IMKClientHandle, ch: String): Bool = {
+    let act = autoSpaceTrackerRecordPassthroughWithAfter(
+        cs.csAutoSpaceTracker, ch, readHostContextBefore(cs, s, client), readHostContextAfterOpt(client), true, None
+    );
+    cellSet(cs.csNeedsEngineContextSync, true);
+    match act {
+        PassthroughSkipTrailingSpace if (canAdjustClientCursor(client)) -> {
+            moveClientCursorRelative(client, intToI64(1));
+            advanceExpectedAnchor(cs, intToI64(1));
+            true
+        },
+        PassthroughDeleteTrailingSpace if (canAdjustClientCursor(client)) -> {
+            deleteForwardCharInClient(client);
+            advanceExpectedAnchor(cs, strUtf16Len(ch));
+            false
+        },
+        _ -> {
+            advanceExpectedAnchor(cs, strUtf16Len(ch));
+            false
+        },
+    }
+}
+
+def handlePassthroughAutoSpace(
+    cs: ControllerState, s: JuxuSession, keyCode: Int, chars: String, firstScalar: Int, hasCtrl: Bool, client: IMKClientHandle
+): Bool =
+    if (hasCtrl) { invalidateContextAndQuoteState(cs, s); false }
+    else if (keyCode == 0x33) {
+        let hostBeforeOpt = readHostContextBefore(cs, s, client);
+        let hostAfter = readHostContextAfter(client);
+        let hostAfterOpt = if (strLen(hostAfter) > 0) Some(hostAfter) else None;
+        if (cellGet(s.jsConfig).smartPunctuation && !cellGet(s.jsState).asAsciiMode && canAdjustClientCursor(client)) {
+            let beforeStr = match hostBeforeOpt { Some(hb) -> hb, None -> autoSpaceTrackerCurrentShadowBefore(cs.csAutoSpaceTracker) };
+            if (punctuationTrackerConsumeBackspacePair(cs.csPairingTracker, beforeStr, hostAfter)) {
+                deleteForwardCharInClient(client);
+                autoSpaceTrackerInvalidate(cs.csAutoSpaceTracker)
+            }
+        };
+        let eff = autoSpaceTrackerEffectiveBefore(cs.csAutoSpaceTracker, hostBeforeOpt, true);
+        if (strLen(eff) > 0) bridgeNotifyPostCommitBackspace(s, wallNowMs());
+        let delUtf16 = if (strLen(eff) == 0) intToI64(1) else strUtf16Len(lastCharStr(eff));
+        let deleteTrailing = autoSpaceTrackerWillDeleteBackwardWithAfter(
+            cs.csAutoSpaceTracker, hostBeforeOpt, hostAfterOpt, true, autoSpaceOptionsFromConfig(cellGet(s.jsConfig))
+        );
+        if (deleteTrailing && canAdjustClientCursor(client)) deleteForwardCharInClient(client);
+        match cellGet(cs.csLastExpectedAnchor) {
+            Some(anchor) -> cellSet(cs.csLastExpectedAnchor, Some(maxI64(intToI64(0), anchor - delUtf16))),
+            None -> (),
+        };
+        cellSet(cs.csNeedsEngineContextSync, true);
+        false
+    } else if (keyCode == 0x24 || keyCode == 0x4C) recordSimplePassthrough(cs, s, client, "\n")
+    else if (keyCode == 0x30) recordSimplePassthrough(cs, s, client, "\t")
+    else if (keyCode == 0x31) recordSimplePassthrough(cs, s, client, " ")
+    else if (keyCode == 0x35 || keyCode == 0x73 || keyCode == 0x74 || keyCode == 0x75
+        || keyCode == 0x77 || keyCode == 0x79 || keyCode == 0x7B || keyCode == 0x7C
+        || keyCode == 0x7D || keyCode == 0x7E) {
+        invalidateContextAndQuoteState(cs, s);
+        false
+    } else if (strLen(chars) == 0 || firstScalar < 0x20 || (firstScalar >= 0xF700 && firstScalar <= 0xF8FF) || firstScalar == 0x7F) {
+        if (strLen(chars) > 0) invalidateContextAndQuoteState(cs, s);
+        false
+    } else {
+        let hostBeforeOpt = readHostContextBefore(cs, s, client);
+        let hostAfterOpt = readHostContextAfterOpt(client);
+        let opts = autoSpaceOptionsFromConfig(cellGet(s.jsConfig));
+        cellSet(cs.csNeedsEngineContextSync, true);
+        if (!isSecureEventInputEnabled() && isAutoSpaceRightTrigger(chars, opts)) {
+            let plan = autoSpaceTrackerPrepareCommitWithAfter(
+                cs.csAutoSpaceTracker, chars, hostBeforeOpt, hostAfterOpt,
+                true, None, false, canAdjustClientCursor(client), opts
+            );
+            if (plan.ascpText != chars || plan.ascpInsertTrailingSpace || plan.ascpDeleteExistingTrailingSpace) {
+                insertCommitPlanToClient(cs, client, plan, freshReplacementRange(client));
+                true
+            } else { advanceExpectedAnchor(cs, strUtf16Len(chars)); false }
+        } else {
+            let act = autoSpaceTrackerRecordPassthroughWithAfter(
+                cs.csAutoSpaceTracker, chars, hostBeforeOpt, hostAfterOpt, true, None
+            );
+            if (act == PassthroughDeleteTrailingSpace && canAdjustClientCursor(client)) deleteForwardCharInClient(client);
+            advanceExpectedAnchor(cs, strUtf16Len(chars));
+            false
+        }
+    }
+
+// ============================================================================
+// IMKInputController Callbacks & Status Bar Menu
+// ============================================================================
+
+def imkRecognizedEvents(_cs: ControllerState, _sender: IMKClientHandle): Int64 = intToI64(5120)
+
+def handleFlagsChangedCommon(cs: ControllerState, s: JuxuSession, ev: NSEventInfo, clientObj: IMKClientHandle): Bool = {
+    let kc = ev.evKeyCode;
+    let mods = nsEventModifiersToShiftMask(ev.evMods);
+    let now = systemUptimeSeconds();
+    let prevTs = cellGet(cs.csLastFlagsTs);
+    if (kc == cellGet(cs.csLastFlagsKc) && mods == cellGet(cs.csLastFlagsMods)
+        && prevTs >= 0.0 && (now - prevTs) >= 0.0 && (now - prevTs) < 0.05) false
+    else {
+        cellSet(cs.csLastFlagsTs, now);
+        cellSet(cs.csLastFlagsKc, kc);
+        cellSet(cs.csLastFlagsMods, mods);
+        let eventTs = if (ev.evTimestamp > 0.0 && abs(now - ev.evTimestamp) < 5.0) ev.evTimestamp else now;
+        let triggered = shiftTapHandleFlagsChangedWithHid(
+            cs.csShiftTap, kc, mods, eventTs,
+            (downTs: Float) -> hasInterveningHidInput(downTs, systemUptimeSeconds())
+        );
+        if (triggered) {
+            let out = bridgeToggleAsciiMode(s);
+            applyEngineOutput(cs, s, out, clientObj);
+            if (strLen(out.asPreedit) == 0) modeIndicatorShow(out.asAsciiMode, queryCaretRect(clientObj), imkWindowLevel(clientObj));
+            true
+        } else false
+    }
+}
+
+pub def testControllerFlagsChangedDedup(s: JuxuSession): Bool = {
+    let cs = newControllerState(imkNull());
+    let mkEv = (mods: Int, ts: Float) -> NSEventInfo {
+        evType: 12, evKeyCode: 56, evMods: intToI64(mods), evChars: "", evCharsIgnoringMods: "",
+        evIsRepeat: false, evTimestamp: ts, evWinNum: intToI64(0), evLoc: cgRect(0.0, 0.0, 0.0, 0.0).origin,
+    };
+    let downEv = mkEv(0x20000, 100.0);
+    let upEv = mkEv(0, 100.05);
+    !handleFlagsChangedCommon(cs, s, downEv, imkNull())
+        && !handleFlagsChangedCommon(cs, s, downEv, imkNull())
+        && handleFlagsChangedCommon(cs, s, upEv, imkNull())
+        && !handleFlagsChangedCommon(cs, s, upEv, imkNull())
+}
+
+def imkActivateServer(instId: Int64, cs: ControllerState, sender: IMKClientHandle): Void = {
+    let s = activeSession();
+    cellSet(gActiveController, Some((instId, cs)));
+    if (!cellGet(gFlagsMonitorInstalled)) {
+        cellSet(gFlagsMonitorInstalled, true);
+        addGlobalFlagsChangedMonitor((ev: NSEventInfo) -> {
+            match cellGet(gActiveController) {
+                Some((_, activeCs)) -> {
+                    let _ = handleFlagsChangedCommon(activeCs, activeSession(), ev, cellGet(activeCs.csActiveClient));
+                    ()
+                },
+                None -> (),
+            }
+        })
+    };
+    cellSet(cs.csActiveClient, sender);
+    shiftTapReset(cs.csShiftTap);
+    invalidateContextAndQuoteState(cs, s);
+    cellSet(cs.csSawClientSupportForRanges, false);
+    candidatePanelSetOnSelect((relIdx: Int) -> applyEngineOutput(cs, s, bridgeSelectCandidate(s, relIdx, wallNowMs()), cellGet(cs.csActiveClient)));
+    candidatePanelSetOnPage((delta: Int) -> applyEngineOutput(cs, s, bridgeTurnPage(s, delta), cellGet(cs.csActiveClient)));
+    syncEngineContextFromClient(cs, s, sender);
+    voiceSetInputMethodSink(sender, (text: String, replaceSel: Bool) -> {
+        let cl = cellGet(cs.csActiveClient);
+        if (imkIsNull(cl)) false else { commitVoiceText(cs, s, text, replaceSel, cl); true }
+    })
+}
+
+def imkDeactivateServer(instId: Int64, cs: ControllerState, sender: IMKClientHandle): Void = {
+    let s = activeSession();
+    match cellGet(gActiveController) {
+        Some((activeId, _)) if (activeId == instId) -> cellSet(gActiveController, None),
+        _ -> (),
+    };
+    voiceClearInputMethodSink(sender);
+    voiceHandleDeactivate();
+    cancelSaveTimer(cs);
+    commitPendingAndHide(cs, s, sender);
+    bridgeFlushUserDataAsync(s);
+    bridgeFlushPendingPersistence(s);
+    shiftTapReset(cs.csShiftTap);
+    invalidateContextAndQuoteState(cs, s);
+    cellSet(cs.csSawClientSupportForRanges, false)
+}
+
+def imkCommitComposition(cs: ControllerState, sender: IMKClientHandle): Void = {
+    cancelSaveTimer(cs);
+    commitPendingAndHide(cs, activeSession(), sender)
+}
+
+def imkHandleEvent(cs: ControllerState, ev: NSEventInfo, sender: IMKClientHandle): Bool =
+    if (ev.evType == 0) false
+    else {
+        let s = activeSession();
+        let prevClient = cellGet(cs.csActiveClient);
+        let clientObj = if (!imkIsNull(sender)) sender else prevClient;
+        if (!imkIsNull(clientObj) && !imkIsNull(prevClient) && !imkEq(clientObj, prevClient)) {
+            cellSet(cs.csSawClientSupportForRanges, false);
+            invalidateContextAndQuoteState(cs, s)
+        };
+        cellSet(cs.csActiveClient, clientObj);
+        cellSet(s.suppressEvalLogging, isSecureEventInputEnabled());
+
+        let winLvlRaw = match imkWindowLevel(clientObj) { Some(lvl) -> lvl, None -> intToI64(-1) };
+        let consumedByVoice = voiceHandleImkEvent(
+            ev, clientObj, () -> queryCaretRect(clientObj), winLvlRaw,
+            () -> match readHostContextBefore(cs, s, clientObj) { Some(b) -> b, None -> "" },
+            (txt: String, repSel: Bool) -> commitVoiceText(cs, s, txt, repSel, clientObj)
+        );
+        if (consumedByVoice) { shiftTapCancelPendingTap(cs.csShiftTap); true }
+        else if (ev.evType == 12) handleFlagsChangedCommon(cs, s, ev, clientObj)
+        else if (ev.evType == 10) {
+            shiftTapHandleKeyDown(cs.csShiftTap);
+            let flags = ev.evMods;
+            let hasCmd = (flags & intToI64(0x100000)) != intToI64(0);
+            let hasOption = (flags & intToI64(0x80000)) != intToI64(0);
+            let hasCtrl = (flags & intToI64(0x40000)) != intToI64(0);
+            let hasShift = (flags & intToI64(0x20000)) != intToI64(0);
+            let kc = ev.evKeyCode;
+            let isCmdBackspaceWhileComposing = kc == 0x33 && hasCmd && !hasOption && !hasCtrl && !hasShift && strLen(cellGet(s.jsState).asPreedit) > 0;
+            if ((hasCmd || hasOption) && !isCmdBackspaceWhileComposing) {
+                invalidateContextAndQuoteState(cs, s);
+                false
+            } else {
+                let chars = ev.evChars;
+                let (scalar, _) = utf8FirstScalar(chars);
+                let wasComposing = strLen(cellGet(s.jsState).asPreedit) > 0;
+                if (!hasCtrl && !isCmdBackspaceWhileComposing && !wasComposing) {
+                    syncEngineContextBeforeFreshCompositionIfNeeded(cs, s, clientObj)
+                };
+                let out = bridgeHandleKey(s, kc, scalar, hasCtrl || isCmdBackspaceWhileComposing, wallNowMs());
+                if (!out.asConsumed) handlePassthroughAutoSpace(cs, s, kc, chars, scalar, hasCtrl, clientObj)
+                else {
+                    let resolvedCommit =
+                        if (!wasComposing && !out.asAsciiMode && cellGet(s.jsConfig).smartPunctuation
+                            && strLen(macOSPreedit(out)) == 0 && (out.asCommitText == "。" || out.asCommitText == "：")) {
+                            let effBefore = autoSpaceTrackerEffectiveBefore(
+                                cs.csAutoSpaceTracker, readHostContextBefore(cs, s, clientObj), true
+                            );
+                            smartNumericPunctuation(effBefore, out.asCommitText)
+                        } else out.asCommitText;
+                    applyEngineOutputWithCommit(cs, s, out, resolvedCommit, clientObj);
+                    true
+                }
+            }
+        } else false
+    }
+
+def imkMenu(_stId: Int64): NSMenuHandle = {
+    let s = activeSession();
+    let cfg = cellGet(s.jsConfig);
+    let curSchema = schemaId(cfg.schema);
+    let curCategory = categoryForSchemaId(curSchema);
+    let items: Vec MacMenuItemSpec = vecNew();
+    let addAct = (title: String, checked: Bool, onSel: () -> Void) ->
+        vecPush(items, MacMenuAction { mmaTitle: title, mmaChecked: checked, mmaOnSelect: onSel });
+
+    let cats = allSchemaCategories();
+    let cIdx = cellNew(0);
+    while (cellGet(cIdx) < vecLen(cats)) {
+        let cat: InputSchemaCategory = vecGetOr(cats, cellGet(cIdx), curCategory);
+        let opts = schemaOptionsForCategory(cat);
+        let dummyOpt = InputSchemaOption { isoId: 86, isoCategory: cat, isoTitle: "", isoShortTitle: "", isoTag: "", isoDesc: "" };
+        let subItems: Vec MacMenuItemSpec = vecNew();
+        let oIdx = cellNew(0);
+        while (cellGet(oIdx) < vecLen(opts)) {
+            let opt: InputSchemaOption = vecGetOr(opts, cellGet(oIdx), dummyOpt);
+            let sid = opt.isoId;
+            vecPush(subItems, MacMenuAction {
+                mmaTitle: opt.isoTitle, mmaChecked: curSchema == sid,
+                mmaOnSelect: () -> bridgeSwitchSchema(activeSession(), sid, true),
+            });
+            cellSet(oIdx, cellGet(oIdx) + 1)
+        };
+        vecPush(items, MacMenuSubmenu { mmsTitle: categoryRawValue(cat), mmsChecked: curCategory == cat, mmsItems: subItems });
+        cellSet(cIdx, cellGet(cIdx) + 1)
+    };
+
+    vecPush(items, MacMenuSeparator);
+    addAct("误触与热区置信度纠正", cfg.typo.enabled, () -> {
+        let ss = activeSession();
+        bridgePatchConfig(ss, PatchTypo(SetTypoEnabled(!cellGet(ss.jsConfig).typo.enabled)), true)
+    });
+    if (!configIsPinyinFamily(cfg)) {
+        addAct("流式无空格连打", cfg.spaceless, () -> {
+            let ss = activeSession();
+            bridgePatchConfig(ss, SetSpaceless(!cellGet(ss.jsConfig).spaceless), true)
+        })
+    };
+    addAct(if (cfg.orientation == Vertical) "切换为横排候选栏" else "切换为竖排候选栏", false, () -> {
+        let ss = activeSession();
+        bridgePatchConfig(ss, SetOrientation(if (cellGet(ss.jsConfig).orientation == Vertical) Horizontal else Vertical), true)
+    });
+    addAct("中英文之间自动加空格", cfg.autoSpaceZhEn, () -> {
+        let ss = activeSession();
+        bridgePatchConfig(ss, SetAutoSpaceZhEn(!cellGet(ss.jsConfig).autoSpaceZhEn), true)
+    });
+
+    if (voiceIsEnabled()) {
+        vecPush(items, MacMenuSeparator);
+        addAct("语音方案：" + voiceProviderDisplayName() + "（点击切换）", false, () -> voiceToggleProviderMode());
+        addAct("语音智能整理", voiceIsSmartPolishEnabled(), () -> voiceToggleSmartPolish())
+    };
+    vecPush(items, MacMenuSeparator);
+    addAct("重载配置与词库", false, () -> bridgeLoadConfigAndUser(activeSession(), true));
+    addAct("句序偏好设置…", false, () -> settingsWindowShow(activeSession()));
+    buildMacMenu("句序", items)
+}
+
+def imkInitInstance(inputClient: IMKClientHandle): IMKInstanceCallbacks = {
+    let instId = cellGet(gNextControllerId) + intToI64(1);
+    cellSet(gNextControllerId, instId);
+    let cs = newControllerState(inputClient);
+    IMKInstanceCallbacks {
+        imkInstRecognizedEvents: (sender) -> imkRecognizedEvents(cs, sender),
+        imkInstActivate: (sender) -> imkActivateServer(instId, cs, sender),
+        imkInstDeactivate: (sender) -> imkDeactivateServer(instId, cs, sender),
+        imkInstCommitComposition: (sender) -> imkCommitComposition(cs, sender),
+        imkInstHandleEvent: (ev, sender) -> imkHandleEvent(cs, ev, sender),
+        imkInstMenu: () -> imkMenu(instId),
+    }
+}
+
+pub def registerInputControllerClass(): Void =
+    registerIMKInputControllerClass(IMKControllerCallbacks {
+        imkOnInit: imkInitInstance,
+        imkOnOpenSettings: () -> settingsWindowShow(activeSession()),
+    })

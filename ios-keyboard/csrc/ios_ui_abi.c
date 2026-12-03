@@ -1,7 +1,7 @@
 /*
  * Pure C11 iOS UIKit / QuartzCore / CoreHaptics ABI Bridge (`ios-keyboard/csrc/ios_ui_abi.c`).
  * Compiles cleanly under `-fapplication-extension` on `ios-app` & `ios-sim-app`,
- * and compiles to safe no-op stubs on `macos` (`geisha test`).
+ * and compiles to safe no-op stubs on `macos` (`sidra test`).
  */
 
 #include <stdbool.h>

@@ -414,14 +414,14 @@ static void juxu_weak_proxy_dealloc(id self, SEL _cmd)
 static Class juxu_ensure_weak_proxy_class(void)
 {
     if (gWeakProxyClass != Nil) return gWeakProxyClass;
-    Class existing = objc_getClass("JuxuGeishaVoiceDisplayLinkProxy");
+    Class existing = objc_getClass("JuxuSidraVoiceDisplayLinkProxy");
     if (existing != Nil) {
         gWeakProxyClass = existing;
         return existing;
     }
     Class nsObj = objc_getClass("NSObject");
     if (nsObj == Nil) return Nil;
-    Class cls = objc_allocateClassPair(nsObj, "JuxuGeishaVoiceDisplayLinkProxy", 0);
+    Class cls = objc_allocateClassPair(nsObj, "JuxuSidraVoiceDisplayLinkProxy", 0);
     if (cls != Nil) {
         class_addMethod(cls, sel_registerName("step:"), (IMP)juxu_weak_proxy_step, "v@:@");
         class_addMethod(cls, sel_registerName("dealloc"), (IMP)juxu_weak_proxy_dealloc, "v@:");

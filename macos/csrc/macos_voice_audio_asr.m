@@ -275,7 +275,7 @@ static NSData *jv_condition_and_encode_wav(const int16_t *samples, size_t count)
     return wav;
 }
 
-/* Exposed for unit tests in Geisha */
+/* Exposed for unit tests in Sidra */
 double juxu_voice_test_speech_gate(const int16_t *samples, int64_t count) {
     if (count <= 0) return 0.0;
     return jv_voiced_seconds(samples, (size_t)count, true, NULL);

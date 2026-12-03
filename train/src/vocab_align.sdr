@@ -1,0 +1,363 @@
+// RWKV-World (`rwkv_vocab_v20230424.txt`, 65,536 tokens) <-> Juxu Student Vocab aligner.
+// Because RWKV-World has 8,244 single-char CJK tokens and ZERO multi-char CJK tokens,
+// Chinese characters align 1-to-1 (~100% on modern & classical text) with zero BPE fragmentation.
+
+use std.option.{Option, Some, None}
+use std.result.{Result, Ok, Err}
+use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGetOr, vecSet}
+use std.map.{Map, mapNew, mapGet, mapInsert}
+use std.buf.{StringBuf, bufNew, bufPushByte, bufToString}
+use std.str.{intToStr, parseInt}
+use sys.fs.{readFile}
+use juxu_core.util.{mmapOpen, mmapClose}
+use export_wblm.{cjkLutBase, cjkLutLen}
+use bin_io.{binOpen, binU32, binStr, binClose}
+use corpus.{tokBos, tokUnk, tokComma, tokPeriod}
+
+pub def rwkvWorldVocabSize(): Int = 65536
+
+pub data VocabAlign {
+    studentVocab: Int,
+    teacherVocab: Int,
+    cjkTotal: Int,
+    cjkMapped: Int,
+    extTotal: Int,
+    extMapped: Int,
+    studentToTeacher: Vec Int, // len = studentVocab, -1 if unmapped
+    teacherToStudent: Vec Int, // len = teacherVocab, -1 if unmapped
+}
+
+def hexVal(b: Int): Int =
+    if (b >= 48 && b <= 57) b - 48
+    else if (b >= 97 && b <= 102) b - 87
+    else if (b >= 65 && b <= 70) b - 55
+    else -1
+
+/// Decode a Python string or byte literal (`'...'`, `"..."`, `b'...'`, `b"..."`) into raw bytes.
+def parsePyLiteral(lit: String): Option String = {
+    let n = strLen(lit);
+    if (n < 2) None
+    else {
+        let start = if ((strByteAt(lit, 0) & 255) == 98 && n >= 3) 1 else 0; // 'b'
+        let q = strByteAt(lit, start) & 255;
+        if ((q != 39 && q != 34) || (strByteAt(lit, n - 1) & 255) != q) None
+        else {
+            let out = bufNew();
+            let i = cellNew(start + 1);
+            let end = n - 1;
+            while (cellGet(i) < end) {
+                let p = cellGet(i);
+                let b = strByteAt(lit, p) & 255;
+                if (b == 92 && p + 1 < end) { // '\'
+                    let b1 = strByteAt(lit, p + 1) & 255;
+                    if (b1 == 110) { bufPushByte(out, 10); cellSet(i, p + 2) } // \n
+                    else if (b1 == 114) { bufPushByte(out, 13); cellSet(i, p + 2) } // \r
+                    else if (b1 == 116) { bufPushByte(out, 9); cellSet(i, p + 2) } // \t
+                    else if (b1 == 92) { bufPushByte(out, 92); cellSet(i, p + 2) } // \\
+                    else if (b1 == 39) { bufPushByte(out, 39); cellSet(i, p + 2) } // \'
+                    else if (b1 == 34) { bufPushByte(out, 34); cellSet(i, p + 2) } // \"
+                    else if (b1 == 120 && p + 3 < end) { // \xHH
+                        let h1 = hexVal(strByteAt(lit, p + 2) & 255);
+                        let h2 = hexVal(strByteAt(lit, p + 3) & 255);
+                        if (h1 >= 0 && h2 >= 0) {
+                            bufPushByte(out, (h1 << 4) | h2);
+                            cellSet(i, p + 4)
+                        } else {
+                            bufPushByte(out, b1);
+                            cellSet(i, p + 2)
+                        }
+                    } else {
+                        bufPushByte(out, b1);
+                        cellSet(i, p + 2)
+                    }
+                } else {
+                    bufPushByte(out, b);
+                    cellSet(i, p + 1)
+                }
+            };
+            Some(bufToString(out))
+        }
+    }
+}
+
+/// If `s` is a single valid UTF-8 CJK codepoint in `0x3400..0x9FFF`, return `Some(cp)`.
+def singleCjkCodepoint(s: String): Option Int = {
+    let n = strLen(s);
+    if (n != 3) None
+    else {
+        let b0 = strByteAt(s, 0) & 255;
+        let b1 = strByteAt(s, 1) & 255;
+        let b2 = strByteAt(s, 2) & 255;
+        if ((b0 & 240) == 224 && (b1 & 192) == 128 && (b2 & 192) == 128) {
+            let cp = ((b0 & 15) << 12) | ((b1 & 63) << 6) | (b2 & 63);
+            if (cp >= cjkLutBase() && cp < cjkLutBase() + cjkLutLen()) Some(cp) else None
+        } else None
+    }
+}
+
+def isPureAsciiPrintable(s: String): Bool = {
+    let n = strLen(s);
+    if (n == 0) false
+    else {
+        let i = cellNew(0);
+        let ok = cellNew(true);
+        while (cellGet(i) < n && cellGet(ok)) {
+            let b = strByteAt(s, cellGet(i)) & 255;
+            if (b < 32 || b > 126) cellSet(ok, false) else ();
+            cellSet(i, cellGet(i) + 1)
+        };
+        cellGet(ok)
+    }
+}
+
+def readU16LePtr(ptr: Ptr, idx: Int): Int = {
+    let off = idx * 2;
+    (ptrByteAt(ptr, off) & 255) | ((ptrByteAt(ptr, off + 1) & 255) << 8)
+}
+
+/// Build Student <-> RWKV-World vocabulary alignment from a packed `corpusDir` and `rwkv_vocab_v20230424.txt`.
+pub def buildRwkvVocabAlign(corpusDir: String, rwkvVocabPath: String): Result VocabAlign String = {
+    // 1. Load student CJK LUT (`cjk_lut.bin`)
+    let cjkLut: Vec Int = vecWithCap(cjkLutLen());
+    let cjkTotal = cellNew(0);
+    let maxStudentId = cellNew(1);
+    match mmapOpen(corpusDir + "/cjk_lut.bin") {
+        Err(e) -> Err("failed to open cjk_lut.bin: " + e),
+        Ok(mm) -> {
+            let okLen = i64ToInt(mm.len) >= cjkLutLen() * 2;
+            let i = cellNew(0);
+            while (cellGet(i) < cjkLutLen()) {
+                let tid = if (okLen) readU16LePtr(mm.ptr, cellGet(i)) else tokUnk();
+                vecPush(cjkLut, tid);
+                if (tid != tokUnk() && tid != tokBos()) {
+                    cellSet(cjkTotal, cellGet(cjkTotal) + 1);
+                    if (tid > cellGet(maxStudentId)) cellSet(maxStudentId, tid) else ()
+                } else ();
+                cellSet(i, cellGet(i) + 1)
+            };
+            mmapClose(mm);
+
+            // 2. Load student ASCII ext vocab (`ext_vocab.bin`)
+            let extMap: Map String Int = mapNew();
+            let extTotal = cellNew(0);
+            match mmapOpen(corpusDir + "/ext_vocab.bin") {
+                Ok(emm) if (i64ToInt(emm.len) >= 8) -> {
+                    let n = i64ToInt(emm.len);
+                    let base = ptrReadU32Le(emm.ptr, 0);
+                    let cnt = ptrReadU32Le(emm.ptr, 4);
+                    let pos = cellNew(8);
+                    let ei = cellNew(0);
+                    while (cellGet(ei) < cnt && cellGet(pos) < n) {
+                        let sl = ptrByteAt(emm.ptr, cellGet(pos)) & 255;
+                        let st = cellGet(pos) + 1;
+                        if (st + sl <= n) {
+                            let s = ptrSliceToString(ptrOffset(emm.ptr, st), sl);
+                            let tid = base + cellGet(ei);
+                            mapInsert(extMap, s, tid);
+                            cellSet(extTotal, cellGet(extTotal) + 1);
+                            if (tid > cellGet(maxStudentId)) cellSet(maxStudentId, tid) else ();
+                            cellSet(pos, st + sl)
+                        } else {
+                            cellSet(pos, n)
+                        };
+                        cellSet(ei, cellGet(ei) + 1)
+                    };
+                    mmapClose(emm)
+                },
+                Ok(emm) -> mmapClose(emm),
+                Err(_) -> (),
+            };
+
+            let studentVocab = cellGet(maxStudentId) + 1;
+            let teacherVocab = rwkvWorldVocabSize();
+            let s2t: Vec Int = vecWithCap(studentVocab);
+            let si = cellNew(0);
+            while (cellGet(si) < studentVocab) {
+                vecPush(s2t, -1);
+                cellSet(si, cellGet(si) + 1)
+            };
+            let t2s: Vec Int = vecWithCap(teacherVocab);
+            let ti = cellNew(0);
+            while (cellGet(ti) < teacherVocab) {
+                vecPush(t2s, -1);
+                cellSet(ti, cellGet(ti) + 1)
+            };
+            // `<BOS>` (0) maps to RWKV-World EOD token 0 (`<|endoftext|>`)
+            vecSet(s2t, tokBos(), 0);
+
+            // 3. Parse `rwkv_vocab_v20230424.txt`
+            match readFile(rwkvVocabPath) {
+                Err(e) -> Err("failed to read rwkv vocab file: " + e),
+                Ok(raw) -> {
+                    let cjkMapped = cellNew(0);
+                    let extMapped = cellNew(0);
+                    let n = strLen(raw);
+                    let pos = cellNew(0);
+                    while (cellGet(pos) < n) {
+                        let lineStart = cellGet(pos);
+                        let lineEnd = cellNew(lineStart);
+                        while (cellGet(lineEnd) < n && (strByteAt(raw, cellGet(lineEnd)) & 255) != 10) {
+                            cellSet(lineEnd, cellGet(lineEnd) + 1)
+                        };
+                        let rawEnd = if (cellGet(lineEnd) > lineStart && (strByteAt(raw, cellGet(lineEnd) - 1) & 255) == 13) {
+                            cellGet(lineEnd) - 1
+                        } else cellGet(lineEnd);
+                        cellSet(pos, if (cellGet(lineEnd) < n) cellGet(lineEnd) + 1 else n);
+
+                        if (rawEnd > lineStart) {
+                            let line = strSlice(raw, lineStart, rawEnd);
+                            let ln = strLen(line);
+                            // Find first space and last space
+                            let sp1 = cellNew(-1);
+                            let sp2 = cellNew(-1);
+                            let k = cellNew(0);
+                            while (cellGet(k) < ln) {
+                                if ((strByteAt(line, cellGet(k)) & 255) == 32) {
+                                    if (cellGet(sp1) < 0) cellSet(sp1, cellGet(k)) else ();
+                                    cellSet(sp2, cellGet(k))
+                                } else ();
+                                cellSet(k, cellGet(k) + 1)
+                            };
+                            if (cellGet(sp1) > 0 && cellGet(sp2) > cellGet(sp1) + 1) {
+                                match parseInt(strSlice(line, 0, cellGet(sp1))) {
+                                    Ok(rwkvId) if (rwkvId >= 0 && rwkvId < teacherVocab) -> {
+                                        let lit = strSlice(line, cellGet(sp1) + 1, cellGet(sp2));
+                                        match parsePyLiteral(lit) {
+                                            Some(tokBytes) ->
+                                                match singleCjkCodepoint(tokBytes) {
+                                                    Some(cp) -> {
+                                                        let sid = vecGetOr(cjkLut, cp - cjkLutBase(), tokUnk());
+                                                        if (sid >= 4 && sid < studentVocab) {
+                                                            if (vecGetOr(s2t, sid, -1) < 0) {
+                                                                vecSet(s2t, sid, rwkvId);
+                                                                cellSet(cjkMapped, cellGet(cjkMapped) + 1)
+                                                            } else ();
+                                                            vecSet(t2s, rwkvId, sid)
+                                                        } else ()
+                                                    },
+                                                    None ->
+                                                        if (tokBytes == "，") {
+                                                            if (vecGetOr(s2t, tokComma(), -1) < 0) {
+                                                                vecSet(s2t, tokComma(), rwkvId)
+                                                            } else ();
+                                                            vecSet(t2s, rwkvId, tokComma())
+                                                        } else if (tokBytes == "。") {
+                                                            if (vecGetOr(s2t, tokPeriod(), -1) < 0) {
+                                                                vecSet(s2t, tokPeriod(), rwkvId)
+                                                            } else ();
+                                                            vecSet(t2s, rwkvId, tokPeriod())
+                                                        } else if (isPureAsciiPrintable(tokBytes)) {
+                                                            match mapGet(extMap, tokBytes) {
+                                                                Some(sid) if (sid >= 4 && sid < studentVocab) -> {
+                                                                    if (vecGetOr(s2t, sid, -1) < 0) {
+                                                                        vecSet(s2t, sid, rwkvId);
+                                                                        cellSet(extMapped, cellGet(extMapped) + 1)
+                                                                    } else ();
+                                                                    vecSet(t2s, rwkvId, sid)
+                                                                },
+                                                                _ -> (),
+                                                            }
+                                                        } else (),
+                                                },
+                                            None -> (),
+                                        }
+                                    },
+                                    _ -> (),
+                                }
+                            } else ()
+                        } else ()
+                    };
+
+                    Ok(VocabAlign {
+                        studentVocab: studentVocab,
+                        teacherVocab: teacherVocab,
+                        cjkTotal: cellGet(cjkTotal),
+                        cjkMapped: cellGet(cjkMapped),
+                        extTotal: cellGet(extTotal),
+                        extMapped: cellGet(extMapped),
+                        studentToTeacher: s2t,
+                        teacherToStudent: t2s,
+                    })
+                },
+            }
+        },
+    }
+}
+
+/// Write `VocabAlign` to binary `teacher_align.bin` (`JXAL0001`).
+pub def saveVocabAlign(al: VocabAlign, outPath: String): Result Int String =
+    match binOpen(outPath) {
+        Err(e) -> Err(e),
+        Ok(fp) -> {
+            binStr(fp, "JXAL0001");
+            binU32(fp, al.studentVocab);
+            binU32(fp, al.teacherVocab);
+            binU32(fp, al.cjkMapped);
+            binU32(fp, al.extMapped);
+            let i = cellNew(0);
+            while (cellGet(i) < al.studentVocab) {
+                binU32(fp, vecGetOr(al.studentToTeacher, cellGet(i), -1));
+                cellSet(i, cellGet(i) + 1)
+            };
+            let j = cellNew(0);
+            while (cellGet(j) < al.teacherVocab) {
+                binU32(fp, vecGetOr(al.teacherToStudent, cellGet(j), -1));
+                cellSet(j, cellGet(j) + 1)
+            };
+            binClose(fp)
+        },
+    }
+
+/// Load `VocabAlign` from binary `teacher_align.bin` (`JXAL0001`).
+pub def loadVocabAlign(path: String): Result VocabAlign String =
+    match mmapOpen(path) {
+        Err(e) -> Err("failed to open align file: " + e),
+        Ok(mm) -> {
+            let n = i64ToInt(mm.len);
+            if (n < 24) {
+                mmapClose(mm);
+                Err("align file too short")
+            } else {
+                let magic = ptrSliceToString(mm.ptr, 8);
+                if (magic != "JXAL0001") {
+                    mmapClose(mm);
+                    Err("bad align magic: " + magic)
+                } else {
+                    let sv = ptrReadU32Le(mm.ptr, 8);
+                    let tv = ptrReadU32Le(mm.ptr, 12);
+                    let cm = ptrReadU32Le(mm.ptr, 16);
+                    let em = ptrReadU32Le(mm.ptr, 20);
+                    let need = 24 + (sv + tv) * 4;
+                    if (n < need) {
+                        mmapClose(mm);
+                        Err("align file truncated")
+                    } else {
+                        let s2t: Vec Int = vecWithCap(sv);
+                        let i = cellNew(0);
+                        while (cellGet(i) < sv) {
+                            vecPush(s2t, ptrReadU32Le(mm.ptr, 24 + cellGet(i) * 4));
+                            cellSet(i, cellGet(i) + 1)
+                        };
+                        let t2s: Vec Int = vecWithCap(tv);
+                        let baseT = 24 + sv * 4;
+                        let j = cellNew(0);
+                        while (cellGet(j) < tv) {
+                            vecPush(t2s, ptrReadU32Le(mm.ptr, baseT + cellGet(j) * 4));
+                            cellSet(j, cellGet(j) + 1)
+                        };
+                        mmapClose(mm);
+                        Ok(VocabAlign {
+                            studentVocab: sv,
+                            teacherVocab: tv,
+                            cjkTotal: cm,
+                            cjkMapped: cm,
+                            extTotal: em,
+                            extMapped: em,
+                            studentToTeacher: s2t,
+                            teacherToStudent: t2s,
+                        })
+                    }
+                }
+            }
+        },
+    }

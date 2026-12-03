@@ -21,39 +21,39 @@ jobs:
           HOMEBREW_NO_INSTALL_CLEANUP: "1"
         run: command -v xz >/dev/null 2>&1 || brew install xz
 
-      - name: Resolve Geisha compiler commit
-        id: geisha-rev
+      - name: Resolve Sidra compiler commit
+        id: sidra-rev
         run: |
-          SHA="$(git ls-remote https://github.com/geisha-lang/geisha.gsa.git refs/heads/main | awk '{print $1}')"
+          SHA="$(git ls-remote https://github.com/sidra-lang/sidra.sdr.git refs/heads/main | awk '{print $1}')"
           echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
 
-      - name: Cache Geisha toolchain (macOS + iOS + iOS Simulator)
-        id: cache-geisha
+      - name: Cache Sidra toolchain (macOS + iOS + iOS Simulator)
+        id: cache-sidra
         uses: actions/cache@v4
         with:
-          path: ~/.geisha
-          key: geisha-juxu-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.geisha-rev.outputs.sha }}
+          path: ~/.sidra
+          key: sidra-juxu-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.sidra-rev.outputs.sha }}
 
-      - name: Build Geisha toolchain (on cache miss)
-        if: steps.cache-geisha.outputs.cache-hit != 'true'
+      - name: Build Sidra toolchain (on cache miss)
+        if: steps.cache-sidra.outputs.cache-hit != 'true'
         run: |
           export DEVELOPER_DIR="$(xcode-select -p)"
           SRC="$(mktemp -d)"
           git init "$SRC"
-          git -C "$SRC" fetch --depth 1 https://github.com/geisha-lang/geisha.gsa.git "${{ steps.geisha-rev.outputs.sha }}"
+          git -C "$SRC" fetch --depth 1 https://github.com/sidra-lang/sidra.sdr.git "${{ steps.sidra-rev.outputs.sha }}"
           git -C "$SRC" checkout --detach FETCH_HEAD
           make -C "$SRC" runtime runtime-ios runtime-ios-sim stage1 stage2
-          mkdir -p "$HOME/.geisha/bin" "$HOME/.geisha/lib"
-          cp "$SRC/build/geisha2" "$HOME/.geisha/bin/geisha"
-          cp "$SRC/build/libgeisha_runtime.a" "$HOME/.geisha/lib/libgeisha_runtime.a"
-          cp "$SRC/build/libgeisha_runtime_ios.a" "$HOME/.geisha/lib/libgeisha_runtime_ios.a"
-          cp "$SRC/build/libgeisha_runtime_ios_sim.a" "$HOME/.geisha/lib/libgeisha_runtime_ios_sim.a"
+          mkdir -p "$HOME/.sidra/bin" "$HOME/.sidra/lib"
+          cp "$SRC/build/sidra2" "$HOME/.sidra/bin/sidra"
+          cp "$SRC/build/libsidra_runtime.a" "$HOME/.sidra/lib/libsidra_runtime.a"
+          cp "$SRC/build/libsidra_runtime_ios.a" "$HOME/.sidra/lib/libsidra_runtime_ios.a"
+          cp "$SRC/build/libsidra_runtime_ios_sim.a" "$HOME/.sidra/lib/libsidra_runtime_ios_sim.a"
           rm -rf "$SRC"
 
-      - name: Add Geisha to PATH
-        run: echo "$HOME/.geisha/bin" >> "$GITHUB_PATH"
+      - name: Add Sidra to PATH
+        run: echo "$HOME/.sidra/bin" >> "$GITHUB_PATH"
 
-      - name: Typecheck & Run All Geisha Test Suites
+      - name: Typecheck & Run All Sidra Test Suites
         run: |
           export DEVELOPER_DIR="$(xcode-select -p)"
           make check
