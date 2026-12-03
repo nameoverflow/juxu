@@ -35,6 +35,22 @@ def putF32Tensor(fp: Ptr, t: Tensor): Void = {
     }
 }
 
+def putUniBiasF32(fp: Ptr, t: Tensor): Void = {
+    let cpu = toDevice(t, Cpu);
+    syncDevice(Cpu);
+    binAlign4(fp);
+    let n = cpu.numel;
+    let i = cellNew(0);
+    while (cellGet(i) < n) {
+        let idx = cellGet(i);
+        let raw = getAt(cpu, idx);
+        // Safety guard: never allow <BOS> (0) or <UNK> (1) to have high unigram bias
+        let v = if ((idx == 0 || idx == 1) && raw > -16.5) -17.0 else raw;
+        binF32(fp, v);
+        cellSet(i, idx + 1)
+    }
+}
+
 def putQuantMatrix(fp: Ptr, w: Tensor, biasOpt: Option Tensor): Void = {
     let cpu = toDevice(w, Cpu);
     syncDevice(Cpu);
@@ -128,7 +144,7 @@ pub def exportWblm0003(
             };
 
             putQuantMatrix(fp, m.emb, None);
-            putF32Tensor(fp, m.uniBias);
+            putUniBiasF32(fp, m.uniBias);
             putLinear(fp, m.wUp);
             putBlocks(fp, m.blocks);
             putF32Tensor(fp, m.lnOut);

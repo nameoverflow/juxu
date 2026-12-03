@@ -11,7 +11,7 @@ use std.str.{intToStr, parseInt}
 use sys.fs.{readFile, mmapOpen, mmapClose}
 use export_wblm.{cjkLutBase, cjkLutLen}
 use bin_io.{binOpen, binU32, binStr, binClose}
-use corpus.{tokBos, tokUnk}
+use corpus.{tokBos, tokUnk, tokComma, tokPeriod}
 
 pub def rwkvWorldVocabSize(): Int = 65536
 
@@ -226,7 +226,7 @@ pub def buildRwkvVocabAlign(corpusDir: String, rwkvVocabPath: String): Result Vo
                                                 match singleCjkCodepoint(tokBytes) {
                                                     Some(cp) -> {
                                                         let sid = vecGetOr(cjkLut, cp - cjkLutBase(), tokUnk());
-                                                        if (sid >= 2 && sid < studentVocab) {
+                                                        if (sid >= 4 && sid < studentVocab) {
                                                             if (vecGetOr(s2t, sid, -1) < 0) {
                                                                 vecSet(s2t, sid, rwkvId);
                                                                 cellSet(cjkMapped, cellGet(cjkMapped) + 1)
@@ -235,9 +235,19 @@ pub def buildRwkvVocabAlign(corpusDir: String, rwkvVocabPath: String): Result Vo
                                                         } else ()
                                                     },
                                                     None ->
-                                                        if (isPureAsciiPrintable(tokBytes)) {
+                                                        if (tokBytes == "，") {
+                                                            if (vecGetOr(s2t, tokComma(), -1) < 0) {
+                                                                vecSet(s2t, tokComma(), rwkvId)
+                                                            } else ();
+                                                            vecSet(t2s, rwkvId, tokComma())
+                                                        } else if (tokBytes == "。") {
+                                                            if (vecGetOr(s2t, tokPeriod(), -1) < 0) {
+                                                                vecSet(s2t, tokPeriod(), rwkvId)
+                                                            } else ();
+                                                            vecSet(t2s, rwkvId, tokPeriod())
+                                                        } else if (isPureAsciiPrintable(tokBytes)) {
                                                             match mapGet(extMap, tokBytes) {
-                                                                Some(sid) if (sid >= 2 && sid < studentVocab) -> {
+                                                                Some(sid) if (sid >= 4 && sid < studentVocab) -> {
                                                                     if (vecGetOr(s2t, sid, -1) < 0) {
                                                                         vecSet(s2t, sid, rwkvId);
                                                                         cellSet(extMapped, cellGet(extMapped) + 1)

@@ -18,13 +18,16 @@ use bin_io.{binOpen, binU8, binU16, binU32, binF32, binStr, binClose, f32ToBits}
 
 pub def tokBos(): Int = 0
 pub def tokUnk(): Int = 1
-pub def defaultCjkCap(): Int = 8190
+pub def tokComma(): Int = 2
+pub def tokPeriod(): Int = 3
+pub def defaultCjkCap(): Int = 8188
 pub def defaultExtBase(): Int = 8192
 pub def defaultExtSize(): Int = 4096
 pub def defaultVocabTotal(): Int = 12288
 
-// V8 defaults: 10,238 CJK (all 8,105 GB standard + ~2,133 high-freq Traditional/Classical) + 4,096 ASCII = 14,336 (128-aligned)
-pub def defaultV8CjkCap(): Int = 10238
+// V8 defaults: 10,236 CJK (IDs 4..10239, all 8,105 GB standard + ~2,131 high-freq Traditional/Classical)
+// + 4 specials (0=BOS, 1=UNK, 2=COMMA, 3=PERIOD) + 4,096 ASCII = 14,336 (128-aligned)
+pub def defaultV8CjkCap(): Int = 10236
 pub def defaultV8ExtBase(): Int = 10240
 pub def defaultV8ExtSize(): Int = 4096
 pub def defaultV8VocabTotal(): Int = 14336
@@ -350,7 +353,11 @@ def seedTechAsciiWords(): Vec String = {
     w
 }
 
-/// Encode a single mixed Chinese-English line into token IDs (starting with `TOK_BOS = 0`).
+def isAsciiAlnumByte(b: Int): Bool =
+    (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
+
+/// Encode a single mixed Chinese-English line into token IDs (starting with `TOK_BOS = 0`),
+/// matching `juxu-core/src/neural.gsa` (`0=BOS, 1=UNK, 2=COMMA, 3=PERIOD`, CJK `4..`, ASCII `extBase..`).
 pub def encodeMixedLine(
     line: String,
     cjkMap: Map Int Int,
@@ -359,41 +366,80 @@ pub def encodeMixedLine(
 ): Vec Int = {
     let toks: Vec Int = vecNew();
     vecPush(toks, tokBos());
+    let prevPunct = cellNew(-1);
     let n = strLen(line);
     let pos = cellNew(0);
     while (cellGet(pos) < n) {
         let p = cellGet(pos);
         let b0 = strByteAt(line, p) & 255;
         if (b0 < 128) {
-            // Greedy longest match in `extMap`
-            let maxL = if (n - p < maxExtLen) n - p else maxExtLen;
-            let bestL = cellNew(0);
-            let bestId = cellNew(tokUnk());
-            let l = cellNew(maxL);
-            while (cellGet(l) >= 1 && cellGet(bestL) == 0) {
-                let sub = strSlice(line, p, p + cellGet(l));
-                match mapGet(extMap, sub) {
-                    Some(tid) -> {
-                        cellSet(bestL, cellGet(l));
-                        cellSet(bestId, tid)
-                    },
-                    None -> cellSet(l, cellGet(l) - 1),
+            let nextAlnum = p + 1 < n && isAsciiAlnumByte(strByteAt(line, p + 1) & 255);
+            if ((b0 == 44 || b0 == 59 || b0 == 58) && !nextAlnum) {
+                if (cellGet(prevPunct) != tokComma()) {
+                    vecPush(toks, tokComma());
+                    cellSet(prevPunct, tokComma())
+                } else ();
+                cellSet(pos, p + 1)
+            } else if ((b0 == 46 || b0 == 63 || b0 == 33) && !nextAlnum) {
+                if (cellGet(prevPunct) != tokPeriod()) {
+                    vecPush(toks, tokPeriod());
+                    cellSet(prevPunct, tokPeriod())
+                } else ();
+                cellSet(pos, p + 1)
+            } else if (b0 >= 32 && b0 <= 126) {
+                // Greedy longest match in `extMap` (stop before ASCII punctuation not followed by alnum)
+                let maxL = if (n - p < maxExtLen) n - p else maxExtLen;
+                let bestL = cellNew(0);
+                let bestId = cellNew(tokUnk());
+                let l = cellNew(maxL);
+                while (cellGet(l) >= 1 && cellGet(bestL) == 0) {
+                    let sub = strSlice(line, p, p + cellGet(l));
+                    match mapGet(extMap, sub) {
+                        Some(tid) -> {
+                            cellSet(bestL, cellGet(l));
+                            cellSet(bestId, tid)
+                        },
+                        None -> cellSet(l, cellGet(l) - 1),
+                    }
+                };
+                if (cellGet(bestL) > 0) {
+                    vecPush(toks, cellGet(bestId));
+                    cellSet(prevPunct, -1);
+                    cellSet(pos, p + cellGet(bestL))
+                } else {
+                    vecPush(toks, tokUnk());
+                    cellSet(prevPunct, -1);
+                    cellSet(pos, p + 1)
                 }
-            };
-            if (cellGet(bestL) > 0) {
-                vecPush(toks, cellGet(bestId));
-                cellSet(pos, p + cellGet(bestL))
             } else {
-                vecPush(toks, tokUnk());
                 cellSet(pos, p + 1)
             }
         } else {
             let (cp, nextPos) = utf8Next(line, p, n);
-            let tid = match mapGet(cjkMap, cp) {
-                Some(id) -> id,
-                None -> tokUnk(),
+            if (isCjk(cp)) {
+                let tid = match mapGet(cjkMap, cp) {
+                    Some(id) -> id,
+                    None -> tokUnk(),
+                };
+                vecPush(toks, tid);
+                cellSet(prevPunct, -1)
+            } else if ((cp >= 63744 && cp <= 64255) || (cp >= 131072 && cp <= 262143)) {
+                vecPush(toks, tokUnk());
+                cellSet(prevPunct, -1)
+            } else if (cp == 65292 || cp == 12289 || cp == 65307 || cp == 65306 || cp == 8212) {
+                if (cellGet(prevPunct) != tokComma()) {
+                    vecPush(toks, tokComma());
+                    cellSet(prevPunct, tokComma())
+                } else ()
+            } else if (cp == 12290 || cp == 65311 || cp == 65281) {
+                if (cellGet(prevPunct) != tokPeriod()) {
+                    vecPush(toks, tokPeriod());
+                    cellSet(prevPunct, tokPeriod())
+                } else ()
+            } else {
+                // Skip non-CJK quotes/brackets/symbols just like `juxu-core/src/neural.gsa`
+                ()
             };
-            vecPush(toks, tid);
             cellSet(pos, nextPos)
         }
     };
@@ -471,7 +517,7 @@ pub def packLinesToDir(
     let ki = cellNew(0);
     while (cellGet(ki) < vecLen(keptCjk)) {
         let cp = vecGetOr(keptCjk, cellGet(ki), 0);
-        let tid = cellGet(ki) + 2;
+        let tid = cellGet(ki) + 4;
         mapInsert(cjkMap, cp, tid);
         let lutIdx = cp - cjkLutBase();
         if (lutIdx >= 0 && lutIdx < cjkLutLen()) vecSet(cjkLut, lutIdx, tid) else ();
@@ -479,7 +525,7 @@ pub def packLinesToDir(
     };
 
     // Build ASCII subword ext_vocab: all 95 printable ASCII single bytes + seeds + top frequent words
-    let extBaseId = 2 + maxCjk;
+    let extBaseId = 4 + maxCjk;
     let extVocab: Vec String = vecNew();
     let extMap: Map String Int = mapNew();
     let maxExtLen = cellNew(1);
@@ -563,15 +609,20 @@ pub def packLinesToDir(
                 Err(_) -> (),
             };
 
-            // Write `uni_logp.bin`
+            // Write `uni_logp.bin` (clamp <BOS>=0 and <UNK>=1 to -17.0 so OOV chars never outrank valid CJK)
             let denom = intToFloat(cellGet(totalTokens) + vocabTotal);
             match binOpen(outDir + "/uni_logp.bin") {
                 Ok(uniFp) -> {
                     let vi = cellNew(0);
                     while (cellGet(vi) < vocabTotal) {
-                        let lp = log(intToFloat(vecGetOr(tokCounts, cellGet(vi), 1)) / denom);
+                        let idx = cellGet(vi);
+                        let lp = if (idx == tokBos() || idx == tokUnk()) {
+                            -17.0
+                        } else {
+                            log(intToFloat(vecGetOr(tokCounts, idx, 1)) / denom)
+                        };
                         binF32(uniFp, lp);
-                        cellSet(vi, cellGet(vi) + 1)
+                        cellSet(vi, idx + 1)
                     };
                     let _ = binClose(uniFp);
                     ()
