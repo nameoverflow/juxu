@@ -27,7 +27,7 @@ use layout_engine.{
 }
 use hit_testing.{hitTest, hitTestFull}
 use gestures_editing.{
-    swipeUpIsActive,
+    swipeUpIsActive, swipeUpIsInUpwardCorridor,
     keyAlternatesSymbolOptions,
     trackpadMoveCancelDistance, supportsTrackpadHold, trackpadHoldDelay, alternatesDelay,
     shouldCancelAlternatesInTrackpad,
@@ -125,7 +125,7 @@ def keycapNodeNew(): IOSKeycapNode = {
         lblSetAlignment(subLbl, 2);
         vhSetUserInteraction(subLbl, false);
 
-        lblSetFont(swipeLbl, fhSystem(9.5, 0));
+        lblSetFont(swipeLbl, fhSystem(10.0, 0));
         lblSetAlignment(swipeLbl, 1);
         vhSetUserInteraction(swipeLbl, false);
         vhSetHidden(swipeLbl, true);
@@ -155,7 +155,7 @@ def keycapNodeNew(): IOSKeycapNode = {
 def keycapLayoutSublayers(node: IOSKeycapNode, spec: IOSKeySpec): Void =
     if (!viewHandleIsNull(node.knView)) {
         let b = vhBounds(node.knView);
-        vhSetFrame(node.knSwipeHintLabel, cgRect(0.0, 1.5, b.size.width, 11.0));
+        vhSetFrame(node.knSwipeHintLabel, cgRect(0.0, 1.5, b.size.width, 11.5));
         let hasRadicals = match spec.ksKeycapRadicals {
             Some(rad) -> strLen(rad) > 0,
             None -> false,
@@ -304,7 +304,7 @@ def keycapUpdateContent(node: IOSKeycapNode, spec: IOSKeySpec, dark: Bool): Void
                 lblSetText(node.knSwipeHintLabel, hint);
                 lblSetTextColor(
                     node.knSwipeHintLabel,
-                    if (dark) chWhite(1.0, 0.48) else chWhite(0.0, 0.42)
+                    if (dark) chWhite(1.0, 0.55) else chWhite(0.0, 0.50)
                 )
             },
             _ -> vhSetHidden(node.knSwipeHintLabel, true),
@@ -781,6 +781,12 @@ pub def keyCanvasResetAllTouches(kc: IOSKeyCanvasView): Void = {
     syncKeycapPressStates(kc)
 }
 
+def isLetterKeyKind(kind: IOSKeyKind): Bool =
+    match kind {
+        KeyLetter(_) -> true,
+        _ -> false,
+    }
+
 def commitRolledOver(kc: IOSKeyCanvasView, st: TrackedTouch): Void = {
     cancelLongPressTimer(kc, None);
     if (cellGet(st.ttAlternatesActive)) {
@@ -807,7 +813,8 @@ def commitRolledOver(kc: IOSKeyCanvasView, st: TrackedTouch): Void = {
             if (!cellGet(st.ttSwipeUpActive)) None
             else match st.ttInitialKey.ksSwipeUpSymbol {
                 Some(sym) ->
-                    if (cellGet(kc.kcIsComposing) && (cellGet(st.ttPrevTimestamp) - st.ttBeganTimestamp < 0.085)) None
+                    if (cellGet(kc.kcIsComposing) && isLetterKeyKind(st.ttInitialKey.ksKind)
+                        && (cellGet(st.ttPrevTimestamp) - st.ttBeganTimestamp < 0.085)) None
                     else Some(sym),
                 None -> None,
             };
@@ -1247,12 +1254,15 @@ def kcTouchesMoved(kc: IOSKeyCanvasView, samples: Vec TouchSample, event: UIEven
                                                     if (cellGet(st.ttCurrentKey).ksId == st.ttInitialKey.ksId) {
                                                         match st.ttInitialKey.ksSwipeUpSymbol {
                                                             Some(symbol) -> {
+                                                                let useComposingGuard =
+                                                                    cellGet(kc.kcIsComposing)
+                                                                    && isLetterKeyKind(st.ttInitialKey.ksKind);
                                                                 let active = swipeUpIsActive(
                                                                     st.ttInitialPoint,
                                                                     pt,
                                                                     st.ttInitialKey.ksFrame.size.height,
                                                                     cellGet(st.ttSwipeUpActive),
-                                                                    cellGet(kc.kcIsComposing)
+                                                                    useComposingGuard
                                                                 );
                                                                 if (active != cellGet(st.ttSwipeUpActive)) {
                                                                     cellSet(st.ttSwipeUpActive, active);
@@ -1264,7 +1274,9 @@ def kcTouchesMoved(kc: IOSKeyCanvasView, samples: Vec TouchSample, event: UIEven
                                                                         None -> (),
                                                                     }
                                                                 } else ();
-                                                                if (active) cellSet(handledSwipeUp, true) else ()
+                                                                if (active || swipeUpIsInUpwardCorridor(st.ttInitialPoint, pt)) {
+                                                                    cellSet(handledSwipeUp, true)
+                                                                } else ()
                                                             },
                                                             None -> (),
                                                         }
@@ -1440,7 +1452,7 @@ def kcTouchesEnded(kc: IOSKeyCanvasView, samples: Vec TouchSample, event: UIEven
                                                     pt,
                                                     st.ttInitialKey.ksFrame.size.height,
                                                     cellGet(st.ttSwipeUpActive),
-                                                    cellGet(kc.kcIsComposing)
+                                                    cellGet(kc.kcIsComposing) && isLetterKeyKind(st.ttInitialKey.ksKind)
                                                 )) Some(sym)
                                                 else None,
                                             None -> None,

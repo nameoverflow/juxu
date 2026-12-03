@@ -27,7 +27,7 @@ use juxu_shared.{
     cgPoint, cgSize, cgRect, nsRange,
     rectIntersectsRect, rectMidX, rectMidY, rectMaxX, rectMaxY,
     strUtf16Len, utf8ToScalars, scalarsToUtf8, dropLastScalars,
-    AutoSpaceOptions,
+    AutoSpaceOptions, smartNumericPunctuation,
     autoSpaceTrackerNew, autoSpaceTrackerEffectiveBefore, autoSpaceTrackerPrepareCommit,
     PunctuationAction, Plain, InsertPair, SkipClose,
     closerForOpen, punctuationAction, punctuationShouldDeletePair, punctuationPruned, punctuationCursorStaysInPairs,
@@ -52,7 +52,7 @@ use hit_testing.{
     compensatedLetterPoint, hitTest, hitTestWithMask, hitTestFull,
 }
 use gestures_editing.{
-    swipeUpSymbolForLetter, swipeUpIsActive,
+    swipeUpSymbolForLetter, swipeUpIsActive, swipeUpIsInUpwardCorridor,
     LineClearPlan, lineClearPlan, lineClearExpectedNew, lineClearExpectedIsSatisfied,
     lineClearUndoMaxRecords, lineClearUndoNew, lineClearUndoCount,
     lineClearUndoPush, lineClearUndoRestorableIndex, lineClearUndoTake,
@@ -467,7 +467,7 @@ def tiOutputSink(ti: TIKeyboardOutputMock): IOSMarkedTextSink =
         sinkSetMarkedText: (txt: String, rng: NSRange) -> cellSet(ti.tiMarked, Some((txt, rng))),
         sinkUnmarkText: () -> cellSet(ti.tiUnmark, true),
         sinkInsertText: (txt: String) -> cellSet(ti.tiInsertion, cellGet(ti.tiInsertion) + txt),
-        sinkAdjustTextPosition: (off: Int) -> ti.tiHost.sinkAdjustTextPosition(off),
+        sinkAdjustTextPosition: (off: Int) -> { tiFlushXPCBatch(ti); ti.tiHost.sinkAdjustTextPosition(off) },
         sinkDeleteBackward: () -> cellSet(ti.tiDeleteCount, cellGet(ti.tiDeleteCount) + 1),
     }
 
@@ -977,6 +977,14 @@ def main(): Void = {
     check(optStrEq(swipeUpSymbolForLetter(112, true), Some("0")), "swipe p -> 0");
     check(optStrEq(swipeUpSymbolForLetter(100, false), Some("：")), "swipe d zh -> ：");
     check(optStrEq(swipeUpSymbolForLetter(100, true), Some(":")), "swipe d en -> :");
+    check(optStrEq(swipeUpSymbolForLetter(102, false), Some("；")), "swipe f zh -> ；");
+    check(optStrEq(swipeUpSymbolForLetter(102, true), Some(";")), "swipe f en -> ;");
+    check(optStrEq(swipeUpSymbolForLetter(120, false), Some("、")), "swipe x zh -> 、");
+    check(optStrEq(swipeUpSymbolForLetter(120, true), Some("_")), "swipe x en -> _");
+    check(optStrEq(swipeUpSymbolForLetter(99, false), Some("《")), "swipe c zh -> 《");
+    check(optStrEq(swipeUpSymbolForLetter(99, true), Some("#")), "swipe c en -> #");
+    check(optStrEq(swipeUpSymbolForLetter(118, false), Some("》")), "swipe v zh -> 》");
+    check(optStrEq(swipeUpSymbolForLetter(118, true), Some("&")), "swipe v en -> &");
     check(optStrEq(swipeUpSymbolForLetter(108, true), Some("\"")), "swipe l en -> \"");
     let ab = cellNew(97);
     while (cellGet(ab) <= 122) {
@@ -994,6 +1002,13 @@ def main(): Void = {
     check(!swipeUpIsActive(oPt, cgPoint(100.0, 86.0), 45.0, true, false), "Slide back cancels");
     check(!swipeUpIsActive(oPt, cgPoint(103.0, 72.0), 45.0, false, true), "28pt rejected while composing");
     check(swipeUpIsActive(oPt, cgPoint(102.0, 62.0), 45.0, false, true), "38pt activates while composing");
+    check(swipeUpIsInUpwardCorridor(oPt, cgPoint(103.0, 80.0)), "20pt vertical stays in upward corridor");
+    check(!swipeUpIsInUpwardCorridor(oPt, cgPoint(125.0, 85.0)), "Sideways drag exits upward corridor");
+    check(!swipeUpIsInUpwardCorridor(oPt, cgPoint(100.0, 115.0)), "Downward drag not in upward corridor");
+    // Numeric smart punctuation keeps 123 plane open when `。` resolves to `.` after a digit
+    check(!shouldReturnToLettersAfterSymbol(smartNumericPunctuation("3", "。"), PlaneNumbers), "3 + 。 -> . stays on 123");
+    check(!shouldReturnToLettersAfterSymbol(smartNumericPunctuation("12", "："), PlaneNumbers), "12 + ： -> : stays on 123");
+    check(shouldReturnToLettersAfterSymbol(smartNumericPunctuation("你好", "。"), PlaneNumbers), "你好 + 。 returns to letters");
 
     let (uItems, uDef) = keyAlternatesOptions(117, false);
     check(vecLen(uItems) == 7 && vecGetOr(uItems, 0, "") == "ū" && vecGetOr(uItems, uDef, "") == "7", "u alternates");
@@ -1639,5 +1654,56 @@ def main(): Void = {
     tiDrainTurn(guardTi, guardSess);
     check(cellGet(guardHost.hmStorage) == "hello 啊b", "Direct commit + preedit replaces selection without extra deletion: " + cellGet(guardHost.hmStorage));
 
-    printLn("✓ All 23 iOS Keyboard Geisha parity test suites passed!")
+    // 24. Bidirectional auto-space in IOSInlineMarkedTextSession (both YYTextView & StandardUITextView)
+    let biMode = cellNew(0);
+    while (cellGet(biMode) < 2) {
+        let isYY = cellGet(biMode) == 0;
+        // 24a. Letter-by-letter English "abc" inserted between "你好" and "世界", then Space + "de"
+        let h1 = hostMockNew(isYY, "你好世界", Some(intToI64(2)));
+        let ti1 = tiOutputMockNew(hostMockSink(h1));
+        let p1 = tiOutputSink(ti1);
+        let s1 = markedSessionNew();
+        let _ = markedSessionInsertTextWithAutoSpace(s1, "a", false, None, onOpts, p1);
+        tiDrainTurn(ti1, s1);
+        check(cellGet(h1.hmStorage) == "你好 a 世界" && cellGet(h1.hmSelLoc) == intToI64(4), "24a after a: " + cellGet(h1.hmStorage));
+        let _ = markedSessionInsertTextWithAutoSpace(s1, "b", false, None, onOpts, p1);
+        tiDrainTurn(ti1, s1);
+        let _ = markedSessionInsertTextWithAutoSpace(s1, "c", false, None, onOpts, p1);
+        tiDrainTurn(ti1, s1);
+        check(cellGet(h1.hmStorage) == "你好 abc 世界" && cellGet(h1.hmSelLoc) == intToI64(6), "24a after abc: " + cellGet(h1.hmStorage));
+        // Pressing Space skips over the pending trailing space instead of doubling it
+        let _ = markedSessionInsertPassthrough(s1, " ", p1);
+        tiDrainTurn(ti1, s1);
+        check(cellGet(h1.hmStorage) == "你好 abc 世界" && cellGet(h1.hmSelLoc) == intToI64(7), "24a after space skip: " + cellGet(h1.hmStorage));
+        let _ = markedSessionInsertTextWithAutoSpace(s1, "d", false, None, onOpts, p1);
+        tiDrainTurn(ti1, s1);
+        let _ = markedSessionInsertTextWithAutoSpace(s1, "e", false, None, onOpts, p1);
+        tiDrainTurn(ti1, s1);
+        check(cellGet(h1.hmStorage) == "你好 abc de 世界" && cellGet(h1.hmSelLoc) == intToI64(9), "24a after de: " + cellGet(h1.hmStorage));
+        // Inserting Chinese comma deletes the pending trailing space
+        let _ = markedSessionInsertPassthrough(s1, "，", p1);
+        tiDrainTurn(ti1, s1);
+        check(cellGet(h1.hmStorage) == "你好 abc de，世界" && cellGet(h1.hmSelLoc) == intToI64(10), "24a after comma: " + cellGet(h1.hmStorage));
+
+        // 24b. Inline preedit commit of English "mac" between "我用" and "开发", followed by Chinese "系统"
+        let h2 = hostMockNew(isYY, "我用开发", Some(intToI64(2)));
+        let ti2 = tiOutputMockNew(hostMockSink(h2));
+        let p2 = tiOutputSink(ti2);
+        let s2 = markedSessionNew();
+        let _ = markedSessionApplyEngineState(s2, "", "mac", onOpts, p2);
+        tiDrainTurn(ti2, s2);
+        let _ = markedSessionApplyEngineState(s2, "mac", "", onOpts, p2);
+        tiDrainTurn(ti2, s2);
+        check(cellGet(h2.hmStorage) == "我用 mac 开发" && cellGet(h2.hmSelLoc) == intToI64(6), "24b after mac commit: " + cellGet(h2.hmStorage));
+        // Now compose and commit Chinese "系统" right after "mac" -> trailing space before "开发" is cleaned up!
+        let _ = markedSessionApplyEngineState(s2, "", "xt", onOpts, p2);
+        tiDrainTurn(ti2, s2);
+        let _ = markedSessionApplyEngineState(s2, "系统", "", onOpts, p2);
+        tiDrainTurn(ti2, s2);
+        check(cellGet(h2.hmStorage) == "我用 mac 系统开发" && cellGet(h2.hmSelLoc) == intToI64(9), "24b after 系统 commit: " + cellGet(h2.hmStorage));
+
+        cellSet(biMode, cellGet(biMode) + 1)
+    };
+
+    printLn("✓ All 24 iOS Keyboard Geisha parity test suites passed!")
 }

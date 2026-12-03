@@ -11,8 +11,9 @@ use juxu_shared.{
     InsertPair, SkipClose, Plain,
     punctuationTrackerNew, punctuationTrackerReset, punctuationTrackerPrune,
     punctuationTrackerHandleSymbol, punctuationTrackerConsumeBackspacePair,
-    autoSpaceOptionsFromConfig, isAutoSpaceRightTrigger,
-    autoSpaceTrackerInvalidate, autoSpaceTrackerWillDeleteBackward,
+    autoSpaceOptionsFromConfig, isAutoSpaceRightTrigger, smartNumericPunctuation,
+    autoSpaceTrackerInvalidate, autoSpaceTrackerEffectiveBefore,
+    autoSpaceTrackerWillDeleteBackwardWithAfter,
     bridgeShared, bridgeReloadConfigAndUserOnAppear,
     bridgeFlushUserDataAsync, bridgeFlushPendingPersistence, bridgeHandleMemoryWarning,
     bridgeHandleKey, bridgePushTouch, bridgePushT9Touch, bridgeLockT9Syllable,
@@ -258,14 +259,19 @@ def commitPendingFirstIfComposing(st: KeyboardVCState): Void =
 def isPunctuationPairingActive(st: KeyboardVCState): Bool =
     cellGet(st.vcBridge.jsConfig).smartPunctuation && !cellGet(st.vcLayoutEngine.leAsciiMode)
 
-def insertSymbol(st: KeyboardVCState, sym: String): Void = {
+def insertSymbolRaw(st: KeyboardVCState, sym: String, allowNumericPunct: Bool): String = {
     noteKeyboardProxyMutation(st);
     commitPendingFirstIfComposing(st);
     let proxy = vcProxy(st);
+    let resolvedSym =
+        if (allowNumericPunct && isPunctuationPairingActive(st)) {
+            let effBefore = autoSpaceTrackerEffectiveBefore(st.vcInlineSession.msAutoSpaceTracker, textProxyContextBefore(proxy), false);
+            smartNumericPunctuation(effBefore, sym)
+        } else sym;
     let skipTriggered = cellNew(false);
     let pairCloserOpt: Cell (Option String) = cellNew(None);
     if (isPunctuationPairingActive(st)) {
-        match punctuationTrackerHandleSymbol(st.vcPairingTracker, sym, proxyAfterString(proxy)) {
+        match punctuationTrackerHandleSymbol(st.vcPairingTracker, resolvedSym, proxyAfterString(proxy)) {
             SkipClose -> {
                 textProxyAdjustPosition(proxy, 1);
                 autoSpaceTrackerInvalidate(st.vcInlineSession.msAutoSpaceTracker);
@@ -277,8 +283,8 @@ def insertSymbol(st: KeyboardVCState, sym: String): Void = {
         }
     } else punctuationTrackerReset(st.vcPairingTracker);
     if (!cellGet(skipTriggered)) {
-        if (isAutoSpaceRightTrigger(sym, autoSpaceOptionsFromConfig(cellGet(st.vcBridge.jsConfig)))) insertTextWithAutoSpace(st, sym, false, None)
-        else scheduleTurnBoundaryFlushIfNeeded(st, markedSessionInsertPassthrough(st.vcInlineSession, sym, vcProxySink(st)));
+        if (isAutoSpaceRightTrigger(resolvedSym, autoSpaceOptionsFromConfig(cellGet(st.vcBridge.jsConfig)))) insertTextWithAutoSpace(st, resolvedSym, false, None)
+        else scheduleTurnBoundaryFlushIfNeeded(st, markedSessionInsertPassthrough(st.vcInlineSession, resolvedSym, vcProxySink(st)));
         match cellGet(pairCloserOpt) {
             Some(closer) -> {
                 textProxyInsertText(proxy, closer); textProxyAdjustPosition(proxy, -1);
@@ -286,8 +292,12 @@ def insertSymbol(st: KeyboardVCState, sym: String): Void = {
             },
             None -> syncContextFromProxyIfIdle(st),
         }
-    }
+    };
+    resolvedSym
 }
+
+def insertSymbol(st: KeyboardVCState, sym: String): String =
+    insertSymbolRaw(st, sym, true)
 
 def noteBackspaceDeleted(st: KeyboardVCState, text: String): Void =
     cellSet(st.vcBackspaceSessionDeleted, text + cellGet(st.vcBackspaceSessionDeleted))
@@ -315,9 +325,16 @@ def performBackspace(st: KeyboardVCState, acceleratedChunk: Bool): Void = {
             let before = proxyBeforeString(proxy);
             if (!acceleratedChunk || strLen(before) == 0) {
                 if (strLen(before) > 0) bridgeNotifyPostCommitBackspace(st.vcBridge, nowMs());
-                autoSpaceTrackerWillDeleteBackward(st.vcInlineSession.msAutoSpaceTracker, Some(before), false);
+                let deleteTrailing = autoSpaceTrackerWillDeleteBackwardWithAfter(
+                    st.vcInlineSession.msAutoSpaceTracker, Some(before), textProxyContextAfter(proxy),
+                    false, currentAutoSpaceOpts(st)
+                );
                 noteBackspaceDeleted(st, tailScalars(before, 1));
                 textProxyDeleteBackward(proxy);
+                if (deleteTrailing) {
+                    textProxyAdjustPosition(proxy, 1);
+                    textProxyDeleteBackward(proxy)
+                };
                 bridgeSetContext(st.vcBridge, tailScalars(if (strLen(before) == 0) "" else dropLastScalars(before, 1), 32));
                 syncEngineToUI(st)
             } else {
@@ -484,8 +501,8 @@ def handleKeyRelease(st: KeyboardVCState, spec: IOSKeySpec, pointInCanvas: CGPoi
         },
         KeySymbol(sym) -> {
             markUserTypedForClipboard(st);
-            insertSymbol(st, sym);
-            if (shouldReturnToLettersAfterSymbol(sym, cellGet(le.lePlane))) layoutSwitchPlane(le, PlaneLetters);
+            let resolvedSym = insertSymbol(st, sym);
+            if (shouldReturnToLettersAfterSymbol(resolvedSym, cellGet(le.lePlane))) layoutSwitchPlane(le, PlaneLetters);
             syncEngineToUI(st)
         },
         KeyShift -> { layoutTapShift(le, systemUptimeSeconds()); refreshKeyboardLayout(st) },
@@ -558,7 +575,7 @@ def wireKeyCanvasCallbacks(st: KeyboardVCState): Void = {
     }));
     cellSet(kc.kcOnKeySwipeUp, Some((sym) -> {
         keyCanvasSetCoveredCalloutKeyId(kc, None); calloutReleasePreview(st.vcCalloutView, () -> ()); stopBackspaceRepeat(st);
-        markUserTypedForClipboard(st); insertSymbol(st, sym); layoutConsumeOneShotShiftIfNeeded(st.vcLayoutEngine); syncEngineToUI(st)
+        markUserTypedForClipboard(st); let _ = insertSymbol(st, sym); layoutConsumeOneShotShiftIfNeeded(st.vcLayoutEngine); syncEngineToUI(st)
     }));
     cellSet(kc.kcOnBackspaceSwipeArmed, Some((spec, armed) -> onBackspaceSwipeArmed(st, "清空", spec, armed)));
     cellSet(kc.kcOnBackspaceSwipeUp, Some(() -> onBackspaceSwipeCommit(st, () -> clearCurrentLineBeforeCursor(st))));
@@ -588,8 +605,8 @@ def wireKeyCanvasCallbacks(st: KeyboardVCState): Void = {
         alternatesHide(st.vcAlternatesView); stopBackspaceRepeat(st);
         if (commit) match textOpt {
             Some(text) -> {
-                markUserTypedForClipboard(st); insertSymbol(st, text);
-                if (shouldReturnToLettersAfterSymbol(text, cellGet(st.vcLayoutEngine.lePlane))) layoutSwitchPlane(st.vcLayoutEngine, PlaneLetters);
+                markUserTypedForClipboard(st); let resolvedText = insertSymbolRaw(st, text, false);
+                if (shouldReturnToLettersAfterSymbol(resolvedText, cellGet(st.vcLayoutEngine.lePlane))) layoutSwitchPlane(st.vcLayoutEngine, PlaneLetters);
                 layoutConsumeOneShotShiftIfNeeded(st.vcLayoutEngine); syncEngineToUI(st)
             },
             None -> (),
@@ -638,7 +655,7 @@ def wireControllerCallbacks(st: KeyboardVCState): Void = {
     }));
     cellSet(st.vcT9Sidebar.sbOnSelectPunctuation, Some((sym) -> {
         keyCanvasFlushPendingTouches(kc); feedbackFireSoftStep(st.vcFeedback, true); markUserTypedForClipboard(st);
-        insertSymbol(st, sym); syncEngineToUI(st)
+        let _ = insertSymbol(st, sym); syncEngineToUI(st)
     }));
     cellSet(st.vcT9Sidebar.sbOnSelectSyllable, Some((syl) -> {
         keyCanvasFlushPendingTouches(kc); feedbackFireSoftStep(st.vcFeedback, true);

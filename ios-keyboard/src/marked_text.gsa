@@ -4,10 +4,12 @@
 use std.option.{Option, Some, None}
 use juxu_shared.{
     NSRange, nsRange, strUtf16Len, utf8ScalarCount, tailScalars, optEq,
-    AutoSpaceOptions, AutoSpaceContextTracker,
+    AutoSpaceOptions, AutoSpaceCommitPlan, AutoSpacePassthroughAction,
+    PassthroughPlain, PassthroughSkipTrailingSpace, PassthroughDeleteTrailingSpace,
+    AutoSpaceContextTracker,
     autoSpaceTrackerNew, autoSpaceTrackerInvalidate, autoSpaceTrackerCurrentShadowBefore,
-    autoSpaceTrackerEffectiveBefore, autoSpaceTrackerPrepareCommit, autoSpaceTrackerRecordPassthrough,
-    autoSpaceTrackerReconcileExternal,
+    autoSpaceTrackerEffectiveBefore, autoSpaceTrackerPrepareCommitWithAfter,
+    autoSpaceTrackerRecordPassthroughWithAfter, autoSpaceTrackerReconcileExternal,
 }
 use ios_ui_kit.{
     TextProxyHandle, textProxyContextBefore, textProxyContextAfter, textProxySelectedText,
@@ -44,12 +46,14 @@ pub def resetSharedOrphanedState(): Void = {
 
 pub data IOSInlineMarkedTextSession {
     msHostMarkedCode: Cell String, msTurnUnmarkedCommit: Cell (Option String),
+    msTurnHasTrailingSpace: Cell Bool,
     msDeferredInlinePreedit: Cell (Option String), msAutoSpaceTracker: AutoSpaceContextTracker,
     msCompositionBaseContext: Cell (Option String),
 }
 
 pub def markedSessionNew(): IOSInlineMarkedTextSession = IOSInlineMarkedTextSession {
     msHostMarkedCode: cellNew(""), msTurnUnmarkedCommit: cellNew(None),
+    msTurnHasTrailingSpace: cellNew(false),
     msDeferredInlinePreedit: cellNew(None), msAutoSpaceTracker: autoSpaceTrackerNew(), msCompositionBaseContext: cellNew(None),
 }
 
@@ -61,7 +65,8 @@ pub def markedSessionCompositionBaseContext(s: IOSInlineMarkedTextSession): Opti
 pub def markedSessionDeferredInlinePreedit(s: IOSInlineMarkedTextSession): Option String = cellGet(s.msDeferredInlinePreedit)
 
 pub def markedSessionReset(s: IOSInlineMarkedTextSession): Void = {
-    cellSet(s.msHostMarkedCode, ""); cellSet(s.msTurnUnmarkedCommit, None); cellSet(s.msDeferredInlinePreedit, None);
+    cellSet(s.msHostMarkedCode, ""); cellSet(s.msTurnUnmarkedCommit, None); cellSet(s.msTurnHasTrailingSpace, false);
+    cellSet(s.msDeferredInlinePreedit, None);
     autoSpaceTrackerInvalidate(s.msAutoSpaceTracker); cellSet(s.msCompositionBaseContext, None)
 }
 
@@ -94,9 +99,17 @@ pub def markedSessionRecordKeyboardDisappear(s: IOSInlineMarkedTextSession): Voi
 def isIdleTurn(s: IOSInlineMarkedTextSession): Bool =
     strLen(cellGet(s.msHostMarkedCode)) == 0 && optEq(cellGet(s.msDeferredInlinePreedit), None) && optEq(cellGet(s.msTurnUnmarkedCommit), None)
 
-def setAndUnmark(sink: IOSMarkedTextSink, text: String): Void = {
-    sink.sinkSetMarkedText(text, nsRange(strUtf16Len(text), intToI64(0)));
+def setAndUnmarkWithCaret(sink: IOSMarkedTextSink, text: String, caretUtf16: Int64): Void = {
+    sink.sinkSetMarkedText(text, nsRange(caretUtf16, intToI64(0)));
     sink.sinkUnmarkText()
+}
+
+def setAndUnmark(sink: IOSMarkedTextSink, text: String): Void =
+    setAndUnmarkWithCaret(sink, text, strUtf16Len(text))
+
+def deleteForwardSpace(sink: IOSMarkedTextSink): Void = {
+    sink.sinkAdjustTextPosition(1);
+    sink.sinkDeleteBackward()
 }
 
 pub def markedSessionSweepOrphanedMarkedText(s: IOSInlineMarkedTextSession, sink: IOSMarkedTextSink): (Bool, String) =
@@ -145,6 +158,7 @@ pub def markedSessionReconcileExternalContext(s: IOSInlineMarkedTextSession, hos
 
 pub def markedSessionFlushTurnBoundary(s: IOSInlineMarkedTextSession, sink: IOSMarkedTextSink): Void = {
     cellSet(s.msTurnUnmarkedCommit, None);
+    cellSet(s.msTurnHasTrailingSpace, false);
     match cellGet(s.msDeferredInlinePreedit) {
         Some(pending) -> {
             cellSet(s.msDeferredInlinePreedit, None);
@@ -160,26 +174,63 @@ pub def markedSessionCancelMarkedCode(s: IOSInlineMarkedTextSession, sink: IOSMa
     cellSet(s.msCompositionBaseContext, None)
 }
 
-def prepareFormattedCommit(s: IOSInlineMarkedTextSession, text: String, splitInternal: Bool, overrideBeforeOpt: Option String, opts: AutoSpaceOptions, sink: IOSMarkedTextSink): String =
-    autoSpaceTrackerPrepareCommit(s.msAutoSpaceTracker, text, sink.sinkGetBefore(), false, overrideBeforeOpt, splitInternal, opts)
+def prepareFormattedCommit(
+    s: IOSInlineMarkedTextSession,
+    text: String,
+    splitInternal: Bool,
+    allowTrailingSpace: Bool,
+    overrideBeforeOpt: Option String,
+    opts: AutoSpaceOptions,
+    sink: IOSMarkedTextSink
+): AutoSpaceCommitPlan =
+    autoSpaceTrackerPrepareCommitWithAfter(
+        s.msAutoSpaceTracker, text, sink.sinkGetBefore(), sink.sinkGetAfter(), false,
+        overrideBeforeOpt, splitInternal, allowTrailingSpace, opts
+    )
 
-def emitInTurnOrInsert(s: IOSInlineMarkedTextSession, text: String, sink: IOSMarkedTextSink): Bool =
-    match cellGet(s.msTurnUnmarkedCommit) {
-        Some(prev) -> { let combined = prev + text; cellSet(s.msTurnUnmarkedCommit, Some(combined)); setAndUnmark(sink, combined); true },
-        None -> { sink.sinkInsertText(text); false },
-    }
-
-def commitReplacingMarkedIfNeeded(s: IOSInlineMarkedTextSession, formatted: String, sink: IOSMarkedTextSink): Bool =
+def emitCommitPlan(
+    s: IOSInlineMarkedTextSession,
+    plan: AutoSpaceCommitPlan,
+    replacingMarked: Bool,
+    sink: IOSMarkedTextSink
+): Bool =
     match cellGet(s.msTurnUnmarkedCommit) {
         Some(prev) -> {
-            let combined = prev + formatted;
-            cellSet(s.msTurnUnmarkedCommit, Some(combined)); cellSet(s.msDeferredInlinePreedit, None);
-            setAndUnmark(sink, combined); cellSet(s.msHostMarkedCode, ""); true
+            let combined = prev + plan.ascpText;
+            cellSet(s.msTurnUnmarkedCommit, Some(combined));
+            if (replacingMarked) {
+                cellSet(s.msDeferredInlinePreedit, None);
+                cellSet(s.msHostMarkedCode, "")
+            };
+            let wasTurnTrailing = cellGet(s.msTurnHasTrailingSpace);
+            let nextHasTrailing =
+                if (plan.ascpInsertTrailingSpace) true
+                else if (plan.ascpDeleteExistingTrailingSpace) false
+                else wasTurnTrailing;
+            cellSet(s.msTurnHasTrailingSpace, nextHasTrailing);
+            if (nextHasTrailing) setAndUnmarkWithCaret(sink, combined + " ", strUtf16Len(combined))
+            else setAndUnmark(sink, combined);
+            if (plan.ascpDeleteExistingTrailingSpace && !wasTurnTrailing) deleteForwardSpace(sink);
+            true
         },
-        None -> if (strLen(cellGet(s.msHostMarkedCode)) > 0) {
-            cellSet(s.msTurnUnmarkedCommit, Some(formatted)); cellSet(s.msDeferredInlinePreedit, None);
-            setAndUnmark(sink, formatted); cellSet(s.msHostMarkedCode, ""); true
-        } else { sink.sinkInsertText(formatted); false },
+        None ->
+            if (replacingMarked && strLen(cellGet(s.msHostMarkedCode)) > 0) {
+                cellSet(s.msTurnUnmarkedCommit, Some(plan.ascpText));
+                cellSet(s.msDeferredInlinePreedit, None);
+                cellSet(s.msHostMarkedCode, "");
+                cellSet(s.msTurnHasTrailingSpace, plan.ascpInsertTrailingSpace);
+                if (plan.ascpInsertTrailingSpace) setAndUnmarkWithCaret(sink, plan.ascpText + " ", strUtf16Len(plan.ascpText))
+                else setAndUnmark(sink, plan.ascpText);
+                if (plan.ascpDeleteExistingTrailingSpace) deleteForwardSpace(sink);
+                true
+            } else {
+                if (plan.ascpDeleteExistingTrailingSpace) deleteForwardSpace(sink);
+                if (plan.ascpInsertTrailingSpace) {
+                    sink.sinkInsertText(plan.ascpText + " ");
+                    sink.sinkAdjustTextPosition(-1)
+                } else sink.sinkInsertText(plan.ascpText);
+                false
+            },
     }
 
 def sameTurnShadowOpt(s: IOSInlineMarkedTextSession): Option String =
@@ -189,21 +240,60 @@ pub def markedSessionInsertTextWithAutoSpace(s: IOSInlineMarkedTextSession, text
     if (strLen(text) == 0) false
     else {
         let ov = match overrideBeforeOpt { Some(x) -> Some(x), None -> sameTurnShadowOpt(s) };
-        emitInTurnOrInsert(s, prepareFormattedCommit(s, text, splitInternal, ov, opts, sink), sink)
+        let plan = prepareFormattedCommit(s, text, splitInternal, true, ov, opts, sink);
+        emitCommitPlan(s, plan, false, sink)
     }
 
 pub def markedSessionInsertPassthrough(s: IOSInlineMarkedTextSession, text: String, sink: IOSMarkedTextSink): Bool =
     if (strLen(text) == 0) false
     else {
-        autoSpaceTrackerRecordPassthrough(s.msAutoSpaceTracker, text, sink.sinkGetBefore(), false, sameTurnShadowOpt(s));
-        emitInTurnOrInsert(s, text, sink)
+        let act = autoSpaceTrackerRecordPassthroughWithAfter(
+            s.msAutoSpaceTracker, text, sink.sinkGetBefore(), sink.sinkGetAfter(), false, sameTurnShadowOpt(s)
+        );
+        match act {
+            PassthroughSkipTrailingSpace -> match cellGet(s.msTurnUnmarkedCommit) {
+                Some(prev) -> {
+                    let combined = prev + text;
+                    cellSet(s.msTurnUnmarkedCommit, Some(combined));
+                    let wasTurnTrailing = cellGet(s.msTurnHasTrailingSpace);
+                    cellSet(s.msTurnHasTrailingSpace, false);
+                    setAndUnmark(sink, combined);
+                    if (!wasTurnTrailing) deleteForwardSpace(sink);
+                    true
+                },
+                None -> { sink.sinkAdjustTextPosition(1); false },
+            },
+            PassthroughDeleteTrailingSpace -> match cellGet(s.msTurnUnmarkedCommit) {
+                Some(prev) -> {
+                    let combined = prev + text;
+                    cellSet(s.msTurnUnmarkedCommit, Some(combined));
+                    let wasTurnTrailing = cellGet(s.msTurnHasTrailingSpace);
+                    cellSet(s.msTurnHasTrailingSpace, false);
+                    setAndUnmark(sink, combined);
+                    if (!wasTurnTrailing) deleteForwardSpace(sink);
+                    true
+                },
+                None -> { deleteForwardSpace(sink); sink.sinkInsertText(text); false },
+            },
+            PassthroughPlain -> match cellGet(s.msTurnUnmarkedCommit) {
+                Some(prev) -> {
+                    let combined = prev + text;
+                    cellSet(s.msTurnUnmarkedCommit, Some(combined));
+                    if (cellGet(s.msTurnHasTrailingSpace)) setAndUnmarkWithCaret(sink, combined + " ", strUtf16Len(combined))
+                    else setAndUnmark(sink, combined);
+                    true
+                },
+                None -> { sink.sinkInsertText(text); false },
+            },
+        }
     }
 
 pub def markedSessionCommitPendingFirst(s: IOSInlineMarkedTextSession, rawText: String, opts: AutoSpaceOptions, sink: IOSMarkedTextSink): Bool =
     if (strLen(rawText) == 0) { markedSessionCancelMarkedCode(s, sink); false }
     else {
         let base = if (strLen(markedSessionMarkedCode(s)) > 0) cellGet(s.msCompositionBaseContext) else None;
-        let used = commitReplacingMarkedIfNeeded(s, prepareFormattedCommit(s, rawText, true, base, opts, sink), sink);
+        let plan = prepareFormattedCommit(s, rawText, true, true, base, opts, sink);
+        let used = emitCommitPlan(s, plan, true, sink);
         cellSet(s.msCompositionBaseContext, None); used
     }
 
@@ -213,7 +303,9 @@ pub def markedSessionApplyEngineState(s: IOSInlineMarkedTextSession, commitText:
     let committedShadow: Cell (Option String) = cellNew(None);
     if (strLen(commitText) > 0) {
         let base = if (strLen(markedSessionMarkedCode(s)) > 0) cellGet(s.msCompositionBaseContext) else None;
-        if (commitReplacingMarkedIfNeeded(s, prepareFormattedCommit(s, commitText, true, base, opts, sink), sink)) cellSet(needsAsyncFlush, true);
+        let allowTrailing = strLen(inlinePreedit) == 0;
+        let plan = prepareFormattedCommit(s, commitText, true, allowTrailing, base, opts, sink);
+        if (emitCommitPlan(s, plan, true, sink)) cellSet(needsAsyncFlush, true);
         cellSet(committedShadow, Some(autoSpaceTrackerCurrentShadowBefore(s.msAutoSpaceTracker)));
         cellSet(didCommit, true)
     };

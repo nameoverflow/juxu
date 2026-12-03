@@ -19,10 +19,12 @@ use juxu_shared.{
     PunctuationAction, Plain, InsertPair, SkipClose, closerForOpen,
     PunctuationPairingTracker, punctuationTrackerNew, punctuationTrackerReset,
     punctuationTrackerHandleSymbol, punctuationTrackerConsumeBackspacePair,
-    autoSpaceOptionsFromConfig, isAutoSpaceRightTrigger,
+    autoSpaceOptionsFromConfig, isAutoSpaceRightTrigger, smartNumericPunctuation,
+    AutoSpaceCommitPlan, PassthroughPlain, PassthroughSkipTrailingSpace, PassthroughDeleteTrailingSpace,
     AutoSpaceContextTracker, autoSpaceTrackerNew, autoSpaceTrackerInvalidate,
     autoSpaceTrackerCurrentShadowBefore, autoSpaceTrackerEffectiveBefore,
-    autoSpaceTrackerPrepareCommit, autoSpaceTrackerRecordPassthrough, autoSpaceTrackerWillDeleteBackward,
+    autoSpaceTrackerPrepareCommitWithAfter, autoSpaceTrackerRecordPassthroughWithAfter,
+    autoSpaceTrackerWillDeleteBackwardWithAfter,
     CGRect, NSRange, cgRect, nsRange, nsNotFound,
     strUtf16Len, systemUptimeSeconds,
     utf8FirstScalar, utf8ScalarCount, lastCharStr, tailScalars,
@@ -341,12 +343,40 @@ def setMarkedTextPlainEmpty(client: IMKClientHandle): Void =
         imkSetMarkedText(client, "", nsRange(intToI64(0), intToI64(0)), nsRange(nsNotFound(), intToI64(0)), false)
     }
 
-def formatTextForCommit(cs: ControllerState, s: JuxuSession, text: String, splitInternal: Bool, client: IMKClientHandle): String =
-    if (isSecureEventInputEnabled()) text
-    else autoSpaceTrackerPrepareCommit(
-        cs.csAutoSpaceTracker, text, readHostContextBefore(cs, s, client),
-        true, None, splitInternal, autoSpaceOptionsFromConfig(cellGet(s.jsConfig))
+def readHostContextAfterOpt(client: IMKClientHandle): Option String = {
+    let s = readHostContextAfter(client);
+    if (strLen(s) > 0) Some(s) else None
+}
+
+def deleteForwardCharInClient(client: IMKClientHandle): Void =
+    if (cgPreflightPostEventAccess()) postVirtualKey(0x75)
+    else if (!imkIsNull(client)) {
+        let sel = imkSelectedRange(client);
+        if (sel.location != nsNotFound()) imkInsertText(client, "", nsRange(sel.location, intToI64(1)))
+    }
+
+def formatPlanForCommit(
+    cs: ControllerState, s: JuxuSession, text: String, splitInternal: Bool, allowTrailing: Bool, client: IMKClientHandle
+): AutoSpaceCommitPlan =
+    if (isSecureEventInputEnabled()) AutoSpaceCommitPlan {
+        ascpText: text, ascpInsertTrailingSpace: false, ascpDeleteExistingTrailingSpace: false,
+    } else autoSpaceTrackerPrepareCommitWithAfter(
+        cs.csAutoSpaceTracker, text, readHostContextBefore(cs, s, client), readHostContextAfterOpt(client),
+        true, None, splitInternal, allowTrailing && canAdjustClientCursor(client),
+        autoSpaceOptionsFromConfig(cellGet(s.jsConfig))
     )
+
+def insertCommitPlanToClient(cs: ControllerState, client: IMKClientHandle, plan: AutoSpaceCommitPlan, replRange: NSRange): Void =
+    if (plan.ascpInsertTrailingSpace) {
+        insertTextToClient(client, plan.ascpText + " ", replRange);
+        if (plan.ascpDeleteExistingTrailingSpace) deleteForwardCharInClient(client);
+        moveClientCursorRelative(client, intToI64(-1));
+        advanceExpectedAnchor(cs, strUtf16Len(plan.ascpText))
+    } else {
+        insertTextToClient(client, plan.ascpText, replRange);
+        if (plan.ascpDeleteExistingTrailingSpace) deleteForwardCharInClient(client);
+        advanceExpectedAnchor(cs, strUtf16Len(plan.ascpText))
+    }
 
 def canAdjustClientCursor(client: IMKClientHandle): Bool =
     imkSupportsSelectedRange(client) || cgPreflightPostEventAccess()
@@ -383,10 +413,11 @@ def commitWithOptionalPairing(cs: ControllerState, s: JuxuSession, out: JuxuActi
                 true
             },
             InsertPair(close) -> {
-                let formatted = formatTextForCommit(cs, s, out.asCommitText, true, client);
-                insertTextToClient(client, formatted + close, replRange);
+                let plan = formatPlanForCommit(cs, s, out.asCommitText, true, true, client);
+                insertTextToClient(client, plan.ascpText + close, replRange);
+                if (plan.ascpDeleteExistingTrailingSpace) deleteForwardCharInClient(client);
                 moveClientCursorRelative(client, intToI64(0) - strUtf16Len(close));
-                advanceExpectedAnchor(cs, strUtf16Len(formatted));
+                advanceExpectedAnchor(cs, strUtf16Len(plan.ascpText));
                 autoSpaceTrackerInvalidate(cs.csAutoSpaceTracker);
                 true
             },
@@ -394,22 +425,24 @@ def commitWithOptionalPairing(cs: ControllerState, s: JuxuSession, out: JuxuActi
         }
     }
 
-pub def applyEngineOutput(cs: ControllerState, s: JuxuSession, out: JuxuActionState, client: IMKClientHandle): Void = {
+def applyEngineOutputWithCommit(
+    cs: ControllerState, s: JuxuSession, out: JuxuActionState, commitText: String, client: IMKClientHandle
+): Void = {
     if (out.asBell) nsBeep();
     let replRange = freshReplacementRange(client);
     let usedReplForCommit = cellNew(false);
-    if (strLen(out.asCommitText) > 0) {
-        if (!commitWithOptionalPairing(cs, s, out, client, replRange)) {
-            let formatted = formatTextForCommit(cs, s, out.asCommitText, true, client);
-            insertTextToClient(client, formatted, replRange);
-            advanceExpectedAnchor(cs, strUtf16Len(formatted))
+    let markedText = macOSPreedit(out);
+    if (strLen(commitText) > 0) {
+        let canPair = commitText == out.asCommitText && commitWithOptionalPairing(cs, s, out, client, replRange);
+        if (!canPair) {
+            let plan = formatPlanForCommit(cs, s, commitText, true, strLen(markedText) == 0, client);
+            insertCommitPlanToClient(cs, client, plan, replRange)
         };
         cellSet(usedReplForCommit, true);
         scheduleUserDataFlush(cs, s)
     };
-    let markedText = macOSPreedit(out);
     if (strLen(markedText) == 0) {
-        if (strLen(out.asCommitText) == 0) setMarkedTextPlainEmpty(client);
+        if (strLen(commitText) == 0) setMarkedTextPlainEmpty(client);
         candidatePanelHide()
     } else {
         if (!imkIsNull(client)) {
@@ -422,14 +455,16 @@ pub def applyEngineOutput(cs: ControllerState, s: JuxuSession, out: JuxuActionSt
     }
 }
 
+pub def applyEngineOutput(cs: ControllerState, s: JuxuSession, out: JuxuActionState, client: IMKClientHandle): Void =
+    applyEngineOutputWithCommit(cs, s, out, out.asCommitText, client)
+
 def commitPendingAndHide(cs: ControllerState, s: JuxuSession, sender: IMKClientHandle): Void = {
     let clientObj = if (!imkIsNull(sender)) sender else cellGet(cs.csActiveClient);
     if (strLen(cellGet(s.jsState).asPreedit) > 0) {
         let out = bridgeCommitPending(s, wallNowMs());
         if (strLen(out.asCommitText) > 0) {
-            let formatted = formatTextForCommit(cs, s, out.asCommitText, true, clientObj);
-            insertTextToClient(clientObj, formatted, nsRange(nsNotFound(), intToI64(0)));
-            advanceExpectedAnchor(cs, strUtf16Len(formatted))
+            let plan = formatPlanForCommit(cs, s, out.asCommitText, true, true, clientObj);
+            insertCommitPlanToClient(cs, clientObj, plan, nsRange(nsNotFound(), intToI64(0)))
         } else setMarkedTextPlainEmpty(clientObj);
         bridgeFlushUserDataAsync(s)
     };
@@ -452,19 +487,34 @@ def commitVoiceText(cs: ControllerState, s: JuxuSession, text: String, replaceSe
                 } else false
             } else false;
         if (!replaced) {
-            let formatted = formatTextForCommit(cs, s, trimmed, false, targetClient);
-            insertTextToClient(targetClient, formatted, nsRange(nsNotFound(), intToI64(0)));
-            advanceExpectedAnchor(cs, strUtf16Len(formatted));
+            let plan = formatPlanForCommit(cs, s, trimmed, false, true, targetClient);
+            insertCommitPlanToClient(cs, targetClient, plan, nsRange(nsNotFound(), intToI64(0)));
             bridgeSetContext(s, tailScalars(autoSpaceTrackerCurrentShadowBefore(cs.csAutoSpaceTracker), 32))
         }
     }
 }
 
 def recordSimplePassthrough(cs: ControllerState, s: JuxuSession, client: IMKClientHandle, ch: String): Bool = {
-    autoSpaceTrackerRecordPassthrough(cs.csAutoSpaceTracker, ch, readHostContextBefore(cs, s, client), true, None);
-    advanceExpectedAnchor(cs, intToI64(1));
+    let act = autoSpaceTrackerRecordPassthroughWithAfter(
+        cs.csAutoSpaceTracker, ch, readHostContextBefore(cs, s, client), readHostContextAfterOpt(client), true, None
+    );
     cellSet(cs.csNeedsEngineContextSync, true);
-    false
+    match act {
+        PassthroughSkipTrailingSpace if (canAdjustClientCursor(client)) -> {
+            moveClientCursorRelative(client, intToI64(1));
+            advanceExpectedAnchor(cs, intToI64(1));
+            true
+        },
+        PassthroughDeleteTrailingSpace if (canAdjustClientCursor(client)) -> {
+            deleteForwardCharInClient(client);
+            advanceExpectedAnchor(cs, strUtf16Len(ch));
+            false
+        },
+        _ -> {
+            advanceExpectedAnchor(cs, strUtf16Len(ch));
+            false
+        },
+    }
 }
 
 def handlePassthroughAutoSpace(
@@ -473,21 +523,22 @@ def handlePassthroughAutoSpace(
     if (hasCtrl) { invalidateContextAndQuoteState(cs, s); false }
     else if (keyCode == 0x33) {
         let hostBeforeOpt = readHostContextBefore(cs, s, client);
+        let hostAfter = readHostContextAfter(client);
+        let hostAfterOpt = if (strLen(hostAfter) > 0) Some(hostAfter) else None;
         if (cellGet(s.jsConfig).smartPunctuation && !cellGet(s.jsState).asAsciiMode && canAdjustClientCursor(client)) {
             let beforeStr = match hostBeforeOpt { Some(hb) -> hb, None -> autoSpaceTrackerCurrentShadowBefore(cs.csAutoSpaceTracker) };
-            if (punctuationTrackerConsumeBackspacePair(cs.csPairingTracker, beforeStr, readHostContextAfter(client))) {
-                if (cgPreflightPostEventAccess()) postVirtualKey(0x75)
-                else if (!imkIsNull(client)) {
-                    let sel = imkSelectedRange(client);
-                    if (sel.location != nsNotFound()) imkInsertText(client, "", nsRange(sel.location, intToI64(1)))
-                };
+            if (punctuationTrackerConsumeBackspacePair(cs.csPairingTracker, beforeStr, hostAfter)) {
+                deleteForwardCharInClient(client);
                 autoSpaceTrackerInvalidate(cs.csAutoSpaceTracker)
             }
         };
         let eff = autoSpaceTrackerEffectiveBefore(cs.csAutoSpaceTracker, hostBeforeOpt, true);
         if (strLen(eff) > 0) bridgeNotifyPostCommitBackspace(s, wallNowMs());
         let delUtf16 = if (strLen(eff) == 0) intToI64(1) else strUtf16Len(lastCharStr(eff));
-        autoSpaceTrackerWillDeleteBackward(cs.csAutoSpaceTracker, hostBeforeOpt, true);
+        let deleteTrailing = autoSpaceTrackerWillDeleteBackwardWithAfter(
+            cs.csAutoSpaceTracker, hostBeforeOpt, hostAfterOpt, true, autoSpaceOptionsFromConfig(cellGet(s.jsConfig))
+        );
+        if (deleteTrailing && canAdjustClientCursor(client)) deleteForwardCharInClient(client);
         match cellGet(cs.csLastExpectedAnchor) {
             Some(anchor) -> cellSet(cs.csLastExpectedAnchor, Some(maxI64(intToI64(0), anchor - delUtf16))),
             None -> (),
@@ -507,17 +558,23 @@ def handlePassthroughAutoSpace(
         false
     } else {
         let hostBeforeOpt = readHostContextBefore(cs, s, client);
+        let hostAfterOpt = readHostContextAfterOpt(client);
         let opts = autoSpaceOptionsFromConfig(cellGet(s.jsConfig));
         cellSet(cs.csNeedsEngineContextSync, true);
         if (!isSecureEventInputEnabled() && isAutoSpaceRightTrigger(chars, opts)) {
-            let formatted = autoSpaceTrackerPrepareCommit(cs.csAutoSpaceTracker, chars, hostBeforeOpt, true, None, false, opts);
-            if (formatted != chars) {
-                insertTextToClient(client, formatted, freshReplacementRange(client));
-                advanceExpectedAnchor(cs, strUtf16Len(formatted));
+            let plan = autoSpaceTrackerPrepareCommitWithAfter(
+                cs.csAutoSpaceTracker, chars, hostBeforeOpt, hostAfterOpt,
+                true, None, false, canAdjustClientCursor(client), opts
+            );
+            if (plan.ascpText != chars || plan.ascpInsertTrailingSpace || plan.ascpDeleteExistingTrailingSpace) {
+                insertCommitPlanToClient(cs, client, plan, freshReplacementRange(client));
                 true
             } else { advanceExpectedAnchor(cs, strUtf16Len(chars)); false }
         } else {
-            autoSpaceTrackerRecordPassthrough(cs.csAutoSpaceTracker, chars, hostBeforeOpt, true, None);
+            let act = autoSpaceTrackerRecordPassthroughWithAfter(
+                cs.csAutoSpaceTracker, chars, hostBeforeOpt, hostAfterOpt, true, None
+            );
+            if (act == PassthroughDeleteTrailingSpace && canAdjustClientCursor(client)) deleteForwardCharInClient(client);
             advanceExpectedAnchor(cs, strUtf16Len(chars));
             false
         }
@@ -655,12 +712,24 @@ def imkHandleEvent(stId: Int64, ev: NSEventInfo, sender: IMKClientHandle): Bool 
             } else {
                 let chars = ev.evChars;
                 let (scalar, _) = utf8FirstScalar(chars);
-                if (!hasCtrl && !isCmdBackspaceWhileComposing && strLen(cellGet(s.jsState).asPreedit) == 0) {
+                let wasComposing = strLen(cellGet(s.jsState).asPreedit) > 0;
+                if (!hasCtrl && !isCmdBackspaceWhileComposing && !wasComposing) {
                     syncEngineContextBeforeFreshCompositionIfNeeded(cs, s, clientObj)
                 };
                 let out = bridgeHandleKey(s, kc, scalar, hasCtrl || isCmdBackspaceWhileComposing, wallNowMs());
                 if (!out.asConsumed) handlePassthroughAutoSpace(cs, s, kc, chars, scalar, hasCtrl, clientObj)
-                else { applyEngineOutput(cs, s, out, clientObj); true }
+                else {
+                    let resolvedCommit =
+                        if (!wasComposing && !out.asAsciiMode && cellGet(s.jsConfig).smartPunctuation
+                            && strLen(macOSPreedit(out)) == 0 && (out.asCommitText == "。" || out.asCommitText == "：")) {
+                            let effBefore = autoSpaceTrackerEffectiveBefore(
+                                cs.csAutoSpaceTracker, readHostContextBefore(cs, s, clientObj), true
+                            );
+                            smartNumericPunctuation(effBefore, out.asCommitText)
+                        } else out.asCommitText;
+                    applyEngineOutputWithCommit(cs, s, out, resolvedCommit, clientObj);
+                    true
+                }
             }
         } else false
     }

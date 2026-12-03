@@ -8,9 +8,12 @@ use juxu_shared.{
     bridgeNew, bridgeSwitchSchema, bridgeAddUserPhrase, bridgeHandleKey, bridgePushTouch,
     bridgeCommitPending, bridgeResetQuoteState, bridgeSetContext, bridgePredictNextWords,
     bridgeAcceptPrediction, bridgeApplyAndSaveConfig, activeInlinePreedit, macOSPreedit,
-    AutoSpaceOptions, formatAutoSpaceFull,
-    autoSpaceTrackerNew, autoSpaceTrackerPrepareCommit, autoSpaceTrackerRecordPassthrough,
-    autoSpaceTrackerWillDeleteBackward, autoSpaceTrackerReconcileExternal, autoSpaceTrackerEffectiveBefore,
+    AutoSpaceOptions, formatAutoSpaceFull, smartNumericPunctuation,
+    AutoSpaceCommitPlan, PassthroughPlain, PassthroughSkipTrailingSpace, PassthroughDeleteTrailingSpace,
+    autoSpaceTrackerNew, autoSpaceTrackerPrepareCommit, autoSpaceTrackerPrepareCommitWithAfter,
+    autoSpaceTrackerRecordPassthrough, autoSpaceTrackerRecordPassthroughWithAfter,
+    autoSpaceTrackerWillDeleteBackward, autoSpaceTrackerWillDeleteBackwardWithAfter,
+    autoSpaceTrackerReconcileExternal, autoSpaceTrackerEffectiveBefore,
     PunctuationAction, Plain, InsertPair, SkipClose,
     punctuationTrackerNew, punctuationTrackerHandleSymbol, punctuationTrackerConsumeBackspacePair, punctuationTrackerPrune,
     strUtf16Len, utf16SliceContext,
@@ -94,6 +97,85 @@ def main(): Void = {
     let _ = autoSpaceTrackerRecordPassthrough;
     let _ = autoSpaceTrackerEffectiveBefore;
     let _ = Plain;
+
+    // 4b. Smart numeric punctuation (digit + `。`/`：` -> `.`/`:`)
+    assertTrue(smartNumericPunctuation("3", "。") == ".", "digit + 。 -> .");
+    assertTrue(smartNumericPunctuation("12", "：") == ":", "digit + ： -> :");
+    assertTrue(smartNumericPunctuation("3.14", "。") == ".", "decimal + 。 -> .");
+    assertTrue(smartNumericPunctuation("12:30", "：") == ":", "time + ： -> :");
+    assertTrue(smartNumericPunctuation("3.", "。") == "。", "dot + 。 stays 。");
+    assertTrue(smartNumericPunctuation("你好", "。") == "。", "cjk + 。 stays 。");
+    assertTrue(smartNumericPunctuation("你好", "：") == "：", "cjk + ： stays ：");
+    assertTrue(smartNumericPunctuation("a", "。") == "。", "letter + 。 stays 。");
+    assertTrue(smartNumericPunctuation("5", "，") == "，", "digit + ， stays ，");
+
+    // 4c. Bidirectional auto-spacing (inserting English between Chinese, and Chinese between English)
+    let biMac = autoSpaceTrackerNew();
+    let pWord = autoSpaceTrackerPrepareCommitWithAfter(biMac, "hello", Some("你好"), Some("世界"), true, None, true, true, allOn);
+    assertTrue(
+        pWord == AutoSpaceCommitPlan { ascpText: " hello", ascpInsertTrailingSpace: true, ascpDeleteExistingTrailingSpace: false },
+        "mac cjk|cjk + hello -> leading + trailing space"
+    );
+    // Continuing with Chinese after "你好 hello| 世界" cleans up the pending trailing space
+    let pZhNext = autoSpaceTrackerPrepareCommitWithAfter(biMac, "测试", Some("你好 hello"), Some(" 世界"), true, None, true, true, allOn);
+    assertTrue(
+        pZhNext == AutoSpaceCommitPlan { ascpText: " 测试", ascpInsertTrailingSpace: false, ascpDeleteExistingTrailingSpace: true },
+        "mac cjk+en| cjk + cjk -> deletes old trailing space"
+    );
+
+    // Letter-by-letter English typing between Chinese under stale iOS XPC (`after` lags behind!)
+    let biIos = autoSpaceTrackerNew();
+    let pA = autoSpaceTrackerPrepareCommitWithAfter(biIos, "a", Some("你好"), Some("世界"), false, None, false, true, allOn);
+    assertTrue(
+        pA == AutoSpaceCommitPlan { ascpText: " a", ascpInsertTrailingSpace: true, ascpDeleteExistingTrailingSpace: false },
+        "ios cjk|cjk + a -> leading + trailing"
+    );
+    let pB = autoSpaceTrackerPrepareCommitWithAfter(biIos, "b", Some("你好"), Some("世界"), false, None, false, true, allOn);
+    assertTrue(
+        pB == AutoSpaceCommitPlan { ascpText: "b", ascpInsertTrailingSpace: false, ascpDeleteExistingTrailingSpace: false },
+        "ios stale XPC + b -> no duplicate trailing space"
+    );
+    // Backspace 'b' keeps trailing space because 'a' still precedes '世界'
+    assertTrue(!autoSpaceTrackerWillDeleteBackwardWithAfter(biIos, Some("你好"), Some("世界"), false, allOn), "bs b keeps trailing space");
+    // Backspace 'a' removes trailing space because '你好 ' precedes '世界'
+    assertTrue(autoSpaceTrackerWillDeleteBackwardWithAfter(biIos, Some("你好"), Some("世界"), false, allOn), "bs a deletes trailing space");
+
+    // Space skips existing trailing space; Chinese comma deletes existing trailing space
+    let biSp = autoSpaceTrackerNew();
+    let _ = autoSpaceTrackerPrepareCommitWithAfter(biSp, "ab", Some("你好"), Some("世界"), true, None, false, true, allOn);
+    assertTrue(
+        autoSpaceTrackerRecordPassthroughWithAfter(biSp, " ", Some("你好 ab"), Some(" 世界"), true, None) == PassthroughSkipTrailingSpace,
+        "space skips pending trailing space"
+    );
+    let pC = autoSpaceTrackerPrepareCommitWithAfter(biSp, "c", Some("你好 ab "), Some("世界"), true, None, false, true, allOn);
+    assertTrue(
+        pC == AutoSpaceCommitPlan { ascpText: "c", ascpInsertTrailingSpace: true, ascpDeleteExistingTrailingSpace: false },
+        "typing c after skipped space re-arms trailing space"
+    );
+    assertTrue(
+        autoSpaceTrackerRecordPassthroughWithAfter(biSp, "，", Some("你好 ab c"), Some(" 世界"), true, None) == PassthroughDeleteTrailingSpace,
+        "chinese comma deletes pending trailing space"
+    );
+    assertTrue(
+        autoSpaceTrackerRecordPassthroughWithAfter(biSp, ".", Some("你好 ab c，"), Some("世界"), true, None) == PassthroughPlain,
+        "plain passthrough when no pending trailing"
+    );
+
+    // Chinese inserted between two English words
+    let biEn = autoSpaceTrackerNew();
+    let pZhMid = autoSpaceTrackerPrepareCommitWithAfter(biEn, "中文", Some("hello"), Some("world"), true, None, true, true, allOn);
+    assertTrue(
+        pZhMid == AutoSpaceCommitPlan { ascpText: " 中文", ascpInsertTrailingSpace: true, ascpDeleteExistingTrailingSpace: false },
+        "en|en + cjk -> leading + trailing space"
+    );
+
+    // Digits between Chinese respect autoSpaceDigits option
+    let biDig = autoSpaceTrackerNew();
+    let pDigOn = autoSpaceTrackerPrepareCommitWithAfter(biDig, "1", Some("第"), Some("名"), true, None, false, true, allOn);
+    assertTrue(pDigOn.ascpText == " 1" && pDigOn.ascpInsertTrailingSpace, "digit between cjk with asoSpaceDigits=true");
+    let biDigOff = autoSpaceTrackerNew();
+    let pDigOff = autoSpaceTrackerPrepareCommitWithAfter(biDigOff, "1", Some("第"), Some("名"), true, None, false, true, noDigits);
+    assertTrue(pDigOff.ascpText == "1" && !pDigOff.ascpInsertTrailingSpace, "digit between cjk with asoSpaceDigits=false");
 
     // 5. Full JuxuBridge / JuxuSession against real dicts
     let b = bridgeNew(Some("../resources/dicts"), true);
