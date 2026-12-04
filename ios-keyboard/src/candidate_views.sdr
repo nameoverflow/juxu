@@ -18,6 +18,7 @@ use ios_ui_kit.{
     vhAllocInitFrame, vhLabelAllocInitFrame, vhImageViewAllocInitFrame,
     vhCreateHostedView, vhCreateHostedControl, vhCreateHostedScrollView, vhCreateHostedButton,
     vhSetHostedCallbacks, vhAddSubview, vhRemoveFromSuperview,
+    ownedViewMount, ownedViewDisposeIfUnmounted, vhDetachCallbacks,
     vhSetHidden, vhIsHidden, vhBounds, vhFrame, vhSetFrame, vhAlpha,
     vhSetBgColor, vhSetOpaque, vhSetUserInteraction, vhSetClipsToBounds,
     vhSetTranslatesAutoresizingMask, vhSetNeedsLayout, vhLayoutIfNeeded, vhSizeThatFits,
@@ -400,7 +401,7 @@ def ribbonEnsureSlotCapacity(rv: IOSCandidateRibbonView, count: Int): Void = {
                 Some(w) -> match cellGet(rv.rvOnSelectStarterWord) { Some(cb) -> cb(w), None -> () },
                 None -> match cellGet(rv.rvOnSelectCandidate) { Some(cb) -> cb(cellGet(ctrl.rscSlotIndex)), None -> () },
             });
-            vhSetHidden(ctrl.rscView, true); vhAddSubview(rv.rvContentTrack, ctrl.rscView)
+            vhSetHidden(ctrl.rscView, true); ownedViewMount(rv.rvContentTrack, ctrl.rscOwner)
         };
         vecPush(rv.rvSlotControls, ctrl)
     };
@@ -536,7 +537,7 @@ pub def candidateRibbonViewNew(): IOSCandidateRibbonView = {
             });
             vhAddSubview(v, dismissBtn)
         };
-        vhAddSubview(v, clipCont); vhAddSubview(v, chevDiv); vhAddSubview(v, chevBtn.rcbView); vhAddSubview(v, clipPill.cpcView);
+        vhAddSubview(v, clipCont); vhAddSubview(v, chevDiv); ownedViewMount(v, chevBtn.rcbOwner); ownedViewMount(v, clipPill.cpcOwner);
         let d = defaultHostedViewCallbacks();
         vhSetHostedCallbacks(v, HostedViewCallbacks {
             hvcOnLayout: Some(() -> ribbonLayoutSubviewsImpl(rv)),
@@ -551,6 +552,29 @@ pub def candidateRibbonViewNew(): IOSCandidateRibbonView = {
         ribbonEnsureSlotCapacity(rv, 10)
     };
     rv
+}
+
+pub def candidateRibbonTeardown(rv: IOSCandidateRibbonView): Void = {
+    cellSet(rv.rvOnSelectCandidate, None);
+    cellSet(rv.rvOnSelectStarterWord, None);
+    cellSet(rv.rvOnSelectClipboard, None);
+    cellSet(rv.rvOnDismissClipboard, None);
+    cellSet(rv.rvOnTapChevron, None);
+    vhDetachCallbacks(rv.rvView);
+    vhDetachCallbacks(rv.rvChevronBtn.rcbView);
+    vhDetachCallbacks(rv.rvClipboardPill.cpcView);
+    vhDetachCallbacks(rv.rvClipboardDismissBtn);
+    let i = cellNew(0);
+    while (cellGet(i) < vecLen(rv.rvSlotControls)) {
+        match vecGet(rv.rvSlotControls, cellGet(i)) {
+            Some(slot) -> { vhDetachCallbacks(slot.rscView); ownedViewDisposeIfUnmounted(slot.rscOwner) },
+            None -> (),
+        };
+        cellSet(i, cellGet(i) + 1)
+    };
+    ownedViewDisposeIfUnmounted(rv.rvChevronBtn.rcbOwner);
+    ownedViewDisposeIfUnmounted(rv.rvClipboardPill.cpcOwner);
+    ownedViewDisposeIfUnmounted(rv.rvOwner)
 }
 
 pub def candidateRibbonSetExpanded(rv: IOSCandidateRibbonView, expanded: Bool): Void = {
@@ -953,4 +977,27 @@ pub def expandedCandidateClearAndTrim(eg: IOSExpandedCandidateView, maxKeep: Int
     };
     expandedCandidateTrimPool(eg, maxKeep);
     if (!viewHandleIsNull(eg.egScrollView)) svSetContentSize(eg.egScrollView, cgSize(0.0, 0.0))
+}
+
+pub def expandedCandidateTeardown(eg: IOSExpandedCandidateView): Void = {
+    cellSet(eg.egOnSelectAbsCandidate, None);
+    cellSet(eg.egOnCollapse, None);
+    cellSet(eg.egOnBackspace, None);
+    cellSet(eg.egOnClear, None);
+    cellSet(eg.egOnOpenSettings, None);
+    vhDetachCallbacks(eg.egView);
+    vhDetachCallbacks(eg.egScrollView);
+    let i = cellNew(0);
+    while (cellGet(i) < vecLen(eg.egCellPool)) {
+        match vecGet(eg.egCellPool, cellGet(i)) { Some(btn) -> vhDetachCallbacks(btn.ecbView), None -> () };
+        cellSet(i, cellGet(i) + 1)
+    };
+    let j = cellNew(0);
+    while (cellGet(j) < vecLen(eg.egRailButtons)) {
+        match vecGet(eg.egRailButtons, cellGet(j)) { Some(btn) -> vhDetachCallbacks(btn.ecbView), None -> () };
+        cellSet(j, cellGet(j) + 1)
+    };
+    vecClear(eg.egCellPool);
+    vecClear(eg.egRailButtons);
+    ownedViewDisposeIfUnmounted(eg.egOwner)
 }

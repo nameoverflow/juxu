@@ -7,14 +7,14 @@ use std.path.{pathJoin, pathDirname}
 use std.str.{strEndsWith, strTrim}
 use sys.fs.{
     fileExists, isDir, mkdirAll, readFile, writeFileAtomic, writeFileAtomicMode,
-    removeFile, renameFile, fileMtimeMs,
+    removeFile, renameFile, fileMtimeMs, fileSize,
 }
 use apple_geom.{
     SerialQueue, serialQueueNew, serialQueueAsync, serialQueueSync,
     isIosPlatform, iosDocumentsDir, iosAppGroupDir,
     mainBundleResourcePath, mainBundlePath,
     appleHomeDirectory, appleTemporaryDirectory, systemUptimeSeconds, utf8ScalarCount,
-    dispatchMainAsync, dispatchMainAfterMs,
+    dispatchMainAsync, dispatchMainAfterMs, appendFileMode,
 }
 use juxu_core.{
     JuxuEngine,
@@ -210,15 +210,13 @@ def appendEvalLogOnQueue(s: JuxuSession, batch: String): Void = {
         let dir = pathDirname(logPath);
         let _ = mkdirAll(dir);
         let maxBytes = if (cellGet(s.isAppExtension)) 524288 else 8388608;
-        let existing = readFileOrEmpty(logPath);
-        let baseContent =
-            if (strLen(existing) > maxBytes) {
-                let prevPath = pathJoin(dir, "eval_log.prev.jsonl");
-                let _ = removeFile(prevPath);
-                if (cellGet(s.isAppExtension)) { let _ = removeFile(logPath); () } else { let _ = renameFile(logPath, prevPath); () };
-                ""
-            } else existing;
-        let _ = writeFileAtomicMode(logPath, baseContent + batch + "\n", 0o600);
+        let curSize = match fileSize(logPath) { Some(sz) -> sz, None -> 0 };
+        if (curSize > maxBytes) {
+            let prevPath = pathJoin(dir, "eval_log.prev.jsonl");
+            let _ = removeFile(prevPath);
+            if (cellGet(s.isAppExtension)) { let _ = removeFile(logPath); () } else { let _ = renameFile(logPath, prevPath); () }
+        };
+        let _ = appendFileMode(logPath, batch + "\n", 0o600);
         ()
     };
     if (cellGet(s.isIosPlatform)) {

@@ -41,6 +41,7 @@ use ios_ui_kit.{
     vhAddSubview, vhRemoveFromSuperview,
     vhSetUserInteraction, vhSetClipsToBounds, vhSetMultipleTouch, vhSetHostedCallbacks,
     vhCreateHostedInputView, vhCreateHostedView, vhCreateSystemButton,
+    ownedViewDisposeIfUnmounted, vhDetachCallbacks,
     vhLayer, vhSetHidden, vhIsHidden, vhBounds, vhFrame, vhSetFrame,
     vhSetAlpha, vhSetTransform, vhSetBgColor, vhSetAccessibilityId,
     vhImageViewSetImage, vhImageViewSetTintColor, vhImageViewSetContentMode,
@@ -1877,3 +1878,39 @@ pub def t9SidebarUpdate(
             t9SidebarLayoutRows(sb)
         } else ()
     } else ()
+
+pub def keyCanvasTeardown(kc: IOSKeyCanvasView): Void = {
+    keyCanvasResetAllTouches(kc);
+    keyCanvasClearCaches(kc);
+    cellSet(kc.kcOnKeyTouchDown, None);
+    cellSet(kc.kcOnKeySlidePreview, None);
+    cellSet(kc.kcOnKeyTouchUp, None);
+    cellSet(kc.kcOnKeyTouchCancel, None);
+    cellSet(kc.kcOnTrackpadStateChanged, None);
+    cellSet(kc.kcOnRestorePlane, None);
+    cellSet(kc.kcOnTrackpadMove, None);
+    cellSet(kc.kcOnKeySwipeUp, None);
+    cellSet(kc.kcOnBackspaceSwipeArmed, None);
+    cellSet(kc.kcOnBackspaceSwipeUp, None);
+    cellSet(kc.kcOnBackspaceSwipeDownArmed, None);
+    cellSet(kc.kcOnBackspaceSwipeDown, None);
+    cellSet(kc.kcOnAlternatesBegin, None);
+    cellSet(kc.kcOnAlternatesMove, None);
+    cellSet(kc.kcOnAlternatesEnd, None);
+    cellSet(kc.kcOnGlobeTouchEvent, None);
+    vhDetachCallbacks(kc.kcView);
+    ownedViewDisposeIfUnmounted(kc.kcOwner)
+}
+
+pub def t9SidebarTeardown(sb: IOST9SidebarView): Void = {
+    cellSet(sb.sbOnSelectPunctuation, None);
+    cellSet(sb.sbOnSelectSyllable, None);
+    let bi = cellNew(0);
+    while (cellGet(bi) < vecLen(sb.sbButtons)) {
+        match vecGet(sb.sbButtons, cellGet(bi)) { Some(btn) -> vhDetachCallbacks(btn), None -> () };
+        cellSet(bi, cellGet(bi) + 1)
+    };
+    vecClear(sb.sbButtons);
+    vhDetachCallbacks(sb.sbView);
+    ownedViewDisposeIfUnmounted(sb.sbOwner)
+}

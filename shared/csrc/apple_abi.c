@@ -8,8 +8,28 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <fcntl.h>
+#include <unistd.h>
 
 extern void gc_handle_free(int64_t handle);
+
+bool juxu_append_file_mode(const char *path, const char *data, int64_t len, int32_t mode)
+{
+    if (path == NULL || data == NULL || len < 0) return false;
+    int fd = open(path, O_WRONLY | O_CREAT | O_APPEND, (mode_t)mode);
+    if (fd < 0) return false;
+    int64_t off = 0;
+    while (off < len) {
+        ssize_t n = write(fd, data + off, (size_t)(len - off));
+        if (n < 0) {
+            close(fd);
+            return false;
+        }
+        off += (int64_t)n;
+    }
+    close(fd);
+    return true;
+}
 
 int64_t juxu_ptr_to_i64(const void *p)
 {
@@ -88,6 +108,9 @@ typedef struct juxu_gcd_task {
     int64_t gc_handle;
 } juxu_gcd_task_t;
 
+extern void *objc_autoreleasePoolPush(void);
+extern void objc_autoreleasePoolPop(void *pool);
+
 static void juxu_gcd_invoke_and_free(void *ctx)
 {
     juxu_gcd_task_t *t = (juxu_gcd_task_t *)ctx;
@@ -95,9 +118,11 @@ static void juxu_gcd_invoke_and_free(void *ctx)
     void (*tramp)(int64_t) = t->trampoline;
     int64_t h = t->gc_handle;
     free(t);
+    void *pool = objc_autoreleasePoolPush();
     if (tramp != NULL) {
         tramp(h);
     }
+    objc_autoreleasePoolPop(pool);
     if (h != 0) {
         gc_handle_free(h);
     }
@@ -130,9 +155,10 @@ void juxu_dispatch_main_after_ms(int64_t delay_ms, void *trampoline, int64_t gc_
 
 void *juxu_dispatch_queue_serial_new(const char *label)
 {
-    dispatch_queue_attr_t attr = dispatch_queue_attr_make_with_qos_class(
-        DISPATCH_QUEUE_SERIAL, QOS_CLASS_UTILITY, 0
+    dispatch_queue_attr_t attr = dispatch_queue_attr_make_with_autorelease_frequency(
+        DISPATCH_QUEUE_SERIAL, DISPATCH_AUTORELEASE_FREQUENCY_WORK_ITEM
     );
+    attr = dispatch_queue_attr_make_with_qos_class(attr, QOS_CLASS_UTILITY, 0);
     return (void *)dispatch_queue_create(label ? label : "im.juxu.serial", attr);
 }
 

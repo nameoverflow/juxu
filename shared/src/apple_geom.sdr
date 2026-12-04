@@ -8,6 +8,10 @@ use std.buf.{StringBuf, bufNew, bufWithCap, bufPushByte, bufPushStr, bufToString
 use std.math.{floor, sqrt}
 use sys.ffi.{dlSymDefault}
 use objc.{
+    Id, NSData, DispatchQueue, DispatchQoS, QosUtility,
+    idAdoptData, idRetainData, withId, withAutoreleasePool, fromNSDataUtf8,
+    dispatchQueueSerial, dispatchMainAsync as objcDispatchMainAsync, dispatchMainAfterMs as objcDispatchMainAfterMs,
+    dispatchAsync as objcDispatchAsync, dispatchSync as objcDispatchSync,
     objcClass, objcSel, objcAllocateClass, objcAddMethod, objcRegisterClass, msgSend0, msgSend1Ptr, msgSendI64_0, msgSendFloat0,
     msgSend1I64, msgSend1Bool, msgSendVoid0, msgSendVoid1Ptr,
 }
@@ -386,8 +390,12 @@ pub extern "juxu_msgSendSuper_id0" def objcSendSuperId0(receiver: Ptr, superClas
 // Grand Central Dispatch & Dynamic Colors
 // ============================================================================
 
-extern "juxu_dispatch_main_async" def c_dispatch_main_async(tramp: Ptr, handle: Int64): Void
-extern "juxu_dispatch_main_after_ms" def c_dispatch_main_after_ms(delayMs: Int64, tramp: Ptr, handle: Int64): Void
+extern "juxu_append_file_mode" def c_append_file_mode(path: String, payload: String, len: Int64, mode: Int32): Bool
+
+/// Append UTF-8 `content` to `path` using `O_WRONLY | O_CREAT | O_APPEND` with file mode `mode`.
+pub def appendFileMode(path: String, content: String, mode: Int): Bool =
+    c_append_file_mode(path, content, strLen(content), intToI32(mode))
+
 pub extern "juxu_dispatch_queue_serial_new" def dispatchQueueCreateSerial(label: String): Ptr
 extern "juxu_dispatch_async_on" def c_dispatch_async_on(queue: Ptr, tramp: Ptr, handle: Int64): Void
 extern "juxu_dispatch_sync_on" def c_dispatch_sync_on(queue: Ptr, tramp: Ptr, handle: Int64): Void
@@ -399,19 +407,19 @@ def __juxuGcdTramp0(h: GCHandle (() -> Void)): Void = {
 
 /// Schedule `cb` asynchronously on the main RunLoop / `dispatch_get_main_queue()`.
 pub def dispatchMainAsync(cb: () -> Void): Void =
-    c_dispatch_main_async(cFnPtrRaw(cFnPtrTyped(__juxuGcdTramp0)), gcHandleRaw(gcPin(cb)))
+    objcDispatchMainAsync(cb)
 
 /// Schedule `cb` on `dispatch_get_main_queue()` after `delayMs` milliseconds.
 pub def dispatchMainAfterMs(delayMs: Int, cb: () -> Void): Void =
-    c_dispatch_main_after_ms(intToI64(delayMs), cFnPtrRaw(cFnPtrTyped(__juxuGcdTramp0)), gcHandleRaw(gcPin(cb)))
+    objcDispatchMainAfterMs(delayMs, cb)
 
 /// Enqueue `cb` asynchronously on a serial dispatch queue created with `dispatchQueueCreateSerial`.
 pub def dispatchAsync(queue: Ptr, cb: () -> Void): Void =
-    c_dispatch_async_on(queue, cFnPtrRaw(cFnPtrTyped(__juxuGcdTramp0)), gcHandleRaw(gcPin(cb)))
+    c_dispatch_async_on(queue, sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(__juxuGcdTramp0)), sys.gc.raw(sys.gc.pin(cb)))
 
 /// Execute `cb` synchronously as a barrier on a serial dispatch queue.
 pub def dispatchSync(queue: Ptr, cb: () -> Void): Void =
-    c_dispatch_sync_on(queue, cFnPtrRaw(cFnPtrTyped(__juxuGcdTramp0)), gcHandleRaw(gcPin(cb)))
+    c_dispatch_sync_on(queue, sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(__juxuGcdTramp0)), sys.gc.raw(sys.gc.pin(cb)))
 
 /// Create a `UIColor*` (`colorWithDynamicProvider:`) resolving to `(lr,lg,lb,la)` in Light and `(dr,dg,db,da)` in Dark.
 pub extern "juxu_uicolor_dynamic" def uiDynamicColor(
@@ -822,17 +830,17 @@ pub def utf16SliceContext(
 // ============================================================================
 
 pub data SerialQueue {
-    sqRaw: Ptr,
+    sqQueue: DispatchQueue,
 }
 
 pub def serialQueueNew(label: String): SerialQueue =
-    SerialQueue { sqRaw: dispatchQueueCreateSerial(label) }
+    SerialQueue { sqQueue: dispatchQueueSerial(label, QosUtility) }
 
 pub def serialQueueAsync(q: SerialQueue, cb: () -> Void): Void =
-    dispatchAsync(q.sqRaw, cb)
+    objcDispatchAsync(q.sqQueue, cb)
 
 pub def serialQueueSync(q: SerialQueue, cb: () -> Void): Void =
-    dispatchSync(q.sqRaw, cb)
+    objcDispatchSync(q.sqQueue, cb)
 
 pub def isIosPlatform(): Bool =
     !ptrIsNull(objcClass("UIApplication"))
@@ -881,13 +889,15 @@ pub def iosAppGroupDir(groupId: String): Option String = {
     }
 }
 
-extern "SecItemCopyMatching" def c_SecItemCopyMatching(query: Ptr, resultOut: Ptr): Int
-extern "SecItemAdd" def c_SecItemAdd(attrs: Ptr, resultOut: Ptr): Int
-extern "SecItemUpdate" def c_SecItemUpdate(query: Ptr, attrsToUpdate: Ptr): Int
+extern "SecItemCopyMatching" def c_SecItemCopyMatching(query: Ptr, resultOut: ScopedPtr): Int32
+extern "SecItemAdd" def c_SecItemAdd(attrs: Ptr, resultOut: Ptr): Int32
+extern "SecItemUpdate" def c_SecItemUpdate(query: Ptr, attrsToUpdate: Ptr): Int32
 extern "objc_msgSend" def msgSendCompressShared(nsData: Ptr, sel: Ptr, algo: Int64, errOut: Ptr): Ptr
+extern "objc_msgSend" def msgSendCompressScoped(nsData: ScopedPtr, sel: Ptr, algo: Int64, errOut: Ptr): Ptr
+extern "objc_msgSend" def msgSendDictSetScopedObj(dict: Ptr, sel: Ptr, val: ScopedPtr, key: Ptr): Void
 
 pub data KeychainBlob {
-    kbRaw: Ptr,
+    kbData: Id NSData,
 }
 
 def makeKeychainQuery(account: String, groupOpt: Option String, service: String): Ptr = {
@@ -905,58 +915,51 @@ def makeKeychainQuery(account: String, groupOpt: Option String, service: String)
     q
 }
 
-pub def keychainBlobFromString(s: String, compressZlib: Bool): Option KeychainBlob = {
-    let raw = msgSend1I64(nsStr(s), objcSel("dataUsingEncoding:"), intToI64(4));
+pub def keychainBlobFromString(s: String, compressZlib: Bool): Option KeychainBlob = withAutoreleasePool(() -> {
+    let raw = msgSend1I64(nsStr(s), objcSel("dataUsingEncoding:"), 4);
     if (ptrIsNull(raw)) None
-    else if (!compressZlib) Some(KeychainBlob { kbRaw: raw })
+    else if (!compressZlib) Some(KeychainBlob { kbData: idRetainData(raw) })
     else {
-        let comp = msgSendCompressShared(raw, objcSel("compressedDataUsingAlgorithm:error:"), intToI64(3), ptrNull());
-        if (ptrIsNull(comp)) Some(KeychainBlob { kbRaw: raw })
-        else Some(KeychainBlob { kbRaw: comp })
+        let comp = msgSendCompressShared(raw, objcSel("compressedDataUsingAlgorithm:error:"), 3, ptrNull());
+        if (ptrIsNull(comp)) Some(KeychainBlob { kbData: idRetainData(raw) })
+        else Some(KeychainBlob { kbData: idRetainData(comp) })
     }
-}
+})
 
-pub def keychainBlobToString(blob: KeychainBlob, decompressZlib: Bool): Option String = {
-    let nsData =
-        if (!decompressZlib) blob.kbRaw
-        else {
-            let decomp = msgSendCompressShared(blob.kbRaw, objcSel("decompressedDataUsingAlgorithm:error:"), intToI64(3), ptrNull());
-            if (!ptrIsNull(decomp)) decomp else blob.kbRaw
-        };
-    if (ptrIsNull(nsData)) None
+pub def keychainBlobToString(blob: KeychainBlob, decompressZlib: Bool): Option String = withAutoreleasePool(() ->
+    if (!decompressZlib) fromNSDataUtf8(blob.kbData)
     else {
-        let alloc = msgSend0(objcClass("NSString"), objcSel("alloc"));
-        let nss = msgSend1Ptr1I64(alloc, objcSel("initWithData:encoding:"), nsData, intToI64(4));
-        if (ptrIsNull(nss)) None else Some(nsStrPtrToString(nss))
+        let decomp = msgSendCompressScoped(blob.kbData, objcSel("decompressedDataUsingAlgorithm:error:"), 3, ptrNull());
+        if (!ptrIsNull(decomp)) fromNSDataUtf8(idRetainData(decomp))
+        else fromNSDataUtf8(blob.kbData)
     }
-}
+)
 
-pub def appleKeychainReadBlob(account: String, groupOpt: Option String, service: String): Option KeychainBlob = {
+pub def appleKeychainReadBlob(account: String, groupOpt: Option String, service: String): Option KeychainBlob = withAutoreleasePool(() -> {
     let q = makeKeychainQuery(account, groupOpt, service);
     let numTrue = msgSend1Bool(objcClass("NSNumber"), objcSel("numberWithBool:"), true);
     let _ = msgSend2Ptr(q, objcSel("setObject:forKey:"), numTrue, nsStr("r_Data"));
-    let outSlot = ptrAllocBytes(8);
-    ptrWriteI64Le(outSlot, 0, intToI64(0));
-    let status = c_SecItemCopyMatching(q, outSlot);
-    if (status == 0) {
-        match sys.ffi.ptrFromInt(ptrReadI64Le(outSlot, 0)) {
-            None -> None,
-            Some(p) -> Some(KeychainBlob { kbRaw: p }),
-        }
-    } else None
-}
+    sys.ffi.withStack(8, (outSlot) -> {
+        sys.ffi.writeI64Le(outSlot, 0, 0);
+        let status = i32ToInt(c_SecItemCopyMatching(q, outSlot));
+        if (status == 0) {
+            match sys.ffi.ptrFromInt(sys.ffi.readI64Le(outSlot, 0)) {
+                None -> None,
+                Some(p) -> Some(KeychainBlob { kbData: idAdoptData(p) }),
+            }
+        } else None
+    })
+})
 
-pub def appleKeychainWriteBlob(account: String, groupOpt: Option String, service: String, blob: KeychainBlob): Bool =
-    if (ptrIsNull(blob.kbRaw)) false
+pub def appleKeychainWriteBlob(account: String, groupOpt: Option String, service: String, blob: KeychainBlob): Bool = withAutoreleasePool(() -> {
+    let q = makeKeychainQuery(account, groupOpt, service);
+    let upd = msgSend0(objcClass("NSMutableDictionary"), objcSel("dictionary"));
+    msgSendDictSetScopedObj(upd, objcSel("setObject:forKey:"), blob.kbData, nsStr("v_Data"));
+    let status = i32ToInt(c_SecItemUpdate(q, upd));
+    if (status == 0) true
     else {
-        let q = makeKeychainQuery(account, groupOpt, service);
-        let upd = msgSend0(objcClass("NSMutableDictionary"), objcSel("dictionary"));
-        let _ = msgSend2Ptr(upd, objcSel("setObject:forKey:"), blob.kbRaw, nsStr("v_Data"));
-        let status = c_SecItemUpdate(q, upd);
-        if (status == 0) true
-        else {
-            let _ = msgSend2Ptr(q, objcSel("setObject:forKey:"), blob.kbRaw, nsStr("v_Data"));
-            let _ = msgSend2Ptr(q, objcSel("setObject:forKey:"), nsStr("dku"), nsStr("pdmn"));
-            c_SecItemAdd(q, ptrNull()) == 0
-        }
+        msgSendDictSetScopedObj(q, objcSel("setObject:forKey:"), blob.kbData, nsStr("v_Data"));
+        let _ = msgSend2Ptr(q, objcSel("setObject:forKey:"), nsStr("dku"), nsStr("pdmn"));
+        i32ToInt(c_SecItemAdd(q, ptrNull())) == 0
     }
+})

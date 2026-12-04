@@ -59,6 +59,7 @@ pub data KeyboardVCState {
     vcExpandedIdleWords: Cell (Option (Vec String)), vcHasAppeared: Cell Bool,
     vcLineClearUndo: IOSLineClearUndo, vcBackspaceSessionDeleted: Cell String,
     vcBackspaceTapDeferred: Cell Bool, vcClearLineGen: Cell Int64, vcIdleTrimScheduled: Cell Bool,
+    vcTraitObserverReg: Cell (Option Ptr),
 }
 
 pub def nowMs(): Int64 = nowMs1970()
@@ -87,7 +88,7 @@ pub def scheduleTurnBoundaryFlushIfNeeded(st: KeyboardVCState, needed: Bool): Vo
 pub def scheduleUserDataFlush(st: KeyboardVCState): Void = {
     let gen = cellGet(st.vcSaveUserDataGen) + intToI64(1);
     cellSet(st.vcSaveUserDataGen, gen);
-    dispatchMainAfterMs(1500, () -> { if (cellGet(st.vcSaveUserDataGen) == gen) bridgeFlushUserDataAsync(st.vcBridge) })
+    dispatchMainAfterMs(4000, () -> { if (cellGet(st.vcSaveUserDataGen) == gen) bridgeFlushUserDataAsync(st.vcBridge) })
 }
 
 pub def syncContextFromProxyIfIdle(st: KeyboardVCState): Void =

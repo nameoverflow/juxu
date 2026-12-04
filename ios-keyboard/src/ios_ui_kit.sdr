@@ -4,9 +4,9 @@ use std.option.{Option, Some, None}
 use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGet}
 use sys.ffi.{dlSymDefault}
 use objc.{
-    Id, NSObject, idAdoptOpt, idRetain,
+    Id, WeakId, NSObject, idAdoptOpt, idRetain, weakIdFromPtr,
     objcClass, objcSel, objcReleaseRaw, objcBlock0, objcBlock1Bool, objcBlock2Ptr,
-    objcAddProtocol, objcSetAssocHandle, objcGetAssocPinned,
+    objcAddProtocol, objcSetAssocHandle, objcClearAssocHandle, objcGetAssocPinned,
     msgSend0, msgSend1Ptr, msgSend2Ptr, msgSend1I64, msgSend1Float,
     msgSendI64_0, msgSendFloat0, msgSendBool0,
     msgSendVoid0, msgSendVoid1Ptr, msgSendVoid2Ptr, msgSendVoid1Bool, msgSendVoid1I64, msgSendVoid1Float,
@@ -63,7 +63,7 @@ pub data ColorHandle { colRaw: Ptr }
 pub data FontHandle { fntRaw: Ptr }
 pub data ImageHandle { imgRaw: Ptr, imgOwner: Option (Id NSObject) }
 pub data TextProxyHandle { tpRaw: Ptr }
-pub data OwnedView { ovView: ViewHandle, ovOwner: Option (Id NSObject) }
+pub data OwnedView { ovView: ViewHandle, ovWeak: WeakId NSObject, ovPendingRelease: Cell Bool }
 pub data OwnedLayer { olLayer: LayerHandle, olOwner: Option (Id NSObject) }
 pub data BezierPathHandle { bpRaw: Ptr }
 pub data InputVCHandle { vcRaw: Ptr }
@@ -774,9 +774,36 @@ extern init(100) def registerHostedUIKitClasses(): Void = {
 }
 
 def makeOwnedHosted(raw: Ptr, cb: HostedViewCallbacks): OwnedView = {
-    if (!ptrIsNull(raw)) objcSetAssocHandle(raw, hostedViewAssocKey(), gcHandleRaw(gcPin(cb)));
-    OwnedView { ovView: ViewHandle { vhRaw: raw }, ovOwner: idAdoptOpt(ptrOpt(raw)) }
+    if (!ptrIsNull(raw)) objcSetAssocHandle(raw, hostedViewAssocKey(), sys.gc.raw(sys.gc.pin(cb)));
+    OwnedView {
+        ovView: ViewHandle { vhRaw: raw },
+        ovWeak: weakIdFromPtr(raw),
+        ovPendingRelease: cellNew(!ptrIsNull(raw)),
+    }
 }
+/// Mount a hosted `OwnedView` into `parent` and hand off its initial `+1` alloc ownership to `parent`
+/// so no strong Sidra -> UIView back-edge remains to form an ObjC <-> GC retain cycle.
+pub def ownedViewMount(parent: ViewHandle, ov: OwnedView): Void = {
+    if (!ptrIsNull(parent.vhRaw) && !ptrIsNull(ov.ovView.vhRaw)) {
+        vhAddSubview(parent, ov.ovView);
+        if (cellGet(ov.ovPendingRelease)) {
+            cellSet(ov.ovPendingRelease, false);
+            objcReleaseRaw(ov.ovView.vhRaw)
+        }
+    }
+}
+/// Release an `OwnedView` if it was never mounted into a superview (e.g. VC dealloc before `viewDidLoad`).
+pub def ownedViewDisposeIfUnmounted(ov: OwnedView): Void =
+    if (cellGet(ov.ovPendingRelease) && !ptrIsNull(ov.ovView.vhRaw)) {
+        cellSet(ov.ovPendingRelease, false);
+        objcReleaseRaw(ov.ovView.vhRaw)
+    }
+/// Clear associated hosted-view & control-tap GC handles immediately (breaks closures deterministically on teardown).
+pub def vhDetachCallbacks(v: ViewHandle): Void =
+    if (!ptrIsNull(v.vhRaw)) {
+        objcClearAssocHandle(v.vhRaw, hostedViewAssocKey());
+        objcClearAssocHandle(v.vhRaw, actionTargetAssocKey())
+    }
 pub def vhCreateHostedView(frame: CGRect, cb: HostedViewCallbacks): OwnedView = makeOwnedHosted(objcAllocInitFrame("JuxuHostedView", frame), cb)
 pub def vhCreateHostedControl(frame: CGRect, cb: HostedViewCallbacks): OwnedView = makeOwnedHosted(objcAllocInitFrame("JuxuHostedControl", frame), cb)
 pub def vhSetHostedCallbacks(v: ViewHandle, cb: HostedViewCallbacks): Void = if (!ptrIsNull(v.vhRaw)) objcSetAssocHandle(v.vhRaw, hostedViewAssocKey(), gcHandleRaw(gcPin(cb)))
@@ -905,14 +932,20 @@ pub def ivcOpenHostSettingsURL(vc: InputVCHandle): Void =
         }
     }
 
-pub def ivcRegisterTraitObserver(vc: InputVCHandle, cb: () -> Void): Void = {
+pub def ivcRegisterTraitObserver(vc: InputVCHandle, cb: () -> Void): Option Ptr = {
     let traitCls = objcClass("UITraitUserInterfaceStyle");
     let nsArrCls = objcClass("NSArray");
     if (!ptrIsNull(traitCls) && !ptrIsNull(nsArrCls) && responds(vc.vcRaw, "registerForTraitChanges:withHandler:")) {
-        let _ = msgSend1Ptr1ScopedPtr(vc.vcRaw, objcSel("registerForTraitChanges:withHandler:"), msgSend1Ptr(nsArrCls, objcSel("arrayWithObject:"), traitCls), objcBlock2Ptr((_e: Ptr, _p: Ptr) -> cb()));
-        ()
-    }
+        let reg = msgSend1Ptr1ScopedPtr(vc.vcRaw, objcSel("registerForTraitChanges:withHandler:"), msgSend1Ptr(nsArrCls, objcSel("arrayWithObject:"), traitCls), objcBlock2Ptr((_e: Ptr, _p: Ptr) -> cb()));
+        if (ptrIsNull(reg)) None else Some(reg)
+    } else None
 }
+pub def ivcUnregisterTraitObserver(vc: InputVCHandle, regOpt: Option Ptr): Void =
+    match regOpt {
+        Some(reg) if (!ptrIsNull(vc.vcRaw) && !ptrIsNull(reg) && responds(vc.vcRaw, "unregisterForTraitChanges:")) ->
+            msgSendVoid1Ptr(vc.vcRaw, objcSel("unregisterForTraitChanges:"), reg),
+        _ -> (),
+    }
 
 pub data KeyboardVCCallbacks {
     kvcOnViewDidLoad: () -> Void, kvcOnDidReceiveMemoryWarning: () -> Void,
@@ -972,6 +1005,7 @@ def kvcDealloc(self: Ptr, cmd: Ptr): Void = {
     if (!ptrIsNull(ncCls)) { let nc = msgSend0(ncCls, objcSel("defaultCenter")); if (!ptrIsNull(nc)) msgSendVoid1Ptr(nc, objcSel("removeObserver:"), self) };
     let cbsOpt: Option KeyboardVCCallbacks = objcGetAssocPinned(self, kvcCallbacksKey());
     match cbsOpt { Some(cbs) -> cbs.kvcOnDealloc(), None -> () };
+    objcClearAssocHandle(self, kvcCallbacksKey());
     objcSendSuperVoid0(self, "UIInputViewController", cmd)
 }
 
