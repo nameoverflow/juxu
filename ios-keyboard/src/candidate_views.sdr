@@ -19,6 +19,7 @@ use ios_ui_kit.{
     vhCreateHostedView, vhCreateHostedControl, vhCreateHostedScrollView, vhCreateHostedButton,
     vhSetHostedCallbacks, vhAddSubview, vhRemoveFromSuperview,
     ownedViewMount, ownedViewDisposeIfUnmounted, vhDetachCallbacks,
+    vhRemoveAllConstraints, vhRemoveAllGestureRecognizers, vhClearLayerMask,
     vhSetHidden, vhIsHidden, vhBounds, vhFrame, vhSetFrame, vhAlpha,
     vhSetBgColor, vhSetOpaque, vhSetUserInteraction, vhSetClipsToBounds,
     vhSetTranslatesAutoresizingMask, vhSetNeedsLayout, vhLayoutIfNeeded, vhSizeThatFits,
@@ -560,6 +561,8 @@ pub def candidateRibbonTeardown(rv: IOSCandidateRibbonView): Void = {
     cellSet(rv.rvOnSelectClipboard, None);
     cellSet(rv.rvOnDismissClipboard, None);
     cellSet(rv.rvOnTapChevron, None);
+    vhClearLayerMask(rv.rvClipContainer);
+    vhRemoveAllGestureRecognizers(rv.rvClipContainer);
     vhDetachCallbacks(rv.rvView);
     vhDetachCallbacks(rv.rvChevronBtn.rcbView);
     vhDetachCallbacks(rv.rvClipboardPill.cpcView);
@@ -572,6 +575,8 @@ pub def candidateRibbonTeardown(rv: IOSCandidateRibbonView): Void = {
         };
         cellSet(i, cellGet(i) + 1)
     };
+    vhRemoveAllConstraints(rv.rvView);
+    vhRemoveFromSuperview(rv.rvView);
     ownedViewDisposeIfUnmounted(rv.rvChevronBtn.rcbOwner);
     ownedViewDisposeIfUnmounted(rv.rvClipboardPill.cpcOwner);
     ownedViewDisposeIfUnmounted(rv.rvOwner)
@@ -999,5 +1004,7 @@ pub def expandedCandidateTeardown(eg: IOSExpandedCandidateView): Void = {
     };
     vecClear(eg.egCellPool);
     vecClear(eg.egRailButtons);
+    vhRemoveAllConstraints(eg.egView);
+    vhRemoveFromSuperview(eg.egView);
     ownedViewDisposeIfUnmounted(eg.egOwner)
 }

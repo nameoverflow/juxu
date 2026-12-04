@@ -1,7 +1,7 @@
 /// Strongly-typed UIKit / QuartzCore / CoreHaptics Sidra wrappers for `ios-keyboard`.
 
 use std.option.{Option, Some, None}
-use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGet}
+use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGet, vecClear}
 use sys.ffi.{dlSymDefault}
 use objc.{
     Id, WeakId, NSObject, idAdoptOpt, idRetain, weakIdFromPtr,
@@ -332,7 +332,7 @@ pub def bpClose(bp: BezierPathHandle): Void = if (!ptrIsNull(bp.bpRaw)) msgSendV
 pub data HapticDriver {
     hdRigidRing: Vec (Ptr, Id NSObject),
     hdRingIndex: Cell Int,
-    hdSelectionGen: Option (Ptr, Id NSObject),
+    hdSelectionGen: Cell (Option (Ptr, Id NSObject)),
 }
 
 pub def playSystemInputClick(): Void = {
@@ -359,8 +359,21 @@ pub def hapticDriverNew(attachingToView: ViewHandle): HapticDriver = {
     let rawSel = objcAllocInit("UISelectionFeedbackGenerator");
     HapticDriver {
         hdRigidRing: ring, hdRingIndex: cellNew(0),
-        hdSelectionGen: match idAdoptOpt(ptrOpt(rawSel)) { Some(a) -> Some((rawSel, a)), None -> None },
+        hdSelectionGen: cellNew(match idAdoptOpt(ptrOpt(rawSel)) { Some(a) -> Some((rawSel, a)), None -> None }),
     }
+}
+
+pub def hapticDriverTeardown(hd: HapticDriver, hostView: ViewHandle): Void = {
+    let i = cellNew(0);
+    while (cellGet(i) < vecLen(hd.hdRigidRing)) {
+        match vecGet(hd.hdRigidRing, cellGet(i)) {
+            Some((p, _)) -> if (!ptrIsNull(hostView.vhRaw) && responds(hostView.vhRaw, "removeInteraction:")) msgSendVoid1Ptr(hostView.vhRaw, objcSel("removeInteraction:"), p),
+            None -> (),
+        };
+        cellSet(i, cellGet(i) + 1)
+    };
+    vecClear(hd.hdRigidRing);
+    cellSet(hd.hdSelectionGen, None)
 }
 
 pub def hapticDriverPrepare(hd: HapticDriver): Void = {
@@ -369,7 +382,7 @@ pub def hapticDriverPrepare(hd: HapticDriver): Void = {
         match vecGet(hd.hdRigidRing, cellGet(i)) { Some((p, _)) -> msgSendVoid0(p, objcSel("prepare")), None -> () };
         cellSet(i, cellGet(i) + 1)
     };
-    match hd.hdSelectionGen { Some((p, _)) -> msgSendVoid0(p, objcSel("prepare")), None -> () }
+    match cellGet(hd.hdSelectionGen) { Some((p, _)) -> msgSendVoid0(p, objcSel("prepare")), None -> () }
 }
 
 pub def hapticDriverFireRigid(hd: HapticDriver, intensity: Float): Void = {
@@ -385,7 +398,7 @@ pub def hapticDriverFireRigid(hd: HapticDriver, intensity: Float): Void = {
 }
 
 pub def hapticDriverFireSelection(hd: HapticDriver): Void =
-    match hd.hdSelectionGen {
+    match cellGet(hd.hdSelectionGen) {
         Some((p, _)) -> { msgSendVoid0(p, objcSel("selectionChanged")); msgSendVoid0(p, objcSel("prepare")) },
         None -> (),
     }
@@ -696,11 +709,11 @@ def hvTintColorDidChangeCtrl(self: Ptr, cmd: Ptr): Void = {
 }
 def hvEnableInputClicksInput(self: Ptr, _cmd: Ptr): Bool = match getHostedCallbacks(self) { Some(cb) -> cb.hvcEnableInputClicks, None -> false }
 def hvWillMoveToWindowInput(self: Ptr, cmd: Ptr, newWin: Ptr): Void = {
-    objcSendSuperVoid1Ptr(self, "UIInputView", cmd, newWin);
+    objcSendSuperVoid1Ptr(self, "UIView", cmd, newWin);
     match getHostedCallbacks(self) { Some(cb) -> match cb.hvcOnWillMoveToWindow { Some(f) -> f(!ptrIsNull(newWin)), None -> () }, None -> () }
 }
 def hvSetHiddenInput(self: Ptr, cmd: Ptr, hidden: Bool): Void = {
-    objcSendSuperVoid1Bool(self, "UIInputView", cmd, hidden);
+    objcSendSuperVoid1Bool(self, "UIView", cmd, hidden);
     match getHostedCallbacks(self) { Some(cb) -> match cb.hvcOnSetHidden { Some(f) -> f(hidden), None -> () }, None -> () }
 }
 def hvDispatchTouches(self: Ptr, touches: Ptr, ev: Ptr, pick: HostedViewCallbacks -> Option ((Vec TouchSample, UIEventHandle) -> Void)): Void =
@@ -750,7 +763,10 @@ extern init(100) def registerHostedUIKitClasses(): Void = {
         objcAddMethodVoid(c, "setHighlighted:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(hvSetHighlightedCtrl)), objcMethodEncoding(hvSetHighlightedCtrl));
         objcAddMethodVoid(c, "tintColorDidChange", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(hvTintColorDidChangeCtrl)), objcMethodEncoding(hvTintColorDidChangeCtrl))
     });
-    objcRegisterClassWith("UIInputView", "JuxuHostedInputView", (c) -> {
+    // Subclass UIView (not UIInputView): UIInputView on iOS 26/27 holds an internal retain cycle with its
+    // private _UIInputViewContent subviews and never deallocates; adopting UIInputViewAudioFeedback on UIView
+    // preserves keyboard click audio while letting the entire key canvas deallocate cleanly.
+    objcRegisterClassWith("UIView", "JuxuHostedInputView", (c) -> {
         let _ = objcAddProtocol(c, "UIInputViewAudioFeedback");
         objcAddMethodVoid(c, "enableInputClicksWhenVisible", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(hvEnableInputClicksInput)), objcMethodEncoding(hvEnableInputClicksInput));
         objcAddMethodVoid(c, "pointInside:withEvent:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(hvPointInside)), objcMethodEncoding(hvPointInside));
@@ -804,13 +820,41 @@ pub def vhDetachCallbacks(v: ViewHandle): Void =
         objcClearAssocHandle(v.vhRaw, hostedViewAssocKey());
         objcClearAssocHandle(v.vhRaw, actionTargetAssocKey())
     }
+pub def vhRemoveAllConstraints(v: ViewHandle): Void =
+    if (!ptrIsNull(v.vhRaw)) {
+        let cs = msgSend0(v.vhRaw, objcSel("constraints"));
+        if (!ptrIsNull(cs) && msgSendI64_0(cs, objcSel("count")) > intToI64(0)) msgSendVoid1Ptr(v.vhRaw, objcSel("removeConstraints:"), cs)
+    }
+pub def vhRemoveAllGestureRecognizers(v: ViewHandle): Void =
+    if (!ptrIsNull(v.vhRaw)) {
+        let grs = msgSend0(v.vhRaw, objcSel("gestureRecognizers"));
+        if (!ptrIsNull(grs)) {
+            let snap = msgSend0(grs, objcSel("copy"));
+            if (!ptrIsNull(snap)) {
+                let n = i64ToInt(msgSendI64_0(snap, objcSel("count")));
+                let i = cellNew(0);
+                while (cellGet(i) < n) {
+                    let gr = msgSend1I64(snap, objcSel("objectAtIndex:"), intToI64(cellGet(i)));
+                    if (!ptrIsNull(gr)) {
+                        objcClearAssocHandle(gr, actionTargetAssocKey());
+                        msgSendVoid1Ptr(v.vhRaw, objcSel("removeGestureRecognizer:"), gr)
+                    };
+                    cellSet(i, cellGet(i) + 1)
+                };
+                objcReleaseRaw(snap)
+            }
+        }
+    }
+pub def vhClearLayerMask(v: ViewHandle): Void =
+    if (!ptrIsNull(v.vhRaw)) {
+        let l = msgSend0(v.vhRaw, objcSel("layer"));
+        if (!ptrIsNull(l)) msgSendVoid1Ptr(l, objcSel("setMask:"), ptrNull())
+    }
 pub def vhCreateHostedView(frame: CGRect, cb: HostedViewCallbacks): OwnedView = makeOwnedHosted(objcAllocInitFrame("JuxuHostedView", frame), cb)
 pub def vhCreateHostedControl(frame: CGRect, cb: HostedViewCallbacks): OwnedView = makeOwnedHosted(objcAllocInitFrame("JuxuHostedControl", frame), cb)
 pub def vhSetHostedCallbacks(v: ViewHandle, cb: HostedViewCallbacks): Void = if (!ptrIsNull(v.vhRaw)) objcSetAssocHandle(v.vhRaw, hostedViewAssocKey(), gcHandleRaw(gcPin(cb)))
-pub def vhCreateHostedInputView(frame: CGRect, inputViewStyle: Int, cb: HostedViewCallbacks): OwnedView = {
-    let cls = objcClass("JuxuHostedInputView");
-    makeOwnedHosted(if (ptrIsNull(cls)) ptrNull() else msgSendInitStyle(msgSend0(cls, objcSel("alloc")), objcSel("initWithFrame:inputViewStyle:"), frame, intToI64(inputViewStyle)), cb)
-}
+pub def vhCreateHostedInputView(frame: CGRect, _inputViewStyle: Int, cb: HostedViewCallbacks): OwnedView =
+    makeOwnedHosted(objcAllocInitFrame("JuxuHostedInputView", frame), cb)
 pub def vhCreateHostedScrollView(frame: CGRect, cb: HostedViewCallbacks): ViewHandle = {
     let raw = objcAllocInitFrame("JuxuHostedScrollView", frame);
     if (!ptrIsNull(raw)) objcSetAssocHandle(raw, hostedViewAssocKey(), gcHandleRaw(gcPin(cb)));

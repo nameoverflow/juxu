@@ -6,7 +6,7 @@
 
 use ios_ui_kit.{
     ViewHandle, HapticDriver,
-    playSystemInputClick, hapticDriverNew, hapticDriverPrepare,
+    playSystemInputClick, hapticDriverNew, hapticDriverPrepare, hapticDriverTeardown,
     hapticDriverFireRigid, hapticDriverFireSelection,
     coreHapticsAcquire, coreHapticsRelease, coreHapticsPlayKeyTap, coreHapticsPlaySoftTick,
 }
@@ -35,6 +35,11 @@ pub def feedbackSuspend(ctrl: IOSKeyboardFeedbackController): Void =
         cellSet(ctrl.fcIsPrepared, false);
         coreHapticsRelease()
     } else ()
+
+pub def feedbackTeardown(ctrl: IOSKeyboardFeedbackController, hostView: ViewHandle): Void = {
+    feedbackSuspend(ctrl);
+    hapticDriverTeardown(ctrl.fcDriver, hostView)
+}
 
 pub def feedbackFireKeyDown(ctrl: IOSKeyboardFeedbackController): Void = {
     playSystemInputClick();

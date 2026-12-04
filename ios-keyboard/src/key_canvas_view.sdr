@@ -1,7 +1,7 @@
 /// Complete 1:1 port of `iOS/KeyboardExtension/IOSKeyCanvasView.swift` (1,261 lines):
 /// - `IOSKeycapNodeView` (`CALayer` continuous squircle `7.8pt`, cached SF Symbols, dual-weight `中/英`,
 ///   2-line Wubi radicals, swipe-up hints, `usesFunctionFill` & `isBlueAccent`, `0.065s` release)
-/// - `IOSKeyCanvasView : UIInputView <UIInputViewAudioFeedback>` (`JuxuKeyCanvas`, causal multi-touch rollover,
+/// - `IOSKeyCanvasView : UIView <UIInputViewAudioFeedback>` (`JuxuKeyCanvas`, causal multi-touch rollover,
 ///   sticky press-lock hysteresis, `123` hold-and-slide-to-insert, spacebar & whole-keyboard trackpad,
 ///   backspace swipe-up line clear & swipe-down undo, long-press alternates, edge-gate `touchesCancelled` rescue)
 /// - `IOST9SidebarView` (scrollable idle punctuation column / live Pinyin syllable lock filter).
@@ -41,7 +41,7 @@ use ios_ui_kit.{
     vhAddSubview, vhRemoveFromSuperview,
     vhSetUserInteraction, vhSetClipsToBounds, vhSetMultipleTouch, vhSetHostedCallbacks,
     vhCreateHostedInputView, vhCreateHostedView, vhCreateSystemButton,
-    ownedViewDisposeIfUnmounted, vhDetachCallbacks,
+    ownedViewDisposeIfUnmounted, vhDetachCallbacks, vhRemoveAllConstraints,
     vhLayer, vhSetHidden, vhIsHidden, vhBounds, vhFrame, vhSetFrame,
     vhSetAlpha, vhSetTransform, vhSetBgColor, vhSetAccessibilityId,
     vhImageViewSetImage, vhImageViewSetTintColor, vhImageViewSetContentMode,
@@ -1831,7 +1831,7 @@ pub def t9SidebarUpdate(
             let bi = cellNew(0);
             while (cellGet(bi) < vecLen(sb.sbButtons)) {
                 match vecGet(sb.sbButtons, cellGet(bi)) {
-                    Some(btn) -> vhRemoveFromSuperview(btn),
+                    Some(btn) -> { vhDetachCallbacks(btn); vhRemoveFromSuperview(btn) },
                     None -> (),
                 };
                 cellSet(bi, cellGet(bi) + 1)
@@ -1899,6 +1899,7 @@ pub def keyCanvasTeardown(kc: IOSKeyCanvasView): Void = {
     cellSet(kc.kcOnAlternatesEnd, None);
     cellSet(kc.kcOnGlobeTouchEvent, None);
     vhDetachCallbacks(kc.kcView);
+    vhRemoveAllConstraints(kc.kcView);
     ownedViewDisposeIfUnmounted(kc.kcOwner)
 }
 

@@ -52,7 +52,7 @@ use clipboard_suggestion.{
     clipboardGateNew, clipboardGateClone, clipboardGateResetForAppearance,
     clipboardGateMarkUserTyped, clipboardGateShouldAllowDisplay,
 }
-use feedback.{feedbackControllerNew, feedbackPrepare, feedbackSuspend, feedbackFireKeyDown, feedbackFireSoftStep}
+use feedback.{feedbackControllerNew, feedbackPrepare, feedbackSuspend, feedbackTeardown, feedbackFireKeyDown, feedbackFireSoftStep}
 use callout_alternates.{
     alternatesViewNew, alternatesSelectedText, alternatesPresent, alternatesUpdate, alternatesHide,
     calloutViewNew, calloutHideImmediately, calloutReleasePreview, calloutPresent,
@@ -74,7 +74,7 @@ use ios_ui_kit.{
     textProxyContextBefore, textProxyContextAfter, textProxyInsertText,
     textProxyDeleteBackward, textProxyAdjustPosition, textProxyIsOneTimeCode, textProxyIsSensitiveEval,
     pbChangeCount, pbHasStrings, pbReadString,
-    vhAllocInitFrame, vhAddSubview, ownedViewMount, vhSetAllowsSelfSizing, vhSetClipsToBounds,
+    vhAllocInitFrame, vhAddSubview, vhRemoveFromSuperview, vhRemoveAllConstraints, ownedViewMount, vhSetAllowsSelfSizing, vhSetClipsToBounds,
     vhSetTranslatesAutoresizingMask, vhSetUserInteraction, vhLayer, vhIsHidden, vhSetHidden, vhBounds,
     vhSetAccessibilityId, vhConvertRect, vhConvertPoint,
     lhSetContinuousCorner, lhSetTopMaskedCorners,
@@ -859,9 +859,23 @@ def makeKeyboardVCCallbacks(vc: InputVCHandle): KeyboardVCCallbacks = {
         kvcOnDealloc: () -> {
             let _ = bumpGen(st.vcSaveUserDataGen); let _ = bumpGen(st.vcBackspaceRepeatGen);
             let _ = bumpGen(st.vcNilDocSweepGen); let _ = bumpGen(st.vcAppearanceSweepGen);
-            let _ = bumpGen(st.vcClearLineGen); feedbackSuspend(st.vcFeedback);
+            let _ = bumpGen(st.vcClearLineGen);
+            feedbackTeardown(st.vcFeedback, st.vcKeyCanvas.kcView);
             ivcUnregisterTraitObserver(vc, cellGet(st.vcTraitObserverReg));
             cellSet(st.vcTraitObserverReg, None);
+            calloutHideImmediately(st.vcCalloutView);
+            alternatesHide(st.vcAlternatesView);
+            // Detach our entire view hierarchy & constraints from UIInputViewController's UIInputView:
+            // on iOS 26/27 UIInputView retains an internal cycle with _UIInputViewContent and stays alive
+            // after KeyboardViewController deallocates, so any remaining subviews would leak forever.
+            vhRemoveFromSuperview(st.vcGlassBackdrop);
+            vhRemoveFromSuperview(st.vcKeyCanvas.kcView);
+            vhRemoveFromSuperview(st.vcT9Sidebar.sbView);
+            vhRemoveFromSuperview(st.vcRibbonView.rvView);
+            vhRemoveFromSuperview(st.vcExpandedGrid.egView);
+            vhRemoveFromSuperview(st.vcCalloutView.cvView);
+            vhRemoveFromSuperview(st.vcAlternatesView.avView);
+            vhRemoveAllConstraints(vcInputView(st));
             keyCanvasTeardown(st.vcKeyCanvas);
             t9SidebarTeardown(st.vcT9Sidebar);
             candidateRibbonTeardown(st.vcRibbonView);
