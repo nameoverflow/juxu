@@ -10,6 +10,7 @@ use sys.ffi.{dlSymDefault}
 use objc.{
     Id, NSData, DispatchQueue, DispatchQoS, QosUtility,
     ObjcEncode, ObjcReturn,
+    clsOpt, withObjcSuper,
     idAdoptData, idRetainData, withId, withAutoreleasePool, fromNSDataUtf8,
     dispatchQueueSerial, dispatchMainAsync as objcDispatchMainAsync, dispatchMainAfterMs as objcDispatchMainAfterMs,
     dispatchAsync as objcDispatchAsync, dispatchSync as objcDispatchSync,
@@ -381,11 +382,50 @@ pub extern "objc_msgSend" def msgSendVoid1Float2Ptr(obj: Ptr, sel: Ptr, dur: Flo
 pub extern "objc_msgSend" def msgSendVoid1Float1Ptr(obj: Ptr, sel: Ptr, dur: Float, animBlk: ScopedPtr): Void
 pub extern "objc_msgSend" def msgSend1Str(obj: Ptr, sel: Ptr, a0: String): Ptr
 
-pub extern "juxu_msgSendSuper_void0" def objcSendSuperVoid0(receiver: Ptr, superClassName: String, sel: Ptr): Void
-pub extern "juxu_msgSendSuper_void1ptr" def objcSendSuperVoid1Ptr(receiver: Ptr, superClassName: String, sel: Ptr, a0: Ptr): Void
-pub extern "juxu_msgSendSuper_void1bool" def objcSendSuperVoid1Bool(receiver: Ptr, superClassName: String, sel: Ptr, a0: Bool): Void
-pub extern "juxu_msgSendSuper_bool1ptr" def objcSendSuperBool1Ptr(receiver: Ptr, superClassName: String, sel: Ptr, a0: Ptr): Bool
-pub extern "juxu_msgSendSuper_id0" def objcSendSuperId0(receiver: Ptr, superClassName: String, sel: Ptr): Ptr
+extern "objc_msgSendSuper" def c_super_void0(sup: ScopedPtr, sel: Ptr): Void
+extern "objc_msgSendSuper" def c_super_void1ptr(sup: ScopedPtr, sel: Ptr, a0: Ptr): Void
+extern "objc_msgSendSuper" def c_super_void1bool(sup: ScopedPtr, sel: Ptr, a0: Bool): Void
+extern "objc_msgSendSuper" def c_super_bool1ptr(sup: ScopedPtr, sel: Ptr, a0: Ptr): Bool
+extern "objc_msgSendSuper" def c_super_id0(sup: ScopedPtr, sel: Ptr): Ptr
+
+/// Pure-Sidra `objc_msgSendSuper` wrappers via `objc.withObjcSuper` (zero C shims).
+pub def objcSendSuperVoid0(receiver: Ptr, superClassName: String, sel: Ptr): Void =
+    if (!ptrIsNull(receiver) && !ptrIsNull(sel)) {
+        match clsOpt(superClassName) {
+            Some(supCls) -> withObjcSuper(receiver, supCls, (sup) -> c_super_void0(sup, sel)),
+            None -> (),
+        }
+    }
+
+pub def objcSendSuperVoid1Ptr(receiver: Ptr, superClassName: String, sel: Ptr, a0: Ptr): Void =
+    if (!ptrIsNull(receiver) && !ptrIsNull(sel)) {
+        match clsOpt(superClassName) {
+            Some(supCls) -> withObjcSuper(receiver, supCls, (sup) -> c_super_void1ptr(sup, sel, a0)),
+            None -> (),
+        }
+    }
+
+pub def objcSendSuperVoid1Bool(receiver: Ptr, superClassName: String, sel: Ptr, a0: Bool): Void =
+    if (!ptrIsNull(receiver) && !ptrIsNull(sel)) {
+        match clsOpt(superClassName) {
+            Some(supCls) -> withObjcSuper(receiver, supCls, (sup) -> c_super_void1bool(sup, sel, a0)),
+            None -> (),
+        }
+    }
+
+pub def objcSendSuperBool1Ptr(receiver: Ptr, superClassName: String, sel: Ptr, a0: Ptr): Bool =
+    if (ptrIsNull(receiver) || ptrIsNull(sel)) false
+    else match clsOpt(superClassName) {
+        Some(supCls) -> withObjcSuper(receiver, supCls, (sup) -> c_super_bool1ptr(sup, sel, a0)),
+        None -> false,
+    }
+
+pub def objcSendSuperId0(receiver: Ptr, superClassName: String, sel: Ptr): Ptr =
+    if (ptrIsNull(receiver) || ptrIsNull(sel)) ptrNull()
+    else match clsOpt(superClassName) {
+        Some(supCls) -> withObjcSuper(receiver, supCls, (sup) -> c_super_id0(sup, sel)),
+        None -> ptrNull(),
+    }
 
 // ============================================================================
 // Grand Central Dispatch & Dynamic Colors

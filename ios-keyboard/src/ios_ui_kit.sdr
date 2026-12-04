@@ -5,6 +5,7 @@ use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGet, vecClear}
 use sys.ffi.{dlSymDefault}
 use objc.{
     Id, WeakId, NSObject, ObjcScope, DeallocProbe,
+    clsOpt, withId, withObjcSuper, nsString, fromNSString,
     idAdoptOpt, idRetain, weakIdFromPtr, withWeakId,
     objcClass, objcSel, objcReleaseRaw, objcBlock0, objcBlock1Bool, objcBlock2Ptr,
     objcAddProtocol, objcSetAssocHandle, objcClearAssocHandle, objcGetAssocPinned, objcMethodEncoding,
@@ -14,6 +15,39 @@ use objc.{
     msgSend0, msgSend1Ptr, msgSend2Ptr, msgSend1I64, msgSend1Float,
     msgSendI64_0, msgSendFloat0, msgSendBool0,
     msgSendVoid0, msgSendVoid1Ptr, msgSendVoid2Ptr, msgSendVoid1Bool, msgSendVoid1I64, msgSendVoid1Float,
+}
+use sdk.types.{
+    CGPoint as SdkPoint, CGSize as SdkSize, CGRect as SdkRect,
+    UIViewAnimationOptions, UIImageSymbolWeight, UIImageRenderingMode, CACornerMask,
+    uiImageRenderingModeAlwaysTemplate,
+}
+use sdk.classes.{CALayer, UIBezierPath, UIImage, UIColor, asNSObject}
+use sdk.foundation.{
+    nsDateDate, nsDateTimeIntervalSince1970,
+    nsUserDefaultsStandardUserDefaults, nsUserDefaultsObjectForKey,
+    nsUserDefaultsIntegerForKey, nsUserDefaultsDoubleForKey, nsUserDefaultsStringForKey,
+    nsUserDefaultsSetIntegerForKey, nsUserDefaultsSetDoubleForKey,
+    nsUserDefaultsSetObjectForKey, nsUserDefaultsRemoveObjectForKey,
+}
+use sdk.quartzcore.{
+    caTransactionBegin, caTransactionSetDisableActions, caTransactionCommit,
+    caLayerSetCornerRadius, caLayerSetMaskedCorners, caLayerSetBorderWidth,
+    caLayerSetShadowOffset, caLayerSetShadowRadius, caLayerSetShadowOpacity,
+}
+use sdk.uikit.{
+    uiViewPerformWithoutAnimation,
+    uiViewAnimateWithDurationDelayOptionsAnimationsCompletion,
+    uiViewAnimateWithDurationDelayUsingSpringWithDampingInitialSpringVelocityOptionsAnimationsCompletion,
+    uiBezierPathBezierPathWithRoundedRectCornerRadius,
+    uiBezierPathMoveToPoint, uiBezierPathAddLineToPoint,
+    uiBezierPathAddQuadCurveToPointControlPoint, uiBezierPathAddCurveToPointControlPoint1ControlPoint2,
+    uiBezierPathClosePath,
+    uiImageSystemImageNamed, uiImageImageWithRenderingMode,
+    uiImageSymbolConfigurationConfigurationWithPointSizeWeight,
+    uiScreenMainScreen, uiScreenBounds,
+    uiPasteboardGeneralPasteboard, uiPasteboardChangeCount, uiPasteboardHasStrings, uiPasteboardString,
+    uiDeviceCurrentDevice, uiDevicePlayInputClick,
+    uiColorColorWithRedGreenBlueAlpha, uiColorColorWithWhiteAlpha,
 }
 pub use objc.{
     ObjcScope, DeallocProbe,
@@ -40,26 +74,30 @@ use juxu_shared.{
 // ============================================================================
 
 pub extern "juxu_ios_extract_sorted_touches" def extractSortedTouches(uiSet: Ptr): Ptr
-pub extern "juxu_ios_msgSendSuper_hitTest" def objcSendSuperHitTest(r: Ptr, superCls: String, sel: Ptr, px: Float, py: Float, ev: Ptr): Ptr
+extern "objc_msgSendSuper" def c_msgSendSuperHitTest(sup: ScopedPtr, sel: Ptr, pt: CGPoint, ev: Ptr): Ptr
+pub def objcSendSuperHitTest(r: Ptr, superCls: String, selPtr: Ptr, px: Float, py: Float, ev: Ptr): Ptr =
+    if (ptrIsNull(r) || ptrIsNull(selPtr)) ptrNull()
+    else match clsOpt(superCls) {
+        Some(sc) -> withObjcSuper(r, sc, (sup) -> c_msgSendSuperHitTest(sup, selPtr, cgPoint(px, py), ev)),
+        None -> ptrNull(),
+    }
 pub extern "juxu_ios_haptics_acquire" def coreHapticsAcquire(): Void
 pub extern "juxu_ios_haptics_release" def coreHapticsRelease(): Void
 pub extern "juxu_ios_haptics_play_key_tap" def coreHapticsPlayKeyTap(): Bool
 pub extern "juxu_ios_haptics_play_soft_tick" def coreHapticsPlaySoftTick(): Bool
 pub extern "gc_set_mem_limit" def gcSetMemLimit(softLimitBytes: Int64): Void
 
-extern "objc_msgSend" def msgSendVoid1ScopedPtr(obj: Ptr, sel: Ptr, blk: ScopedPtr): Void
+// Only 2 specialized `objc_msgSend` signatures remain here (2-arg Block handler + UIGestureRecognizer init);
+// all 11 animation / UserDefaults / UIBezierPath `extern "objc_msgSend"` shims are now generated in `sdk.*`!
 extern "objc_msgSend" def msgSend1Ptr1ScopedPtr(obj: Ptr, sel: Ptr, a: Ptr, blk: ScopedPtr): Ptr
-extern "objc_msgSend" def msgSendAnimNoComp(obj: Ptr, sel: Ptr, dur: Float, delay: Float, opts: Int64, animBlk: ScopedPtr, compNull: Ptr): Void
-extern "objc_msgSend" def msgSendAnimWithComp(obj: Ptr, sel: Ptr, dur: Float, delay: Float, opts: Int64, animBlk: ScopedPtr, compBlk: ScopedPtr): Void
-extern "objc_msgSend" def msgSendAnimSpringNoComp(obj: Ptr, sel: Ptr, dur: Float, delay: Float, damping: Float, vel: Float, opts: Int64, animBlk: ScopedPtr, compNull: Ptr): Void
-extern "objc_msgSend" def msgSendVoid2Point(obj: Ptr, sel: Ptr, p1: CGPoint, p2: CGPoint): Void
-extern "objc_msgSend" def msgSendVoid3Point(obj: Ptr, sel: Ptr, p1: CGPoint, p2: CGPoint, p3: CGPoint): Void
-extern "objc_msgSend" def msgSendInitStyle(obj: Ptr, sel: Ptr, frame: CGRect, style: Int64): Ptr
-extern "objc_msgSend" def msgSendI64_1PtrUD(obj: Ptr, sel: Ptr, k: Ptr): Int64
-extern "objc_msgSend" def msgSendF64_1PtrUD(obj: Ptr, sel: Ptr, k: Ptr): Float
-extern "objc_msgSend" def msgSendVoid1I64_1PtrUD(obj: Ptr, sel: Ptr, v: Int64, k: Ptr): Void
-extern "objc_msgSend" def msgSendVoid1F64_1PtrUD(obj: Ptr, sel: Ptr, v: Float, k: Ptr): Void
 extern "objc_msgSend" def msgSendVoid1Ptr1SelInit(obj: Ptr, sel: Ptr, tgt: Ptr, act: Ptr): Ptr
+extern "objc_retainAutorelease" def c_ios_retainAutorelease(obj: ScopedPtr): Ptr
+
+def toSdkPt(p: CGPoint): SdkPoint = SdkPoint { x: p.x, y: p.y }
+def toSdkSz(s: CGSize): SdkSize = SdkSize { width: s.width, height: s.height }
+def toSdkRect(r: CGRect): SdkRect = SdkRect { origin: toSdkPt(r.origin), size: toSdkSz(r.size) }
+def rawAutoreleased(obj: Id a): Ptr = withId(obj, (p) -> c_ios_retainAutorelease(p))
+def retainAs(raw: Ptr): Id a = idRetain(raw)
 
 // ============================================================================
 // Typed Handles & Internal Helpers
@@ -132,9 +170,9 @@ def pinAnchorConst(a: Ptr, b: Ptr, k: Float): Void = { let c = msgSend1Ptr1Float
 
 def uiColorSel(sel: String): Ptr = { let c = objcClass("UIColor"); if (ptrIsNull(c)) ptrNull() else msgSend0(c, objcSel(sel)) }
 pub def chRgba(r: Float, g: Float, b: Float, a: Float): ColorHandle =
-    ColorHandle { colRaw: { let c = objcClass("UIColor"); if (ptrIsNull(c)) ptrNull() else msgSend4Float(c, objcSel("colorWithRed:green:blue:alpha:"), r, g, b, a) } }
+    ColorHandle { colRaw: match clsOpt("UIColor") { None -> ptrNull(), Some(_) -> rawAutoreleased(uiColorColorWithRedGreenBlueAlpha(r, g, b, a)) } }
 pub def chWhite(w: Float, a: Float): ColorHandle =
-    ColorHandle { colRaw: { let c = objcClass("UIColor"); if (ptrIsNull(c)) ptrNull() else msgSend2Float(c, objcSel("colorWithWhite:alpha:"), w, a) } }
+    ColorHandle { colRaw: match clsOpt("UIColor") { None -> ptrNull(), Some(_) -> rawAutoreleased(uiColorColorWithWhiteAlpha(w, a)) } }
 pub def chPureWhite(): ColorHandle = ColorHandle { colRaw: uiColorSel("whiteColor") }
 pub def chBlack(): ColorHandle = ColorHandle { colRaw: uiColorSel("blackColor") }
 pub def chClear(): ColorHandle = ColorHandle { colRaw: uiColorSel("clearColor") }
@@ -191,73 +229,132 @@ pub def ihSymbolImage(name: String, pointSize: Float, weightCode: Int, alwaysTem
         if (ptrIsNull(raw)) None else Some(ImageHandle { imgRaw: raw, imgOwner: Some(idRetain(raw)) })
     }
 
-pub def mainScreenWidth(): Float = {
-    let cls = objcClass("UIScreen");
-    let scr = if (ptrIsNull(cls)) ptrNull() else msgSend0(cls, objcSel("mainScreen"));
-    if (ptrIsNull(scr)) 393.0 else { let w = msgSendRect0(scr, objcSel("bounds")).size.width; if (w > 0.0) w else 393.0 }
-}
-pub def nowSeconds1970(): Float = {
-    let cls = objcClass("NSDate");
-    let now = if (ptrIsNull(cls)) ptrNull() else msgSend0(cls, objcSel("date"));
-    if (ptrIsNull(now)) 0.0 else msgSendFloat0(now, objcSel("timeIntervalSince1970"))
-}
+pub def mainScreenWidth(): Float =
+    match clsOpt("UIScreen") {
+        None -> 393.0,
+        Some(_) -> match uiScreenMainScreen() {
+            None -> 393.0,
+            Some(scr) -> {
+                let w = uiScreenBounds(scr).size.width;
+                if (w > 0.0) w else 393.0
+            },
+        },
+    }
+pub def nowSeconds1970(): Float =
+    match clsOpt("NSDate") {
+        None -> 0.0,
+        Some(_) -> nsDateTimeIntervalSince1970(nsDateDate()),
+    }
 pub def nowMs1970(): Int64 = intToI64(floatToInt(nowSeconds1970() * 1000.0))
 
-def standardUserDefaults(): Ptr = { let c = objcClass("NSUserDefaults"); if (ptrIsNull(c)) ptrNull() else msgSend0(c, objcSel("standardUserDefaults")) }
-pub def udGetInt(key: String): Option Int = {
-    let ud = standardUserDefaults();
-    if (ptrIsNull(ud)) None else {
-        let kObj = nsStr(key);
-        if (ptrIsNull(msgSend1Ptr(ud, objcSel("objectForKey:"), kObj))) None
-        else Some(i64ToInt(msgSendI64_1PtrUD(ud, objcSel("integerForKey:"), kObj)))
+pub def udGetInt(key: String): Option Int =
+    match clsOpt("NSUserDefaults") {
+        None -> None,
+        Some(_) -> {
+            let ud = nsUserDefaultsStandardUserDefaults();
+            let kObj = nsString(key);
+            match nsUserDefaultsObjectForKey(ud, kObj) {
+                None -> None,
+                Some(_) -> Some(nsUserDefaultsIntegerForKey(ud, kObj)),
+            }
+        },
     }
-}
-pub def udGetFloat(key: String): Float = { let ud = standardUserDefaults(); if (ptrIsNull(ud)) 0.0 else msgSendF64_1PtrUD(ud, objcSel("doubleForKey:"), nsStr(key)) }
-pub def udGetString(key: String): Option String = { let ud = standardUserDefaults(); if (ptrIsNull(ud)) None else nsStrPtrToOpt(msgSend1Ptr(ud, objcSel("stringForKey:"), nsStr(key))) }
-pub def udSetInt(key: String, val: Int): Void = { let ud = standardUserDefaults(); if (!ptrIsNull(ud)) msgSendVoid1I64_1PtrUD(ud, objcSel("setInteger:forKey:"), intToI64(val), nsStr(key)) }
-pub def udSetFloat(key: String, val: Float): Void = { let ud = standardUserDefaults(); if (!ptrIsNull(ud)) msgSendVoid1F64_1PtrUD(ud, objcSel("setDouble:forKey:"), val, nsStr(key)) }
-pub def udSetString(key: String, val: String): Void = { let ud = standardUserDefaults(); if (!ptrIsNull(ud)) msgSendVoid2Ptr(ud, objcSel("setObject:forKey:"), nsStr(val), nsStr(key)) }
-pub def udRemove(key: String): Void = { let ud = standardUserDefaults(); if (!ptrIsNull(ud)) msgSendVoid1Ptr(ud, objcSel("removeObjectForKey:"), nsStr(key)) }
+pub def udGetFloat(key: String): Float =
+    match clsOpt("NSUserDefaults") {
+        None -> 0.0,
+        Some(_) -> nsUserDefaultsDoubleForKey(nsUserDefaultsStandardUserDefaults(), nsString(key)),
+    }
+pub def udGetString(key: String): Option String =
+    match clsOpt("NSUserDefaults") {
+        None -> None,
+        Some(_) -> match nsUserDefaultsStringForKey(nsUserDefaultsStandardUserDefaults(), nsString(key)) {
+            None -> None,
+            Some(s) -> Some(fromNSString(s)),
+        },
+    }
+pub def udSetInt(key: String, val: Int): Void =
+    match clsOpt("NSUserDefaults") {
+        None -> (),
+        Some(_) -> nsUserDefaultsSetIntegerForKey(nsUserDefaultsStandardUserDefaults(), val, nsString(key)),
+    }
+pub def udSetFloat(key: String, val: Float): Void =
+    match clsOpt("NSUserDefaults") {
+        None -> (),
+        Some(_) -> nsUserDefaultsSetDoubleForKey(nsUserDefaultsStandardUserDefaults(), val, nsString(key)),
+    }
+pub def udSetString(key: String, val: String): Void =
+    match clsOpt("NSUserDefaults") {
+        None -> (),
+        Some(_) -> nsUserDefaultsSetObjectForKey(nsUserDefaultsStandardUserDefaults(), Some(asNSObject(nsString(val))), nsString(key)),
+    }
+pub def udRemove(key: String): Void =
+    match clsOpt("NSUserDefaults") {
+        None -> (),
+        Some(_) -> nsUserDefaultsRemoveObjectForKey(nsUserDefaultsStandardUserDefaults(), nsString(key)),
+    }
 
-def generalPasteboard(): Ptr = { let c = objcClass("UIPasteboard"); if (ptrIsNull(c)) ptrNull() else msgSend0(c, objcSel("generalPasteboard")) }
-pub def pbChangeCount(): Int = { let pb = generalPasteboard(); if (ptrIsNull(pb)) 0 else i64ToInt(msgSendI64_0(pb, objcSel("changeCount"))) }
-pub def pbHasStrings(): Bool = { let pb = generalPasteboard(); !ptrIsNull(pb) && msgSendBool0(pb, objcSel("hasStrings")) }
-pub def pbReadString(): Option String = { let pb = generalPasteboard(); if (ptrIsNull(pb)) None else nsStrPtrToOpt(msgSend0(pb, objcSel("string"))) }
+pub def pbChangeCount(): Int =
+    match clsOpt("UIPasteboard") {
+        None -> 0,
+        Some(_) -> uiPasteboardChangeCount(uiPasteboardGeneralPasteboard()),
+    }
+pub def pbHasStrings(): Bool =
+    match clsOpt("UIPasteboard") {
+        None -> false,
+        Some(_) -> uiPasteboardHasStrings(uiPasteboardGeneralPasteboard()),
+    }
+pub def pbReadString(): Option String =
+    match clsOpt("UIPasteboard") {
+        None -> None,
+        Some(_) -> match uiPasteboardString(uiPasteboardGeneralPasteboard()) {
+            None -> None,
+            Some(s) -> Some(fromNSString(s)),
+        },
+    }
 
 // ============================================================================
 // Animations, QuartzCore Layers & UIBezierPath
 // ============================================================================
 
-pub def caTransactionBeginNoActions(): Void = {
-    let cls = objcClass("CATransaction");
-    if (!ptrIsNull(cls)) { msgSendVoid0(cls, objcSel("begin")); msgSendVoid1Bool(cls, objcSel("setDisableActions:"), true) }
-}
-pub def caTransactionCommit(): Void = { let cls = objcClass("CATransaction"); if (!ptrIsNull(cls)) msgSendVoid0(cls, objcSel("commit")) }
+pub def caTransactionBeginNoActions(): Void =
+    match clsOpt("CATransaction") {
+        None -> (),
+        Some(_) -> {
+            caTransactionBegin();
+            caTransactionSetDisableActions(true)
+        },
+    }
+pub def caTransactionCommit(): Void =
+    match clsOpt("CATransaction") {
+        None -> (),
+        Some(_) -> caTransactionCommit(),
+    }
 
-pub def uiPerformWithoutAnimation(body: () -> Void): Void = {
-    let cls = objcClass("UIView");
-    if (ptrIsNull(cls)) body() else msgSendVoid1ScopedPtr(cls, objcSel("performWithoutAnimation:"), objcBlock0(body))
-}
+pub def uiPerformWithoutAnimation(body: () -> Void): Void =
+    match clsOpt("UIView") {
+        None -> body(),
+        Some(_) -> uiViewPerformWithoutAnimation(body),
+    }
 pub def uiAnimOptAllowUserInteraction(): Int64 = intToI64(2)
 pub def uiAnimOptBeginFromCurrentState(): Int64 = intToI64(4)
 pub def uiAnimOptCurveEaseIn(): Int64 = intToI64(65536)
 pub def uiAnimOptCurveEaseOut(): Int64 = intToI64(131072)
 
-pub def uiAnimate(duration: Float, options: Int64, animations: () -> Void): Void = {
-    let cls = objcClass("UIView");
-    if (ptrIsNull(cls)) animations()
-    else msgSendAnimNoComp(cls, objcSel("animateWithDuration:delay:options:animations:completion:"), duration, 0.0, options, objcBlock0(animations), ptrNull())
-}
-pub def uiAnimateWithCompletion(duration: Float, options: Int64, animations: () -> Void, completion: (Bool) -> Void): Void = {
-    let cls = objcClass("UIView");
-    if (ptrIsNull(cls)) { animations(); completion(true) }
-    else msgSendAnimWithComp(cls, objcSel("animateWithDuration:delay:options:animations:completion:"), duration, 0.0, options, objcBlock0(animations), objcBlock1Bool(completion))
-}
-pub def uiAnimateSpring(duration: Float, damping: Float, velocity: Float, options: Int64, animations: () -> Void): Void = {
-    let cls = objcClass("UIView");
-    if (ptrIsNull(cls)) animations()
-    else msgSendAnimSpringNoComp(cls, objcSel("animateWithDuration:delay:usingSpringWithDamping:initialSpringVelocity:options:animations:completion:"), duration, 0.0, damping, velocity, options, objcBlock0(animations), ptrNull())
-}
+pub def uiAnimate(duration: Float, options: Int64, animations: () -> Void): Void =
+    match clsOpt("UIView") {
+        None -> animations(),
+        Some(_) -> uiViewAnimateWithDurationDelayOptionsAnimationsCompletion(duration, 0.0, UIViewAnimationOptions(options), animations, None),
+    }
+pub def uiAnimateWithCompletion(duration: Float, options: Int64, animations: () -> Void, completion: (Bool) -> Void): Void =
+    match clsOpt("UIView") {
+        None -> { animations(); completion(true) },
+        Some(_) -> uiViewAnimateWithDurationDelayOptionsAnimationsCompletion(duration, 0.0, UIViewAnimationOptions(options), animations, Some(completion)),
+    }
+pub def uiAnimateSpring(duration: Float, damping: Float, velocity: Float, options: Int64, animations: () -> Void): Void =
+    match clsOpt("UIView") {
+        None -> animations(),
+        Some(_) -> uiViewAnimateWithDurationDelayUsingSpringWithDampingInitialSpringVelocityOptionsAnimationsCompletion(duration, 0.0, damping, velocity, UIViewAnimationOptions(options), animations, None),
+    }
 
 pub def lhShapeNew(): LayerHandle = { let c = objcClass("CAShapeLayer"); LayerHandle { lhRaw: if (ptrIsNull(c)) ptrNull() else msgSend0(c, objcSel("layer")) } }
 pub def lhGradientOwnedNew(): OwnedLayer = {
@@ -272,16 +369,33 @@ pub def lhSetContinuousCorner(l: LayerHandle, r: Float): Void =
         let curve = dlSymObjVal("kCACornerCurveContinuous", "");
         if (!ptrIsNull(curve)) msgSendVoid1Ptr(l.lhRaw, objcSel("setCornerCurve:"), curve)
     }
-pub def lhSetTopMaskedCorners(l: LayerHandle): Void = if (!ptrIsNull(l.lhRaw)) msgSendVoid1I64(l.lhRaw, objcSel("setMaskedCorners:"), intToI64(3))
+pub def lhSetTopMaskedCorners(l: LayerHandle): Void =
+    if (!ptrIsNull(l.lhRaw)) {
+        let lay: Id CALayer = retainAs(l.lhRaw);
+        caLayerSetMaskedCorners(lay, CACornerMask(3))
+    }
 pub def lhSetBorder(l: LayerHandle, width: Float, c: ColorHandle): Void =
     if (!ptrIsNull(l.lhRaw)) {
-        msgSendVoid1Float(l.lhRaw, objcSel("setBorderWidth:"), width);
+        let lay: Id CALayer = retainAs(l.lhRaw);
+        caLayerSetBorderWidth(lay, width);
         if (!ptrIsNull(c.colRaw)) msgSendVoid1Ptr(l.lhRaw, objcSel("setBorderColor:"), uiCGColor(c.colRaw))
     }
 pub def lhSetShadowColor(l: LayerHandle, c: ColorHandle): Void = if (!ptrIsNull(l.lhRaw)) msgSendVoid1Ptr(l.lhRaw, objcSel("setShadowColor:"), uiCGColor(c.colRaw))
-pub def lhSetShadowOffset(l: LayerHandle, s: CGSize): Void = if (!ptrIsNull(l.lhRaw)) msgSendVoid1Size(l.lhRaw, objcSel("setShadowOffset:"), s)
-pub def lhSetShadowRadius(l: LayerHandle, r: Float): Void = if (!ptrIsNull(l.lhRaw)) msgSendVoid1Float(l.lhRaw, objcSel("setShadowRadius:"), r)
-pub def lhSetShadowOpacity(l: LayerHandle, o: Float): Void = if (!ptrIsNull(l.lhRaw)) msgSendVoid1F32(l.lhRaw, objcSel("setShadowOpacity:"), floatToF32(o))
+pub def lhSetShadowOffset(l: LayerHandle, s: CGSize): Void =
+    if (!ptrIsNull(l.lhRaw)) {
+        let lay: Id CALayer = retainAs(l.lhRaw);
+        caLayerSetShadowOffset(lay, toSdkSz(s))
+    }
+pub def lhSetShadowRadius(l: LayerHandle, r: Float): Void =
+    if (!ptrIsNull(l.lhRaw)) {
+        let lay: Id CALayer = retainAs(l.lhRaw);
+        caLayerSetShadowRadius(lay, r)
+    }
+pub def lhSetShadowOpacity(l: LayerHandle, o: Float): Void =
+    if (!ptrIsNull(l.lhRaw)) {
+        let lay: Id CALayer = retainAs(l.lhRaw);
+        caLayerSetShadowOpacity(lay, floatToF32(o))
+    }
 pub def lhSetShadowPath(l: LayerHandle, bp: BezierPathHandle): Void = if (!ptrIsNull(l.lhRaw) && !ptrIsNull(bp.bpRaw)) msgSendVoid1Ptr(l.lhRaw, objcSel("setShadowPath:"), msgSend0(bp.bpRaw, objcSel("CGPath")))
 pub def lhClearShadowPath(l: LayerHandle): Void = if (!ptrIsNull(l.lhRaw)) msgSendVoid1Ptr(l.lhRaw, objcSel("setShadowPath:"), ptrNull())
 pub def lhShapeSetPath(l: LayerHandle, bp: BezierPathHandle): Void = if (!ptrIsNull(l.lhRaw) && !ptrIsNull(bp.bpRaw)) msgSendVoid1Ptr(l.lhRaw, objcSel("setPath:"), msgSend0(bp.bpRaw, objcSel("CGPath")))
@@ -324,15 +438,18 @@ pub def bpNew(): BezierPathHandle = {
     if (!ptrIsNull(bp)) { let _ = msgSend0(bp, objcSel("autorelease")); () };
     BezierPathHandle { bpRaw: bp }
 }
-pub def bpRoundedRect(r: CGRect, radius: Float): BezierPathHandle = {
-    let cls = objcClass("UIBezierPath");
-    BezierPathHandle { bpRaw: if (ptrIsNull(cls)) ptrNull() else msgSend1Rect1F(cls, objcSel("bezierPathWithRoundedRect:cornerRadius:"), r, radius) }
-}
-pub def bpMoveTo(bp: BezierPathHandle, pt: CGPoint): Void = if (!ptrIsNull(bp.bpRaw)) msgSendVoid1Point(bp.bpRaw, objcSel("moveToPoint:"), pt)
-pub def bpLineTo(bp: BezierPathHandle, pt: CGPoint): Void = if (!ptrIsNull(bp.bpRaw)) msgSendVoid1Point(bp.bpRaw, objcSel("addLineToPoint:"), pt)
-pub def bpQuadCurveTo(bp: BezierPathHandle, pt: CGPoint, ctrl: CGPoint): Void = if (!ptrIsNull(bp.bpRaw)) msgSendVoid2Point(bp.bpRaw, objcSel("addQuadCurveToPoint:controlPoint:"), pt, ctrl)
-pub def bpCurveTo(bp: BezierPathHandle, pt: CGPoint, c1: CGPoint, c2: CGPoint): Void = if (!ptrIsNull(bp.bpRaw)) msgSendVoid3Point(bp.bpRaw, objcSel("addCurveToPoint:controlPoint1:controlPoint2:"), pt, c1, c2)
-pub def bpClose(bp: BezierPathHandle): Void = if (!ptrIsNull(bp.bpRaw)) msgSendVoid0(bp.bpRaw, objcSel("closePath"))
+pub def bpRoundedRect(r: CGRect, radius: Float): BezierPathHandle =
+    BezierPathHandle { bpRaw: match clsOpt("UIBezierPath") { None -> ptrNull(), Some(_) -> rawAutoreleased(uiBezierPathBezierPathWithRoundedRectCornerRadius(toSdkRect(r), radius)) } }
+pub def bpMoveTo(bp: BezierPathHandle, pt: CGPoint): Void =
+    if (!ptrIsNull(bp.bpRaw)) { let p: Id UIBezierPath = retainAs(bp.bpRaw); uiBezierPathMoveToPoint(p, toSdkPt(pt)) }
+pub def bpLineTo(bp: BezierPathHandle, pt: CGPoint): Void =
+    if (!ptrIsNull(bp.bpRaw)) { let p: Id UIBezierPath = retainAs(bp.bpRaw); uiBezierPathAddLineToPoint(p, toSdkPt(pt)) }
+pub def bpQuadCurveTo(bp: BezierPathHandle, pt: CGPoint, ctrl: CGPoint): Void =
+    if (!ptrIsNull(bp.bpRaw)) { let p: Id UIBezierPath = retainAs(bp.bpRaw); uiBezierPathAddQuadCurveToPointControlPoint(p, toSdkPt(pt), toSdkPt(ctrl)) }
+pub def bpCurveTo(bp: BezierPathHandle, pt: CGPoint, c1: CGPoint, c2: CGPoint): Void =
+    if (!ptrIsNull(bp.bpRaw)) { let p: Id UIBezierPath = retainAs(bp.bpRaw); uiBezierPathAddCurveToPointControlPoint1ControlPoint2(p, toSdkPt(pt), toSdkPt(c1), toSdkPt(c2)) }
+pub def bpClose(bp: BezierPathHandle): Void =
+    if (!ptrIsNull(bp.bpRaw)) { let p: Id UIBezierPath = retainAs(bp.bpRaw); uiBezierPathClosePath(p) }
 
 // ============================================================================
 // Haptics & UITextDocumentProxy
@@ -344,11 +461,11 @@ pub data HapticDriver {
     hdSelectionGen: WeakId NSObject,
 }
 
-pub def playSystemInputClick(): Void = {
-    let cls = objcClass("UIDevice");
-    let dev = if (ptrIsNull(cls)) ptrNull() else msgSend0(cls, objcSel("currentDevice"));
-    if (!ptrIsNull(dev)) msgSendVoid0(dev, objcSel("playInputClick"))
-}
+pub def playSystemInputClick(): Void =
+    match clsOpt("UIDevice") {
+        None -> (),
+        Some(_) -> uiDevicePlayInputClick(uiDeviceCurrentDevice()),
+    }
 
 pub def hapticDriverNew(scope: ObjcScope, attachingToView: ViewHandle): HapticDriver = {
     let ring: Vec (WeakId NSObject) = vecWithCap(3);

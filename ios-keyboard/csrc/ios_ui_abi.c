@@ -42,7 +42,7 @@ static id make_array_objects(const id *objs, uint64_t count)
     return ((id (*)(id, SEL, const id *, uint64_t))objc_msgSend)((id)cls, sel_registerName("arrayWithObjects:count:"), objs, count);
 }
 
-/* ---- Touch Sorting & `objc_msgSendSuper` ---- */
+/* ---- Touch Sorting ---- */
 
 void *juxu_ios_extract_sorted_touches(void *ui_set_ptr)
 {
@@ -76,16 +76,6 @@ void *juxu_ios_extract_sorted_touches(void *ui_set_ptr)
         ts[j + 1] = keyTs;
     }
     return (void *)make_array_objects(buf, (uint64_t)n);
-}
-
-void *juxu_ios_msgSendSuper_hitTest(void *receiver, const char *super_cls_name, void *sel, double px, double py, void *ev)
-{
-    if (receiver == NULL || super_cls_name == NULL || sel == NULL) return NULL;
-    Class supCls = objc_getClass(super_cls_name);
-    if (supCls == Nil) return NULL;
-    struct objc_super sup = { (id)receiver, supCls };
-    typedef id (*fn_t)(struct objc_super *, SEL, CGPoint, id);
-    return (void *)((fn_t)objc_msgSendSuper)(&sup, (SEL)sel, CGPointMake(px, py), (id)ev);
 }
 
 /* ---- CoreHaptics Shared Driver (`SharedCoreHapticsDriver` 1:1) ---- */
@@ -331,9 +321,6 @@ bool juxu_ios_haptics_play_soft_tick(void)
 /* ---- Non-iOS (`macos` unit-test host) Safe No-Op Stubs ---- */
 
 void *juxu_ios_extract_sorted_touches(void *s) { (void)s; return NULL; }
-void *juxu_ios_msgSendSuper_hitTest(void *r, const char *c, void *s, double x, double y, void *e) {
-    (void)r; (void)c; (void)s; (void)x; (void)y; (void)e; return NULL;
-}
 void juxu_ios_haptics_acquire(void) {}
 void juxu_ios_haptics_release(void) {}
 bool juxu_ios_haptics_play_key_tap(void) { return false; }

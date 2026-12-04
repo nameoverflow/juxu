@@ -49,57 +49,7 @@ void *juxu_i64_to_ptr(int64_t v)
 #include <objc/runtime.h>
 #include <TargetConditionals.h>
 
-/* ---- Objective-C `super` message dispatch ---- */
-
-void juxu_msgSendSuper_void0(void *receiver, const char *super_cls_name, void *sel)
-{
-    if (receiver == NULL || super_cls_name == NULL || sel == NULL) return;
-    Class supCls = objc_getClass(super_cls_name);
-    if (supCls == Nil) return;
-    struct objc_super sup = { (id)receiver, supCls };
-    typedef void (*fn_t)(struct objc_super *, SEL);
-    ((fn_t)objc_msgSendSuper)(&sup, (SEL)sel);
-}
-
-void juxu_msgSendSuper_void1ptr(void *receiver, const char *super_cls_name, void *sel, void *a0)
-{
-    if (receiver == NULL || super_cls_name == NULL || sel == NULL) return;
-    Class supCls = objc_getClass(super_cls_name);
-    if (supCls == Nil) return;
-    struct objc_super sup = { (id)receiver, supCls };
-    typedef void (*fn_t)(struct objc_super *, SEL, id);
-    ((fn_t)objc_msgSendSuper)(&sup, (SEL)sel, (id)a0);
-}
-
-void juxu_msgSendSuper_void1bool(void *receiver, const char *super_cls_name, void *sel, bool a0)
-{
-    if (receiver == NULL || super_cls_name == NULL || sel == NULL) return;
-    Class supCls = objc_getClass(super_cls_name);
-    if (supCls == Nil) return;
-    struct objc_super sup = { (id)receiver, supCls };
-    typedef void (*fn_t)(struct objc_super *, SEL, bool);
-    ((fn_t)objc_msgSendSuper)(&sup, (SEL)sel, a0);
-}
-
-bool juxu_msgSendSuper_bool1ptr(void *receiver, const char *super_cls_name, void *sel, void *a0)
-{
-    if (receiver == NULL || super_cls_name == NULL || sel == NULL) return false;
-    Class supCls = objc_getClass(super_cls_name);
-    if (supCls == Nil) return false;
-    struct objc_super sup = { (id)receiver, supCls };
-    typedef bool (*fn_t)(struct objc_super *, SEL, id);
-    return ((fn_t)objc_msgSendSuper)(&sup, (SEL)sel, (id)a0);
-}
-
-void *juxu_msgSendSuper_id0(void *receiver, const char *super_cls_name, void *sel)
-{
-    if (receiver == NULL || super_cls_name == NULL || sel == NULL) return NULL;
-    Class supCls = objc_getClass(super_cls_name);
-    if (supCls == Nil) return NULL;
-    struct objc_super sup = { (id)receiver, supCls };
-    typedef id (*fn_t)(struct objc_super *, SEL);
-    return (void *)((fn_t)objc_msgSendSuper)(&sup, (SEL)sel);
-}
+/* `objc_msgSendSuper` now runs directly in pure Sidra via `objc.withObjcSuper`. */
 
 /* ---- Grand Central Dispatch (one-shot GC-handle rooted closures) ---- */
 

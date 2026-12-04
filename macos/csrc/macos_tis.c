@@ -82,40 +82,6 @@ bool juxu_has_intervening_hid_input(double down_timestamp, double now_uptime)
     return false;
 }
 
-void *juxu_msgSendSuper_init3ptr(
-    void *receiver,
-    const char *super_cls_name,
-    void *sel,
-    void *a0,
-    void *a1,
-    void *a2
-)
-{
-    if (receiver == NULL || super_cls_name == NULL || sel == NULL) return NULL;
-    Class supCls = objc_getClass(super_cls_name);
-    if (supCls == Nil) return receiver;
-    struct objc_super sup = { (id)receiver, supCls };
-    typedef id (*fn_t)(struct objc_super *, SEL, id, id, id);
-    return (void *)((fn_t)objc_msgSendSuper)(&sup, (SEL)sel, (id)a0, (id)a1, (id)a2);
-}
-
-void juxu_msgSendSuper_void1size(
-    void *receiver,
-    const char *super_cls_name,
-    void *sel,
-    double w,
-    double h
-)
-{
-    if (receiver == NULL || super_cls_name == NULL || sel == NULL) return;
-    Class supCls = objc_getClass(super_cls_name);
-    if (supCls == Nil) return;
-    struct objc_super sup = { (id)receiver, supCls };
-    CGSize sz = { w, h };
-    typedef void (*fn_t)(struct objc_super *, SEL, CGSize);
-    ((fn_t)objc_msgSendSuper)(&sup, (SEL)sel, sz);
-}
-
 /* ---- Carbon TIS Registration & Enablement (`main.swift` 1:1) ---- */
 
 static CFDictionaryRef juxu_make_single_kv_dict(CFStringRef key, CFStringRef val)
