@@ -52,7 +52,7 @@ use clipboard_suggestion.{
     clipboardGateNew, clipboardGateClone, clipboardGateResetForAppearance,
     clipboardGateMarkUserTyped, clipboardGateShouldAllowDisplay,
 }
-use feedback.{feedbackControllerNew, feedbackPrepare, feedbackSuspend, feedbackTeardown, feedbackFireKeyDown, feedbackFireSoftStep}
+use feedback.{feedbackControllerNew, feedbackPrepare, feedbackSuspend, feedbackFireKeyDown, feedbackFireSoftStep}
 use callout_alternates.{
     alternatesViewNew, alternatesSelectedText, alternatesPresent, alternatesUpdate, alternatesHide,
     calloutViewNew, calloutHideImmediately, calloutReleasePreview, calloutPresent,
@@ -70,11 +70,13 @@ use ios_ui_kit.{
     TextProxyHandle, InputVCHandle, KeyboardVCCallbacks, registerKeyboardVCClass,
     viewHandleIsNull, constraintHandleNull,
     ivcView, ivcAdvanceToNextInputMode, ivcHandleInputModeList,
-    ivcDisableContainerTouchDelays, ivcOpenHostSettingsURL, ivcRegisterTraitObserver, ivcUnregisterTraitObserver,
+    ivcDisableContainerTouchDelays, ivcOpenHostSettingsURL, ivcRegisterTraitObserverScoped,
+    objcScopeNew, objcScopeAttach, objcScopeDispose, objcScopeOnDispose,
     textProxyContextBefore, textProxyContextAfter, textProxyInsertText,
     textProxyDeleteBackward, textProxyAdjustPosition, textProxyIsOneTimeCode, textProxyIsSensitiveEval,
     pbChangeCount, pbHasStrings, pbReadString,
-    vhAllocInitFrame, vhAddSubview, vhRemoveFromSuperview, vhRemoveAllConstraints, ownedViewMount, vhSetAllowsSelfSizing, vhSetClipsToBounds,
+    vhAllocInitFrame, scopedMountSubview, scopedMountOwnedView, scopedPinConstraintsCleanup,
+    vhSetAllowsSelfSizing, vhSetClipsToBounds,
     vhSetTranslatesAutoresizingMask, vhSetUserInteraction, vhLayer, vhIsHidden, vhSetHidden, vhBounds,
     vhSetAccessibilityId, vhConvertRect, vhConvertPoint,
     lhSetContinuousCorner, lhSetTopMaskedCorners,
@@ -699,13 +701,15 @@ def sharedClipboardQueue(): juxu_shared.SerialQueue = match cellGet(gSharedClipb
 }
 
 def createVCState(vc: InputVCHandle): KeyboardVCState = {
+    let scope = objcScopeNew();
+    objcScopeAttach(vc.vcRaw, scope);
     let canvas = keyCanvasViewNew();
-    KeyboardVCState {
-        vcSelf: vc, vcBridge: bridgeShared(), vcLayoutEngine: layoutEngineNew(),
+    let st = KeyboardVCState {
+        vcSelf: vc, vcScope: scope, vcBridge: bridgeShared(), vcLayoutEngine: layoutEngineNew(),
         vcGlassBackdrop: vhAllocInitFrame(cgRect(0.0, 0.0, 0.0, 0.0)),
         vcRibbonView: candidateRibbonViewNew(), vcKeyCanvas: canvas, vcT9Sidebar: t9SidebarViewNew(),
         vcExpandedGrid: expandedCandidateViewNew(), vcCalloutView: calloutViewNew(), vcAlternatesView: alternatesViewNew(),
-        vcFeedback: feedbackControllerNew(canvas.kcView),
+        vcFeedback: feedbackControllerNew(scope, canvas.kcView),
         vcHeightConstraint: cellNew(constraintHandleNull()), vcRibbonHeightConstraint: cellNew(constraintHandleNull()),
         vcSaveUserDataGen: cellNew(intToI64(0)), vcBackspaceRepeatGen: cellNew(intToI64(0)), vcBackspaceHoldStart: cellNew(0.0),
         vcLastVisualSig: cellNew(None), vcPlaneBeforePress: cellNew(PlaneLetters),
@@ -719,8 +723,16 @@ def createVCState(vc: InputVCHandle): KeyboardVCState = {
         vcExpandedIdleWords: cellNew(None), vcHasAppeared: cellNew(false),
         vcLineClearUndo: lineClearUndoNew(), vcBackspaceSessionDeleted: cellNew(""),
         vcBackspaceTapDeferred: cellNew(false), vcClearLineGen: cellNew(intToI64(0)), vcIdleTrimScheduled: cellNew(false),
-        vcTraitObserverReg: cellNew(None),
-    }
+    };
+    objcScopeOnDispose(scope, () -> {
+        calloutHideImmediately(st.vcCalloutView);
+        alternatesHide(st.vcAlternatesView);
+        keyCanvasTeardown(st.vcKeyCanvas);
+        t9SidebarTeardown(st.vcT9Sidebar);
+        candidateRibbonTeardown(st.vcRibbonView);
+        expandedCandidateTeardown(st.vcExpandedGrid)
+    });
+    st
 }
 
 def setupViews(st: KeyboardVCState): Void = {
@@ -743,9 +755,14 @@ def setupViews(st: KeyboardVCState): Void = {
         vhSetTranslatesAutoresizingMask(kc, false); vhSetAccessibilityId(kc, "JuxuKeyCanvas");
         vhSetTranslatesAutoresizingMask(eg, false);
         vhSetHidden(eg, true); vhSetHidden(sb, true); vhSetHidden(cv, true);
-        vhAddSubview(inputView, gb); ownedViewMount(inputView, st.vcKeyCanvas.kcOwner); ownedViewMount(inputView, st.vcT9Sidebar.sbOwner);
-        ownedViewMount(inputView, st.vcRibbonView.rvOwner); ownedViewMount(inputView, st.vcExpandedGrid.egOwner); vhAddSubview(inputView, cv);
-        vhAddSubview(inputView, st.vcAlternatesView.avView);
+        scopedMountSubview(st.vcScope, inputView, gb);
+        scopedMountOwnedView(st.vcScope, inputView, st.vcKeyCanvas.kcOwner);
+        scopedMountOwnedView(st.vcScope, inputView, st.vcT9Sidebar.sbOwner);
+        scopedMountOwnedView(st.vcScope, inputView, st.vcRibbonView.rvOwner);
+        scopedMountOwnedView(st.vcScope, inputView, st.vcExpandedGrid.egOwner);
+        scopedMountSubview(st.vcScope, inputView, cv);
+        scopedMountSubview(st.vcScope, inputView, st.vcAlternatesView.avView);
+        scopedPinConstraintsCleanup(st.vcScope, inputView);
         cellSet(st.vcHeightConstraint, chPinHeight(inputView, portraitTotalHeight(), 999.0));
         cellSet(st.vcRibbonHeightConstraint, chPinHeight(rv, candidateBarHeight(), 1000.0));
         chPinEdges(gb, inputView); chPinTopLeadingTrailing(rv, inputView);
@@ -759,7 +776,7 @@ def makeKeyboardVCCallbacks(vc: InputVCHandle): KeyboardVCCallbacks = {
     KeyboardVCCallbacks {
         kvcOnViewDidLoad: () -> {
             setupViews(st);
-            cellSet(st.vcTraitObserverReg, ivcRegisterTraitObserver(vc, () -> syncProxyTraits(st)));
+            ivcRegisterTraitObserverScoped(st.vcScope, vc, () -> syncProxyTraits(st));
             syncEngineToUI(st)
         },
         kvcOnDidReceiveMemoryWarning: () -> {
@@ -860,26 +877,7 @@ def makeKeyboardVCCallbacks(vc: InputVCHandle): KeyboardVCCallbacks = {
             let _ = bumpGen(st.vcSaveUserDataGen); let _ = bumpGen(st.vcBackspaceRepeatGen);
             let _ = bumpGen(st.vcNilDocSweepGen); let _ = bumpGen(st.vcAppearanceSweepGen);
             let _ = bumpGen(st.vcClearLineGen);
-            feedbackTeardown(st.vcFeedback, st.vcKeyCanvas.kcView);
-            ivcUnregisterTraitObserver(vc, cellGet(st.vcTraitObserverReg));
-            cellSet(st.vcTraitObserverReg, None);
-            calloutHideImmediately(st.vcCalloutView);
-            alternatesHide(st.vcAlternatesView);
-            // Detach our entire view hierarchy & constraints from UIInputViewController's UIInputView:
-            // on iOS 26/27 UIInputView retains an internal cycle with _UIInputViewContent and stays alive
-            // after KeyboardViewController deallocates, so any remaining subviews would leak forever.
-            vhRemoveFromSuperview(st.vcGlassBackdrop);
-            vhRemoveFromSuperview(st.vcKeyCanvas.kcView);
-            vhRemoveFromSuperview(st.vcT9Sidebar.sbView);
-            vhRemoveFromSuperview(st.vcRibbonView.rvView);
-            vhRemoveFromSuperview(st.vcExpandedGrid.egView);
-            vhRemoveFromSuperview(st.vcCalloutView.cvView);
-            vhRemoveFromSuperview(st.vcAlternatesView.avView);
-            vhRemoveAllConstraints(vcInputView(st));
-            keyCanvasTeardown(st.vcKeyCanvas);
-            t9SidebarTeardown(st.vcT9Sidebar);
-            candidateRibbonTeardown(st.vcRibbonView);
-            expandedCandidateTeardown(st.vcExpandedGrid);
+            objcScopeDispose(st.vcScope);
             gcTrim()
         },
     }

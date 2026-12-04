@@ -5,8 +5,8 @@
 ///   fallback ring (`intensity = 0.42`) + `UISelectionFeedbackGenerator` + `UIDevice.currentDevice.playInputClick`.
 
 use ios_ui_kit.{
-    ViewHandle, HapticDriver,
-    playSystemInputClick, hapticDriverNew, hapticDriverPrepare, hapticDriverTeardown,
+    ViewHandle, HapticDriver, ObjcScope, objcScopeOnDispose,
+    playSystemInputClick, hapticDriverNew, hapticDriverPrepare,
     hapticDriverFireRigid, hapticDriverFireSelection,
     coreHapticsAcquire, coreHapticsRelease, coreHapticsPlayKeyTap, coreHapticsPlaySoftTick,
 }
@@ -16,11 +16,14 @@ pub data IOSKeyboardFeedbackController {
     fcIsPrepared: Cell Bool,
 }
 
-pub def feedbackControllerNew(attachingToView: ViewHandle): IOSKeyboardFeedbackController =
-    IOSKeyboardFeedbackController {
-        fcDriver: hapticDriverNew(attachingToView),
+pub def feedbackControllerNew(scope: ObjcScope, attachingToView: ViewHandle): IOSKeyboardFeedbackController = {
+    let ctrl = IOSKeyboardFeedbackController {
+        fcDriver: hapticDriverNew(scope, attachingToView),
         fcIsPrepared: cellNew(false),
-    }
+    };
+    objcScopeOnDispose(scope, () -> feedbackSuspend(ctrl));
+    ctrl
+}
 
 pub def feedbackPrepare(ctrl: IOSKeyboardFeedbackController): Void = {
     hapticDriverPrepare(ctrl.fcDriver);
@@ -35,11 +38,6 @@ pub def feedbackSuspend(ctrl: IOSKeyboardFeedbackController): Void =
         cellSet(ctrl.fcIsPrepared, false);
         coreHapticsRelease()
     } else ()
-
-pub def feedbackTeardown(ctrl: IOSKeyboardFeedbackController, hostView: ViewHandle): Void = {
-    feedbackSuspend(ctrl);
-    hapticDriverTeardown(ctrl.fcDriver, hostView)
-}
 
 pub def feedbackFireKeyDown(ctrl: IOSKeyboardFeedbackController): Void = {
     playSystemInputClick();

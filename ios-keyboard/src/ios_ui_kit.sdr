@@ -4,12 +4,21 @@ use std.option.{Option, Some, None}
 use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGet, vecClear}
 use sys.ffi.{dlSymDefault}
 use objc.{
-    Id, WeakId, NSObject, idAdoptOpt, idRetain, weakIdFromPtr,
+    Id, WeakId, NSObject, ObjcScope, DeallocProbe,
+    idAdoptOpt, idRetain, weakIdFromPtr, withWeakId,
     objcClass, objcSel, objcReleaseRaw, objcBlock0, objcBlock1Bool, objcBlock2Ptr,
     objcAddProtocol, objcSetAssocHandle, objcClearAssocHandle, objcGetAssocPinned, objcMethodEncoding,
+    objcScopeNew, objcScopeAttach, objcScopeDispose, objcScopeOnDispose,
+    objcScopeWithWeak, objcScopePinAssoc, objcScopeAdopt,
+    objcDeallocProbe, probeIsDeallocated, probeIsAlive,
     msgSend0, msgSend1Ptr, msgSend2Ptr, msgSend1I64, msgSend1Float,
     msgSendI64_0, msgSendFloat0, msgSendBool0,
     msgSendVoid0, msgSendVoid1Ptr, msgSendVoid2Ptr, msgSendVoid1Bool, msgSendVoid1I64, msgSendVoid1Float,
+}
+pub use objc.{
+    ObjcScope, DeallocProbe,
+    objcScopeNew, objcScopeAttach, objcScopeDispose, objcScopeOnDispose, objcScopeWithWeak,
+    objcDeallocProbe, probeIsDeallocated, probeIsAlive,
 }
 use juxu_shared.{
     CGPoint, CGSize, CGRect, NSRange, CGAffineTransform,
@@ -330,9 +339,9 @@ pub def bpClose(bp: BezierPathHandle): Void = if (!ptrIsNull(bp.bpRaw)) msgSendV
 // ============================================================================
 
 pub data HapticDriver {
-    hdRigidRing: Vec (Ptr, Id NSObject),
+    hdRigidRing: Vec (WeakId NSObject),
     hdRingIndex: Cell Int,
-    hdSelectionGen: Cell (Option (Ptr, Id NSObject)),
+    hdSelectionGen: WeakId NSObject,
 }
 
 pub def playSystemInputClick(): Void = {
@@ -341,48 +350,50 @@ pub def playSystemInputClick(): Void = {
     if (!ptrIsNull(dev)) msgSendVoid0(dev, objcSel("playInputClick"))
 }
 
-pub def hapticDriverNew(attachingToView: ViewHandle): HapticDriver = {
-    let ring: Vec (Ptr, Id NSObject) = vecWithCap(3);
+pub def hapticDriverNew(scope: ObjcScope, attachingToView: ViewHandle): HapticDriver = {
+    let ring: Vec (WeakId NSObject) = vecWithCap(3);
     let impCls = objcClass("UIImpactFeedbackGenerator");
     if (!ptrIsNull(impCls)) {
         let initViewSel = objcSel("initWithStyle:view:");
         let i = cellNew(0);
         while (cellGet(i) < 3) {
             let allocObj = msgSend0(impCls, objcSel("alloc"));
-            let rawGen = if (!ptrIsNull(attachingToView.vhRaw) && responds(allocObj, "initWithStyle:view:")) {
+            let attached = !ptrIsNull(attachingToView.vhRaw) && responds(allocObj, "initWithStyle:view:");
+            let rawGen = if (attached) {
                 msgSend1I64_1Ptr(allocObj, initViewSel, intToI64(4), attachingToView.vhRaw)
             } else msgSend1I64(allocObj, objcSel("initWithStyle:"), intToI64(4));
-            match idAdoptOpt(ptrOpt(rawGen)) { Some(a) -> vecPush(ring, (rawGen, a)), None -> () };
+            if (!ptrIsNull(rawGen)) {
+                let w: WeakId NSObject = objcScopeAdopt(scope, rawGen);
+                // Registered AFTER objcScopeAdopt so LIFO dispose detaches interaction before releasing generator.
+                if (attached) {
+                    objcScopeWithWeak(scope, attachingToView.vhRaw, (host) -> {
+                        let _ = withWeakId(w, (g) -> if (responds(host, "removeInteraction:")) msgSendVoid1Ptr(host, objcSel("removeInteraction:"), g));
+                        ()
+                    })
+                };
+                vecPush(ring, w)
+            };
             cellSet(i, cellGet(i) + 1)
         }
     };
     let rawSel = objcAllocInit("UISelectionFeedbackGenerator");
     HapticDriver {
         hdRigidRing: ring, hdRingIndex: cellNew(0),
-        hdSelectionGen: cellNew(match idAdoptOpt(ptrOpt(rawSel)) { Some(a) -> Some((rawSel, a)), None -> None }),
+        hdSelectionGen: objcScopeAdopt(scope, rawSel),
     }
-}
-
-pub def hapticDriverTeardown(hd: HapticDriver, hostView: ViewHandle): Void = {
-    let i = cellNew(0);
-    while (cellGet(i) < vecLen(hd.hdRigidRing)) {
-        match vecGet(hd.hdRigidRing, cellGet(i)) {
-            Some((p, _)) -> if (!ptrIsNull(hostView.vhRaw) && responds(hostView.vhRaw, "removeInteraction:")) msgSendVoid1Ptr(hostView.vhRaw, objcSel("removeInteraction:"), p),
-            None -> (),
-        };
-        cellSet(i, cellGet(i) + 1)
-    };
-    vecClear(hd.hdRigidRing);
-    cellSet(hd.hdSelectionGen, None)
 }
 
 pub def hapticDriverPrepare(hd: HapticDriver): Void = {
     let i = cellNew(0);
     while (cellGet(i) < vecLen(hd.hdRigidRing)) {
-        match vecGet(hd.hdRigidRing, cellGet(i)) { Some((p, _)) -> msgSendVoid0(p, objcSel("prepare")), None -> () };
+        match vecGet(hd.hdRigidRing, cellGet(i)) {
+            Some(w) -> { let _ = withWeakId(w, (p) -> msgSendVoid0(p, objcSel("prepare"))); () },
+            None -> (),
+        };
         cellSet(i, cellGet(i) + 1)
     };
-    match cellGet(hd.hdSelectionGen) { Some((p, _)) -> msgSendVoid0(p, objcSel("prepare")), None -> () }
+    let _ = withWeakId(hd.hdSelectionGen, (p) -> msgSendVoid0(p, objcSel("prepare")));
+    ()
 }
 
 pub def hapticDriverFireRigid(hd: HapticDriver, intensity: Float): Void = {
@@ -391,17 +402,25 @@ pub def hapticDriverFireRigid(hd: HapticDriver, intensity: Float): Void = {
         let idx = cellGet(hd.hdRingIndex) % n;
         cellSet(hd.hdRingIndex, idx + 1);
         match vecGet(hd.hdRigidRing, idx) {
-            Some((p, _)) -> { msgSendVoid1Float(p, objcSel("impactOccurredWithIntensity:"), intensity); msgSendVoid0(p, objcSel("prepare")) },
+            Some(w) -> {
+                let _ = withWeakId(w, (p) -> {
+                    msgSendVoid1Float(p, objcSel("impactOccurredWithIntensity:"), intensity);
+                    msgSendVoid0(p, objcSel("prepare"))
+                });
+                ()
+            },
             None -> (),
         }
     }
 }
 
-pub def hapticDriverFireSelection(hd: HapticDriver): Void =
-    match cellGet(hd.hdSelectionGen) {
-        Some((p, _)) -> { msgSendVoid0(p, objcSel("selectionChanged")); msgSendVoid0(p, objcSel("prepare")) },
-        None -> (),
-    }
+pub def hapticDriverFireSelection(hd: HapticDriver): Void = {
+    let _ = withWeakId(hd.hdSelectionGen, (p) -> {
+        msgSendVoid0(p, objcSel("selectionChanged"));
+        msgSendVoid0(p, objcSel("prepare"))
+    });
+    ()
+}
 
 pub def textProxyContextBefore(tp: TextProxyHandle): Option String = if (ptrIsNull(tp.tpRaw)) None else nsStrPtrToOpt(msgSend0(tp.tpRaw, objcSel("documentContextBeforeInput")))
 pub def textProxyContextAfter(tp: TextProxyHandle): Option String = if (ptrIsNull(tp.tpRaw)) None else nsStrPtrToOpt(msgSend0(tp.tpRaw, objcSel("documentContextAfterInput")))
@@ -814,6 +833,30 @@ pub def ownedViewDisposeIfUnmounted(ov: OwnedView): Void =
         cellSet(ov.ovPendingRelease, false);
         objcReleaseRaw(ov.ovView.vhRaw)
     }
+/// Mount a hosted `OwnedView` into `parent` and register its teardown on `scope` so it is
+/// detached from `parent` (with callbacks & constraints cleared) even if `parent` stays alive.
+pub def scopedMountOwnedView(scope: ObjcScope, parent: ViewHandle, ov: OwnedView): Void = {
+    ownedViewMount(parent, ov);
+    objcScopeWithWeak(scope, ov.ovView.vhRaw, (v) -> {
+        let vh = ViewHandle { vhRaw: v };
+        vhDetachCallbacks(vh);
+        vhRemoveAllConstraints(vh);
+        vhRemoveFromSuperview(vh)
+    })
+}
+/// Mount a plain `ViewHandle` into `parent` and register a `WeakId`-guarded detach on `scope`.
+pub def scopedMountSubview(scope: ObjcScope, parent: ViewHandle, child: ViewHandle): Void = {
+    vhAddSubview(parent, child);
+    objcScopeWithWeak(scope, child.vhRaw, (v) -> {
+        let vh = ViewHandle { vhRaw: v };
+        vhRemoveAllConstraints(vh);
+        vhRemoveFromSuperview(vh)
+    })
+}
+/// Register a `WeakId`-guarded constraint cleanup on `scope` for `container` (e.g. `vc.inputView`).
+pub def scopedPinConstraintsCleanup(scope: ObjcScope, container: ViewHandle): Void =
+    objcScopeWithWeak(scope, container.vhRaw, (v) -> vhRemoveAllConstraints(ViewHandle { vhRaw: v }))
+
 /// Clear associated hosted-view & control-tap GC handles immediately (breaks closures deterministically on teardown).
 pub def vhDetachCallbacks(v: ViewHandle): Void =
     if (!ptrIsNull(v.vhRaw)) {
@@ -989,6 +1032,12 @@ pub def ivcUnregisterTraitObserver(vc: InputVCHandle, regOpt: Option Ptr): Void 
         Some(reg) if (!ptrIsNull(vc.vcRaw) && !ptrIsNull(reg) && responds(vc.vcRaw, "unregisterForTraitChanges:")) ->
             msgSendVoid1Ptr(vc.vcRaw, objcSel("unregisterForTraitChanges:"), reg),
         _ -> (),
+    }
+
+pub def ivcRegisterTraitObserverScoped(scope: ObjcScope, vc: InputVCHandle, cb: () -> Void): Void =
+    match ivcRegisterTraitObserver(vc, cb) {
+        Some(reg) -> objcScopeWithWeak(scope, vc.vcRaw, (v) -> ivcUnregisterTraitObserver(InputVCHandle { vcRaw: v }, Some(reg))),
+        None -> (),
     }
 
 pub data KeyboardVCCallbacks {
