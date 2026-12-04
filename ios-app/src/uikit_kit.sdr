@@ -705,12 +705,15 @@ def appSceneWillConnect(_s: Ptr, _c: Ptr, scene: Ptr, _sess: Ptr, opts: Ptr): Vo
                 let vc = objcAllocInit(sp.tabClassName);
                 if (!sp.tabHideNavBar) msgSendVoid1Ptr(vc, objcSel("setTitle:"), nsStr(sp.tabTitle));
                 let nav = msgSend1Ptr(msgSend0(objcClass("UINavigationController"), objcSel("alloc")), objcSel("initWithRootViewController:"), vc);
+                if (!ptrIsNull(vc)) objcReleaseRaw(vc);
                 if (sp.tabHideNavBar) msgSendVoid1Bool(nav, objcSel("setNavigationBarHidden:"), true)
                 else { let nb = msgSend0(nav, objcSel("navigationBar")); if (!ptrIsNull(nb)) msgSendVoid1Bool(nb, objcSel("setPrefersLargeTitles:"), true) };
                 let img = msgSend1Ptr(objcClass("UIImage"), objcSel("systemImageNamed:"), nsStr(sp.tabIconName));
                 let tabItem = msgSendInitTabItem(msgSend0(objcClass("UITabBarItem"), objcSel("alloc")), objcSel("initWithTitle:image:tag:"), nsStr(sp.tabTitle), img, intToI64(sp.tabTag));
                 msgSendVoid1Ptr(nav, objcSel("setTabBarItem:"), tabItem);
+                if (!ptrIsNull(tabItem)) objcReleaseRaw(tabItem);
                 msgSendVoid1Ptr(arr, objcSel("addObject:"), nav);
+                if (!ptrIsNull(nav)) objcReleaseRaw(nav);
                 cellSet(i, cellGet(i) + 1)
             }
         },
@@ -774,7 +777,8 @@ pub def vcPresentShareFile(vc: VCHandle, path: String, anchorBtn: ViewHandle): V
                     msgSendVoid1Ptr(pop, objcSel("setSourceView:"), anchorBtn.raw);
                     msgSendVoid1Rect(pop, objcSel("setSourceRect:"), msgSendRect0(anchorBtn.raw, objcSel("bounds")))
                 };
-                msgSendVoid1Ptr1Bool1Ptr(vc.raw, objcSel("presentViewController:animated:completion:"), avc, true, ptrNull())
+                msgSendVoid1Ptr1Bool1Ptr(vc.raw, objcSel("presentViewController:animated:completion:"), avc, true, ptrNull());
+                objcReleaseRaw(avc)
             }
         }
     }
