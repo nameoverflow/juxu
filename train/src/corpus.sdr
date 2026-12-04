@@ -179,16 +179,34 @@ def splitLines(s: String): Vec String = {
     out
 }
 
-/// Split cleaned text into training lines (`minChars <= charCount <= maxChars`).
+/// Split cleaned text into ~`maxChars`-char coherent training paragraphs (`minChars <= charCount <= maxChars`).
+/// Consecutive non-empty lines within the same document (separated by blank lines `\n\n`) are merged
+/// into continuous ~230-char segments separated by `。` (tokPeriod) instead of resetting `<BOS>` every ~20 chars.
 pub def splitParagraphs(text: String, minChars: Int, maxChars: Int): Vec String = {
     let out: Vec String = vecNew();
     let lines = splitLines(text);
+    let cur = cellNew(bufNew());
+    let curChars = cellNew(0);
+    let flushCur = () -> {
+        if (cellGet(curChars) >= minChars) {
+            vecPush(out, bufToString(cellGet(cur)))
+        } else ();
+        cellSet(cur, bufNew());
+        cellSet(curChars, 0)
+    };
+
     let li = cellNew(0);
     while (cellGet(li) < vecLen(lines)) {
         let line = vecGetOr(lines, cellGet(li), "");
-        if (strLen(line) > 0 && !isSpamOrStub(line)) {
-            let cur = cellNew(bufNew());
-            let curChars = cellNew(0);
+        if (strLen(line) == 0) {
+            // Blank line marks document boundary -> flush current segment so next doc starts with <BOS>
+            flushCur()
+        } else if (!isSpamOrStub(line)) {
+            if (cellGet(curChars) > 0) {
+                // Separate merged lines within the same document with a period (`。` -> tokPeriod)
+                bufPushUtf8(cellGet(cur), 0x3002);
+                cellSet(curChars, cellGet(curChars) + 1)
+            } else ();
             let pos = cellNew(0);
             let n = strLen(line);
             while (cellGet(pos) < n) {
@@ -198,19 +216,13 @@ pub def splitParagraphs(text: String, minChars: Int, maxChars: Int): Vec String 
                 cellSet(pos, nextPos);
                 let isEnd = cp == 0x3002 || cp == 0xFF01 || cp == 0xFF1F || cp == 59; // 。！？;
                 if ((cellGet(curChars) >= maxChars) || (isEnd && cellGet(curChars) >= maxChars - 32)) {
-                    if (cellGet(curChars) >= minChars) {
-                        vecPush(out, bufToString(cellGet(cur)))
-                    } else ();
-                    cellSet(cur, bufNew());
-                    cellSet(curChars, 0)
+                    flushCur()
                 } else ()
-            };
-            if (cellGet(curChars) >= minChars) {
-                vecPush(out, bufToString(cellGet(cur)))
-            } else ()
+            }
         } else ();
         cellSet(li, cellGet(li) + 1)
     };
+    flushCur();
     out
 }
 
