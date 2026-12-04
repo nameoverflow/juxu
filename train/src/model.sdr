@@ -111,8 +111,9 @@ def fakeQuantInt8Ste(w: Tensor): Tensor = {
 }
 
 def qLinear(x: Tensor, l: Linear, qat: Bool): Tensor = {
+    let xEff = if (qat) fakeQuantInt8Ste(x) else x;
     let w = if (qat) fakeQuantInt8Ste(l.weight) else l.weight;
-    let y = matmulNT(x, w);
+    let y = matmulNT(xEff, w);
     match l.bias {
         Some(b) -> add(y, b),
         None -> y,
@@ -294,8 +295,10 @@ pub def microRwkv7Forward(
     let e = embedding(embEff, xIds);
     let x0 = qLinear(e, m.wUp, qat);
     let xL = runBlocks(m.blocks, cfg, x0, bos, qat);
-    let hOut = rmsNorm(xL, m.lnOut, 1.0e-5);
-    let hDn = qLinear(hOut, m.wDn, qat);
+    let hOutRaw = rmsNorm(xL, m.lnOut, 1.0e-5);
+    let hOut = if (qat) fakeQuantInt8Ste(hOutRaw) else hOutRaw;
+    let hDnRaw = qLinear(hOut, m.wDn, qat);
+    let hDn = if (qat) fakeQuantInt8Ste(hDnRaw) else hDnRaw;
     let logits1 = add(matmulNT(hDn, embEff), m.uniBias);
     (logits1, hOut)
 }
@@ -327,10 +330,15 @@ pub def microRwkv7Loss(
     if (mtpWeight > 0.0) {
         let embEff = if (qat) fakeQuantInt8Ste(m.emb) else m.emb;
         let eY1 = embedding(embEff, y1SafeIds);
-        let hMtp = add(qLinear(hOut, m.wMtpH, qat), qLinear(eY1, m.wMtpC1, qat));
+        let hMtpRaw = add(qLinear(hOut, m.wMtpH, qat), qLinear(eY1, m.wMtpC1, qat));
+        let hMtp = if (qat) fakeQuantInt8Ste(hMtpRaw) else hMtpRaw;
         let logits2 = add(matmulNT(hMtp, embEff), m.uniBias);
         let ce2 = crossEntropyIgnore(logits2, y2Ids, -100);
-        add(totalBase, scale(ce2, mtpWeight))
+        let withMtp = add(totalBase, scale(ce2, mtpWeight));
+        if (logzWeight > 0.0) {
+            let logz2 = meanAll(square(logSumExpLast(logits2)));
+            add(withMtp, scale(logz2, logzWeight * 0.5))
+        } else withMtp
     } else {
         totalBase
     }
