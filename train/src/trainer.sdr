@@ -338,7 +338,9 @@ def muonStepFast(
     let b132 = floatToF32(0.9);
     let b232 = floatToF32(0.98);
     let eps32 = floatToF32(1.0e-8);
-    let wd32 = floatToF32(wd);
+    // Zero weight decay for 1D biases/norms/uniBias/decay_bias and sparse embeddings;
+    // decoupled weight decay applies only to hidden 2D weight matrices above.
+    let auxWd32 = floatToF32(0.0);
 
     let cuDev = cellNew(-1);
     let pBufs: Vec ForeignPtr = vecNew();
@@ -384,9 +386,9 @@ def muonStepFast(
                         vecPush(vOutBufs, vOut.buf);
                         vecPush(numels, p.numel)
                     } else if (isMetal(p.device)) {
-                        metalAdamwStep(p.gpuBuf, g.gpuBuf, m.gpuBuf, v.gpuBuf, pOut.gpuBuf, mOut.gpuBuf, vOut.gpuBuf, p.numel, auxLr32, b132, b232, eps32, wd32, bc1, bc2)
+                        metalAdamwStep(p.gpuBuf, g.gpuBuf, m.gpuBuf, v.gpuBuf, pOut.gpuBuf, mOut.gpuBuf, vOut.gpuBuf, p.numel, auxLr32, b132, b232, eps32, auxWd32, bc1, bc2)
                     } else {
-                        cpuAdamwStep(p.buf, g.buf, m.buf, v.buf, pOut.buf, mOut.buf, vOut.buf, p.numel, auxLr32, b132, b232, eps32, wd32, bc1, bc2)
+                        cpuAdamwStep(p.buf, g.buf, m.buf, v.buf, pOut.buf, mOut.buf, vOut.buf, p.numel, auxLr32, b132, b232, eps32, auxWd32, bc1, bc2)
                     };
                     vecPush(pOutVec, pOut);
                     vecPush(mOutVec, mOut);
@@ -401,7 +403,7 @@ def muonStepFast(
     if (vecLen(pBufs) > 0 && cellGet(cuDev) >= 0) {
         cudaAdamwBatchApply(
             cellGet(cuDev), pBufs, gBufs, mBufs, vBufs, pOutBufs, mOutBufs, vOutBufs, numels,
-            auxLr32, b132, b232, eps32, wd32, bc1, bc2
+            auxLr32, b132, b232, eps32, auxWd32, bc1, bc2
         )
     } else ();
 
@@ -438,7 +440,7 @@ def stepOptimizer(
                 momentum: baseM.momentum,
                 weightDecay: wd,
                 nsSteps: baseM.nsSteps,
-                auxLr: lr * 0.25,
+                auxLr: lr * 0.5,
             };
             let (nm, nst) = muonStepFast(mCfg, st, curModel, grads);
             (nm, OptMuon(nst))
