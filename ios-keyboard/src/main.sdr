@@ -38,6 +38,7 @@ use marked_text.{
     markedSessionReconcileExternalContext, markedSessionCancelMarkedCode,
     markedSessionInsertTextWithAutoSpace, markedSessionInsertPassthrough,
     markedSessionCommitPendingFirst, markedSessionApplyEngineState,
+    markedSessionPerformIdleBackspace,
 }
 use gestures_editing.{
     isSingleNewlineString, LineClearExpected, lineClearPlan, lineClearExpectedNew, lineClearExpectedIsSatisfied,
@@ -72,7 +73,7 @@ use ios_ui_kit.{
     ivcView, ivcAdvanceToNextInputMode, ivcHandleInputModeList,
     ivcDisableContainerTouchDelays, ivcOpenHostSettingsURL, ivcRegisterTraitObserverScoped,
     objcScopeNew, objcScopeAttach, objcScopeDispose, objcScopeOnDispose,
-    textProxyContextBefore, textProxyContextAfter, textProxyInsertText,
+    textProxyContextBefore, textProxyContextAfter, textProxySelectedText, textProxyInsertText,
     textProxyDeleteBackward, textProxyAdjustPosition, textProxyIsOneTimeCode, textProxyIsSensitiveEval,
     pbChangeCount, pbHasStrings, pbReadString,
     vhAllocInitFrame, scopedMountSubview, scopedMountOwnedView, scopedPinConstraintsCleanup,
@@ -101,6 +102,7 @@ def hideCallout(st: KeyboardVCState): Void = { calloutHideImmediately(st.vcCallo
 def cancelMarkedCode(st: KeyboardVCState): Void = markedSessionCancelMarkedCode(st.vcInlineSession, vcProxySink(st))
 def proxyBeforeString(p: TextProxyHandle): String = match textProxyContextBefore(p) { Some(b) -> b, None -> "" }
 def proxyAfterString(p: TextProxyHandle): String = match textProxyContextAfter(p) { Some(a) -> a, None -> "" }
+def proxySelectedString(p: TextProxyHandle): String = match textProxySelectedText(p) { Some(s) -> s, None -> "" }
 def resetPairingAndQuote(st: KeyboardVCState): Void = { punctuationTrackerReset(st.vcPairingTracker); bridgeResetQuoteState(st.vcBridge) }
 
 // ============================================================================
@@ -312,45 +314,15 @@ def performBackspace(st: KeyboardVCState, acceleratedChunk: Bool): Void = {
     noteKeyboardProxyMutation(st);
     if (hasPreedit(st)) applyEngineState(st, bridgeHandleKey(st.vcBridge, 0x33, 0, false, nowMs()))
     else {
-        let proxy = vcProxy(st);
-        let pairDeleted = cellNew(false);
-        if (isPunctuationPairingActive(st) && vecLen(st.vcPairingTracker.openClosers) > 0) {
-            let hostBefore = proxyBeforeString(proxy);
-            let closer = vecGetOr(st.vcPairingTracker.openClosers, vecLen(st.vcPairingTracker.openClosers) - 1, "");
-            if (punctuationTrackerConsumeBackspacePair(st.vcPairingTracker, hostBefore, proxyAfterString(proxy))) {
-                noteBackspaceDeleted(st, tailScalars(hostBefore, 1) + closer);
-                textProxyAdjustPosition(proxy, 1); textProxyDeleteBackward(proxy); textProxyDeleteBackward(proxy);
-                autoSpaceTrackerInvalidate(st.vcInlineSession.msAutoSpaceTracker);
-                bridgeSetContext(st.vcBridge, tailScalars(dropLastScalars(hostBefore, 1), 16));
-                syncEngineToUI(st); cellSet(pairDeleted, true)
-            }
-        };
-        if (!cellGet(pairDeleted)) {
-            let before = proxyBeforeString(proxy);
-            if (!acceleratedChunk || strLen(before) == 0) {
-                if (strLen(before) > 0) bridgeNotifyPostCommitBackspace(st.vcBridge, nowMs());
-                let deleteTrailing = autoSpaceTrackerWillDeleteBackwardWithAfter(
-                    st.vcInlineSession.msAutoSpaceTracker, Some(before), textProxyContextAfter(proxy),
-                    false, currentAutoSpaceOpts(st)
-                );
-                noteBackspaceDeleted(st, tailScalars(before, 1));
-                textProxyDeleteBackward(proxy);
-                if (deleteTrailing) {
-                    textProxyAdjustPosition(proxy, 1);
-                    textProxyDeleteBackward(proxy)
-                };
-                bridgeSetContext(st.vcBridge, tailScalars(if (strLen(before) == 0) "" else dropLastScalars(before, 1), 32));
-                syncEngineToUI(st)
-            } else {
-                autoSpaceTrackerInvalidate(st.vcInlineSession.msAutoSpaceTracker);
-                let nDel = acceleratedDeleteCount(before);
-                noteBackspaceDeleted(st, tailScalars(before, nDel));
-                let i = cellNew(0);
-                while (cellGet(i) < nDel) { textProxyDeleteBackward(proxy); cellSet(i, cellGet(i) + 1) };
-                bridgeSetContext(st.vcBridge, tailScalars(dropLastScalars(before, nDel), 32));
-                syncEngineToUI(st)
-            }
-        }
+        let out = markedSessionPerformIdleBackspace(
+            st.vcInlineSession, st.vcPairingTracker, isPunctuationPairingActive(st),
+            acceleratedChunk, currentAutoSpaceOpts(st), vcProxySink(st)
+        );
+        if (out.iboResetQuote) bridgeResetQuoteState(st.vcBridge);
+        if (out.iboNotifyPostCommit) bridgeNotifyPostCommitBackspace(st.vcBridge, nowMs());
+        noteBackspaceDeleted(st, out.iboDeletedText);
+        bridgeSetContext(st.vcBridge, out.iboNextContext);
+        syncEngineToUI(st)
     }
 }
 
@@ -565,6 +537,7 @@ def wireKeyCanvasCallbacks(st: KeyboardVCState): Void = {
                 hideCallout(st); cellSet(st.vcBackspaceSessionDeleted, "");
                 let proxy = vcProxy(st);
                 let canUndo = cellGet(st.vcBridge.jsConfig).backspaceSwipeClear && !hasPreedit(st)
+                    && strLen(proxySelectedString(proxy)) == 0
                     && match lineClearUndoRestorableIndex(st.vcLineClearUndo, proxyBeforeString(proxy), proxyDocumentIdentifier(proxy)) { Some(_) -> true, None -> false };
                 cellSet(kc.kcCanUndoLineClear, canUndo);
                 cellSet(st.vcBackspaceTapDeferred, canUndo);

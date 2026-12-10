@@ -31,6 +31,7 @@ use juxu_shared.{
     autoSpaceTrackerNew, autoSpaceTrackerEffectiveBefore, autoSpaceTrackerPrepareCommit,
     PunctuationAction, Plain, InsertPair, SkipClose,
     closerForOpen, punctuationAction, punctuationShouldDeletePair, punctuationPruned, punctuationCursorStaysInPairs,
+    punctuationTrackerNew, punctuationTrackerHandleSymbol,
     activeInlinePreedit,
     bridgeNew, bridgeApplyAndSaveConfig, bridgeSwitchSchema,
     bridgeSetKeyLayout52, bridgeHandleKey, bridgePushTouch,
@@ -83,6 +84,7 @@ use marked_text.{
     markedSessionReconcileExternalContext, markedSessionFlushTurnBoundary,
     markedSessionInsertTextWithAutoSpace, markedSessionInsertPassthrough,
     markedSessionCommitPendingFirst, markedSessionApplyEngineState,
+    markedSessionPerformIdleBackspace,
 }
 use candidate_views.{cleanIOSCandidateAnnotation, IOSIdleRibbonEntry, iosResolveIdleRibbonEntries}
 
@@ -1742,5 +1744,51 @@ def main(): Void = {
     tiDrainTurn(qrTi, qrSess);
     check(@(qrHost.hmStorage) == longReply, "25c atomic verbatim quick reply commit");
 
-    printLn("✓ All 25 iOS Keyboard Sidra parity test suites passed!")
+    // 26. Idle Backspace with active host selection (single deleteBackward, no pairing/autospace/chunk interference)
+    // 26a. Multi-char CJK + emoji selection inside paired parens must NOT trigger punctuation-pair forward delete
+    let selBsHost = hostMockNew(false, "（你好😀世界）", Some(intToI64(1)));
+    cellSet(selBsHost.hmSelLen, intToI64(6)); // selects "你好😀世界" (6 UTF-16 code units)
+    let selBsTi = tiOutputMockNew(hostMockSink(selBsHost));
+    let selBsProxy = tiOutputSink(selBsTi);
+    let selBsSess = markedSessionNew();
+    let selBsPair = punctuationTrackerNew();
+    let _ = punctuationTrackerHandleSymbol(selBsPair, "（", "");
+    let outSelA = markedSessionPerformIdleBackspace(selBsSess, selBsPair, true, true, onOpts, selBsProxy);
+    check(@(selBsTi.tiDeleteCount) == 1, "26a selection backspace emits exactly one deleteBackward");
+    tiDrainTurn(selBsTi, selBsSess);
+    check(@(selBsHost.hmStorage) == "（）", "26a deletes entire CJK+emoji selection without touching parens: " + @(selBsHost.hmStorage));
+    check(outSelA.iboDeletedText == "你好😀世界" && outSelA.iboNextContext == "（" && !outSelA.iboNotifyPostCommit && outSelA.iboResetQuote, "26a outcome preserves before context and resets quote");
+    check(vecLen(selBsPair.openClosers) == 0, "26a resets pairing tracker on selection deletion");
+
+    // 26b. Selection active while auto-space trailing space is armed must NOT adjustPosition(+1) and delete trailing char
+    let selAsHost = hostMockNew(false, "你好 abc 世界", Some(3));
+    let selAsTi = tiOutputMockNew(hostMockSink(selAsHost));
+    let selAsProxy = tiOutputSink(selAsTi);
+    let selAsSess = markedSessionNew();
+    let selAsPair = punctuationTrackerNew();
+    // Arm trailing auto-space by inserting "abc" before "世界"
+    let hArm = hostMockNew(false, "你好世界", Some(2));
+    let tiArm = tiOutputMockNew(hostMockSink(hArm));
+    let pArm = tiOutputSink(tiArm);
+    let _ = markedSessionInsertTextWithAutoSpace(selAsSess, "abc", false, None, onOpts, pArm);
+    tiDrainTurn(tiArm, selAsSess);
+    check(@(hArm.hmStorage) == "你好 abc 世界", "26b setup armed trailing space");
+    // Now user selects "abc" (UTF-16 loc=3, len=3) and hits backspace
+    hArm.hmSelLoc <- 3;
+    hArm.hmSelLen <- 3;
+    let outSelB = markedSessionPerformIdleBackspace(selAsSess, selAsPair, true, false, onOpts, pArm);
+    check(@(tiArm.tiDeleteCount) == 1, "26b emits exactly one deleteBackward without trailing space deletion");
+    tiDrainTurn(tiArm, selAsSess);
+    check(@(hArm.hmStorage) == "你好  世界", "26b deletes only selected 'abc' without eating following char: " + @(hArm.hmStorage));
+    check(outSelB.iboDeletedText == "abc" && outSelB.iboNextContext == "你好 ", "26b preserves before context");
+
+    // 26c. When no selection is active, normal single-char and accelerated chunk backspace still work
+    selAsHost.hmSelLoc <- 9;
+    selAsHost.hmSelLen <- 0;
+    let outNorm = markedSessionPerformIdleBackspace(markedSessionNew(), punctuationTrackerNew(), false, false, onOpts, selAsProxy);
+    check(@(selAsTi.tiDeleteCount) == 1, "26c single-char backspace emits 1 deleteBackward");
+    tiDrainTurn(selAsTi, selAsSess);
+    check(@(selAsHost.hmStorage) == "你好 abc 世" && outNorm.iboDeletedText == "界" && outNorm.iboNotifyPostCommit, "26c single-char backspace still deletes 1 char");
+
+    printLn("✓ All 26 iOS Keyboard Sidra parity test suites passed!")
 }

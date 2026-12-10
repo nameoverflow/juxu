@@ -2,15 +2,19 @@
 /// and cross-instance orphaned markedText sweep + TextKit 2 caret restoration.
 
 use std.option.{Option, Some, None}
+use std.vec.{vecLen, vecGetOr}
 use juxu_shared.{
-    NSRange, nsRange, strUtf16Len, utf8ScalarCount, tailScalars, optEq,
+    NSRange, nsRange, strUtf16Len, utf8ScalarCount, tailScalars, dropLastScalars, optEq,
+    PunctuationPairingTracker, punctuationTrackerReset, punctuationTrackerConsumeBackspacePair,
     AutoSpaceOptions, AutoSpaceCommitPlan, AutoSpacePassthroughAction,
     PassthroughPlain, PassthroughSkipTrailingSpace, PassthroughDeleteTrailingSpace,
     AutoSpaceContextTracker,
     autoSpaceTrackerNew, autoSpaceTrackerInvalidate, autoSpaceTrackerCurrentShadowBefore,
     autoSpaceTrackerEffectiveBefore, autoSpaceTrackerPrepareCommitWithAfter,
-    autoSpaceTrackerRecordPassthroughWithAfter, autoSpaceTrackerReconcileExternal,
+    autoSpaceTrackerRecordPassthroughWithAfter, autoSpaceTrackerWillDeleteBackwardWithAfter,
+    autoSpaceTrackerReconcileExternal,
 }
+use gestures_editing.{acceleratedDeleteCount}
 use ios_ui_kit.{
     TextProxyHandle, textProxyContextBefore, textProxyContextAfter, textProxySelectedText,
     textProxySetMarkedText, textProxyUnmarkText, textProxyInsertText,
@@ -328,4 +332,93 @@ pub def markedSessionApplyEngineState(s: IOSInlineMarkedTextSession, commitText:
         cellSet(s.msHostMarkedCode, inlinePreedit)
     };
     (cellGet(didCommit), cellGet(needsAsyncFlush))
+}
+
+pub data IdleBackspaceOutcome : Eq {
+    iboDeletedText: String,
+    iboNextContext: String,
+    iboNotifyPostCommit: Bool,
+    iboResetQuote: Bool,
+}
+
+/// Perform a non-composing Backspace against the host `UITextDocumentProxy`.
+/// When the host has a non-empty `selectedText`, emits exactly one `deleteBackward` without
+/// touching punctuation-pairing, trailing-autospace forward deletion, or accelerated chunk loops,
+/// and preserves `before` as the post-delete context.
+pub def markedSessionPerformIdleBackspace(
+    s: IOSInlineMarkedTextSession,
+    pairing: PunctuationPairingTracker,
+    pairingActive: Bool,
+    acceleratedChunk: Bool,
+    opts: AutoSpaceOptions,
+    sink: IOSMarkedTextSink
+): IdleBackspaceOutcome = {
+    let selected = match sink.sinkGetSelected() { Some(sel) -> sel, None -> "" };
+    if (strLen(selected) > 0) {
+        let before = match sink.sinkGetBefore() { Some(b) -> b, None -> "" };
+        punctuationTrackerReset(pairing);
+        autoSpaceTrackerInvalidate(s.msAutoSpaceTracker);
+        sink.sinkDeleteBackward();
+        IdleBackspaceOutcome {
+            iboDeletedText: selected,
+            iboNextContext: tailScalars(before, 32),
+            iboNotifyPostCommit: false,
+            iboResetQuote: true,
+        }
+    } else {
+        let pairDeleted = cell false;
+        let pairDeletedText = cell "";
+        let pairNextCtx = cell "";
+        if (pairingActive && vecLen(pairing.openClosers) > 0) {
+            let hostBefore = match sink.sinkGetBefore() { Some(b) -> b, None -> "" };
+            let hostAfter = match sink.sinkGetAfter() { Some(a) -> a, None -> "" };
+            let closer = vecGetOr(pairing.openClosers, vecLen(pairing.openClosers) - 1, "");
+            if (punctuationTrackerConsumeBackspacePair(pairing, hostBefore, hostAfter)) {
+                pairDeletedText <- tailScalars(hostBefore, 1) + closer;
+                sink.sinkAdjustTextPosition(1);
+                sink.sinkDeleteBackward();
+                sink.sinkDeleteBackward();
+                autoSpaceTrackerInvalidate(s.msAutoSpaceTracker);
+                pairNextCtx <- tailScalars(dropLastScalars(hostBefore, 1), 16);
+                pairDeleted <- true
+            }
+        };
+        if (@pairDeleted) {
+            IdleBackspaceOutcome {
+                iboDeletedText: @pairDeletedText,
+                iboNextContext: @pairNextCtx,
+                iboNotifyPostCommit: false,
+                iboResetQuote: false,
+            }
+        } else {
+            let before = match sink.sinkGetBefore() { Some(b) -> b, None -> "" };
+            if (!acceleratedChunk || strLen(before) == 0) {
+                let deleteTrailing = autoSpaceTrackerWillDeleteBackwardWithAfter(
+                    s.msAutoSpaceTracker, Some(before), sink.sinkGetAfter(), false, opts
+                );
+                sink.sinkDeleteBackward();
+                if (deleteTrailing) {
+                    sink.sinkAdjustTextPosition(1);
+                    sink.sinkDeleteBackward()
+                };
+                IdleBackspaceOutcome {
+                    iboDeletedText: tailScalars(before, 1),
+                    iboNextContext: tailScalars(if (strLen(before) == 0) "" else dropLastScalars(before, 1), 32),
+                    iboNotifyPostCommit: strLen(before) > 0,
+                    iboResetQuote: false,
+                }
+            } else {
+                autoSpaceTrackerInvalidate(s.msAutoSpaceTracker);
+                let nDel = acceleratedDeleteCount(before);
+                let i = cell 0;
+                while (@i < nDel) { sink.sinkDeleteBackward(); i <- @i + 1 };
+                IdleBackspaceOutcome {
+                    iboDeletedText: tailScalars(before, nDel),
+                    iboNextContext: tailScalars(dropLastScalars(before, nDel), 32),
+                    iboNotifyPostCommit: false,
+                    iboResetQuote: false,
+                }
+            }
+        }
+    }
 }
