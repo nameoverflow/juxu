@@ -77,8 +77,9 @@ train-cli:
 	cd train && MACOSX_DEPLOYMENT_TARGET=14.0 $(SIDRA) build -o build/juxu-train
 
 site:
-	cd web && MACOSX_DEPLOYMENT_TARGET=14.0 $(SIDRA) run --no-cache src/build_site.sdr
+	cd web && MACOSX_DEPLOYMENT_TARGET=14.0 $(SIDRA) run --no-cache src/build_site.sdr codegen
 	cd web && MACOSX_DEPLOYMENT_TARGET=14.0 $(SIDRA) build --target js --no-cache -o ../site/app.mjs
+	cd web && MACOSX_DEPLOYMENT_TARGET=14.0 $(SIDRA) run --no-cache src/build_site.sdr render
 
 all-targets: macos-app ios-sim-app ios-app train-cli
 

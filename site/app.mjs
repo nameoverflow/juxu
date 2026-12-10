@@ -403,7 +403,7 @@ function $f_buildHeroCells($v_glyphs, $v_cols, $v_rows, $v_pinnedIdx) {
         const $v__$co_$604_$col = _sdr_irem64($v_$lc_v_3, $v__$co_$603_$safeCols);
         const $v__$co_$605_$row = _sdr_idiv64($v_$lc_v_3, $v__$co_$603_$safeCols);
         const $v__$co_$608_$anf = (_sdr_irem64(BigInt.asIntN(64, $v__$co_$605_$row + $v__$co_$604_$col), 2n) !== 0n);
-        const $v__$co_$609_$anf = $f_isQuietCell($v_$lc_v_3, $v_cols);
+        const $v__$co_$609_$anf = $f_models$isQuietCell($v_$lc_v_3, $v_cols);
         const $v__$co_$610_$anf = ($v_$lc_v_3 === $v_pinnedIdx);
         const $v__$co_$611_$anf = { $: 0, hcvIdx: $v_$lc_v_3, hcvChar: $v__$co_$606_$anf, hcvCode: $v__$co_$607_$anf, hcvIsRoots: $v__$co_$608_$anf, hcvQuiet: $v__$co_$609_$anf, hcvPinned: $v__$co_$610_$anf };
         const $v__$co_$612_$anf = $v_rev.v;
@@ -20606,47 +20606,6 @@ function $f_initSentenceStageIsland$inner$closure$$tmp45($v__, $v___1) {
   return undefined;
 }
 
-function $f_isQuietCell($v_idx, $v_cols) {
-  const $v_r = _sdr_idiv64($v_idx, $v_cols);
-  const $v_c = _sdr_irem64($v_idx, $v_cols);
-  if (($v_cols === 12n)) {
-    let $t2 = false;
-    if (($v_r >= 1n)) {
-      $t2 = ($v_r <= 4n);
-    }
-    let $t1 = false;
-    if ($t2) {
-      $t1 = ($v_c >= 0n);
-    }
-    if (!($t1)) return false;
-    return ($v_c <= 5n);
-  } else {
-    if (($v_cols === 8n)) {
-      let $t4 = false;
-      if (($v_r >= 1n)) {
-        $t4 = ($v_r <= 4n);
-      }
-      let $t3 = false;
-      if ($t4) {
-        $t3 = ($v_c >= 0n);
-      }
-      if (!($t3)) return false;
-      return ($v_c <= 4n);
-    } else {
-      let $t6 = false;
-      if (($v_r >= 1n)) {
-        $t6 = ($v_r <= 4n);
-      }
-      let $t5 = false;
-      if ($t6) {
-        $t5 = ($v_c >= 0n);
-      }
-      if (!($t5)) return false;
-      return ($v_c <= 3n);
-    }
-  }
-}
-
 function $f_main() {
   const $v_reduced = $f_html$dom$prefersReducedMotion();
   $f_initHeroIsland($f_generated$glyph_data$heroGlyphs());
@@ -20700,6 +20659,54 @@ function $f_models$isBackdropCangjieCell($v_idx, $v_cols) {
   const $v_col = _sdr_irem64($v_idx, $v_safeCols);
   const $v_row = _sdr_idiv64($v_idx, $v_safeCols);
   return (_sdr_irem64(BigInt.asIntN(64, $v_row + $v_col), 2n) !== 0n);
+}
+
+function $f_models$isQuietCell($v_idx, $v_cols) {
+  let $t1;
+  if (($v_cols > 0n)) {
+    $t1 = $v_cols;
+  } else {
+    $t1 = 12n;
+  }
+  const $v_safeCols = $t1;
+  const $v_r = _sdr_idiv64($v_idx, $v_safeCols);
+  const $v_c = _sdr_irem64($v_idx, $v_safeCols);
+  if (($v_safeCols === 12n)) {
+    let $t3 = false;
+    if (($v_r >= 1n)) {
+      $t3 = ($v_r <= 4n);
+    }
+    let $t2 = false;
+    if ($t3) {
+      $t2 = ($v_c >= 0n);
+    }
+    if (!($t2)) return false;
+    return ($v_c <= 5n);
+  } else {
+    if (($v_safeCols === 8n)) {
+      let $t5 = false;
+      if (($v_r >= 1n)) {
+        $t5 = ($v_r <= 4n);
+      }
+      let $t4 = false;
+      if ($t5) {
+        $t4 = ($v_c >= 0n);
+      }
+      if (!($t4)) return false;
+      return ($v_c <= 4n);
+    } else {
+      let $t7 = false;
+      if (($v_r >= 1n)) {
+        $t7 = ($v_r <= 4n);
+      }
+      let $t6 = false;
+      if ($t7) {
+        $t6 = ($v_c >= 0n);
+      }
+      if (!($t6)) return false;
+      return ($v_c <= 3n);
+    }
+  }
 }
 
 function $f_models$schemeRowsFor($v_item) {

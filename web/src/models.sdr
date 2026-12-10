@@ -89,6 +89,17 @@ pub data CompMsg {
     CompSelect(Int),
 }
 
+/// Whether grid cell `idx` in a `cols`-column Hero backdrop lies behind the foreground editorial copy
+/// and should render with extra-quiet watermark ink.
+pub def isQuietCell(idx: Int, cols: Int): Bool = {
+    let safeCols = if (cols > 0) cols else 12;
+    let r = idx / safeCols;
+    let c = idx % safeCols;
+    if (safeCols == 12) r >= 1 && r <= 4 && c >= 0 && c <= 5
+    else if (safeCols == 8) r >= 1 && r <= 4 && c >= 0 && c <= 4
+    else r >= 1 && r <= 4 && c >= 0 && c <= 3
+}
+
 /// Whether grid cell `idx` in a `cols`-column Hero backdrop shows Cangjie 5 Hanzi roots
 /// (true checkerboard alternation with Wubi 86 codes across all viewport column counts).
 pub def isBackdropCangjieCell(idx: Int, cols: Int): Bool = {
