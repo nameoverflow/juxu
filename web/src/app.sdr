@@ -18,20 +18,20 @@ use html.dom.{
 }
 use html.vdom.{MountedView, mountView, patchView}
 use models.{
-    GlyphEntry, BackdropMode, ModeMixed, ModeWubi86, ModeCangjie5, ModePinyin,
-    HeroCellView, HeroMsg, HeroHover, HeroTogglePin, HeroSetMode, HeroResize,
+    GlyphEntry,
+    HeroCellView, HeroMsg, HeroHover, HeroTogglePin, HeroResize,
     SentenceToken, SentenceSpec, CodeChunkView, OutputTokenView, StageMsg, StageSelect,
     SchemeRowView, CompMsg, CompSelect,
-    formatBackdropCode, schemeRowsFor
+    isBackdropCangjieCell, formatBackdropCode, schemeRowsFor
 }
 use generated.glyph_data.{heroGlyphs, showcaseGlyphs, specimenSentences}
 use generated.islands_tpl.{
-    HeroAmbientGrid, HeroReadoutView, HeroModeTabsView,
+    HeroAmbientGrid, HeroReadoutView,
     SentenceStageView, ComparatorIslandView
 }
 
 // ============================================================================
-// 1. HERO AMBIENT GLYPH BACKDROP + READOUT + MODE TOGGLE ISLAND
+// 1. HERO AMBIENT GLYPH BACKDROP + READOUT ISLAND
 // ============================================================================
 
 def computeGridShape(): (Int, Int) = {
@@ -49,7 +49,7 @@ def isQuietCell(idx: Int, cols: Int): Bool = {
     else r >= 1 && r <= 4 && c >= 0 && c <= 3
 }
 
-def buildHeroCells(glyphs: List GlyphEntry, cols: Int, rows: Int, mode: BackdropMode, pinnedIdx: Int): List HeroCellView = {
+def buildHeroCells(glyphs: List GlyphEntry, cols: Int, rows: Int, pinnedIdx: Int): List HeroCellView = {
     let total = cols * rows;
     let rev: Cell (List HeroCellView) = cell Nil;
     let i = cell 0;
@@ -59,7 +59,8 @@ def buildHeroCells(glyphs: List GlyphEntry, cols: Int, rows: Int, mode: Backdrop
         rev <- Cons(HeroCellView {
             hcvIdx: idx,
             hcvChar: g.ch,
-            hcvCode: formatBackdropCode(g, idx, mode),
+            hcvCode: formatBackdropCode(g, idx, cols),
+            hcvIsRoots: isBackdropCangjieCell(idx, cols),
             hcvQuiet: isQuietCell(idx, cols),
             hcvPinned: idx == pinnedIdx,
         }, @rev);
@@ -69,17 +70,14 @@ def buildHeroCells(glyphs: List GlyphEntry, cols: Int, rows: Int, mode: Backdrop
 }
 
 def initHeroIsland(glyphs: List GlyphEntry): Void = {
-    match (byId("ambient-field"), byId("hero-readout"), byId("hero-modes"), glyphs) {
-        (Some(fieldEl), Some(readoutEl), Some(modesEl), Cons(firstGlyph, _)) -> {
+    match (byId("ambient-field"), byId("hero-readout"), glyphs) {
+        (Some(fieldEl), Some(readoutEl), Cons(firstGlyph, _)) -> {
             let (initCols, initRows) = computeGridShape();
-            let modeCell = cell ModeMixed;
             let pinnedCell = cell (-1);
-            let hoveredCell = cell 0;
             let colsCell = cell initCols;
             let rowsCell = cell initRows;
             let gridViewCell: Cell (Option MountedView) = cell None;
             let readoutViewCell: Cell (Option MountedView) = cell None;
-            let modesViewCell: Cell (Option MountedView) = cell None;
             let dispatchCell: Cell (HeroMsg -> Void) = cell (_ -> ());
 
             let renderReadoutByIdx = (idx: Int) -> {
@@ -91,23 +89,15 @@ def initHeroIsland(glyphs: List GlyphEntry): Void = {
             };
 
             let renderGrid = () -> {
-                let cells = buildHeroCells(glyphs, @colsCell, @rowsCell, @modeCell, @pinnedCell);
+                let cells = buildHeroCells(glyphs, @colsCell, @rowsCell, @pinnedCell);
                 match @gridViewCell {
                     Some(gv) -> patchView(gv, HeroAmbientGrid(cells, @dispatchCell)),
                     None -> (),
                 }
             };
 
-            let renderModes = () -> {
-                match @modesViewCell {
-                    Some(mv) -> patchView(mv, HeroModeTabsView(@modeCell, @dispatchCell)),
-                    None -> (),
-                }
-            };
-
             let handleMsg = (msg: HeroMsg) -> match msg {
                 HeroHover(idx) -> {
-                    hoveredCell <- idx;
                     renderReadoutByIdx(idx)
                 },
                 HeroTogglePin(idx) -> {
@@ -115,20 +105,12 @@ def initHeroIsland(glyphs: List GlyphEntry): Void = {
                         pinnedCell <- (-1)
                     } else {
                         pinnedCell <- idx;
-                        hoveredCell <- idx;
                         renderReadoutByIdx(idx)
                     };
                     renderGrid()
                 },
-                HeroSetMode(nextMode) -> {
-                    if (@modeCell != nextMode) {
-                        modeCell <- nextMode;
-                        renderModes();
-                        renderGrid()
-                    }
-                },
                 HeroResize(c, r) -> {
-                    if (c != @colsCell) {
+                    if (c != @colsCell || r != @rowsCell) {
                         colsCell <- c;
                         rowsCell <- r;
                         pinnedCell <- (-1);
@@ -138,10 +120,9 @@ def initHeroIsland(glyphs: List GlyphEntry): Void = {
             };
 
             dispatchCell <- handleMsg;
-            let initCells = buildHeroCells(glyphs, initCols, initRows, ModeMixed, -1);
+            let initCells = buildHeroCells(glyphs, initCols, initRows, -1);
             gridViewCell <- Some(mountView(fieldEl, HeroAmbientGrid(initCells, handleMsg)));
             readoutViewCell <- Some(mountView(readoutEl, HeroReadoutView(firstGlyph)));
-            modesViewCell <- Some(mountView(modesEl, HeroModeTabsView(ModeMixed, handleMsg)));
 
             let resizeTimer: Cell (Option TimerId) = cell None;
             let _ = onResize(() -> {

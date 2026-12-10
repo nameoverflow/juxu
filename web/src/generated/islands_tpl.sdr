@@ -3,7 +3,7 @@
 use html.core as _h
 use html.core.{Node}
 use std.str.{intToStr}
-use models.{GlyphEntry, BackdropMode, ModeMixed, ModeWubi86, ModeCangjie5, ModePinyin, HeroCellView, HeroMsg, HeroHover, HeroTogglePin, HeroSetMode}
+use models.{GlyphEntry, HeroCellView, HeroMsg, HeroHover, HeroTogglePin}
 use models.{SentenceSpec, CodeChunkView, OutputTokenView, StageMsg, StageSelect, SchemeRowView, CompMsg, CompSelect}
 
 /// Compiled from `.shtm` template `HeroAmbientGrid`.
@@ -16,7 +16,7 @@ pub def HeroAmbientGrid(cells: List HeroCellView, dispatch: HeroMsg -> Void): No
           _h.elem("span", [_h.cls("glyph-cell__char")], [
             _h.text(c.hcvChar)
           ]),
-          _h.elem("span", [_h.cls("glyph-cell__code")], [
+          _h.elem("span", [_h.classes([("glyph-cell__code", true), ("glyph-cell__code--roots", c.hcvIsRoots)])], [
             _h.text(c.hcvCode)
           ])
         ])
@@ -87,23 +87,6 @@ pub def HeroReadoutView(item: GlyphEntry): Node =
           ])
         ])
       ])
-    ])
-  ])
-
-/// Compiled from `.shtm` template `HeroModeTabsView`.
-pub def HeroModeTabsView(active: BackdropMode, dispatch: HeroMsg -> Void): Node =
-  _h.fragment([
-    _h.elem("button", [_h.classes([("mode-tab", true), ("is-active", active == ModeMixed)]), _h.attr("type", "button"), _h.attr("data-mode", "mixed"), _h.attr("role", "tab"), _h.attr("aria-selected", if (active == ModeMixed) "true" else "false"), _h.onEvent("click", _ -> dispatch(HeroSetMode(ModeMixed)))], [
-      _h.text("混排")
-    ]),
-    _h.elem("button", [_h.classes([("mode-tab", true), ("is-active", active == ModeWubi86)]), _h.attr("type", "button"), _h.attr("data-mode", "wubi86"), _h.attr("role", "tab"), _h.attr("aria-selected", if (active == ModeWubi86) "true" else "false"), _h.onEvent("click", _ -> dispatch(HeroSetMode(ModeWubi86)))], [
-      _h.text("五笔 86")
-    ]),
-    _h.elem("button", [_h.classes([("mode-tab", true), ("is-active", active == ModeCangjie5)]), _h.attr("type", "button"), _h.attr("data-mode", "cangjie5"), _h.attr("role", "tab"), _h.attr("aria-selected", if (active == ModeCangjie5) "true" else "false"), _h.onEvent("click", _ -> dispatch(HeroSetMode(ModeCangjie5)))], [
-      _h.text("仓颉五代")
-    ]),
-    _h.elem("button", [_h.classes([("mode-tab", true), ("is-active", active == ModePinyin)]), _h.attr("type", "button"), _h.attr("data-mode", "pinyin"), _h.attr("role", "tab"), _h.attr("aria-selected", if (active == ModePinyin) "true" else "false"), _h.onEvent("click", _ -> dispatch(HeroSetMode(ModePinyin)))], [
-      _h.text("拼音")
     ])
   ])
 

@@ -16,28 +16,20 @@ pub data GlyphEntry {
     py: String,
 }
 
-/// Hero ambient backdrop code display mode.
-pub data BackdropMode : Eq {
-    ModeMixed,
-    ModeWubi86,
-    ModeCangjie5,
-    ModePinyin,
-}
-
 /// View model for a single Hero ambient grid cell.
 pub data HeroCellView {
     hcvIdx: Int,
     hcvChar: String,
     hcvCode: String,
+    hcvIsRoots: Bool,
     hcvQuiet: Bool,
     hcvPinned: Bool,
 }
 
-/// Messages dispatched by the Hero ambient grid and mode switcher.
+/// Messages dispatched by the Hero ambient grid.
 pub data HeroMsg {
     HeroHover(Int),
     HeroTogglePin(Int),
-    HeroSetMode(BackdropMode),
     HeroResize(Int, Int),
 }
 
@@ -97,18 +89,19 @@ pub data CompMsg {
     CompSelect(Int),
 }
 
-/// Format backdrop code string for glyph `item` at grid index `idx` under `mode`.
-pub def formatBackdropCode(item: GlyphEntry, idx: Int, mode: BackdropMode): String = match mode {
-    ModeWubi86 -> item.wb86,
-    ModeCangjie5 -> item.cj5 + " " + item.cj5Roots,
-    ModePinyin -> item.py,
-    ModeMixed -> {
-        let col = idx % 12;
-        let row = idx / 12;
-        if ((row + col) % 2 == 0) item.wb86
-        else item.cj5 + " " + item.cj5Roots
-    },
+/// Whether grid cell `idx` in a `cols`-column Hero backdrop shows Cangjie 5 Hanzi roots
+/// (true checkerboard alternation with Wubi 86 codes across all viewport column counts).
+pub def isBackdropCangjieCell(idx: Int, cols: Int): Bool = {
+    let safeCols = if (cols > 0) cols else 12;
+    let col = idx % safeCols;
+    let row = idx / safeCols;
+    (row + col) % 2 != 0
 }
+
+/// Format fixed mixed-mode backdrop code for glyph `item` at grid index `idx` with `cols` columns:
+/// even checkerboard cells display Wubi 86 (`wb86`), odd cells display Cangjie 5 Hanzi roots (`cj5Roots`).
+pub def formatBackdropCode(item: GlyphEntry, idx: Int, cols: Int): String =
+    if (isBackdropCangjieCell(idx, cols)) item.cj5Roots else item.wb86
 
 /// Build the 9-scheme comparison rows for a single verified `GlyphEntry`.
 pub def schemeRowsFor(item: GlyphEntry): List SchemeRowView = [
