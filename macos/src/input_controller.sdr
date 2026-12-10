@@ -10,6 +10,7 @@ use juxu_shared.{
     SetSpaceless, SetOrientation, SetAutoSpaceZhEn, PatchTypo, SetTypoEnabled,
     JuxuSession, JuxuActionState, macOSPreedit,
     bridgeShared, bridgeLoadConfigAndUser, bridgePatchConfig, bridgeSwitchSchema,
+    bridgeGetQuickReplies, bridgeReloadQuickRepliesIfChanged,
     bridgeFlushPendingPersistence, bridgeFlushUserDataAsync,
     bridgeHandleKey, bridgeSelectCandidate, bridgeTurnPage, bridgeToggleAsciiMode,
     bridgeCommitPending, bridgeResetQuoteState, bridgeNotifyPostCommitBackspace, bridgeSetContext,
@@ -34,7 +35,7 @@ use macos_ffi.{
     IMKClientHandle, NSEventInfo, NSMenuHandle, MacMenuItemSpec, MacMenuAction, MacMenuSubmenu, MacMenuSeparator,
     IMKControllerCallbacks, IMKInstanceCallbacks,
     imkNull, imkIsNull, imkEq,
-    imkWindowLevel, imkLineHeightRectAtIndex, imkSelectedRange, imkMarkedRange,
+    imkWindowLevel, imkClientBundleIdentifier, imkLineHeightRectAtIndex, imkSelectedRange, imkMarkedRange,
     imkSupportsSelectedRange, imkSetSelectedRange, imkFirstRectForRange,
     imkLength, imkAttrSubstringOpt, imkInsertText, imkSetMarkedText,
     buildMacMenu, registerIMKInputControllerClass, addGlobalFlagsChangedMonitor,
@@ -49,14 +50,21 @@ use shift_tap.{
 use floating_hud.{modeIndicatorShow, modeIndicatorHide}
 use candidate_panel.{
     candidatePanelSetOnSelect, candidatePanelSetOnPage,
-    candidatePanelUpdateState, candidatePanelHide,
+    candidatePanelUpdateState, candidatePanelUpdateQuickReplies, candidatePanelHide,
+}
+use quick_reply_controller.{
+    QuickReplyGateContext,
+    QrNotHandled, QrShowPanel, QrCommitAndExit, QrCancelAndConsume, QrCancelAndForwardToEngine,
+    QuickReplyController, qrControllerNew, qrControllerIsActive, qrControllerReset,
+    qrControllerHandleKeyDown, qrControllerSelectRelative, qrControllerTurnPage,
+    qrControllerBuildPanelState,
 }
 use voice_facade.{
     voiceSetInputMethodSink, voiceClearInputMethodSink, voiceHandleDeactivate,
     voiceHandleImkEvent, voiceIsEnabled, voiceProviderDisplayName,
     voiceIsSmartPolishEnabled, voiceToggleProviderMode, voiceToggleSmartPolish,
 }
-use settings_window.{settingsWindowShow}
+use settings_window.{settingsWindowShow, settingsWindowShowSection, SecQuickReplies}
 
 // ============================================================================
 // Per-Instance Controller State & Session Binding
@@ -65,6 +73,7 @@ use settings_window.{settingsWindowShow}
 data ControllerState {
     csActiveClient: Cell IMKClientHandle,
     csShiftTap: ShiftTapDetector,
+    csQuickReply: QuickReplyController,
     csAutoSpaceTracker: AutoSpaceContextTracker,
     csPairingTracker: PunctuationPairingTracker,
     csLastExpectedAnchor: Cell (Option Int64),
@@ -89,6 +98,7 @@ def activeSession(): JuxuSession =
 def newControllerState(initialClient: IMKClientHandle): ControllerState = ControllerState {
     csActiveClient: cellNew(initialClient),
     csShiftTap: shiftTapDetectorNew(),
+    csQuickReply: qrControllerNew(),
     csAutoSpaceTracker: autoSpaceTrackerNew(),
     csPairingTracker: punctuationTrackerNew(),
     csLastExpectedAnchor: cellNew(None),
@@ -461,6 +471,7 @@ pub def applyEngineOutput(cs: ControllerState, s: JuxuSession, out: JuxuActionSt
 
 def commitPendingAndHide(cs: ControllerState, s: JuxuSession, sender: IMKClientHandle): Void = {
     let clientObj = if (!imkIsNull(sender)) sender else cellGet(cs.csActiveClient);
+    qrControllerReset(cs.csQuickReply);
     if (strLen(cellGet(s.jsState).asPreedit) > 0) {
         let out = bridgeCommitPending(s, wallNowMs());
         if (strLen(out.asCommitText) > 0) {
@@ -472,6 +483,36 @@ def commitPendingAndHide(cs: ControllerState, s: JuxuSession, sender: IMKClientH
     candidatePanelHide();
     modeIndicatorHide()
 }
+
+def cancelQuickReplyIfActive(cs: ControllerState): Void =
+    if (qrControllerIsActive(cs.csQuickReply)) {
+        qrControllerReset(cs.csQuickReply);
+        candidatePanelHide()
+    }
+
+def presentQuickReplyPanel(cs: ControllerState, s: JuxuSession, client: IMKClientHandle): Void = {
+    let (panelSt, relSel) = qrControllerBuildPanelState(cs.csQuickReply, cellGet(s.jsState));
+    let caret = queryCaretRect(client);
+    modeIndicatorHide();
+    candidatePanelUpdateQuickReplies(panelSt, relSel, caret, imkWindowLevel(client))
+}
+
+def commitQuickReplyText(cs: ControllerState, s: JuxuSession, text: String, client: IMKClientHandle): Void =
+    if (strLen(text) > 0) {
+        let targetClient = if (!imkIsNull(client)) client else cellGet(cs.csActiveClient);
+        let hostBeforeOpt = readHostContextBefore(cs, s, targetClient);
+        let hostAfterOpt = readHostContextAfterOpt(targetClient);
+        let replRange = freshReplacementRange(targetClient);
+        insertTextToClient(targetClient, text, replRange);
+        let _ = autoSpaceTrackerRecordPassthroughWithAfter(
+            cs.csAutoSpaceTracker, text, hostBeforeOpt, hostAfterOpt, true, None
+        );
+        advanceExpectedAnchor(cs, strUtf16Len(text));
+        punctuationTrackerReset(cs.csPairingTracker);
+        bridgeResetQuoteState(s);
+        bridgeSetContext(s, tailScalars(text, 32));
+        cellSet(cs.csNeedsEngineContextSync, false)
+    }
 
 def commitVoiceText(cs: ControllerState, s: JuxuSession, text: String, replaceSelection: Bool, client: IMKClientHandle): Void = {
     let trimmed = strTrim(text);
@@ -604,6 +645,7 @@ def handleFlagsChangedCommon(cs: ControllerState, s: JuxuSession, ev: NSEventInf
             (downTs: Float) -> hasInterveningHidInput(downTs, systemUptimeSeconds())
         );
         if (triggered) {
+            cancelQuickReplyIfActive(cs);
             let out = bridgeToggleAsciiMode(s);
             applyEngineOutput(cs, s, out, clientObj);
             if (strLen(out.asPreedit) == 0) modeIndicatorShow(out.asAsciiMode, queryCaretRect(clientObj), imkWindowLevel(clientObj));
@@ -643,10 +685,25 @@ def imkActivateServer(instId: Int64, cs: ControllerState, sender: IMKClientHandl
     };
     cellSet(cs.csActiveClient, sender);
     shiftTapReset(cs.csShiftTap);
+    qrControllerReset(cs.csQuickReply);
+    let _ = bridgeReloadQuickRepliesIfChanged(s);
     invalidateContextAndQuoteState(cs, s);
     cellSet(cs.csSawClientSupportForRanges, false);
-    candidatePanelSetOnSelect((relIdx: Int) -> applyEngineOutput(cs, s, bridgeSelectCandidate(s, relIdx, wallNowMs()), cellGet(cs.csActiveClient)));
-    candidatePanelSetOnPage((delta: Int) -> applyEngineOutput(cs, s, bridgeTurnPage(s, delta), cellGet(cs.csActiveClient)));
+    candidatePanelSetOnSelect((relIdx: Int) -> {
+        let cl = cellGet(cs.csActiveClient);
+        if (qrControllerIsActive(cs.csQuickReply)) {
+            match qrControllerSelectRelative(cs.csQuickReply, relIdx) {
+                Some(txt) -> { candidatePanelHide(); commitQuickReplyText(cs, s, txt, cl) },
+                None -> candidatePanelHide(),
+            }
+        } else applyEngineOutput(cs, s, bridgeSelectCandidate(s, relIdx, wallNowMs()), cl)
+    });
+    candidatePanelSetOnPage((delta: Int) -> {
+        let cl = cellGet(cs.csActiveClient);
+        if (qrControllerIsActive(cs.csQuickReply)) {
+            if (qrControllerTurnPage(cs.csQuickReply, delta)) presentQuickReplyPanel(cs, s, cl)
+        } else applyEngineOutput(cs, s, bridgeTurnPage(s, delta), cl)
+    });
     syncEngineContextFromClient(cs, s, sender);
     voiceSetInputMethodSink(sender, (text: String, replaceSel: Bool) -> {
         let cl = cellGet(cs.csActiveClient);
@@ -683,6 +740,7 @@ def imkHandleEvent(cs: ControllerState, ev: NSEventInfo, sender: IMKClientHandle
         let prevClient = cellGet(cs.csActiveClient);
         let clientObj = if (!imkIsNull(sender)) sender else prevClient;
         if (!imkIsNull(clientObj) && !imkIsNull(prevClient) && !imkEq(clientObj, prevClient)) {
+            cancelQuickReplyIfActive(cs);
             cellSet(cs.csSawClientSupportForRanges, false);
             invalidateContextAndQuoteState(cs, s)
         };
@@ -705,30 +763,67 @@ def imkHandleEvent(cs: ControllerState, ev: NSEventInfo, sender: IMKClientHandle
             let hasCtrl = (flags & intToI64(0x40000)) != intToI64(0);
             let hasShift = (flags & intToI64(0x20000)) != intToI64(0);
             let kc = ev.evKeyCode;
-            let isCmdBackspaceWhileComposing = kc == 0x33 && hasCmd && !hasOption && !hasCtrl && !hasShift && strLen(cellGet(s.jsState).asPreedit) > 0;
-            if ((hasCmd || hasOption) && !isCmdBackspaceWhileComposing) {
-                invalidateContextAndQuoteState(cs, s);
-                false
-            } else {
-                let chars = ev.evChars;
-                let (scalar, _) = utf8FirstScalar(chars);
-                let wasComposing = strLen(cellGet(s.jsState).asPreedit) > 0;
-                if (!hasCtrl && !isCmdBackspaceWhileComposing && !wasComposing) {
-                    syncEngineContextBeforeFreshCompositionIfNeeded(cs, s, clientObj)
+            let chars = ev.evChars;
+            let (scalar, _) = utf8FirstScalar(chars);
+
+            let qrConsumed = cell false;
+            let qrActive = qrControllerIsActive(cs.csQuickReply);
+            let qrTryEmptyTab = !qrActive && kc == 0x30 && !hasCmd && !hasOption && !hasCtrl && !hasShift;
+            if (qrActive || qrTryEmptyTab) {
+                if (qrTryEmptyTab) { let _ = bridgeReloadQuickRepliesIfChanged(s); () };
+                let selRange = if (qrTryEmptyTab && !imkIsNull(clientObj)) imkSelectedRange(clientObj) else nsRange(0, 0);
+                let selLen = if (selRange.location != nsNotFound() && selRange.length > 0) selRange.length else 0;
+                let hostBeforeOpt = if (qrTryEmptyTab) readHostContextBefore(cs, s, clientObj) else None;
+                let gateCtx = QuickReplyGateContext {
+                    qrgBundleId: if (qrTryEmptyTab) imkClientBundleIdentifier(clientObj) else "",
+                    qrgKeyCode: kc,
+                    qrgHasCmd: hasCmd,
+                    qrgHasOption: hasOption,
+                    qrgHasCtrl: hasCtrl,
+                    qrgHasShift: hasShift,
+                    qrgPreedit: cellGet(s.jsState).asPreedit,
+                    qrgIsSecureInput: isSecureEventInputEnabled(),
+                    qrgSelectionLength: selLen,
+                    qrgHostBeforeOpt: hostBeforeOpt,
+                    qrgShadowBefore: autoSpaceTrackerCurrentShadowBefore(cs.csAutoSpaceTracker),
                 };
-                let out = bridgeHandleKey(s, kc, scalar, hasCtrl || isCmdBackspaceWhileComposing, wallNowMs());
-                if (!out.asConsumed) handlePassthroughAutoSpace(cs, s, kc, chars, scalar, hasCtrl, clientObj)
-                else {
-                    let resolvedCommit =
-                        if (!wasComposing && !out.asAsciiMode && cellGet(s.jsConfig).smartPunctuation
-                            && strLen(macOSPreedit(out)) == 0 && (out.asCommitText == "。" || out.asCommitText == "：")) {
-                            let effBefore = autoSpaceTrackerEffectiveBefore(
-                                cs.csAutoSpaceTracker, readHostContextBefore(cs, s, clientObj), true
-                            );
-                            smartNumericPunctuation(effBefore, out.asCommitText)
-                        } else out.asCommitText;
-                    applyEngineOutputWithCommit(cs, s, out, resolvedCommit, clientObj);
-                    true
+                let act = qrControllerHandleKeyDown(
+                    cs.csQuickReply, bridgeGetQuickReplies(s), gateCtx, scalar, cellGet(s.jsConfig).pageSize
+                );
+                match act {
+                    QrShowPanel -> { presentQuickReplyPanel(cs, s, clientObj); qrConsumed <- true },
+                    QrCommitAndExit(txt) -> { candidatePanelHide(); commitQuickReplyText(cs, s, txt, clientObj); qrConsumed <- true },
+                    QrCancelAndConsume -> { candidatePanelHide(); qrConsumed <- true },
+                    QrCancelAndForwardToEngine -> candidatePanelHide(),
+                    QrNotHandled -> (),
+                }
+            };
+
+            if (@qrConsumed) true
+            else {
+                let isCmdBackspaceWhileComposing = kc == 0x33 && hasCmd && !hasOption && !hasCtrl && !hasShift && strLen(cellGet(s.jsState).asPreedit) > 0;
+                if ((hasCmd || hasOption) && !isCmdBackspaceWhileComposing) {
+                    invalidateContextAndQuoteState(cs, s);
+                    false
+                } else {
+                    let wasComposing = strLen(cellGet(s.jsState).asPreedit) > 0;
+                    if (!hasCtrl && !isCmdBackspaceWhileComposing && !wasComposing) {
+                        syncEngineContextBeforeFreshCompositionIfNeeded(cs, s, clientObj)
+                    };
+                    let out = bridgeHandleKey(s, kc, scalar, hasCtrl || isCmdBackspaceWhileComposing, wallNowMs());
+                    if (!out.asConsumed) handlePassthroughAutoSpace(cs, s, kc, chars, scalar, hasCtrl, clientObj)
+                    else {
+                        let resolvedCommit =
+                            if (!wasComposing && !out.asAsciiMode && cellGet(s.jsConfig).smartPunctuation
+                                && strLen(macOSPreedit(out)) == 0 && (out.asCommitText == "。" || out.asCommitText == "：")) {
+                                let effBefore = autoSpaceTrackerEffectiveBefore(
+                                    cs.csAutoSpaceTracker, readHostContextBefore(cs, s, clientObj), true
+                                );
+                                smartNumericPunctuation(effBefore, out.asCommitText)
+                            } else out.asCommitText;
+                        applyEngineOutputWithCommit(cs, s, out, resolvedCommit, clientObj);
+                        true
+                    }
                 }
             }
         } else false
@@ -791,6 +886,7 @@ def imkMenu(_stId: Int64): NSMenuHandle = {
     };
     vecPush(items, MacMenuSeparator);
     addAct("重载配置与词库", false, () -> bridgeLoadConfigAndUser(activeSession(), true));
+    addAct("快捷回复设置…", false, () -> settingsWindowShowSection(activeSession(), SecQuickReplies));
     addAct("句序偏好设置…", false, () -> settingsWindowShow(activeSession()));
     buildMacMenu("句序", items)
 }

@@ -1,7 +1,9 @@
 /// Comprehensive parity test suite for `juxu_shared` (ported directly from `Tests/SwiftBridgeTests.swift`).
 
 use std.option.{Some, None}
-use std.vec.{vecLen, vecGetOr}
+use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGetOr}
+use sys.fs.{mkdirAll, removeFile}
+use std.path.{pathJoin}
 use sys.proc.{exit}
 use juxu_core.{Candidate, emptyCandidate}
 use juxu_shared.{
@@ -17,6 +19,14 @@ use juxu_shared.{
     PunctuationAction, Plain, InsertPair, SkipClose,
     punctuationTrackerNew, punctuationTrackerHandleSymbol, punctuationTrackerConsumeBackspacePair, punctuationTrackerPrune,
     strUtf16Len, utf16SliceContext,
+    QuickReplyItem, QuickReplyConfig, defaultQuickReplyConfig,
+    quickReplyBundleIdMatches, quickReplyParseBundleIdsCsv,
+    quickReplyIsMacAppEnabled, quickReplyMatchForMacApp, quickReplyDedicatedAppBundleIds,
+    quickReplyItemsForIOS, quickReplySingleLinePreview,
+    quickReplyAddItem, quickReplyUpdateItem, quickReplyRemoveItem, quickReplyMoveItem,
+    quickReplyAddEnabledGlobalApp, quickReplyRemoveEnabledGlobalApp, quickReplySetSingleDirectCommit,
+    quickReplyEncodeJson, quickReplyDecodeJson,
+    bridgeGetQuickReplies, bridgeSaveQuickReplies, sessionLoadPersistence,
 }
 
 def assertTrue(cond: Bool, msg: String): Void =
@@ -228,6 +238,84 @@ def main(): Void = {
     bridgeResetQuoteState(b);
     let _ = bridgeCommitPending(b, intToI64(1010));
     let _ = bridgeApplyAndSaveConfig;
+
+    // 6. Quick Replies domain model, macOS per-app matching/sorting, JSON backward compatibility & disk persistence
+    let emptyQr = quickReplyDecodeJson("");
+    assertTrue(vecLen(emptyQr.qrcItems) == 0 && vecLen(emptyQr.qrcEnabledGlobalTabBundleIds) == 0 && !emptyQr.qrcSingleDirectCommit, "qr empty json default");
+    let legacyQr = quickReplyDecodeJson("{\"version\":1}");
+    assertTrue(legacyQr == defaultQuickReplyConfig(), "qr missing fields backward compat");
+    let badQr = quickReplyDecodeJson("{broken json");
+    assertTrue(badQr == defaultQuickReplyConfig(), "qr corrupt json fallback");
+
+    let wechatBids: Vec String = vecWithCap(1);
+    vecPush(wechatBids, "com.tencent.xinWeChat");
+    let larkBids = quickReplyParseBundleIdsCsv("com.electron.lark, com.electron.LARK ; ");
+    assertTrue(vecLen(larkBids) == 1 && vecGetOr(larkBids, 0, "") == "com.electron.lark", "qr csv parse & case-insensitive dedup");
+
+    let qr0 = defaultQuickReplyConfig();
+    let qr1 = quickReplyAddItem(qr0, "全球通用第一条", vecNew());
+    let qr2 = quickReplyAddItem(qr1, "微信专属第一条", wechatBids);
+    let qr3 = quickReplyAddItem(qr2, "全球通用第二条", vecNew());
+    let qr4 = quickReplyAddItem(qr3, "微信专属第二条", wechatBids);
+    let qr5 = quickReplyAddItem(qr4, "   ", vecNew()); // blank ignored
+    assertTrue(vecLen(qr5.qrcItems) == 4, "qr blank text skipped");
+
+    // Bottom line: unconfigured apps (Terminal / Cursor / Safari) are strictly NOT enabled
+    assertTrue(!quickReplyIsMacAppEnabled(qr5, ""), "qr empty bundleId disabled");
+    assertTrue(!quickReplyIsMacAppEnabled(qr5, "com.apple.Terminal"), "qr Terminal disabled");
+    assertTrue(!quickReplyIsMacAppEnabled(qr5, "com.todesktop.230313mzl4w4u92"), "qr Cursor disabled");
+    assertTrue(vecLen(quickReplyMatchForMacApp(qr5, "com.apple.Terminal")) == 0, "qr Terminal matches empty");
+
+    // Dedicated app automatically enabled & sorted: dedicated (user order) -> global (user order)
+    assertTrue(quickReplyIsMacAppEnabled(qr5, "com.tencent.xinWeChat"), "qr WeChat auto-enabled");
+    assertTrue(quickReplyIsMacAppEnabled(qr5, "COM.TENCENT.XINWECHAT"), "qr WeChat case-insensitive");
+    let wxMatches = quickReplyMatchForMacApp(qr5, "com.tencent.xinWeChat");
+    let dummyQrItem = QuickReplyItem { qrId: "", qrText: "", qrBundleIds: vecNew() };
+    assertTrue(vecLen(wxMatches) == 4, "qr WeChat matched 4");
+    assertTrue(vecGetOr(wxMatches, 0, dummyQrItem).qrText == "微信专属第一条", "qr order 0 dedicated");
+    assertTrue(vecGetOr(wxMatches, 1, dummyQrItem).qrText == "微信专属第二条", "qr order 1 dedicated");
+    assertTrue(vecGetOr(wxMatches, 2, dummyQrItem).qrText == "全球通用第一条", "qr order 2 global");
+    assertTrue(vecGetOr(wxMatches, 3, dummyQrItem).qrText == "全球通用第二条", "qr order 3 global");
+
+    // Explicit global-Tab enabled app with no dedicated replies gets global replies only
+    let qr6 = quickReplyAddEnabledGlobalApp(qr5, "com.apple.MobileSMS");
+    assertTrue(quickReplyIsMacAppEnabled(qr6, "com.apple.MobileSMS"), "qr SMS explicitly enabled");
+    let smsMatches = quickReplyMatchForMacApp(qr6, "com.apple.MobileSMS");
+    assertTrue(vecLen(smsMatches) == 2 && vecGetOr(smsMatches, 0, dummyQrItem).qrText == "全球通用第一条", "qr SMS gets global only");
+    assertTrue(!quickReplyIsMacAppEnabled(quickReplyRemoveEnabledGlobalApp(qr6, "com.apple.MobileSMS"), "com.apple.MobileSMS"), "qr SMS removed");
+
+    // Dedicated + global text dedup, update, move, remove, singleDirectCommit & JSON roundtrip
+    let qr7 = quickReplySetSingleDirectCommit(quickReplyAddItem(qr6, "全球通用第一条", wechatBids), true);
+    let wxDedup = quickReplyMatchForMacApp(qr7, "com.tencent.xinWeChat");
+    assertTrue(vecLen(wxDedup) == 4, "qr dedups identical text across dedicated+global");
+    assertTrue(vecLen(quickReplyDedicatedAppBundleIds(qr7)) == 1, "qr dedicated app list");
+
+    let firstId = vecGetOr(qr7.qrcItems, 0, dummyQrItem).qrId;
+    let qrMoved = quickReplyMoveItem(qr7, firstId, 1);
+    assertTrue(vecGetOr(qrMoved.qrcItems, 1, dummyQrItem).qrId == firstId, "qr move down");
+    let qrUpdated = quickReplyUpdateItem(qrMoved, firstId, "修改后的通用回复", vecNew());
+    assertTrue(vecGetOr(qrUpdated.qrcItems, 1, dummyQrItem).qrText == "修改后的通用回复", "qr update");
+    let qrRemoved = quickReplyRemoveItem(qrUpdated, firstId);
+    assertTrue(vecLen(qrRemoved.qrcItems) == 4, "qr remove");
+
+    let encodedQr = quickReplyEncodeJson(qrRemoved);
+    let decodedQr = quickReplyDecodeJson(encodedQr);
+    assertTrue(decodedQr == qrRemoved, "qr json roundtrip exact equality");
+
+    assertTrue(vecLen(quickReplyItemsForIOS(qrRemoved)) == 4, "qr iOS items");
+    assertTrue(quickReplySingleLinePreview("第一行\n第二行很长很长的内容", 6) == "第一行 第二…", "qr single-line preview trunc");
+    assertTrue(quickReplyBundleIdMatches("com.tencent.xinWeChat", "com.tencent.xinwechat"), "qr bundleId case match");
+
+    // Persistence roundtrip via JuxuSession
+    let tmpDir = "/tmp/juxu_shared_qr_test_dir";
+    let _ = mkdirAll(tmpDir);
+    let _ = removeFile(pathJoin(tmpDir, "quick_replies.json"));
+    let sPersist = bridgeNew(Some("../resources/dicts"), true);
+    sessionLoadPersistence(sPersist, tmpDir);
+    bridgeSaveQuickReplies(sPersist, qrRemoved, true);
+    let sReload = bridgeNew(Some("../resources/dicts"), true);
+    sessionLoadPersistence(sReload, tmpDir);
+    assertTrue(bridgeGetQuickReplies(sReload) == qrRemoved, "qr session disk persistence roundtrip");
 
     printLn("shared_test: ALL PARITY CHECKS PASSED!")
 }

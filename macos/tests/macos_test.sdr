@@ -9,8 +9,8 @@
 /// - `SettingsWindow.isCloseWindowShortcut` & `performKeyEquivalent:`: all 9 `NSEvent` cases (`cmdW`, `cmdCapsW`,
 ///   `cmdNonLatinW`, `cmdShiftW`, `cmdOptW`, `cmdCtrlW`, `plainW`, `cmdA`, `cmdWKeyUp`) + live `CloseSpy` window close test!
 
-use std.option.{Some, None}
-use std.vec.{Vec, vecNew, vecWithCap, vecPush}
+use std.option.{Option, Some, None}
+use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush}
 use sys.proc.{exit}
 use objc.{
     objcClass, objcSel, objcAllocateClass, objcAddMethod, objcRegisterClass, objcMethodEncoding,
@@ -21,7 +21,9 @@ use juxu_core.{Candidate, MkCandidate, Wubi98}
 use juxu_shared.{
     MkJuxuConfig,
     JuxuActionState, emptyActionState, macOSPreedit,
-    bridgeNew, bridgeApplyAndSaveConfig, bridgeHandleKey, bridgeSetContext,
+    QuickReplyConfig, defaultQuickReplyConfig, quickReplyAddItem,
+    quickReplyAddEnabledGlobalApp, quickReplySetSingleDirectCommit,
+    bridgeNew, bridgeApplyAndSaveConfig, bridgeSaveQuickReplies, bridgeHandleKey, bridgeSetContext,
     CGPoint, CGRect, NSRange, cgPoint, cgSize, cgRect, nsRange, nsNotFound,
     ptrNull, ptrIsNull, objcRegisterClassWith, nsStr, nsStrPtrToString, strUtf16Len, objcAllocInit,
     msgSendVoid1Rect, msgSendBool1Ptr, msgSendBool2Ptr, msgSend2Ptr,
@@ -45,10 +47,18 @@ use floating_hud.{floatingPanelResolvedOrigin}
 use candidate_panel.{
     candidateBarHeight, cleanCandidateAnnotation,
     candidateViewCreate, candidateViewSetMaxAllowedWidth,
-    candidateViewSetState, candidateViewComputeFittingSize,
+    candidateViewSetState, candidateViewSetStateWithSelection, candidateViewComputeFittingSize,
+}
+use quick_reply_controller.{
+    QuickReplyGateContext, quickReplyCanTriggerEmptyTab, quickReplyIsLineStartBefore,
+    QrNotHandled, QrShowPanel, QrCommitAndExit, QrCancelAndConsume, QrCancelAndForwardToEngine,
+    qrControllerNew, qrControllerIsActive, qrControllerSelectedIndex, qrControllerCurrentPage,
+    qrControllerTotalPages, qrControllerRelativeSelected, qrControllerReset,
+    qrControllerHandleKeyDown, qrControllerSelectRelative, qrControllerTurnPage,
+    qrControllerBuildPanelState,
 }
 use settings_window.{
-    SecSchema, buildSettingsRootView,
+    SecSchema, SecQuickReplies, parseSettingsSection, buildSettingsRootView,
 }
 
 def assertTrue(cond: Bool, msg: String): Void =
@@ -620,6 +630,133 @@ def testControlTargetDelegateZeroLeak(): Void = {
     }
 }
 
+def testQuickRepliesTabGateAndPlanAStateMachine(): Void = {
+    let wechat: Vec String = vecWithCap(1);
+    vecPush(wechat, "com.tencent.xinWeChat");
+    let singleApp: Vec String = vecWithCap(1);
+    vecPush(singleApp, "com.example.single");
+
+    let c0 = defaultQuickReplyConfig();
+    let c1 = quickReplyAddItem(c0, "微信回复1", wechat);
+    let c2 = quickReplyAddItem(c1, "微信回复2", wechat);
+    let c3 = quickReplyAddItem(c2, "微信回复3", wechat);
+    let c4 = quickReplyAddItem(c3, "全局回复1", vecNew());
+    let c5 = quickReplyAddItem(c4, "全局回复2", vecNew());
+    let c6 = quickReplyAddItem(c5, "全局回复3", vecNew());
+    let cfg = quickReplyAddEnabledGlobalApp(c6, "com.apple.MobileSMS");
+
+    let mkCtx = (bid: String, kc: Int, cmd: Bool, opt: Bool, ctrlMod: Bool, shift: Bool, pre: String, sec: Bool, selLen: Int, hostB: Option String, shadowB: String) ->
+        QuickReplyGateContext {
+            qrgBundleId: bid, qrgKeyCode: kc,
+            qrgHasCmd: cmd, qrgHasOption: opt, qrgHasCtrl: ctrlMod, qrgHasShift: shift,
+            qrgPreedit: pre, qrgIsSecureInput: sec, qrgSelectionLength: selLen,
+            qrgHostBeforeOpt: hostB, qrgShadowBefore: shadowB,
+        };
+
+    // 1. Gate checks: unconfigured app NEVER hijacks Tab
+    assertTrue(!quickReplyCanTriggerEmptyTab(cfg, mkCtx("com.apple.Terminal", 0x30, false, false, false, false, "", false, 0, Some(""), "")), "Terminal Tab passthrough");
+    assertTrue(!quickReplyCanTriggerEmptyTab(cfg, mkCtx("com.apple.Safari", 0x30, false, false, false, false, "", false, 0, Some(""), "")), "Safari Tab passthrough");
+    assertTrue(!quickReplyCanTriggerEmptyTab(cfg, mkCtx("", 0x30, false, false, false, false, "", false, 0, Some(""), "")), "Empty bundleId Tab passthrough");
+
+    // 2. Gate checks: Option+Tab / Cmd+Tab / Ctrl+Tab / Shift+Tab passthrough when idle
+    assertTrue(!quickReplyCanTriggerEmptyTab(cfg, mkCtx("com.tencent.xinWeChat", 0x30, false, true, false, false, "", false, 0, Some(""), "")), "Option+Tab escape hatch");
+    assertTrue(!quickReplyCanTriggerEmptyTab(cfg, mkCtx("com.tencent.xinWeChat", 0x30, true, false, false, false, "", false, 0, Some(""), "")), "Cmd+Tab passthrough");
+    assertTrue(!quickReplyCanTriggerEmptyTab(cfg, mkCtx("com.tencent.xinWeChat", 0x30, false, false, true, false, "", false, 0, Some(""), "")), "Ctrl+Tab passthrough");
+    assertTrue(!quickReplyCanTriggerEmptyTab(cfg, mkCtx("com.tencent.xinWeChat", 0x30, false, false, false, true, "", false, 0, Some(""), "")), "Shift+Tab idle passthrough");
+
+    // 3. Gate checks: preedit / secure input / non-empty selection / mid-line context block trigger
+    assertTrue(!quickReplyCanTriggerEmptyTab(cfg, mkCtx("com.tencent.xinWeChat", 0x30, false, false, false, false, "ni", false, 0, Some(""), "")), "preedit blocks Tab");
+    assertTrue(!quickReplyCanTriggerEmptyTab(cfg, mkCtx("com.tencent.xinWeChat", 0x30, false, false, false, false, "", true, 0, Some(""), "")), "secure input blocks Tab");
+    assertTrue(!quickReplyCanTriggerEmptyTab(cfg, mkCtx("com.tencent.xinWeChat", 0x30, false, false, false, false, "", false, 3, Some(""), "")), "selection blocks Tab");
+    assertTrue(!quickReplyCanTriggerEmptyTab(cfg, mkCtx("com.tencent.xinWeChat", 0x30, false, false, false, false, "", false, 0, Some("你好"), "")), "mid-line hostBefore blocks Tab");
+    assertTrue(!quickReplyCanTriggerEmptyTab(cfg, mkCtx("com.tencent.xinWeChat", 0x30, false, false, false, false, "", false, 0, None, "abc")), "mid-line shadow blocks Tab");
+
+    // 4. Gate checks: empty / line-start / shadow line-start allow trigger
+    assertTrue(quickReplyCanTriggerEmptyTab(cfg, mkCtx("com.tencent.xinWeChat", 0x30, false, false, false, false, "", false, 0, Some(""), "")), "empty hostBefore triggers");
+    assertTrue(quickReplyCanTriggerEmptyTab(cfg, mkCtx("com.tencent.xinWeChat", 0x30, false, false, false, false, "", false, 0, Some("上一行\n"), "")), "newline hostBefore triggers");
+    assertTrue(quickReplyCanTriggerEmptyTab(cfg, mkCtx("com.tencent.xinWeChat", 0x30, false, false, false, false, "", false, 0, None, "")), "empty shadow triggers");
+    assertTrue(quickReplyCanTriggerEmptyTab(cfg, mkCtx("com.tencent.xinWeChat", 0x30, false, false, false, false, "", false, 0, None, "line1\n")), "newline shadow triggers");
+    assertTrue(quickReplyIsLineStartBefore(Some("abc\n"), "xyz"), "hostBefore takes precedence over shadow");
+
+    // 5. Plan A: singleQuickReplyDirectCommit = true commits on 1st Tab without entering candidate state
+    let singleCfg = quickReplySetSingleDirectCommit(quickReplyAddItem(defaultQuickReplyConfig(), "仅此一条", singleApp), true);
+    let cDirect = qrControllerNew();
+    let actDirect = qrControllerHandleKeyDown(cDirect, singleCfg, mkCtx("com.example.single", 0x30, false, false, false, false, "", false, 0, Some(""), ""), 9, 5);
+    assertTrue(actDirect == QrCommitAndExit("仅此一条") && !qrControllerIsActive(cDirect), "single direct commit on 1st Tab");
+
+    // When singleQuickReplyDirectCommit = false, 1st Tab opens panel
+    let singleCfgOff = quickReplySetSingleDirectCommit(singleCfg, false);
+    let actPanel = qrControllerHandleKeyDown(cDirect, singleCfgOff, mkCtx("com.example.single", 0x30, false, false, false, false, "", false, 0, Some(""), ""), 9, 5);
+    assertTrue(actPanel == QrShowPanel && qrControllerIsActive(cDirect), "single non-direct opens panel");
+    qrControllerReset(cDirect);
+
+    // 6. Plan A multi-item cycling, wrapping, pagination & commit (6 items for WeChat, pageSize = 3 -> 2 pages)
+    let ctrl = qrControllerNew();
+    let wxTab = mkCtx("com.tencent.xinWeChat", 0x30, false, false, false, false, "", false, 0, Some(""), "");
+    assertTrue(qrControllerHandleKeyDown(ctrl, cfg, wxTab, 9, 3) == QrShowPanel, "1st Tab activates");
+    assertTrue(qrControllerIsActive(ctrl) && qrControllerSelectedIndex(ctrl) == 0 && qrControllerTotalPages(ctrl) == 2, "active idx 0, 2 pages");
+
+    // Tab -> idx 1, Down -> idx 2, Right -> idx 3 (page 1, rel 0)
+    assertTrue(qrControllerHandleKeyDown(ctrl, cfg, wxTab, 9, 3) == QrShowPanel && qrControllerSelectedIndex(ctrl) == 1, "2nd Tab -> idx 1");
+    assertTrue(qrControllerHandleKeyDown(ctrl, cfg, mkCtx("com.tencent.xinWeChat", 0x7D, false, false, false, false, "", false, 0, None, ""), 0, 3) == QrShowPanel && qrControllerSelectedIndex(ctrl) == 2, "Down -> idx 2");
+    assertTrue(qrControllerHandleKeyDown(ctrl, cfg, mkCtx("com.tencent.xinWeChat", 0x7C, false, false, false, false, "", false, 0, None, ""), 0, 3) == QrShowPanel && qrControllerSelectedIndex(ctrl) == 3 && qrControllerCurrentPage(ctrl) == 1 && qrControllerRelativeSelected(ctrl) == 0, "Right -> idx 3 page 1 rel 0");
+
+    // Shift+Tab -> idx 2, Up -> idx 1, Left -> idx 0, Shift+Tab wraps -> idx 5
+    assertTrue(qrControllerHandleKeyDown(ctrl, cfg, mkCtx("com.tencent.xinWeChat", 0x30, false, false, false, true, "", false, 0, None, ""), 25, 3) == QrShowPanel && qrControllerSelectedIndex(ctrl) == 2, "Shift+Tab -> idx 2");
+    assertTrue(qrControllerHandleKeyDown(ctrl, cfg, mkCtx("com.tencent.xinWeChat", 0x7E, false, false, false, false, "", false, 0, None, ""), 0, 3) == QrShowPanel && qrControllerSelectedIndex(ctrl) == 1, "Up -> idx 1");
+    assertTrue(qrControllerHandleKeyDown(ctrl, cfg, mkCtx("com.tencent.xinWeChat", 0x7B, false, false, false, false, "", false, 0, None, ""), 0, 3) == QrShowPanel && qrControllerSelectedIndex(ctrl) == 0, "Left -> idx 0");
+    assertTrue(qrControllerHandleKeyDown(ctrl, cfg, mkCtx("com.tencent.xinWeChat", 0x30, false, false, false, true, "", false, 0, None, ""), 25, 3) == QrShowPanel && qrControllerSelectedIndex(ctrl) == 5, "Shift+Tab wraps 0 -> 5");
+    assertTrue(qrControllerHandleKeyDown(ctrl, cfg, wxTab, 9, 3) == QrShowPanel && qrControllerSelectedIndex(ctrl) == 0, "Tab wraps 5 -> 0");
+
+    // Confirm with Return (consumes Return so WeChat doesn't send)
+    let commitRet = qrControllerHandleKeyDown(ctrl, cfg, mkCtx("com.tencent.xinWeChat", 0x24, false, false, false, false, "", false, 0, None, ""), 13, 3);
+    assertTrue(commitRet == QrCommitAndExit("微信回复1") && !qrControllerIsActive(ctrl), "Return commits idx 0 & exits");
+
+    // Confirm with Space on idx 1
+    let _ = qrControllerHandleKeyDown(ctrl, cfg, wxTab, 9, 3);
+    let _ = qrControllerHandleKeyDown(ctrl, cfg, wxTab, 9, 3);
+    let commitSp = qrControllerHandleKeyDown(ctrl, cfg, mkCtx("com.tencent.xinWeChat", 0x31, false, false, false, false, "", false, 0, None, ""), 32, 3);
+    assertTrue(commitSp == QrCommitAndExit("微信回复2") && !qrControllerIsActive(ctrl), "Space commits idx 1 & exits");
+
+    // Turn page via mouse pager + select via digit key '2' on page 1 -> abs index 4 ("全局回复2")
+    let _ = qrControllerHandleKeyDown(ctrl, cfg, wxTab, 9, 3);
+    assertTrue(qrControllerTurnPage(ctrl, 1) && qrControllerCurrentPage(ctrl) == 1, "mouse pager next page");
+    let commitDig = qrControllerHandleKeyDown(ctrl, cfg, mkCtx("com.tencent.xinWeChat", 0x13, false, false, false, false, "", false, 0, None, ""), 50, 3);
+    assertTrue(commitDig == QrCommitAndExit("全局回复2") && !qrControllerIsActive(ctrl), "digit 2 on page 1 commits abs 4");
+
+    // Mouse click relative item
+    let _ = qrControllerHandleKeyDown(ctrl, cfg, wxTab, 9, 3);
+    assertTrue(qrControllerSelectRelative(ctrl, 2) == Some("微信回复3") && !qrControllerIsActive(ctrl), "mouse select rel 2");
+
+    // Cancel with Esc & Backspace -> QrCancelAndConsume
+    let _ = qrControllerHandleKeyDown(ctrl, cfg, wxTab, 9, 3);
+    assertTrue(qrControllerHandleKeyDown(ctrl, cfg, mkCtx("com.tencent.xinWeChat", 0x35, false, false, false, false, "", false, 0, None, ""), 27, 3) == QrCancelAndConsume && !qrControllerIsActive(ctrl), "Esc cancels & consumes");
+    let _ = qrControllerHandleKeyDown(ctrl, cfg, wxTab, 9, 3);
+    assertTrue(qrControllerHandleKeyDown(ctrl, cfg, mkCtx("com.tencent.xinWeChat", 0x33, false, false, false, false, "", false, 0, None, ""), 8, 3) == QrCancelAndConsume && !qrControllerIsActive(ctrl), "Backspace cancels & consumes");
+
+    // Seamless switch back to typing on normal character key ('a') -> QrCancelAndForwardToEngine
+    let _ = qrControllerHandleKeyDown(ctrl, cfg, wxTab, 9, 3);
+    assertTrue(qrControllerHandleKeyDown(ctrl, cfg, mkCtx("com.tencent.xinWeChat", 0x00, false, false, false, false, "", false, 0, None, ""), 97, 3) == QrCancelAndForwardToEngine && !qrControllerIsActive(ctrl), "letter key cancels & forwards seamlessly");
+
+    // Panel state builder + CandidateView with non-zero selection + Settings SecQuickReplies smoke
+    let _ = qrControllerHandleKeyDown(ctrl, cfg, wxTab, 9, 3);
+    let _ = qrControllerHandleKeyDown(ctrl, cfg, wxTab, 9, 3);
+    let (panelSt, relSel) = qrControllerBuildPanelState(ctrl, emptyActionState());
+    assertTrue(panelSt.asVertical && relSel == 1 && vecLen(panelSt.asCandidates) == 3, "panel state vertical & relSel=1");
+    let cv = candidateViewCreate(cgRect(0.0, 0.0, 200.0, 32.0));
+    candidateViewSetStateWithSelection(cv, panelSt, relSel);
+    let csz = candidateViewComputeFittingSize(cv);
+    assertTrue(csz.width > 80.0 && csz.height > 70.0, "quick reply candidate view fitting size");
+    objcReleaseRaw(cv.raw);
+
+    assertTrue(parseSettingsSection("quick-replies") == SecQuickReplies && parseSettingsSection("快捷回复") == SecQuickReplies, "parseSettingsSection SecQuickReplies");
+    let s = bridgeNew(Some("../resources/dicts"), true);
+    bridgeSaveQuickReplies(s, cfg, false);
+    let (qrSettingsRoot, _) = buildSettingsRootView(s, cgRect(0.0, 0.0, 840.0, 680.0), SecQuickReplies, true);
+    assertTrue(!ptrIsNull(qrSettingsRoot.raw), "SecQuickReplies settings view builds cleanly");
+    objcReleaseRaw(qrSettingsRoot.raw)
+}
+
 def main(): Void = withAutoreleasePool(() -> {
     testShiftTapDetectorAll10Cases();
     testCandidateViewAndPanelPositioning();
@@ -627,5 +764,6 @@ def main(): Void = withAutoreleasePool(() -> {
     testSelectionReplacementOnMockIMKClient();
     testHostedViewTrackingAreaLifecycle();
     testControlTargetDelegateZeroLeak();
-    printLn("macos_test: ALL SHIFT-TAP, CANDIDATE-VIEW, SETTINGS-WINDOW & SELECTION PARITY TESTS PASSED!")
+    testQuickRepliesTabGateAndPlanAStateMachine();
+    printLn("macos_test: ALL SHIFT-TAP, CANDIDATE-VIEW, SETTINGS-WINDOW, SELECTION & QUICK-REPLIES TESTS PASSED!")
 })

@@ -13,6 +13,7 @@ use tab_home.{registerHomeTabClass, refreshHomeTab, dismissHomeKeyboardState}
 use tab_typing.{registerTypingTabClass, refreshTypingTab}
 use tab_typo.{registerTypoTabClass, refreshTypoTab}
 use tab_lexicon.{registerLexiconTabClass, refreshLexiconTab, syncLexiconTabUiOnly, dismissLexiconKeyboardState}
+use tab_quick_replies.{registerQuickRepliesTabClass, refreshQuickRepliesTab, syncQuickRepliesTabUiOnly, dismissQuickRepliesKeyboardState}
 
 def gLastFgReloadUptime: Cell Float = cellNew(0.0)
 
@@ -34,18 +35,21 @@ def handleDeepLink(scheme: String, hostOrPath: String): Bool =
     else {
         dismissHomeKeyboardState();
         dismissLexiconKeyboardState();
+        dismissQuickRepliesKeyboardState();
         let dest = asciiLower(stripSlashes(hostOrPath));
         let targetIdx =
             if (dest == "settings" || dest == "typing" || dest == "schema") 1
             else if (dest == "typo" || dest == "hitbox") 2
             else if (dest == "lexicon" || dest == "phrases") 3
+            else if (dest == "quick-replies" || dest == "quick_replies" || dest == "quickreplies") 4
             else if (dest == "home" || dest == "sandbox") 0
             else 1;
         appSelectTab(targetIdx);
         if (targetIdx == 0) refreshHomeTab()
         else if (targetIdx == 1) refreshTypingTab()
         else if (targetIdx == 2) refreshTypoTab()
-        else refreshLexiconTab();
+        else if (targetIdx == 3) refreshLexiconTab()
+        else refreshQuickRepliesTab();
         true
     }
 
@@ -58,7 +62,8 @@ def performForegroundSync(): Void = {
         refreshHomeTab();
         refreshTypingTab();
         refreshTypoTab();
-        syncLexiconTabUiOnly()
+        syncLexiconTabUiOnly();
+        syncQuickRepliesTabUiOnly()
     } else ()
 }
 
@@ -74,11 +79,12 @@ def handleMemoryWarning(): Void = {
 
 def makeTabSpecs(): Vec IOSTabSpec = {
     let _ = bridgeShared();
-    let specs: Vec IOSTabSpec = vecWithCap(4);
+    let specs: Vec IOSTabSpec = vecWithCap(5);
     vecPush(specs, IOSTabSpec { tabClassName: "JuxuHomeTabVC", tabTitle: "首页与试手", tabIconName: "keyboard.badge.ellipsis", tabTag: 0, tabHideNavBar: true });
     vecPush(specs, IOSTabSpec { tabClassName: "JuxuTypingTabVC", tabTitle: "输入设置", tabIconName: "slider.horizontal.3", tabTag: 1, tabHideNavBar: false });
     vecPush(specs, IOSTabSpec { tabClassName: "JuxuTypoTabVC", tabTitle: "误触与热区", tabIconName: "hand.point.up.left", tabTag: 2, tabHideNavBar: false });
     vecPush(specs, IOSTabSpec { tabClassName: "JuxuLexiconTabVC", tabTitle: "个人词库", tabIconName: "text.book.closed", tabTag: 3, tabHideNavBar: false });
+    vecPush(specs, IOSTabSpec { tabClassName: "JuxuQuickRepliesTabVC", tabTitle: "快捷回复", tabIconName: "text.bubble", tabTag: 4, tabHideNavBar: false });
     specs
 }
 
@@ -88,17 +94,20 @@ def main(): Void = {
     registerTypingTabClass();
     registerTypoTabClass();
     registerLexiconTabClass();
+    registerQuickRepliesTabClass();
     let initialTab =
         if (hasProcessArgument("--tab-typing")) 1
         else if (hasProcessArgument("--tab-typo")) 2
         else if (hasProcessArgument("--tab-lexicon")) 3
+        else if (hasProcessArgument("--tab-quick-replies")) 4
         else 0;
     if (initialTab > 0) {
         dispatchMainAfterMs(150, () -> {
             appSelectTab(initialTab);
             if (initialTab == 1) refreshTypingTab()
             else if (initialTab == 2) refreshTypoTab()
-            else refreshLexiconTab()
+            else if (initialTab == 3) refreshLexiconTab()
+            else refreshQuickRepliesTab()
         })
     };
     runIOSApp(IOSAppCallbacks {

@@ -1,0 +1,290 @@
+/// macOS Quick Replies Plan A state machine & empty-state Tab trigger gate.
+/// Pure, UI-decoupled controller logic for deterministic unit testing and IMK integration.
+
+use std.option.{Option, Some, None}
+use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGet, vecGetOr}
+use std.str.{strTrim}
+use juxu_core.{Candidate, MkCandidate}
+use juxu_shared.{
+    QuickReplyItem, QuickReplyConfig, quickReplyMatchForMacApp,
+    JuxuActionState, clampInt,
+}
+
+// ============================================================================
+// Empty-State Tab Gate
+// ============================================================================
+
+pub data QuickReplyGateContext {
+    qrgBundleId: String,
+    qrgKeyCode: Int,
+    qrgHasCmd: Bool,
+    qrgHasOption: Bool,
+    qrgHasCtrl: Bool,
+    qrgHasShift: Bool,
+    qrgPreedit: String,
+    qrgIsSecureInput: Bool,
+    qrgSelectionLength: Int,
+    qrgHostBeforeOpt: Option String,
+    qrgShadowBefore: String,
+}
+
+pub def quickReplyEndsWithNewline(s: String): Bool = {
+    let n = strLen(s);
+    if (n == 0) false
+    else {
+        let last = strByteAt(s, n - 1);
+        last == 10 || last == 13
+    }
+}
+
+/// Cursor is considered at empty input / line start when:
+/// - Client supports context (`Some(hb)`): `hb` is empty or ends with `\n` / `\r`
+/// - Client does not support context (`None`): local `shadowBefore` is empty or ends with `\n` / `\r`
+pub def quickReplyIsLineStartBefore(hostBeforeOpt: Option String, shadowBefore: String): Bool = {
+    let eff = match hostBeforeOpt {
+        Some(hb) -> hb,
+        None -> shadowBefore,
+    };
+    strLen(eff) == 0 || quickReplyEndsWithNewline(eff)
+}
+
+pub def quickReplyCanTriggerEmptyTab(cfg: QuickReplyConfig, ctx: QuickReplyGateContext): Bool =
+    ctx.qrgKeyCode == 0x30
+        && !ctx.qrgHasCmd && !ctx.qrgHasOption && !ctx.qrgHasCtrl && !ctx.qrgHasShift
+        && strLen(ctx.qrgPreedit) == 0
+        && !ctx.qrgIsSecureInput
+        && ctx.qrgSelectionLength == 0
+        && quickReplyIsLineStartBefore(ctx.qrgHostBeforeOpt, ctx.qrgShadowBefore)
+        && vecLen(quickReplyMatchForMacApp(cfg, ctx.qrgBundleId)) > 0
+
+// ============================================================================
+// Plan A State Machine
+// ============================================================================
+
+pub data QuickReplyAction : Eq {
+    QrNotHandled,
+    QrShowPanel,
+    QrCommitAndExit(String),
+    QrCancelAndConsume,
+    QrCancelAndForwardToEngine,
+}
+
+pub data QuickReplyController {
+    qrcActive: Cell Bool,
+    qrcBundleId: Cell String,
+    qrcItems: Cell (Vec QuickReplyItem),
+    qrcSelectedIndex: Cell Int,
+    qrcPageSize: Cell Int,
+}
+
+pub def qrControllerNew(): QuickReplyController =
+    QuickReplyController {
+        qrcActive: cell false,
+        qrcBundleId: cell "",
+        qrcItems: cell vecNew(),
+        qrcSelectedIndex: cell 0,
+        qrcPageSize: cell 5,
+    }
+
+pub def qrControllerIsActive(ctrl: QuickReplyController): Bool = @(ctrl.qrcActive)
+pub def qrControllerSelectedIndex(ctrl: QuickReplyController): Int = @(ctrl.qrcSelectedIndex)
+pub def qrControllerItemCount(ctrl: QuickReplyController): Int = vecLen(@(ctrl.qrcItems))
+pub def qrControllerPageSize(ctrl: QuickReplyController): Int = @(ctrl.qrcPageSize)
+
+pub def qrControllerReset(ctrl: QuickReplyController): Void = {
+    ctrl.qrcActive <- false;
+    ctrl.qrcBundleId <- "";
+    ctrl.qrcItems <- vecNew();
+    ctrl.qrcSelectedIndex <- 0
+}
+
+pub def qrControllerCurrentPage(ctrl: QuickReplyController): Int = {
+    let ps = clampInt(@(ctrl.qrcPageSize), 1, 9);
+    let idx = @(ctrl.qrcSelectedIndex);
+    if (idx <= 0) 0 else idx / ps
+}
+
+pub def qrControllerTotalPages(ctrl: QuickReplyController): Int = {
+    let n = vecLen(@(ctrl.qrcItems));
+    let ps = clampInt(@(ctrl.qrcPageSize), 1, 9);
+    if (n == 0) 0 else (n + ps - 1) / ps
+}
+
+pub def qrControllerRelativeSelected(ctrl: QuickReplyController): Int = {
+    let ps = clampInt(@(ctrl.qrcPageSize), 1, 9);
+    let idx = @(ctrl.qrcSelectedIndex);
+    if (idx <= 0) 0 else idx % ps
+}
+
+def commitAndReset(ctrl: QuickReplyController, absIdx: Int): QuickReplyAction = {
+    let items = @(ctrl.qrcItems);
+    let res = match vecGet(items, absIdx) {
+        Some(it) -> QrCommitAndExit(it.qrText),
+        None -> QrCancelAndConsume,
+    };
+    qrControllerReset(ctrl);
+    res
+}
+
+pub def qrControllerSelectRelative(ctrl: QuickReplyController, relIdx: Int): Option String =
+    if (!@(ctrl.qrcActive)) None
+    else {
+        let ps = clampInt(@(ctrl.qrcPageSize), 1, 9);
+        let absIdx = qrControllerCurrentPage(ctrl) * ps + relIdx;
+        let items = @(ctrl.qrcItems);
+        let textOpt = if (relIdx >= 0 && relIdx < ps) {
+            match vecGet(items, absIdx) {
+                Some(it) -> Some(it.qrText),
+                None -> None,
+            }
+        } else None;
+        qrControllerReset(ctrl);
+        textOpt
+    }
+
+pub def qrControllerTurnPage(ctrl: QuickReplyController, delta: Int): Bool =
+    if (!@(ctrl.qrcActive)) false
+    else {
+        let totalPages = qrControllerTotalPages(ctrl);
+        if (totalPages <= 1) false
+        else {
+            let curPage = qrControllerCurrentPage(ctrl);
+            let nextPage = clampInt(curPage + delta, 0, totalPages - 1);
+            if (nextPage == curPage) false
+            else {
+                let ps = clampInt(@(ctrl.qrcPageSize), 1, 9);
+                ctrl.qrcSelectedIndex <- nextPage * ps;
+                true
+            }
+        }
+    }
+
+/// Handle a macOS KeyDown event under Plan A.
+pub def qrControllerHandleKeyDown(
+    ctrl: QuickReplyController,
+    cfg: QuickReplyConfig,
+    ctx: QuickReplyGateContext,
+    scalar: Int,
+    pageSize: Int
+): QuickReplyAction = {
+    let ps = clampInt(pageSize, 3, 9);
+    let kc = ctx.qrgKeyCode;
+    if (!@(ctrl.qrcActive)) {
+        if (!quickReplyCanTriggerEmptyTab(cfg, ctx)) QrNotHandled
+        else {
+            let matches = quickReplyMatchForMacApp(cfg, ctx.qrgBundleId);
+            let n = vecLen(matches);
+            if (n == 0) QrNotHandled
+            else if (n == 1 && cfg.qrcSingleDirectCommit) {
+                match vecGet(matches, 0) {
+                    Some(only) -> QrCommitAndExit(only.qrText),
+                    None -> QrNotHandled,
+                }
+            } else {
+                ctrl.qrcActive <- true;
+                ctrl.qrcBundleId <- strTrim(ctx.qrgBundleId);
+                ctrl.qrcItems <- matches;
+                ctrl.qrcSelectedIndex <- 0;
+                ctrl.qrcPageSize <- ps;
+                QrShowPanel
+            }
+        }
+    } else {
+        let n = vecLen(@(ctrl.qrcItems));
+        if (n == 0) {
+            qrControllerReset(ctrl);
+            QrCancelAndForwardToEngine
+        } else if (ctx.qrgHasCmd || ctx.qrgHasOption || ctx.qrgHasCtrl) {
+            // Modifier shortcut (Cmd / Option / Ctrl): exit cleanly and pass through
+            qrControllerReset(ctrl);
+            QrCancelAndForwardToEngine
+        } else if (kc == 0x30) {
+            // Tab -> next (wrapping); Shift+Tab -> prev (wrapping)
+            let cur = @(ctrl.qrcSelectedIndex);
+            let next = if (ctx.qrgHasShift) (cur - 1 + n) % n else (cur + 1) % n;
+            ctrl.qrcSelectedIndex <- next;
+            QrShowPanel
+        } else if ((kc == 0x7D || kc == 0x7C) && !ctx.qrgHasShift) {
+            // Down / Right -> next (wrapping)
+            let cur = @(ctrl.qrcSelectedIndex);
+            ctrl.qrcSelectedIndex <- (cur + 1) % n;
+            QrShowPanel
+        } else if ((kc == 0x7E || kc == 0x7B) && !ctx.qrgHasShift) {
+            // Up / Left -> prev (wrapping)
+            let cur = @(ctrl.qrcSelectedIndex);
+            ctrl.qrcSelectedIndex <- (cur - 1 + n) % n;
+            QrShowPanel
+        } else if (kc == 0x79 && !ctx.qrgHasShift) {
+            // PageDown
+            let _ = qrControllerTurnPage(ctrl, 1);
+            QrShowPanel
+        } else if (kc == 0x74 && !ctx.qrgHasShift) {
+            // PageUp
+            let _ = qrControllerTurnPage(ctrl, -1);
+            QrShowPanel
+        } else if ((kc == 0x31 && !ctx.qrgHasShift) || kc == 0x24 || kc == 0x4C) {
+            // Space / Return / Keypad Enter -> commit selected item and consume key
+            commitAndReset(ctrl, @(ctrl.qrcSelectedIndex))
+        } else if (kc == 0x35 || kc == 0x33) {
+            // Esc / Backspace -> cancel & consume (no delete, no Esc leaked to host)
+            qrControllerReset(ctrl);
+            QrCancelAndConsume
+        } else if (!ctx.qrgHasShift && scalar >= 49 && scalar <= 57) {
+            // Digit 1..9 -> select relative candidate on current page if in bounds
+            let rel = scalar - 49;
+            let activePs = clampInt(@(ctrl.qrcPageSize), 1, 9);
+            let absIdx = qrControllerCurrentPage(ctrl) * activePs + rel;
+            if (rel < activePs && absIdx < n) commitAndReset(ctrl, absIdx)
+            else {
+                qrControllerReset(ctrl);
+                QrCancelAndForwardToEngine
+            }
+        } else {
+            // Any normal character or other key -> exit immediately & forward to IME engine seamlessly
+            qrControllerReset(ctrl);
+            QrCancelAndForwardToEngine
+        }
+    }
+}
+
+/// Build the `JuxuActionState` + relative selected index for rendering in `candidate_panel`.
+/// Uses vertical single-line layout so long reply sentences never clip off-screen.
+pub def qrControllerBuildPanelState(ctrl: QuickReplyController, base: JuxuActionState): (JuxuActionState, Int) = {
+    let items = @(ctrl.qrcItems);
+    let n = vecLen(items);
+    let ps = clampInt(@(ctrl.qrcPageSize), 1, 9);
+    let page = qrControllerCurrentPage(ctrl);
+    let totalPages = qrControllerTotalPages(ctrl);
+    let relSel = qrControllerRelativeSelected(ctrl);
+    let start = page * ps;
+    let end = if (start + ps < n) start + ps else n;
+    let cands: Vec Candidate = vecWithCap(if (end > start) end - start else 0);
+    let i = cell start;
+    while (@i < end) {
+        match vecGet(items, @i) {
+            Some(it) -> vecPush(cands, MkCandidate {
+                text: it.qrText,
+                comment: "",
+                badge: 0,
+                confidence: 1.0,
+                isExact: true,
+            }),
+            None -> (),
+        };
+        i <- @i + 1
+    };
+    let st = JuxuActionState {
+        ..base,
+        asConsumed: true,
+        asBell: false,
+        asPage: page,
+        asTotalPages: totalPages,
+        asVertical: true,
+        asCommitText: "",
+        asPreedit: "",
+        asSegmentedCode: "",
+        asNotice: "",
+        asCandidates: cands,
+    };
+    (st, relSel)
+}

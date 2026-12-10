@@ -1,7 +1,7 @@
 /// Core `KeyboardViewController` state container & UI/engine synchronization helpers.
 
 use std.option.{Option, Some, None}
-use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGetOr}
+use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGet, vecGetOr}
 use std.str.{strStartsWith}
 use juxu_core.{Candidate, MkCandidate}
 use juxu_shared.{
@@ -9,7 +9,7 @@ use juxu_shared.{
     tailScalars, optEq, JuxuActionState, configIsCangjieFamily, PunctuationPairingTracker,
     AutoSpaceOptions, autoSpaceOptionsFromConfig, autoSpaceTrackerEffectiveBefore,
     JuxuSession, bridgeFlushUserDataAsync, bridgeSetKeyLayout52, bridgeSetT9Layout16,
-    bridgeAllCandidates, bridgeSetContext, bridgePredictNextWords,
+    bridgeAllCandidates, bridgeSetContext, bridgePredictNextWords, bridgeGetQuickReplies,
 }
 use layout_engine.{
     IOSKeyPlane, IOSShiftState, IOSReturnKeyRole, mapUIReturnKeyType,
@@ -22,7 +22,8 @@ use feedback.{IOSKeyboardFeedbackController}
 use callout_alternates.{IOSKeyAlternatesView, IOSKeyCalloutView}
 use key_canvas_view.{IOSKeyCanvasView, keyCanvasApplyTheme, keyCanvasUpdateSnapshot, IOST9SidebarView, t9SidebarUpdate}
 use candidate_views.{
-    ribbonStarterWords, IOSCandidateRibbonView, candidateRibbonSetExpanded, candidateRibbonUpdate,
+    IOSIdleRibbonEntry, iosResolveIdleRibbonEntries,
+    IOSCandidateRibbonView, candidateRibbonSetExpanded, candidateRibbonUpdate,
     IOSExpandedCandidateView, expandedCandidateReload, expandedCandidateClearAndTrim,
 }
 use ios_ui_kit.{
@@ -56,7 +57,7 @@ pub data KeyboardVCState {
     vcClipboardStore: IOSClipboardSuggestionStore, vcClipboardGate: IOSClipboardVisibilityGate, vcClipboardQueue: SerialQueue,
     vcActiveClipboard: Cell (Option IOSClipboardSuggestion), vcClipboardProbeInFlight: Cell Bool,
     vcClipboardProbeNeedsRerun: Cell Bool, vcLastClipboardPrefersOTP: Cell Bool,
-    vcExpandedIdleWords: Cell (Option (Vec String)), vcHasAppeared: Cell Bool,
+    vcExpandedIdleEntries: Cell (Option (Vec IOSIdleRibbonEntry)), vcHasAppeared: Cell Bool,
     vcLineClearUndo: IOSLineClearUndo, vcBackspaceSessionDeleted: Cell String,
     vcBackspaceTapDeferred: Cell Bool, vcClearLineGen: Cell Int64, vcIdleTrimScheduled: Cell Bool,
 }
@@ -96,10 +97,12 @@ pub def syncContextFromProxyIfIdle(st: KeyboardVCState): Void =
         bridgeSetContext(st.vcBridge, tailScalars(before, 32))
     }
 
-pub def currentIdlePredictions(st: KeyboardVCState, actionSt: JuxuActionState): Option (Vec String) =
+pub def currentIdleEntries(st: KeyboardVCState, actionSt: JuxuActionState): Option (Vec IOSIdleRibbonEntry) =
     if (strLen(actionSt.asPreedit) > 0) None
-    else if (actionSt.asAsciiMode) Some(vecNew())
-    else Some(bridgePredictNextWords(st.vcBridge, 8))
+    else {
+        let predicted = if (actionSt.asAsciiMode) vecNew() else bridgePredictNextWords(st.vcBridge, 8);
+        Some(iosResolveIdleRibbonEntries(bridgeGetQuickReplies(st.vcBridge), predicted, actionSt.asAsciiMode))
+    }
 
 pub def updateT9SidebarVisibility(st: KeyboardVCState): Void = {
     let isT9 = match cellGet(st.vcKeyCanvas.kcSnapshot) { Some(s) -> s.lsIsT9Layout, None -> false };
@@ -142,23 +145,26 @@ pub def reloadExpandedGrid(st: KeyboardVCState): Void = {
     let dark = vcIsDark(st);
     if (strLen(actionSt.asPreedit) == 0) {
         let predicted: Vec String = if (actionSt.asAsciiMode) vecNew() else bridgePredictNextWords(st.vcBridge, 24);
-        let words = if (vecLen(predicted) == 0 && !actionSt.asAsciiMode) ribbonStarterWords() else predicted;
-        cellSet(st.vcExpandedIdleWords, Some(words));
-        let items: Vec Candidate = vecWithCap(vecLen(words));
+        let entries = iosResolveIdleRibbonEntries(bridgeGetQuickReplies(st.vcBridge), predicted, actionSt.asAsciiMode);
+        cellSet(st.vcExpandedIdleEntries, Some(entries));
+        let items: Vec Candidate = vecWithCap(vecLen(entries));
         let i = cellNew(0);
-        while (cellGet(i) < vecLen(words)) {
-            vecPush(items, MkCandidate { text: vecGetOr(words, cellGet(i), ""), comment: "", badge: 0, confidence: 1.0, isExact: true });
+        while (cellGet(i) < vecLen(entries)) {
+            match vecGet(entries, cellGet(i)) {
+                Some(e) -> vecPush(items, MkCandidate { text: e.ireDisplayText, comment: "", badge: 0, confidence: 1.0, isExact: true }),
+                None -> (),
+            };
             cellSet(i, cellGet(i) + 1)
         };
         expandedCandidateReload(st.vcExpandedGrid, items, dark)
     } else {
-        cellSet(st.vcExpandedIdleWords, None);
+        cellSet(st.vcExpandedIdleEntries, None);
         expandedCandidateReload(st.vcExpandedGrid, bridgeAllCandidates(st.vcBridge, 120), dark)
     }
 }
 
 pub def setExpandedGridVisible(st: KeyboardVCState, visible: Bool): Void = {
-    if (!visible) { cellSet(st.vcExpandedIdleWords, None); expandedCandidateClearAndTrim(st.vcExpandedGrid, 32) };
+    if (!visible) { cellSet(st.vcExpandedIdleEntries, None); expandedCandidateClearAndTrim(st.vcExpandedGrid, 32) };
     vhSetHidden(st.vcExpandedGrid.egView, !visible);
     vhSetHidden(st.vcKeyCanvas.kcView, visible);
     candidateRibbonSetExpanded(st.vcRibbonView, visible);
@@ -188,7 +194,7 @@ pub def syncEngineToUI(st: KeyboardVCState): Void = {
     cellSet(kc.kcT9ValidNextMask, actionSt.asT9ValidNextMask); cellSet(kc.kcT9NextKeyPriors, actionSt.asT9NextKeyPriors); cellSet(kc.kcT9TouchOffsets, actionSt.asT9TouchOffsets);
     let dark = vcIsDark(st);
     t9SidebarUpdate(st.vcT9Sidebar, actionSt.asT9Syllables, isComposing, dark);
-    candidateRibbonUpdate(st.vcRibbonView, actionSt, dark, cellGet(st.vcActiveClipboard), currentIdlePredictions(st, actionSt));
+    candidateRibbonUpdate(st.vcRibbonView, actionSt, dark, cellGet(st.vcActiveClipboard), currentIdleEntries(st, actionSt));
     refreshKeyboardLayout(st)
 }
 
@@ -200,7 +206,7 @@ pub def syncProxyTraits(st: KeyboardVCState): Void = {
     lhSetBorder(vhLayer(st.vcGlassBackdrop), 0.0, chClear());
     keyCanvasApplyTheme(st.vcKeyCanvas, dark);
     let actionSt = cellGet(st.vcBridge.jsState);
-    candidateRibbonUpdate(st.vcRibbonView, actionSt, dark, cellGet(st.vcActiveClipboard), currentIdlePredictions(st, actionSt));
+    candidateRibbonUpdate(st.vcRibbonView, actionSt, dark, cellGet(st.vcActiveClipboard), currentIdleEntries(st, actionSt));
     if (!vhIsHidden(st.vcExpandedGrid.egView)) reloadExpandedGrid(st);
     refreshKeyboardLayout(st)
 }

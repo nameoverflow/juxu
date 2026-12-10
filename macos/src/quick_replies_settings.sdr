@@ -1,0 +1,587 @@
+/// Pure-AppKit macOS Quick Replies Settings page (frameless flat minimalist layout:
+/// zero gradients, zero shadows, open whitespace, hairline horizontal dividers, crisp sans-serif hierarchy).
+
+use std.option.{Option, Some, None}
+use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGet, vecGetOr, vecClear}
+use std.str.{intToStr, strTrim}
+use juxu_shared.{
+    QuickReplyItem, QuickReplyConfig,
+    quickReplyBundleIdMatches, quickReplyNormalizeBundleIds, quickReplyParseBundleIdsCsv,
+    quickReplyDedicatedAppBundleIds,
+    quickReplyAddItem, quickReplyUpdateItem, quickReplyRemoveItem, quickReplyMoveItem,
+    quickReplyAddEnabledGlobalApp, quickReplyRemoveEnabledGlobalApp, quickReplySetSingleDirectCommit,
+    JuxuSession, bridgeGetQuickReplies, bridgeSaveQuickReplies,
+    CGPoint, CGRect, cgPoint, cgRect,
+}
+use macos_ffi.{
+    NSViewHandle,
+    nvhBounds, nvhAddSubview, nvhGetStringValue, nvhSetButtonEnabled, nvhSetButtonSymbolImage,
+    nvhCreateDrawable, nvhCreateStaticLabel, nvhCreatePushButton,
+    nvhCreateSegmentedControl, nvhCreatePopUpButton, nvhCreateVoiceInputField,
+    nvhMeasureTextHeight, nvhIsDarkAppearance,
+    nsAppDisplayNameForBundleId, nsRunningRegularApps, nsChooseApplicationBundle,
+    drawFillRoundedRect, drawStrokeRoundedRect, drawFillHairlineRect,
+    measureTextSize, maxFloat, minFloat,
+    fontWeightRegular, fontWeightMedium, fontWeightSemibold,
+    nfhNull, nfhSystem,
+    nchRgba, nchAlpha, nchWhite, nchLabel, nchSecondaryLabel, nchTertiaryLabel, nchSeparator, nchAccent,
+}
+use settings_widgets.{vsAddHeaderAt, makeCapsuleSwitch}
+
+pub data QuickRepliesEditorState {
+    qreEditingId: Cell (Option String),
+    qreDraftText: Cell String,
+    qreDraftScopeSpecific: Cell Bool,
+    qreDraftBundleIds: Cell (Vec String),
+    qreDraftAppInput: Cell String,
+    qreGlobalAppInput: Cell String,
+    qreBanner: Cell String,
+}
+
+pub def newQuickRepliesEditorState(): QuickRepliesEditorState =
+    QuickRepliesEditorState {
+        qreEditingId: cell None,
+        qreDraftText: cell "",
+        qreDraftScopeSpecific: cell false,
+        qreDraftBundleIds: cell vecNew(),
+        qreDraftAppInput: cell "",
+        qreGlobalAppInput: cell "",
+        qreBanner: cell "",
+    }
+
+def noopClick(_v: NSViewHandle, _p: CGPoint): Void = ()
+
+def addHairline(parent: NSViewHandle, x: Float, y: Float, w: Float): Float = {
+    let line = nvhCreateDrawable(cgRect(x, y, w, 1.0), (v, _r) -> {
+        let b = nvhBounds(v);
+        drawFillHairlineRect(cgRect(0.0, 0.0, b.size.width, 0.5), nchSeparator())
+    }, noopClick);
+    nvhAddSubview(parent, line);
+    y + 1.0
+}
+
+def makeFlatInputBox(frame: CGRect, value: String, placeholder: String, onChange: (String) -> Void): (NSViewHandle, NSViewHandle) = {
+    let box = nvhCreateDrawable(frame, (v, _r) -> {
+        let b = nvhBounds(v);
+        let isDark = nvhIsDarkAppearance(v);
+        drawFillRoundedRect(b, 5.0, if (isDark) nchRgba(1.0, 1.0, 1.0, 0.04) else nchWhite());
+        drawStrokeRoundedRect(b, 5.0, 0.65, if (isDark) nchRgba(1.0, 1.0, 1.0, 0.14) else nchRgba(0.0, 0.0, 0.0, 0.13))
+    }, noopClick);
+    let inner = nvhCreateVoiceInputField(
+        cgRect(7.0, 3.0, maxFloat(20.0, frame.size.width - 14.0), maxFloat(16.0, frame.size.height - 6.0)),
+        false, value, placeholder, onChange
+    );
+    nvhAddSubview(box, inner);
+    (box, inner)
+}
+
+def makeFlatActionBtn(frame: CGRect, title: String, enabled: Bool, onClick: () -> Void): NSViewHandle = {
+    let btn = nvhCreatePushButton(frame, title, nfhSystem(11.5, fontWeightRegular()), 1, true, onClick);
+    if (!enabled) nvhSetButtonEnabled(btn, false);
+    btn
+}
+
+def commonMacApps(): Vec (String, String) = {
+    let v: Vec (String, String) = vecWithCap(9);
+    vecPush(v, ("微信", "com.tencent.xinWeChat"));
+    vecPush(v, ("企业微信", "com.tencent.WeWorkMac"));
+    vecPush(v, ("飞书", "com.electron.lark"));
+    vecPush(v, ("钉钉", "com.alibaba.DingTalkMac"));
+    vecPush(v, ("Slack", "com.tinyspeck.slackmacgap"));
+    vecPush(v, ("Discord", "com.hnc.Discord"));
+    vecPush(v, ("Telegram", "ru.keepcoder.Telegram"));
+    vecPush(v, ("信息", "com.apple.MobileSMS"));
+    vecPush(v, ("邮件", "com.apple.mail"));
+    v
+}
+
+def knownFriendlyName(bundleId: String): String = {
+    let commons = commonMacApps();
+    let found = cell "";
+    let i = cell 0;
+    while (@i < vecLen(commons) && strLen(@found) == 0) {
+        let (name, bid) = vecGetOr(commons, @i, ("", ""));
+        if (quickReplyBundleIdMatches(bid, bundleId)) found <- name;
+        i <- @i + 1
+    };
+    if (strLen(@found) > 0) @found
+    else nsAppDisplayNameForBundleId(bundleId)
+}
+
+def formatAppDisplay(bundleId: String): String = {
+    let name = knownFriendlyName(bundleId);
+    if (strLen(name) == 0 || quickReplyBundleIdMatches(name, bundleId)) bundleId
+    else name + " (" + bundleId + ")"
+}
+
+def formatScopeSummary(bundleIds: Vec String): String =
+    if (vecLen(bundleIds) == 0) "全局通用"
+    else {
+        let out = cell "";
+        let i = cell 0;
+        while (@i < vecLen(bundleIds)) {
+            let bid = vecGetOr(bundleIds, @i, "");
+            let label = formatAppDisplay(bid);
+            if (@i == 0) out <- label
+            else out <- @out + " · " + label;
+            i <- @i + 1
+        };
+        @out
+    }
+
+def buildAppPickerCandidates(isPreview: Bool): Vec (String, String) = {
+    let out: Vec (String, String) = vecNew();
+    let seen: Vec String = vecNew();
+    let addUnique = (name: String, bid: String) -> {
+        let dup = cell false;
+        let k = cell 0;
+        while (@k < vecLen(seen) && !@dup) {
+            if (quickReplyBundleIdMatches(vecGetOr(seen, @k, ""), bid)) dup <- true;
+            k <- @k + 1
+        };
+        if (!@dup && strLen(bid) > 0) {
+            vecPush(seen, bid);
+            vecPush(out, (name, bid))
+        }
+    };
+    // Common chat/work apps first for instant recognition
+    let commons = commonMacApps();
+    let ci = cell 0;
+    while (@ci < vecLen(commons)) {
+        let (nm, bid) = vecGetOr(commons, @ci, ("", ""));
+        addUnique(nm, bid);
+        ci <- @ci + 1
+    };
+    // Append currently running GUI apps (skipped in deterministic preview renders)
+    if (!isPreview) {
+        let running = nsRunningRegularApps();
+        let ri = cell 0;
+        while (@ri < vecLen(running)) {
+            let (nm, bid) = vecGetOr(running, @ri, ("", ""));
+            addUnique(nm, bid);
+            ri <- @ri + 1
+        }
+    };
+    out
+}
+
+def makeAppPickerPopup(frame: CGRect, isPreview: Bool, placeholder: String, onPickBundleId: (String) -> Void): NSViewHandle = {
+    let apps = buildAppPickerCandidates(isPreview);
+    let labels: Vec String = vecWithCap(vecLen(apps) + 1);
+    vecPush(labels, placeholder);
+    let i = cell 0;
+    while (@i < vecLen(apps)) {
+        let (nm, bid) = vecGetOr(apps, @i, ("", ""));
+        vecPush(labels, nm + " · " + bid);
+        i <- @i + 1
+    };
+    nvhCreatePopUpButton(frame, labels, 0, nfhSystem(11.5, fontWeightRegular()), (selIdx: Int) -> {
+        if (selIdx > 0 && selIdx - 1 < vecLen(apps)) {
+            let (_, bid) = vecGetOr(apps, selIdx - 1, ("", ""));
+            onPickBundleId(bid)
+        }
+    })
+}
+
+def addSectionTitle(parent: NSViewHandle, x: Float, y: Float, w: Float, title: String): Float = {
+    nvhAddSubview(parent, nvhCreateStaticLabel(cgRect(x, y, w, 18.0), title, nfhSystem(12.5, fontWeightSemibold()), nchLabel(), false));
+    y + 22.0
+}
+
+def addDraftBundleId(ed: QuickRepliesEditorState, rawBid: String): Void = {
+    let parsed = quickReplyParseBundleIdsCsv(rawBid);
+    if (vecLen(parsed) > 0) {
+        let cur = @(ed.qreDraftBundleIds);
+        let merged: Vec String = vecWithCap(vecLen(cur) + vecLen(parsed));
+        let i = cell 0;
+        while (@i < vecLen(cur)) { vecPush(merged, vecGetOr(cur, @i, "")); i <- @i + 1 };
+        let j = cell 0;
+        while (@j < vecLen(parsed)) { vecPush(merged, vecGetOr(parsed, @j, "")); j <- @j + 1 };
+        ed.qreDraftBundleIds <- quickReplyNormalizeBundleIds(merged)
+    }
+}
+
+def removeDraftBundleId(ed: QuickRepliesEditorState, bid: String): Void = {
+    let cur = @(ed.qreDraftBundleIds);
+    let out: Vec String = vecWithCap(vecLen(cur));
+    let i = cell 0;
+    while (@i < vecLen(cur)) {
+        let item = vecGetOr(cur, @i, "");
+        if (!quickReplyBundleIdMatches(item, bid)) vecPush(out, item);
+        i <- @i + 1
+    };
+    ed.qreDraftBundleIds <- out
+}
+
+def resetEditorDraft(ed: QuickRepliesEditorState): Void = {
+    ed.qreEditingId <- None;
+    ed.qreDraftText <- "";
+    ed.qreDraftScopeSpecific <- false;
+    ed.qreDraftBundleIds <- vecNew();
+    ed.qreDraftAppInput <- ""
+}
+
+def strVec2(a: String, b: String): Vec String = {
+    let v: Vec String = vecWithCap(2);
+    vecPush(v, a);
+    vecPush(v, b);
+    v
+}
+
+pub def buildQuickRepliesPage(
+    session: JuxuSession,
+    ed: QuickRepliesEditorState,
+    isPreview: Bool,
+    docView: NSViewHandle,
+    padX: Float,
+    startY: Float,
+    w: Float,
+    onRebuild: () -> Void
+): Float = {
+    let cfg = bridgeGetQuickReplies(session);
+    let curY = cell vsAddHeaderAt(
+        docView, padX, startY, w,
+        "快捷回复",
+        "在已启用 App 的空行按 Tab 唤出候选，Enter / 空格上屏，Esc 取消；未配置 App 原样放行 Tab"
+    );
+
+    // ========================================================================
+    // Section 1: Quick Reply Editor (Frameless, Hairline-Separated)
+    // ========================================================================
+    let editingOpt = @(ed.qreEditingId);
+    let isEditing = match editingOpt { Some(_) -> true, None -> false };
+    curY <- addSectionTitle(docView, padX, @curY, w, if (isEditing) "编辑快捷回复" else "添加快捷回复");
+
+    // Text input + Scope segmented control
+    let scopeW = 148.0;
+    let textW = maxFloat(180.0, w - scopeW - 10.0);
+    let (textBox, textInner) = makeFlatInputBox(
+        cgRect(padX, @curY, textW, 26.0),
+        @(ed.qreDraftText),
+        "输入快捷回复正文，如：好的，稍后看一下回复您",
+        (txt: String) -> { ed.qreDraftText <- txt }
+    );
+    nvhAddSubview(docView, textBox);
+    nvhAddSubview(docView, nvhCreateSegmentedControl(
+        cgRect(padX + textW + 10.0, @curY + 1.0, scopeW, 24.0),
+        strVec2("全局通用", "指定 App"),
+        if (@(ed.qreDraftScopeSpecific)) 1 else 0,
+        nfhNull(),
+        (idx: Int) -> { ed.qreDraftScopeSpecific <- (idx == 1); onRebuild() }
+    ));
+    curY <- @curY + 34.0;
+
+    // Optional per-app target picker when "指定 App" is selected
+    if (@(ed.qreDraftScopeSpecific)) {
+        let draftBids = @(ed.qreDraftBundleIds);
+        if (vecLen(draftBids) > 0) {
+            let chipX = cell padX;
+            let chipY = cell @curY;
+            let cFont = nfhSystem(11.5, fontWeightRegular());
+            let bi = cell 0;
+            while (@bi < vecLen(draftBids)) {
+                let bid = vecGetOr(draftBids, @bi, "");
+                let lbl = formatAppDisplay(bid) + "  ×";
+                let chipW = minFloat(w, measureTextSize(lbl, cFont).width + 18.0);
+                if (@chipX + chipW > padX + w && @chipX > padX) {
+                    chipX <- padX;
+                    chipY <- @chipY + 26.0
+                };
+                let chip = nvhCreateDrawable(cgRect(@chipX, @chipY, chipW, 22.0), (v, _r) -> {
+                    let b = nvhBounds(v);
+                    drawFillRoundedRect(b, 5.0, nchAlpha(nchAccent(), 0.11))
+                }, (_v, _p) -> {
+                    removeDraftBundleId(ed, bid);
+                    onRebuild()
+                });
+                nvhAddSubview(chip, nvhCreateStaticLabel(cgRect(8.0, 3.0, chipW - 14.0, 16.0), lbl, cFont, nchAccent(), false));
+                nvhAddSubview(docView, chip);
+                chipX <- @chipX + chipW + 6.0;
+                bi <- @bi + 1
+            };
+            curY <- @chipY + 30.0
+        };
+
+        // Picker row: Running/Common popup + Choose .app + Manual Bundle ID
+        let chooseBtnW = 86.0;
+        let popW = minFloat(220.0, w * 0.40);
+        let addBidBtnW = 48.0;
+        let manualW = maxFloat(100.0, w - popW - chooseBtnW - addBidBtnW - 22.0);
+        nvhAddSubview(docView, makeAppPickerPopup(
+            cgRect(padX, @curY, popW, 24.0), isPreview, "从常用/运行中 App 添加…",
+            (bid: String) -> { addDraftBundleId(ed, bid); onRebuild() }
+        ));
+        nvhAddSubview(docView, makeFlatActionBtn(
+            cgRect(padX + popW + 6.0, @curY, chooseBtnW, 24.0), "选择 .app…", true,
+            () -> match nsChooseApplicationBundle() {
+                Some((_, bid)) -> { addDraftBundleId(ed, bid); onRebuild() },
+                None -> (),
+            }
+        ));
+        let manualX = padX + popW + chooseBtnW + 14.0;
+        let (bidBox, bidInner) = makeFlatInputBox(
+            cgRect(manualX, @curY - 1.0, manualW, 25.0),
+            @(ed.qreDraftAppInput),
+            "手填 Bundle ID",
+            (txt: String) -> { ed.qreDraftAppInput <- txt }
+        );
+        nvhAddSubview(docView, bidBox);
+        nvhAddSubview(docView, makeFlatActionBtn(
+            cgRect(manualX + manualW + 6.0, @curY, addBidBtnW, 24.0), "加入", true,
+            () -> {
+                let raw = strTrim(nvhGetStringValue(bidInner));
+                if (strLen(raw) > 0) {
+                    addDraftBundleId(ed, raw);
+                    ed.qreDraftAppInput <- "";
+                    onRebuild()
+                }
+            }
+        ));
+        curY <- @curY + 32.0
+    };
+
+    // Action row (Save / Add + Cancel when editing + status feedback)
+    let saveTitle = if (isEditing) "保存修改" else "添加回复";
+    let saveBtnW = 78.0;
+    nvhAddSubview(docView, makeFlatActionBtn(
+        cgRect(padX, @curY, saveBtnW, 24.0), saveTitle, true,
+        () -> {
+            let rawText = strTrim(nvhGetStringValue(textInner));
+            let bids = if (@(ed.qreDraftScopeSpecific)) @(ed.qreDraftBundleIds) else vecNew();
+            if (strLen(rawText) == 0) {
+                ed.qreBanner <- "请输入快捷回复正文";
+                onRebuild()
+            } else if (@(ed.qreDraftScopeSpecific) && vecLen(bids) == 0) {
+                ed.qreBanner <- "已选「指定 App」，请先至少选择一个应用或填入 Bundle ID";
+                onRebuild()
+            } else {
+                let nextCfg = match @(ed.qreEditingId) {
+                    Some(editId) -> quickReplyUpdateItem(bridgeGetQuickReplies(session), editId, rawText, bids),
+                    None -> quickReplyAddItem(bridgeGetQuickReplies(session), rawText, bids),
+                };
+                bridgeSaveQuickReplies(session, nextCfg, true);
+                ed.qreBanner <- if (isEditing) "已更新快捷回复" else "已添加快捷回复";
+                resetEditorDraft(ed);
+                onRebuild()
+            }
+        }
+    ));
+    let bannerX = cell (padX + saveBtnW + 10.0);
+    if (isEditing) {
+        nvhAddSubview(docView, makeFlatActionBtn(
+            cgRect(@bannerX, @curY, 56.0, 24.0), "取消", true,
+            () -> { resetEditorDraft(ed); ed.qreBanner <- ""; onRebuild() }
+        ));
+        bannerX <- @bannerX + 66.0
+    };
+    let banner = @(ed.qreBanner);
+    if (strLen(banner) > 0) {
+        nvhAddSubview(docView, nvhCreateStaticLabel(
+            cgRect(@bannerX, @curY + 4.0, maxFloat(80.0, padX + w - @bannerX), 16.0),
+            banner, nfhSystem(11.5, fontWeightRegular()), nchAccent(), false
+        ))
+    };
+    curY <- @curY + 34.0;
+    curY <- addHairline(docView, padX, @curY, w) + 12.0;
+
+    // ========================================================================
+    // Section 2: Quick Replies List
+    // ========================================================================
+    let items = cfg.qrcItems;
+    let itemCount = vecLen(items);
+    curY <- addSectionTitle(docView, padX, @curY, w, "已配置回复（" + intToStr(itemCount) + "）");
+    if (itemCount == 0) {
+        nvhAddSubview(docView, nvhCreateStaticLabel(
+            cgRect(padX, @curY, w, 20.0),
+            "暂无快捷回复。在上方添加后，即可在已启用的 App 中按空态 Tab 唤出。",
+            nfhSystem(12.0, fontWeightRegular()), nchSecondaryLabel(), false
+        ));
+        curY <- @curY + 28.0
+    } else {
+        let dummyItem = QuickReplyItem { qrId: "", qrText: "", qrBundleIds: vecNew() };
+        let bodyFont = nfhSystem(13.0, fontWeightRegular());
+        let metaFont = nfhSystem(11.5, fontWeightRegular());
+        let actionsW = 114.0;
+        let colTextW = maxFloat(180.0, w - actionsW - 12.0);
+        let i = cell 0;
+        while (@i < itemCount) {
+            let idx = @i;
+            let it = vecGetOr(items, idx, dummyItem);
+            let itId = it.qrId;
+            let itText = it.qrText;
+            let itBids = it.qrBundleIds;
+            let bodyH = nvhMeasureTextHeight(itText, bodyFont, colTextW, 18.0);
+            let scopeStr = formatScopeSummary(itBids);
+            let rowH = maxFloat(44.0, bodyH + 28.0);
+            let ry = @curY;
+
+            nvhAddSubview(docView, nvhCreateStaticLabel(cgRect(padX, ry + 6.0, colTextW, bodyH), itText, bodyFont, nchLabel(), true));
+            nvhAddSubview(docView, nvhCreateStaticLabel(
+                cgRect(padX, ry + 8.0 + bodyH, colTextW, 16.0),
+                scopeStr, metaFont,
+                if (vecLen(itBids) == 0) nchSecondaryLabel() else nchAccent(),
+                false
+            ));
+
+            let actY = ry + (rowH - 22.0) * 0.5;
+            let ax = padX + w - actionsW;
+            let upBtn = nvhCreatePushButton(cgRect(ax, actY, 20.0, 22.0), "", nfhNull(), 1, false, () -> {
+                bridgeSaveQuickReplies(session, quickReplyMoveItem(bridgeGetQuickReplies(session), itId, -1), true);
+                onRebuild()
+            });
+            nvhSetButtonSymbolImage(upBtn, "chevron.up", 10.5, fontWeightRegular(), if (idx > 0) nchSecondaryLabel() else nchTertiaryLabel());
+            if (idx == 0) nvhSetButtonEnabled(upBtn, false);
+            nvhAddSubview(docView, upBtn);
+
+            let dnBtn = nvhCreatePushButton(cgRect(ax + 22.0, actY, 20.0, 22.0), "", nfhNull(), 1, false, () -> {
+                bridgeSaveQuickReplies(session, quickReplyMoveItem(bridgeGetQuickReplies(session), itId, 1), true);
+                onRebuild()
+            });
+            nvhSetButtonSymbolImage(dnBtn, "chevron.down", 10.5, fontWeightRegular(), if (idx + 1 < itemCount) nchSecondaryLabel() else nchTertiaryLabel());
+            if (idx + 1 >= itemCount) nvhSetButtonEnabled(dnBtn, false);
+            nvhAddSubview(docView, dnBtn);
+
+            nvhAddSubview(docView, makeFlatActionBtn(cgRect(ax + 46.0, actY, 42.0, 22.0), "编辑", true, () -> {
+                ed.qreEditingId <- Some(itId);
+                ed.qreDraftText <- itText;
+                ed.qreDraftScopeSpecific <- vecLen(itBids) > 0;
+                ed.qreDraftBundleIds <- quickReplyNormalizeBundleIds(itBids);
+                ed.qreBanner <- "";
+                onRebuild()
+            }));
+
+            let delBtn = nvhCreatePushButton(cgRect(ax + 92.0, actY, 22.0, 22.0), "", nfhNull(), 1, false, () -> {
+                bridgeSaveQuickReplies(session, quickReplyRemoveItem(bridgeGetQuickReplies(session), itId), true);
+                match @(ed.qreEditingId) { Some(eid) if (eid == itId) -> resetEditorDraft(ed), _ -> () };
+                ed.qreBanner <- "";
+                onRebuild()
+            });
+            nvhSetButtonSymbolImage(delBtn, "trash", 11.5, fontWeightRegular(), nchSecondaryLabel());
+            nvhAddSubview(docView, delBtn);
+
+            curY <- ry + rowH;
+            if (idx + 1 < itemCount) curY <- addHairline(docView, padX, @curY, w);
+            i <- idx + 1
+        }
+    };
+    curY <- @curY + 14.0;
+    curY <- addHairline(docView, padX, @curY, w) + 14.0;
+
+    // ========================================================================
+    // Section 3: Apps Enabled for Global Quick Replies on Empty Tab
+    // ========================================================================
+    curY <- addSectionTitle(docView, padX, @curY, w, "启用全局快捷回复空态 Tab 的应用");
+    let ruleHint = "已绑定专属回复的 App 自动启用空态 Tab；下方列表可为其他 App 额外开启全局快捷回复。未配置的 App（如终端、IDE、浏览器）空态 Tab 原样放行。";
+    let hintFont = nfhSystem(11.5, fontWeightRegular());
+    let hintH = nvhMeasureTextHeight(ruleHint, hintFont, w, 16.0);
+    nvhAddSubview(docView, nvhCreateStaticLabel(cgRect(padX, @curY, w, hintH), ruleHint, hintFont, nchSecondaryLabel(), true));
+    curY <- @curY + hintH + 10.0;
+
+    // App picker row for global-Tab apps
+    let gChooseW = 86.0;
+    let gPopW = minFloat(220.0, w * 0.40);
+    let gAddBtnW = 48.0;
+    let gManualW = maxFloat(100.0, w - gPopW - gChooseW - gAddBtnW - 22.0);
+    nvhAddSubview(docView, makeAppPickerPopup(
+        cgRect(padX, @curY, gPopW, 24.0), isPreview, "添加常用/运行中 App…",
+        (bid: String) -> {
+            bridgeSaveQuickReplies(session, quickReplyAddEnabledGlobalApp(bridgeGetQuickReplies(session), bid), true);
+            onRebuild()
+        }
+    ));
+    nvhAddSubview(docView, makeFlatActionBtn(
+        cgRect(padX + gPopW + 6.0, @curY, gChooseW, 24.0), "选择 .app…", true,
+        () -> match nsChooseApplicationBundle() {
+            Some((_, bid)) -> {
+                bridgeSaveQuickReplies(session, quickReplyAddEnabledGlobalApp(bridgeGetQuickReplies(session), bid), true);
+                onRebuild()
+            },
+            None -> (),
+        }
+    ));
+    let gManualX = padX + gPopW + gChooseW + 14.0;
+    let (gBidBox, gBidInner) = makeFlatInputBox(
+        cgRect(gManualX, @curY - 1.0, gManualW, 25.0),
+        @(ed.qreGlobalAppInput),
+        "手填 Bundle ID",
+        (txt: String) -> { ed.qreGlobalAppInput <- txt }
+    );
+    nvhAddSubview(docView, gBidBox);
+    nvhAddSubview(docView, makeFlatActionBtn(
+        cgRect(gManualX + gManualW + 6.0, @curY, gAddBtnW, 24.0), "添加", true,
+        () -> {
+            let raw = strTrim(nvhGetStringValue(gBidInner));
+            if (strLen(raw) > 0) {
+                let ids = quickReplyParseBundleIdsCsv(raw);
+                let acc = cell bridgeGetQuickReplies(session);
+                let k = cell 0;
+                while (@k < vecLen(ids)) {
+                    acc <- quickReplyAddEnabledGlobalApp(@acc, vecGetOr(ids, @k, ""));
+                    k <- @k + 1
+                };
+                bridgeSaveQuickReplies(session, @acc, true);
+                ed.qreGlobalAppInput <- "";
+                onRebuild()
+            }
+        }
+    ));
+    curY <- @curY + 34.0;
+
+    let enabledApps = cfg.qrcEnabledGlobalTabBundleIds;
+    if (vecLen(enabledApps) == 0) {
+        nvhAddSubview(docView, nvhCreateStaticLabel(
+            cgRect(padX, @curY, w, 18.0),
+            "暂未添加额外应用（仅含专属回复的 App 会响应空态 Tab）。",
+            nfhSystem(11.5, fontWeightRegular()), nchTertiaryLabel(), false
+        ));
+        curY <- @curY + 24.0
+    } else {
+        let ei = cell 0;
+        while (@ei < vecLen(enabledApps)) {
+            let idx = @ei;
+            let bid = vecGetOr(enabledApps, idx, "");
+            let nm = knownFriendlyName(bid);
+            let ry = @curY;
+            nvhAddSubview(docView, nvhCreateStaticLabel(cgRect(padX, ry + 8.0, w - 76.0, 18.0), nm, nfhSystem(13.0, fontWeightMedium()), nchLabel(), false));
+            nvhAddSubview(docView, nvhCreateStaticLabel(cgRect(padX, ry + 26.0, w - 76.0, 15.0), bid, nfhSystem(11.0, fontWeightRegular()), nchSecondaryLabel(), false));
+            nvhAddSubview(docView, makeFlatActionBtn(cgRect(padX + w - 52.0, ry + 12.0, 52.0, 22.0), "移除", true, () -> {
+                bridgeSaveQuickReplies(session, quickReplyRemoveEnabledGlobalApp(bridgeGetQuickReplies(session), bid), true);
+                onRebuild()
+            }));
+            curY <- ry + 46.0;
+            if (idx + 1 < vecLen(enabledApps)) curY <- addHairline(docView, padX, @curY, w);
+            ei <- idx + 1
+        }
+    };
+
+    // Read-only summary of apps auto-enabled via dedicated replies
+    let dedicatedApps = quickReplyDedicatedAppBundleIds(cfg);
+    if (vecLen(dedicatedApps) > 0) {
+        let autoText = "已通过专属回复自动启用：" + formatScopeSummary(dedicatedApps);
+        let autoH = nvhMeasureTextHeight(autoText, hintFont, w, 16.0);
+        nvhAddSubview(docView, nvhCreateStaticLabel(cgRect(padX, @curY + 4.0, w, autoH), autoText, hintFont, nchSecondaryLabel(), true));
+        curY <- @curY + autoH + 10.0
+    };
+
+    curY <- @curY + 8.0;
+    curY <- addHairline(docView, padX, @curY, w) + 14.0;
+
+    // ========================================================================
+    // Section 4: Trigger & Commit Behavior
+    // ========================================================================
+    curY <- addSectionTitle(docView, padX, @curY, w, "触发与上屏行为");
+    let swTextW = maxFloat(160.0, w - 54.0);
+    let swSub = "当当前 App 匹配到的有效快捷回复仅有 1 条时，首次按 Tab 直接上屏，免二次确认（Option+Tab 始终输入原生制表符）";
+    let swSubH = nvhMeasureTextHeight(swSub, hintFont, swTextW, 16.0);
+    let swRowH = maxFloat(42.0, 21.0 + swSubH + 6.0);
+    nvhAddSubview(docView, nvhCreateStaticLabel(cgRect(padX, @curY + 2.0, swTextW, 19.0), "单条快捷回复按 Tab 直接上屏", nfhSystem(13.0, fontWeightMedium()), nchLabel(), false));
+    nvhAddSubview(docView, nvhCreateStaticLabel(cgRect(padX, @curY + 23.0, swTextW, swSubH), swSub, hintFont, nchSecondaryLabel(), true));
+    nvhAddSubview(docView, makeCapsuleSwitch(
+        cgPoint(padX + w - 36.0, @curY + (swRowH - 20.0) * 0.5),
+        cfg.qrcSingleDirectCommit,
+        true,
+        (on: Bool) -> bridgeSaveQuickReplies(session, quickReplySetSingleDirectCommit(bridgeGetQuickReplies(session), on), true)
+    ));
+    curY <- @curY + swRowH + 24.0;
+    @curY
+}

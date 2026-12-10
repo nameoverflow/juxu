@@ -36,6 +36,7 @@ use juxu_shared.{
     bridgeSetKeyLayout52, bridgeHandleKey, bridgePushTouch,
     bridgeClearComposition, bridgeAbandonComposition,
     bridgeSetContext, bridgeAcceptPrediction, bridgePredictNextWords,
+    QuickReplyConfig, defaultQuickReplyConfig, quickReplyAddItem,
 }
 use layout_engine.{
     IOSKeyPlane, PlaneLetters, PlaneNumbers, PlaneSymbols,
@@ -83,7 +84,7 @@ use marked_text.{
     markedSessionInsertTextWithAutoSpace, markedSessionInsertPassthrough,
     markedSessionCommitPendingFirst, markedSessionApplyEngineState,
 }
-use candidate_views.{cleanIOSCandidateAnnotation}
+use candidate_views.{cleanIOSCandidateAnnotation, IOSIdleRibbonEntry, iosResolveIdleRibbonEntries}
 
 def check(cond: Bool, msg: String): Void =
     if (!cond) {
@@ -1707,5 +1708,39 @@ def main(): Void = {
         cellSet(biMode, cellGet(biMode) + 1)
     };
 
-    printLn("✓ All 24 iOS Keyboard Sidra parity test suites passed!")
+    // 25. iOS Empty-State Quick Replies Candidate Ribbon Logic & Atomic Commit
+    let preds: Vec String = vecWithCap(2);
+    vecPush(preds, "你好");
+    vecPush(preds, "谢谢");
+    let dummyIdle = IOSIdleRibbonEntry { ireDisplayText: "", ireCommitText: "", ireIsQuickReply: false };
+
+    // 25a. No quick replies configured -> keeps existing predictions / ASCII empty behavior
+    let noQrZh = iosResolveIdleRibbonEntries(defaultQuickReplyConfig(), preds, false);
+    check(vecLen(noQrZh) == 2 && !vecGetOr(noQrZh, 0, dummyIdle).ireIsQuickReply && vecGetOr(noQrZh, 0, dummyIdle).ireCommitText == "你好", "25a fallback to predictions when no quick replies");
+    let noQrEn = iosResolveIdleRibbonEntries(defaultQuickReplyConfig(), preds, true);
+    check(vecLen(noQrEn) == 0, "25a empty in ASCII mode when no quick replies");
+
+    // 25b. Configured quick replies override idle predictions in both Chinese and ASCII modes,
+    //      with clean single-line truncated preview and full original commit text
+    let longReply = "我现在正在开会中，\n大概半小时后给您回电话确认具体细节";
+    let qrCfg = quickReplyAddItem(quickReplyAddItem(defaultQuickReplyConfig(), "好的，马上处理", vecNew()), longReply, vecNew());
+    let qrIdleZh = iosResolveIdleRibbonEntries(qrCfg, preds, false);
+    check(vecLen(qrIdleZh) == 2, "25b quick replies count in Zh");
+    let e0 = vecGetOr(qrIdleZh, 0, dummyIdle);
+    let e1 = vecGetOr(qrIdleZh, 1, dummyIdle);
+    check(e0.ireIsQuickReply && e0.ireDisplayText == "好的，马上处理" && e0.ireCommitText == "好的，马上处理", "25b short quick reply");
+    check(e1.ireIsQuickReply && e1.ireCommitText == longReply && !strContains(e1.ireDisplayText, "\n") && strEndsWith(e1.ireDisplayText, "…"), "25b long multiline quick reply truncated cleanly with full commit text");
+    let qrIdleEn = iosResolveIdleRibbonEntries(qrCfg, preds, true);
+    check(vecLen(qrIdleEn) == 2 && vecGetOr(qrIdleEn, 0, dummyIdle).ireIsQuickReply, "25b quick replies visible in ASCII empty state too");
+
+    // 25c. Atomic commit of full quick reply text via markedSessionInsertPassthrough
+    let qrHost = hostMockNew(false, "", Some(0));
+    let qrTi = tiOutputMockNew(hostMockSink(qrHost));
+    let qrProxy = tiOutputSink(qrTi);
+    let qrSess = markedSessionNew();
+    let _ = markedSessionInsertPassthrough(qrSess, e1.ireCommitText, qrProxy);
+    tiDrainTurn(qrTi, qrSess);
+    check(@(qrHost.hmStorage) == longReply, "25c atomic verbatim quick reply commit");
+
+    printLn("✓ All 25 iOS Keyboard Sidra parity test suites passed!")
 }

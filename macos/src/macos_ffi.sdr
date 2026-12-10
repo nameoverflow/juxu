@@ -58,7 +58,7 @@ use sdk.foundation.{
     nsDictionaryDictionary, nsDictionaryObjectForKey,
     nsMutableDictionaryDictionaryWithCapacity, nsMutableDictionarySetObjectForKey,
     nsurlURLWithString, nsurlFileURLWithPath,
-    nsBundleMainBundle, nsBundleBundleURL, nsBundleInfoDictionary,
+    nsBundleMainBundle, nsBundleBundleURL, nsBundleInfoDictionary, nsBundleBundleWithURL,
     nsRunLoopMainRunLoop, nsRunLoopRunUntilDate,
     nsAttributedStringInitWithStringAttributes, nsAttributedStringDrawInRect,
     nsMutableAttributedStringInit, nsMutableAttributedStringSetAttributedString,
@@ -75,6 +75,7 @@ use sdk.appkit.{
     nsApplicationSetActivationPolicy, nsApplicationActivateIgnoringOtherApps,
     nsWorkspaceSharedWorkspace, nsWorkspaceAccessibilityDisplayShouldReduceMotion,
     nsWorkspaceOpenURL, nsWorkspaceActivateFileViewerSelectingURLs,
+    nsWorkspaceURLForApplicationWithBundleIdentifier, nsWorkspaceRunningApplications,
     nsPasteboardGeneralPasteboard, nsPasteboardClearContents, nsPasteboardSetStringForType,
     nsEventMouseLocation, nsEventType, nsEventModifierFlags, nsEventTimestamp,
     nsEventWindowNumber, nsEventLocationInWindow, nsEventCharacters,
@@ -1155,6 +1156,147 @@ pub def nvhCreateFlippedView(frame: CGRect): NSViewHandle =
 
 pub def imkWindowLevel(client: IMKClientHandle): Option Int64 =
     if (responds(client.raw, "windowLevel")) Some(msgSendInt0(client.raw, objcSel("windowLevel"))) else None
+
+/// Read the active host app Bundle ID from `[client bundleIdentifier]`,
+/// falling back to `NSWorkspace.sharedWorkspace.frontmostApplication.bundleIdentifier`.
+pub def imkClientBundleIdentifier(client: IMKClientHandle): String = {
+    let fromClient =
+        if (!imkIsNull(client) && responds(client.raw, "bundleIdentifier"))
+            nsStrPtrToString(msgSend0(client.raw, objcSel("bundleIdentifier")))
+        else "";
+    if (strLen(fromClient) > 0) fromClient
+    else {
+        let wsRaw = rawAutoreleased(nsWorkspaceSharedWorkspace());
+        let frontApp = if (responds(wsRaw, "frontmostApplication")) msgSend0(wsRaw, objcSel("frontmostApplication")) else ptrNull();
+        if (!ptrIsNull(frontApp) && responds(frontApp, "bundleIdentifier"))
+            nsStrPtrToString(msgSend0(frontApp, objcSel("bundleIdentifier")))
+        else ""
+    }
+}
+
+def bundleDisplayNameFromUrl(appUrl: Id NSURL): String = {
+    let fromInfo = match nsBundleBundleWithURL(appUrl) {
+        None -> "",
+        Some(b) -> match nsBundleInfoDictionary(b) {
+            None -> "",
+            Some(info) -> {
+                let dName = match nsDictionaryObjectForKey(info, nsString("CFBundleDisplayName")) {
+                    Some(v) -> fromNSString(unsafeCastId(v)),
+                    None -> "",
+                };
+                if (strLen(dName) > 0) dName
+                else match nsDictionaryObjectForKey(info, nsString("CFBundleName")) {
+                    Some(v) -> fromNSString(unsafeCastId(v)),
+                    None -> "",
+                }
+            },
+        },
+    };
+    if (strLen(fromInfo) > 0) fromInfo
+    else {
+        let pathStr = nsStrPtrToString(msgSend0(rawAutoreleased(appUrl), objcSel("lastPathComponent")));
+        if (strLen(pathStr) > 4 && strSlice(pathStr, strLen(pathStr) - 4, strLen(pathStr)) == ".app")
+            strSlice(pathStr, 0, strLen(pathStr) - 4)
+        else pathStr
+    }
+}
+
+/// Resolve a friendly macOS app name for a Bundle ID (falls back to the Bundle ID itself).
+pub def nsAppDisplayNameForBundleId(bundleId: String): String =
+    if (strLen(bundleId) == 0) ""
+    else match nsWorkspaceURLForApplicationWithBundleIdentifier(nsWorkspaceSharedWorkspace(), nsString(bundleId)) {
+        Some(url) -> {
+            let name = bundleDisplayNameFromUrl(url);
+            if (strLen(name) > 0) name else bundleId
+        },
+        None -> bundleId,
+    }
+
+/// List currently running regular GUI applications as `(displayName, bundleId)` pairs.
+pub def nsRunningRegularApps(): Vec (String, String) = {
+    let out: Vec (String, String) = vecNew();
+    let seen: Vec String = vecNew();
+    let selfBid = mainBundleIdentifier("im.juxu.inputmethod.Juxu");
+    match nsWorkspaceRunningApplications(nsWorkspaceSharedWorkspace()) {
+        None -> (),
+        Some(apps) -> {
+            let n = nsArrayCount(apps);
+            let i = cell 0;
+            while (@i < n) {
+                let appObj = nsArrayObjectAtIndex(apps, @i);
+                let appRaw = rawAutoreleased(appObj);
+                let policy = if (responds(appRaw, "activationPolicy")) msgSendI64_0(appRaw, objcSel("activationPolicy")) else 2;
+                if (policy == 0) {
+                    let bid = if (responds(appRaw, "bundleIdentifier")) nsStrPtrToString(msgSend0(appRaw, objcSel("bundleIdentifier"))) else "";
+                    if (strLen(bid) > 0 && bid != selfBid) {
+                        let dup = cell false;
+                        let k = cell 0;
+                        while (@k < vecLen(seen) && !@dup) {
+                            if (vecGetOr(seen, @k, "") == bid) dup <- true;
+                            k <- @k + 1
+                        };
+                        if (!@dup) {
+                            let name = if (responds(appRaw, "localizedName")) nsStrPtrToString(msgSend0(appRaw, objcSel("localizedName"))) else "";
+                            vecPush(seen, bid);
+                            vecPush(out, (if (strLen(name) > 0) name else bid, bid))
+                        }
+                    }
+                };
+                i <- @i + 1
+            }
+        },
+    };
+    out
+}
+
+/// Open an `NSOpenPanel` in `/Applications` to pick a `.app` bundle, returning `Some((displayName, bundleId))`.
+pub def nsChooseApplicationBundle(): Option (String, String) = {
+    let panelCls = objcClass("NSOpenPanel");
+    if (ptrIsNull(panelCls)) None
+    else {
+        let panel = msgSend0(panelCls, objcSel("openPanel"));
+        if (ptrIsNull(panel)) None
+        else {
+            msgSendVoid1Ptr(panel, objcSel("setMessage:"), nsStr("选择要配置快捷回复的应用程序 (.app)"));
+            msgSendVoid1Ptr(panel, objcSel("setPrompt:"), nsStr("选择"));
+            let appsDir = nsurlFileURLWithPath(nsString("/Applications"));
+            msgSendVoid1Ptr(panel, objcSel("setDirectoryURL:"), rawAutoreleased(appsDir));
+            if (responds(panel, "setCanChooseFiles:")) {
+                let _ = objc.msgSendVoid1Bool(panel, objcSel("setCanChooseFiles:"), true);
+                ()
+            };
+            if (responds(panel, "setCanChooseDirectories:")) {
+                let _ = objc.msgSendVoid1Bool(panel, objcSel("setCanChooseDirectories:"), false);
+                ()
+            };
+            if (responds(panel, "setAllowsMultipleSelection:")) {
+                let _ = objc.msgSendVoid1Bool(panel, objcSel("setAllowsMultipleSelection:"), false);
+                ()
+            };
+            if (responds(panel, "setTreatsFilePackagesAsDirectories:")) {
+                let _ = objc.msgSendVoid1Bool(panel, objcSel("setTreatsFilePackagesAsDirectories:"), false);
+                ()
+            };
+            let resp = msgSendI64_0(panel, objcSel("runModal"));
+            if (resp != 1) None
+            else {
+                let urlRaw = msgSend0(panel, objcSel("URL"));
+                if (ptrIsNull(urlRaw)) None
+                else {
+                    let appUrl: Id NSURL = idRetain(urlRaw);
+                    match nsBundleBundleWithURL(appUrl) {
+                        None -> None,
+                        Some(bundle) -> {
+                            let bid = nsStrPtrToString(msgSend0(rawAutoreleased(bundle), objcSel("bundleIdentifier")));
+                            if (strLen(bid) == 0) None
+                            else Some((bundleDisplayNameFromUrl(appUrl), bid))
+                        },
+                    }
+                }
+            }
+        }
+    }
+}
 
 def gCaretRectBuf: Cell Ptr = cell ptrNull()
 

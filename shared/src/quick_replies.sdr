@@ -1,0 +1,480 @@
+/// Shared Quick Replies domain model, macOS per-app matching/sorting, and JSON serialization.
+
+use std.option.{Option, Some, None}
+use std.result.{Ok, Err}
+use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGet, vecGetOr}
+use std.str.{intToStr, strTrim}
+use std.codec.{Value, VBool, VInt, VStr, VArr, VObj}
+use json.{parse, stringifyPretty}
+use apple_geom.{asciiLower, utf8ScalarCount, headScalars, replaceNewlinesWithSpaces}
+
+// ============================================================================
+// Data Models
+// ============================================================================
+
+pub data QuickReplyItem : Eq {
+    qrId: String,
+    qrText: String,
+    qrBundleIds: Vec String,
+}
+
+pub data QuickReplyConfig : Eq {
+    qrcItems: Vec QuickReplyItem,
+    qrcEnabledGlobalTabBundleIds: Vec String,
+    qrcSingleDirectCommit: Bool,
+}
+
+pub def defaultQuickReplyConfig(): QuickReplyConfig =
+    QuickReplyConfig {
+        qrcItems: vecNew(),
+        qrcEnabledGlobalTabBundleIds: vecNew(),
+        qrcSingleDirectCommit: false,
+    }
+
+// ============================================================================
+// Bundle ID Normalization & Matching Helpers
+// ============================================================================
+
+pub def quickReplyBundleIdMatches(a: String, b: String): Bool = {
+    let na = asciiLower(strTrim(a));
+    let nb = asciiLower(strTrim(b));
+    strLen(na) > 0 && na == nb
+}
+
+def vecContainsBundleId(ids: Vec String, target: String): Bool = {
+    let normTarget = asciiLower(strTrim(target));
+    if (strLen(normTarget) == 0) false
+    else {
+        let i = cell 0;
+        let found = cell false;
+        while (@i < vecLen(ids) && !@found) {
+            if (asciiLower(strTrim(vecGetOr(ids, @i, ""))) == normTarget) found <- true;
+            i <- @i + 1
+        };
+        @found
+    }
+}
+
+def vecContainsStringExact(xs: Vec String, target: String): Bool = {
+    let i = cell 0;
+    let found = cell false;
+    while (@i < vecLen(xs) && !@found) {
+        if (vecGetOr(xs, @i, "") == target) found <- true;
+        i <- @i + 1
+    };
+    @found
+}
+
+pub def quickReplyNormalizeBundleIds(rawIds: Vec String): Vec String = {
+    let out: Vec String = vecWithCap(vecLen(rawIds));
+    let i = cell 0;
+    while (@i < vecLen(rawIds)) {
+        let trimmed = strTrim(vecGetOr(rawIds, @i, ""));
+        if (strLen(trimmed) > 0 && !vecContainsBundleId(out, trimmed)) vecPush(out, trimmed);
+        i <- @i + 1
+    };
+    out
+}
+
+pub def quickReplyParseBundleIdsCsv(raw: String): Vec String = {
+    let n = strLen(raw);
+    let out: Vec String = vecNew();
+    let pos = cell 0;
+    while (@pos < n) {
+        let start = @pos;
+        let tokEnd = cell start;
+        let scanning = cell true;
+        while (@tokEnd < n && @scanning) {
+            let b = strByteAt(raw, @tokEnd);
+            if (b == 44 || b == 59 || b == 10 || b == 13 || b == 9 || b == 32) scanning <- false
+            else tokEnd <- @tokEnd + 1
+        };
+        let tok = strTrim(strSlice(raw, start, @tokEnd));
+        if (strLen(tok) > 0 && !vecContainsBundleId(out, tok)) vecPush(out, tok);
+        pos <- @tokEnd + 1
+    };
+    out
+}
+
+pub def quickReplyItemAppliesToApp(item: QuickReplyItem, bundleId: String): Bool =
+    strLen(strTrim(item.qrText)) > 0 && vecContainsBundleId(item.qrBundleIds, bundleId)
+
+pub def quickReplyHasDedicatedForApp(cfg: QuickReplyConfig, bundleId: String): Bool = {
+    let normTarget = asciiLower(strTrim(bundleId));
+    if (strLen(normTarget) == 0) false
+    else {
+        let i = cell 0;
+        let found = cell false;
+        while (@i < vecLen(cfg.qrcItems) && !@found) {
+            match vecGet(cfg.qrcItems, @i) {
+                Some(item) if (quickReplyItemAppliesToApp(item, normTarget)) -> found <- true,
+                _ -> (),
+            };
+            i <- @i + 1
+        };
+        @found
+    }
+}
+
+/// Bottom-line gate: a macOS app enables empty-state Tab ONLY if it has at least one
+/// dedicated quick reply OR is explicitly listed in `qrcEnabledGlobalTabBundleIds`.
+pub def quickReplyIsMacAppEnabled(cfg: QuickReplyConfig, bundleId: String): Bool = {
+    let normTarget = asciiLower(strTrim(bundleId));
+    if (strLen(normTarget) == 0) false
+    else quickReplyHasDedicatedForApp(cfg, normTarget) || vecContainsBundleId(cfg.qrcEnabledGlobalTabBundleIds, normTarget)
+}
+
+/// Match & sort quick replies for an enabled macOS app:
+/// 1. App-dedicated items (preserving user order)
+/// 2. Global items (`qrBundleIds` empty, preserving user order)
+/// Merged & deduplicated by `qrId` and `qrText`.
+pub def quickReplyMatchForMacApp(cfg: QuickReplyConfig, bundleId: String): Vec QuickReplyItem =
+    if (!quickReplyIsMacAppEnabled(cfg, bundleId)) vecNew()
+    else {
+        let out: Vec QuickReplyItem = vecWithCap(vecLen(cfg.qrcItems));
+        let seenIds: Vec String = vecWithCap(vecLen(cfg.qrcItems));
+        let seenTexts: Vec String = vecWithCap(vecLen(cfg.qrcItems));
+        let pushUnique = (item: QuickReplyItem) -> {
+            let trimmed = strTrim(item.qrText);
+            if (strLen(trimmed) > 0 && !vecContainsStringExact(seenIds, item.qrId) && !vecContainsStringExact(seenTexts, item.qrText)) {
+                vecPush(seenIds, item.qrId);
+                vecPush(seenTexts, item.qrText);
+                vecPush(out, item)
+            }
+        };
+        // Pass 1: App-dedicated items
+        let i = cell 0;
+        while (@i < vecLen(cfg.qrcItems)) {
+            match vecGet(cfg.qrcItems, @i) {
+                Some(item) if (quickReplyItemAppliesToApp(item, bundleId)) -> pushUnique(item),
+                _ -> (),
+            };
+            i <- @i + 1
+        };
+        // Pass 2: Global items
+        let j = cell 0;
+        while (@j < vecLen(cfg.qrcItems)) {
+            match vecGet(cfg.qrcItems, @j) {
+                Some(item) if (vecLen(item.qrBundleIds) == 0) -> pushUnique(item),
+                _ -> (),
+            };
+            j <- @j + 1
+        };
+        out
+    }
+
+/// Collect all distinct Bundle IDs referenced by dedicated items (preserving first-seen order).
+pub def quickReplyDedicatedAppBundleIds(cfg: QuickReplyConfig): Vec String = {
+    let out: Vec String = vecNew();
+    let i = cell 0;
+    while (@i < vecLen(cfg.qrcItems)) {
+        match vecGet(cfg.qrcItems, @i) {
+            Some(item) if (strLen(strTrim(item.qrText)) > 0) -> {
+                let j = cell 0;
+                while (@j < vecLen(item.qrBundleIds)) {
+                    let bid = strTrim(vecGetOr(item.qrBundleIds, @j, ""));
+                    if (strLen(bid) > 0 && !vecContainsBundleId(out, bid)) vecPush(out, bid);
+                    j <- @j + 1
+                }
+            },
+            _ -> (),
+        };
+        i <- @i + 1
+    };
+    out
+}
+
+/// Items shown in iOS empty-state candidate bar (all valid items, deduped, preserving user order).
+pub def quickReplyItemsForIOS(cfg: QuickReplyConfig): Vec QuickReplyItem = {
+    let out: Vec QuickReplyItem = vecWithCap(vecLen(cfg.qrcItems));
+    let seenIds: Vec String = vecWithCap(vecLen(cfg.qrcItems));
+    let seenTexts: Vec String = vecWithCap(vecLen(cfg.qrcItems));
+    let i = cell 0;
+    while (@i < vecLen(cfg.qrcItems)) {
+        match vecGet(cfg.qrcItems, @i) {
+            Some(item) -> {
+                let trimmed = strTrim(item.qrText);
+                if (strLen(trimmed) > 0 && !vecContainsStringExact(seenIds, item.qrId) && !vecContainsStringExact(seenTexts, item.qrText)) {
+                    vecPush(seenIds, item.qrId);
+                    vecPush(seenTexts, item.qrText);
+                    vecPush(out, item)
+                }
+            },
+            None -> (),
+        };
+        i <- @i + 1
+    };
+    out
+}
+
+pub def quickReplySingleLinePreview(text: String, maxChars: Int): String = {
+    let clean = strTrim(replaceNewlinesWithSpaces(text));
+    if (maxChars <= 0 || utf8ScalarCount(clean) <= maxChars) clean
+    else headScalars(clean, maxChars) + "…"
+}
+
+// ============================================================================
+// Pure CRUD Transformations
+// ============================================================================
+
+def idExistsInItems(items: Vec QuickReplyItem, candId: String): Bool = {
+    let i = cell 0;
+    let found = cell false;
+    while (@i < vecLen(items) && !@found) {
+        match vecGet(items, @i) {
+            Some(it) if (it.qrId == candId) -> found <- true,
+            _ -> (),
+        };
+        i <- @i + 1
+    };
+    @found
+}
+
+pub def quickReplyNextId(cfg: QuickReplyConfig): String = {
+    let n = cell (vecLen(cfg.qrcItems) + 1);
+    let cand = cell ("qr-" + intToStr(@n));
+    while (idExistsInItems(cfg.qrcItems, @cand)) {
+        n <- @n + 1;
+        cand <- "qr-" + intToStr(@n)
+    };
+    @cand
+}
+
+def cloneItems(items: Vec QuickReplyItem): Vec QuickReplyItem = {
+    let out: Vec QuickReplyItem = vecWithCap(vecLen(items) + 1);
+    let i = cell 0;
+    while (@i < vecLen(items)) {
+        match vecGet(items, @i) { Some(it) -> vecPush(out, it), None -> () };
+        i <- @i + 1
+    };
+    out
+}
+
+pub def quickReplyAddItem(cfg: QuickReplyConfig, text: String, bundleIds: Vec String): QuickReplyConfig = {
+    let trimmed = strTrim(text);
+    if (strLen(trimmed) == 0) cfg
+    else {
+        let items = cloneItems(cfg.qrcItems);
+        let normBids = quickReplyNormalizeBundleIds(bundleIds);
+        vecPush(items, QuickReplyItem {
+            qrId: quickReplyNextId(cfg),
+            qrText: trimmed,
+            qrBundleIds: normBids,
+        });
+        QuickReplyConfig { ..cfg, qrcItems: items }
+    }
+}
+
+pub def quickReplyUpdateItem(cfg: QuickReplyConfig, id: String, newText: String, newBundleIds: Vec String): QuickReplyConfig = {
+    let trimmed = strTrim(newText);
+    if (strLen(trimmed) == 0) cfg
+    else {
+        let normBids = quickReplyNormalizeBundleIds(newBundleIds);
+        let out: Vec QuickReplyItem = vecWithCap(vecLen(cfg.qrcItems));
+        let i = cell 0;
+        while (@i < vecLen(cfg.qrcItems)) {
+            match vecGet(cfg.qrcItems, @i) {
+                Some(it) ->
+                    if (it.qrId == id) vecPush(out, QuickReplyItem { qrId: it.qrId, qrText: trimmed, qrBundleIds: normBids })
+                    else vecPush(out, it),
+                None -> (),
+            };
+            i <- @i + 1
+        };
+        QuickReplyConfig { ..cfg, qrcItems: out }
+    }
+}
+
+pub def quickReplyRemoveItem(cfg: QuickReplyConfig, id: String): QuickReplyConfig = {
+    let out: Vec QuickReplyItem = vecWithCap(vecLen(cfg.qrcItems));
+    let i = cell 0;
+    while (@i < vecLen(cfg.qrcItems)) {
+        match vecGet(cfg.qrcItems, @i) {
+            Some(it) if (it.qrId != id) -> vecPush(out, it),
+            _ -> (),
+        };
+        i <- @i + 1
+    };
+    QuickReplyConfig { ..cfg, qrcItems: out }
+}
+
+pub def quickReplyMoveItem(cfg: QuickReplyConfig, id: String, delta: Int): QuickReplyConfig = {
+    let n = vecLen(cfg.qrcItems);
+    let idxCell = cell -1;
+    let i = cell 0;
+    while (@i < n && @idxCell < 0) {
+        match vecGet(cfg.qrcItems, @i) {
+            Some(it) if (it.qrId == id) -> idxCell <- @i,
+            _ -> (),
+        };
+        i <- @i + 1
+    };
+    let idx = @idxCell;
+    let target = idx + delta;
+    if (idx < 0 || target < 0 || target >= n || idx == target) cfg
+    else {
+        let out: Vec QuickReplyItem = vecWithCap(n);
+        let j = cell 0;
+        while (@j < n) {
+            let pickIdx = if (@j == idx) target else if (@j == target) idx else @j;
+            match vecGet(cfg.qrcItems, pickIdx) { Some(it) -> vecPush(out, it), None -> () };
+            j <- @j + 1
+        };
+        QuickReplyConfig { ..cfg, qrcItems: out }
+    }
+}
+
+pub def quickReplyAddEnabledGlobalApp(cfg: QuickReplyConfig, bundleId: String): QuickReplyConfig = {
+    let trimmed = strTrim(bundleId);
+    if (strLen(trimmed) == 0 || vecContainsBundleId(cfg.qrcEnabledGlobalTabBundleIds, trimmed)) cfg
+    else {
+        let out = quickReplyNormalizeBundleIds(cfg.qrcEnabledGlobalTabBundleIds);
+        vecPush(out, trimmed);
+        QuickReplyConfig { ..cfg, qrcEnabledGlobalTabBundleIds: out }
+    }
+}
+
+pub def quickReplyRemoveEnabledGlobalApp(cfg: QuickReplyConfig, bundleId: String): QuickReplyConfig = {
+    let out: Vec String = vecWithCap(vecLen(cfg.qrcEnabledGlobalTabBundleIds));
+    let i = cell 0;
+    while (@i < vecLen(cfg.qrcEnabledGlobalTabBundleIds)) {
+        let cur = vecGetOr(cfg.qrcEnabledGlobalTabBundleIds, @i, "");
+        if (!quickReplyBundleIdMatches(cur, bundleId)) vecPush(out, cur);
+        i <- @i + 1
+    };
+    QuickReplyConfig { ..cfg, qrcEnabledGlobalTabBundleIds: out }
+}
+
+pub def quickReplySetSingleDirectCommit(cfg: QuickReplyConfig, enabled: Bool): QuickReplyConfig =
+    QuickReplyConfig { ..cfg, qrcSingleDirectCommit: enabled }
+
+// ============================================================================
+// JSON Serialization (100% Backward-Compatible)
+// ============================================================================
+
+def vecStrToJsonValue(xs: Vec String): Value = {
+    let acc: Cell (List Value) = cell Nil;
+    let i = cell (vecLen(xs) - 1);
+    while (@i >= 0) {
+        acc <- Cons(VStr(vecGetOr(xs, @i, "")), @acc);
+        i <- @i - 1
+    };
+    VArr(@acc)
+}
+
+def itemToJsonValue(item: QuickReplyItem): Value =
+    VObj(
+        Cons(("id", VStr(item.qrId)),
+        Cons(("text", VStr(item.qrText)),
+        Cons(("bundleIds", vecStrToJsonValue(item.qrBundleIds)),
+        Nil)))
+    )
+
+pub def quickReplyEncodeJson(cfg: QuickReplyConfig): String = {
+    let itemsList: Cell (List Value) = cell Nil;
+    let i = cell (vecLen(cfg.qrcItems) - 1);
+    while (@i >= 0) {
+        match vecGet(cfg.qrcItems, @i) {
+            Some(it) -> itemsList <- Cons(itemToJsonValue(it), @itemsList),
+            None -> (),
+        };
+        i <- @i - 1
+    };
+    let root = VObj(
+        Cons(("version", VInt(1)),
+        Cons(("singleQuickReplyDirectCommit", VBool(cfg.qrcSingleDirectCommit)),
+        Cons(("enabledGlobalTabBundleIds", vecStrToJsonValue(cfg.qrcEnabledGlobalTabBundleIds)),
+        Cons(("items", VArr(@itemsList)),
+        Nil))))
+    );
+    stringifyPretty(root)
+}
+
+def lookupField(fields: List (String, Value), key: String): Option Value =
+    match fields {
+        Nil -> None,
+        Cons((k, v), rest) -> if (k == key) Some(v) else lookupField(rest, key),
+    }
+
+def lookupField2(fields: List (String, Value), k1: String, k2: String): Option Value =
+    match lookupField(fields, k1) {
+        Some(v) -> Some(v),
+        None -> lookupField(fields, k2),
+    }
+
+def decodeStrArray(valOpt: Option Value): Vec String =
+    match valOpt {
+        Some(VArr(xs)) -> {
+            let out: Vec String = vecNew();
+            let cur = cell xs;
+            while (true) {
+                match @cur {
+                    Nil -> break,
+                    Cons(VStr(s), rest) -> {
+                        let t = strTrim(s);
+                        if (strLen(t) > 0 && !vecContainsBundleId(out, t)) vecPush(out, t);
+                        cur <- rest
+                    },
+                    Cons(_, rest) -> cur <- rest,
+                }
+            };
+            out
+        },
+        _ -> vecNew(),
+    }
+
+pub def quickReplyDecodeJson(raw: String): QuickReplyConfig =
+    if (strLen(strTrim(raw)) == 0) defaultQuickReplyConfig()
+    else match parse(raw) {
+        Ok(VObj(fs)) -> {
+            let singleDirect = match lookupField2(fs, "singleQuickReplyDirectCommit", "single_quick_reply_direct_commit") {
+                Some(VBool(b)) -> b,
+                _ -> false,
+            };
+            let enabledApps = decodeStrArray(lookupField2(fs, "enabledGlobalTabBundleIds", "enabled_global_tab_bundle_ids"));
+            let items: Vec QuickReplyItem = vecNew();
+            let nextFallbackId = cell 1;
+            match lookupField(fs, "items") {
+                Some(VArr(xs)) -> {
+                    let cur = cell xs;
+                    while (true) {
+                        match @cur {
+                            Nil -> break,
+                            Cons(VObj(ifs), rest) -> {
+                                let text = match lookupField(ifs, "text") { Some(VStr(s)) -> strTrim(s), _ -> "" };
+                                if (strLen(text) > 0) {
+                                    let rawId = match lookupField(ifs, "id") { Some(VStr(s)) -> strTrim(s), _ -> "" };
+                                    let finalId =
+                                        if (strLen(rawId) > 0 && !idExistsInItems(items, rawId)) rawId
+                                        else {
+                                            let cand = cell ("qr-" + intToStr(@nextFallbackId));
+                                            while (idExistsInItems(items, @cand)) {
+                                                nextFallbackId <- @nextFallbackId + 1;
+                                                cand <- "qr-" + intToStr(@nextFallbackId)
+                                            };
+                                            nextFallbackId <- @nextFallbackId + 1;
+                                            @cand
+                                        };
+                                    let bids = decodeStrArray(lookupField2(ifs, "bundleIds", "bundle_ids"));
+                                    vecPush(items, QuickReplyItem {
+                                        qrId: finalId,
+                                        qrText: text,
+                                        qrBundleIds: bids,
+                                    })
+                                };
+                                cur <- rest
+                            },
+                            Cons(_, rest) -> cur <- rest,
+                        }
+                    }
+                },
+                _ -> (),
+            };
+            QuickReplyConfig {
+                qrcItems: items,
+                qrcEnabledGlobalTabBundleIds: enabledApps,
+                qrcSingleDirectCommit: singleDirect,
+            }
+        },
+        _ -> defaultQuickReplyConfig(),
+    }

@@ -49,13 +49,16 @@ use text_formatting.{
     AutoSpaceOptions, autoSpaceOptionsFromConfig,
 }
 use keychain.{
-    kcAccountSettings,
+    kcAccountSettings, kcAccountQuickReplies,
     keychainReadString, keychainWriteString,
     keychainReadUserDataSeq, keychainWriteUserDataSeq,
     keychainDecodeSharedUserData, keychainWriteSharedUserData,
     keychainReadTouchProfile, keychainWriteTouchProfile,
     keychainDecodeEvalRingLines, keychainWriteEvalRingLines,
     splitNonEmptyLines, joinLines,
+}
+use quick_replies.{
+    QuickReplyConfig, defaultQuickReplyConfig, quickReplyEncodeJson, quickReplyDecodeJson,
 }
 
 pub data JuxuSession {
@@ -65,11 +68,13 @@ pub data JuxuSession {
     autoSpace: Cell AutoSpaceOptions,
     jsState: Cell JuxuActionState,
     jsConfig: Cell JuxuConfig,
+    quickReplies: Cell QuickReplyConfig,
     userPhrases: Cell (Vec UserPhraseInfo),
     touchCalibrations: Cell (Vec KeyTouchSample),
     evalLogSummary: Cell EvalLogSummary,
     suppressEvalLogging: Cell Bool,
     configPath: Cell String,
+    quickRepliesPath: Cell String,
     userDataPath: Cell String,
     evalLogPath: Cell String,
     dictDir: Cell String,
@@ -82,8 +87,10 @@ pub data JuxuSession {
     auxDictLoaded: Cell Bool,
     loadedSchemaMask: Cell Int,
     lastLoadedUserDataMtimeMs: Cell Int64,
+    lastLoadedQuickRepliesMtimeMs: Cell Int64,
     userDataSaveGen: Cell Int64,
     lastSharedPrefsRaw: Cell String,
+    lastSharedQuickRepliesRaw: Cell String,
     lastSharedTouchJson: Cell String,
     lastSharedUserDataSeq: Cell Int64,
     lastAppearanceCheckUptime: Cell Float,
@@ -127,6 +134,7 @@ def readFileOrEmpty(path: String): String =
 
 def setDataDirPaths(s: JuxuSession, dir: String): Void = {
     cellSet(s.configPath, pathJoin(dir, "config.toml"));
+    cellSet(s.quickRepliesPath, pathJoin(dir, "quick_replies.json"));
     cellSet(s.userDataPath, pathJoin(dir, "user_data.tsv"));
     cellSet(s.evalLogPath, pathJoin(dir, "eval_log.jsonl"))
 }
@@ -463,6 +471,15 @@ pub def bridgeLoadConfigAndUser(s: JuxuSession, refreshPublishedLists: Bool): Vo
         if (fileExists(cfgPath)) { let _ = loadConfig(s.engine, cfgPath); () }
         else { let _ = mkdirAll(pathDirname(cfgPath)); let _ = saveConfig(s.engine, cfgPath); () }
     };
+    let qrPath = cellGet(s.quickRepliesPath);
+    if (!inMem && strLen(qrPath) > 0 && fileExists(qrPath)) {
+        let rawQr = readFileOrEmpty(qrPath);
+        s.quickReplies <- quickReplyDecodeJson(rawQr);
+        s.lastLoadedQuickRepliesMtimeMs <- safeMtimeMs(qrPath)
+    } else if (!inMem) {
+        s.quickReplies <- defaultQuickReplyConfig();
+        s.lastLoadedQuickRepliesMtimeMs <- 0
+    };
     if (cellGet(s.isIosPlatform) && !inMem) {
         match keychainReadString(kcAccountSettings()) {
             Some(sharedToml) if (strLen(sharedToml) > 0) -> {
@@ -471,6 +488,18 @@ pub def bridgeLoadConfigAndUser(s: JuxuSession, refreshPublishedLists: Bool): Vo
                 if (cellGet(s.isAppExtension) && strLen(cfgPath) > 0) { let _ = saveConfig(s.engine, cfgPath); () }
             },
             _ -> cellSet(s.lastSharedPrefsRaw, ""),
+        };
+        match keychainReadString(kcAccountQuickReplies()) {
+            Some(sharedQr) if (strLen(sharedQr) > 0) -> {
+                s.lastSharedQuickRepliesRaw <- sharedQr;
+                s.quickReplies <- quickReplyDecodeJson(sharedQr);
+                if (cellGet(s.isAppExtension) && strLen(qrPath) > 0) {
+                    let _ = mkdirAll(pathDirname(qrPath));
+                    let _ = writeFileAtomic(qrPath, sharedQr);
+                    s.lastLoadedQuickRepliesMtimeMs <- safeMtimeMs(qrPath)
+                }
+            },
+            _ -> s.lastSharedQuickRepliesRaw <- "",
         };
         if (!cellGet(s.isAppExtension)) {
             loadSharedTouchProfileOnInit(s);
@@ -536,11 +565,13 @@ pub def bridgeNew(customDictsDirOpt: Option String, inMemoryOnly: Bool): JuxuSes
         autoSpace: cellNew(autoSpaceOptionsFromConfig(cfg)),
         jsState: cellNew(emptyActionState()),
         jsConfig: cellNew(cfg),
+        quickReplies: cell defaultQuickReplyConfig(),
         userPhrases: cellNew(vecNew()),
         touchCalibrations: cellNew(vecNew()),
         evalLogSummary: cellNew(emptyEvalLogSummary()),
         suppressEvalLogging: cellNew(false),
         configPath: cellNew(""),
+        quickRepliesPath: cellNew(""),
         userDataPath: cellNew(""),
         evalLogPath: cellNew(""),
         dictDir: cellNew(""),
@@ -553,8 +584,10 @@ pub def bridgeNew(customDictsDirOpt: Option String, inMemoryOnly: Bool): JuxuSes
         auxDictLoaded: cellNew(false),
         loadedSchemaMask: cellNew(0),
         lastLoadedUserDataMtimeMs: cellNew(intToI64(0)),
+        lastLoadedQuickRepliesMtimeMs: cell 0,
         userDataSaveGen: cellNew(intToI64(0)),
         lastSharedPrefsRaw: cellNew(""),
+        lastSharedQuickRepliesRaw: cell "",
         lastSharedTouchJson: cellNew(""),
         lastSharedUserDataSeq: cellNew(intToI64(0)),
         lastAppearanceCheckUptime: cellNew(0.0),
@@ -613,6 +646,46 @@ pub def bridgePatchConfig(s: JuxuSession, patch: ConfigPatch, persist: Bool): Vo
 
 pub def bridgeSwitchSchema(s: JuxuSession, sid: Int, persist: Bool): Void =
     bridgePatchConfig(s, SetSchema(schemaFromId(sid)), persist)
+
+pub def bridgeGetQuickReplies(s: JuxuSession): QuickReplyConfig =
+    @(s.quickReplies)
+
+pub def bridgeSaveQuickReplies(s: JuxuSession, cfg: QuickReplyConfig, persist: Bool): Void = {
+    s.quickReplies <- cfg;
+    if (persist && !@(s.inMemoryOnly)) {
+        let encoded = quickReplyEncodeJson(cfg);
+        let qrP = @(s.quickRepliesPath);
+        if (strLen(qrP) > 0) {
+            let _ = mkdirAll(pathDirname(qrP));
+            let _ = writeFileAtomic(qrP, encoded);
+            s.lastLoadedQuickRepliesMtimeMs <- safeMtimeMs(qrP)
+        };
+        if (@(s.isIosPlatform)) {
+            s.lastSharedQuickRepliesRaw <- encoded;
+            let _ = keychainWriteString(kcAccountQuickReplies(), encoded);
+            ()
+        }
+    }
+}
+
+pub def bridgeReloadQuickRepliesIfChanged(s: JuxuSession): Bool =
+    if (@(s.inMemoryOnly)) false
+    else {
+        let qrP = @(s.quickRepliesPath);
+        if (strLen(qrP) == 0 || !fileExists(qrP)) false
+        else {
+            let mtime = safeMtimeMs(qrP);
+            if (mtime != 0 && mtime == @(s.lastLoadedQuickRepliesMtimeMs)) false
+            else {
+                let raw = readFileOrEmpty(qrP);
+                let next = quickReplyDecodeJson(raw);
+                let changed = next != @(s.quickReplies);
+                s.quickReplies <- next;
+                s.lastLoadedQuickRepliesMtimeMs <- mtime;
+                changed
+            }
+        }
+    }
 
 pub def bridgeFlushPendingPersistence(s: JuxuSession): Void =
     if (!cellGet(s.inMemoryOnly) && cellGet(s.isIosPlatform)) {
@@ -718,6 +791,7 @@ pub def bridgeReloadConfigAndUserOnAppear(s: JuxuSession, onApplied: () -> Void)
             let usrP = cellGet(s.userDataPath);
             serialQueueAsync(s.persistenceQueue, () -> {
                 let prefsOpt = keychainReadString(kcAccountSettings());
+                let quickRepliesOpt = keychainReadString(kcAccountQuickReplies());
                 let touchOpt = keychainReadTouchProfile();
                 let mtime = safeMtimeMs(usrP);
                 let newerUserOpt: Option (Int64, String) = match keychainReadUserDataSeq() {
@@ -749,6 +823,20 @@ pub def bridgeReloadConfigAndUserOnAppear(s: JuxuSession, onApplied: () -> Void)
                                 ()
                             };
                             syncConfigToSession(s);
+                            cellSet(changed, true)
+                        }
+                    };
+                    let rawQr = match quickRepliesOpt { Some(q) -> q, None -> "" };
+                    if (rawQr != @(s.lastSharedQuickRepliesRaw)) {
+                        s.lastSharedQuickRepliesRaw <- rawQr;
+                        let nextQr = quickReplyDecodeJson(rawQr);
+                        if (nextQr != @(s.quickReplies)) {
+                            s.quickReplies <- nextQr;
+                            if (@(s.isAppExtension) && strLen(@(s.quickRepliesPath)) > 0 && strLen(rawQr) > 0) {
+                                let _ = mkdirAll(pathDirname(@(s.quickRepliesPath)));
+                                let _ = writeFileAtomic(@(s.quickRepliesPath), rawQr);
+                                s.lastLoadedQuickRepliesMtimeMs <- safeMtimeMs(@(s.quickRepliesPath))
+                            };
                             cellSet(changed, true)
                         }
                     };

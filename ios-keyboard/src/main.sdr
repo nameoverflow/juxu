@@ -529,6 +529,15 @@ def acceptIdleWord(st: KeyboardVCState, word: String): Void = {
     syncEngineToUI(st)
 }
 
+def acceptQuickReply(st: KeyboardVCState, text: String): Void =
+    if (strLen(text) > 0) {
+        noteKeyboardProxyMutation(st);
+        scheduleTurnBoundaryFlushIfNeeded(st, markedSessionInsertPassthrough(st.vcInlineSession, text, vcProxySink(st)));
+        resetPairingAndQuote(st);
+        bridgeSetContext(st.vcBridge, tailScalars(text, 32));
+        syncEngineToUI(st)
+    }
+
 def onBackspaceSwipeArmed(st: KeyboardVCState, label: String, spec: IOSKeySpec, armed: Bool): Void =
     if (armed) { stopBackspaceRepeat(st); feedbackFireSoftStep(st.vcFeedback, false); presentCalloutLabel(st, label, spec) }
     else hideCallout(st)
@@ -646,6 +655,10 @@ def wireControllerCallbacks(st: KeyboardVCState): Void = {
         keyCanvasFlushPendingTouches(kc); feedbackFireSoftStep(st.vcFeedback, true); markUserTypedForClipboard(st);
         acceptIdleWord(st, word)
     }));
+    rv.rvOnSelectQuickReply <- Some((text) -> {
+        keyCanvasFlushPendingTouches(kc); feedbackFireSoftStep(st.vcFeedback, true); markUserTypedForClipboard(st);
+        acceptQuickReply(st, text)
+    });
     cellSet(rv.rvOnSelectClipboard, Some((s: IOSClipboardSuggestion) -> {
         keyCanvasFlushPendingTouches(kc); feedbackFireSoftStep(st.vcFeedback, true); markUserTypedForClipboard(st);
         insertTextWithAutoSpace(st, s.csInsertText, false, None); clipboardStoreConsume(st.vcClipboardStore, s.csChangeCount); syncEngineToUI(st)
@@ -668,10 +681,15 @@ def wireControllerCallbacks(st: KeyboardVCState): Void = {
     let eg = st.vcExpandedGrid;
     cellSet(eg.egOnSelectAbsCandidate, Some((absIdx) -> {
         feedbackFireSoftStep(st.vcFeedback, true); markUserTypedForClipboard(st);
-        let idleOpt = cellGet(st.vcExpandedIdleWords);
+        let idleOpt = cellGet(st.vcExpandedIdleEntries);
         setExpandedGridVisible(st, false);
         match idleOpt {
-            Some(words) if (absIdx < vecLen(words)) -> match vecGet(words, absIdx) { Some(w) -> acceptIdleWord(st, w), None -> () },
+            Some(entries) if (absIdx < vecLen(entries)) -> match vecGet(entries, absIdx) {
+                Some(entry) ->
+                    if (entry.ireIsQuickReply) acceptQuickReply(st, entry.ireCommitText)
+                    else acceptIdleWord(st, entry.ireCommitText),
+                None -> (),
+            },
             _ -> applyEngineState(st, bridgeSelectAbsCandidate(st.vcBridge, absIdx, nowMs())),
         }
     }));
@@ -720,7 +738,7 @@ def createVCState(vc: InputVCHandle): KeyboardVCState = {
         vcClipboardStore: clipboardStoreDefault(), vcClipboardGate: clipboardGateNew(),
         vcClipboardQueue: sharedClipboardQueue(), vcActiveClipboard: cellNew(None),
         vcClipboardProbeInFlight: cellNew(false), vcClipboardProbeNeedsRerun: cellNew(false), vcLastClipboardPrefersOTP: cellNew(false),
-        vcExpandedIdleWords: cellNew(None), vcHasAppeared: cellNew(false),
+        vcExpandedIdleEntries: cellNew(None), vcHasAppeared: cellNew(false),
         vcLineClearUndo: lineClearUndoNew(), vcBackspaceSessionDeleted: cellNew(""),
         vcBackspaceTapDeferred: cellNew(false), vcClearLineGen: cellNew(intToI64(0)), vcIdleTrimScheduled: cellNew(false),
     };

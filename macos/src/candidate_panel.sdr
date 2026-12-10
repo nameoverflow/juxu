@@ -57,6 +57,7 @@ data CellLayout {
 
 data CandidateViewState {
     cvsState: Cell JuxuActionState,
+    cvsSelectedIndex: Cell Int,
     cvsMaxAllowedWidth: Cell Float,
     cvsOnSelect: Cell (Option (Int -> Void)),
     cvsOnTurnPage: Cell (Option (Int -> Void)),
@@ -82,7 +83,7 @@ def dummyCellLayout(relIdx: Int): CellLayout =
 def newCandidateViewState(): CandidateViewState = {
     let zRect = cgRect(0.0, 0.0, 0.0, 0.0);
     CandidateViewState {
-        cvsState: cellNew(emptyActionState()), cvsMaxAllowedWidth: cellNew(1200.0),
+        cvsState: cellNew(emptyActionState()), cvsSelectedIndex: cell 0, cvsMaxAllowedWidth: cellNew(1200.0),
         cvsOnSelect: cellNew(None), cvsOnTurnPage: cellNew(None),
         cvsCellLayouts: vecNew(), cvsPrevPageRect: cellNew(zRect),
         cvsNextPageRect: cellNew(zRect), cvsDividerRect: cellNew(zRect),
@@ -385,10 +386,11 @@ def candidateViewDrawRect(cvs: CandidateViewState, _view: NSViewHandle, _dirty: 
     let hoverFill = nchAlpha(nchLabel(), 0.07);
     let dummyCl = dummyCellLayout(0);
 
+    let selIdx = @(cvs.cvsSelectedIndex);
     let i = cellNew(0);
     while (cellGet(i) < vecLen(cvs.cvsCellLayouts)) {
         let cl: CellLayout = vecGetOr(cvs.cvsCellLayouts, cellGet(i), dummyCl);
-        let isSel = cl.clRelIndex == 0;
+        let isSel = cl.clRelIndex >= 0 && cl.clRelIndex == selIdx;
         if (isSel) drawFillRoundedRect(cl.clRect, candidatePillCornerRadius(), accent)
         else if (cl.clRelIndex >= 0 && match hoveredOpt { Some(hIdx) -> hIdx == cl.clRelIndex, None -> false }) {
             drawFillRoundedRect(cl.clRect, candidatePillCornerRadius(), hoverFill)
@@ -482,6 +484,18 @@ pub def candidateViewSetState(view: NSViewHandle, st: JuxuActionState): Void =
     match findCandidateViewState(view) {
         Some(cvs) -> {
             cellSet(cvs.cvsState, st);
+            cvs.cvsSelectedIndex <- 0;
+            cellSet(cvs.cvsHoveredIndex, None);
+            invalidateViewLayout(cvs, view)
+        },
+        None -> (),
+    }
+
+pub def candidateViewSetStateWithSelection(view: NSViewHandle, st: JuxuActionState, selectedRelIdx: Int): Void =
+    match findCandidateViewState(view) {
+        Some(cvs) -> {
+            cellSet(cvs.cvsState, st);
+            cvs.cvsSelectedIndex <- if (selectedRelIdx < 0) 0 else selectedRelIdx;
             cellSet(cvs.cvsHoveredIndex, None);
             invalidateViewLayout(cvs, view)
         },
@@ -503,14 +517,14 @@ pub def candidateViewSetCallbacks(view: NSViewHandle, onSelectOpt: Option (Int -
         None -> (),
     }
 
-pub def candidateBarCreate(st: JuxuActionState, onSelectOpt: Option (Int -> Void), onPageOpt: Option (Int -> Void)): (NSViewHandle, NSViewHandle, CGSize) = {
+pub def candidateBarCreateSelected(st: JuxuActionState, selectedRelIdx: Int, onSelectOpt: Option (Int -> Void), onPageOpt: Option (Int -> Void)): (NSViewHandle, NSViewHandle, CGSize) = {
     let initRect = cgRect(0.0, 0.0, 200.0, candidateBarHeight());
     let (backdrop, container) = hudBackdropCreate(initRect, candidateOuterCornerRadius(), intToI64(1), true);
     let content = candidateViewCreate(initRect);
     nvhSetAutoresizingMask(content, 18);
     nvhAddSubview(container, content);
     candidateViewSetCallbacks(content, onSelectOpt, onPageOpt);
-    candidateViewSetState(content, st);
+    candidateViewSetStateWithSelection(content, st, selectedRelIdx);
     let sz = candidateViewComputeFittingSize(content);
     let fitRect = cgRect(0.0, 0.0, sz.width, sz.height);
     nvhSetFrame(backdrop, fitRect);
@@ -518,6 +532,9 @@ pub def candidateBarCreate(st: JuxuActionState, onSelectOpt: Option (Int -> Void
     nvhLayoutSubtreeIfNeeded(backdrop);
     (backdrop, content, sz)
 }
+
+pub def candidateBarCreate(st: JuxuActionState, onSelectOpt: Option (Int -> Void), onPageOpt: Option (Int -> Void)): (NSViewHandle, NSViewHandle, CGSize) =
+    candidateBarCreateSelected(st, 0, onSelectOpt, onPageOpt)
 
 // ============================================================================
 // CandidatePanelController Singleton
@@ -563,6 +580,24 @@ pub def candidatePanelUpdateState(st: JuxuActionState, caretRect: CGRect, client
         let visible = visibleScreenFrameForCaret(caretRect);
         candidateViewSetMaxAllowedWidth(contentView, maxFloat(240.0, visible.size.width - 24.0));
         candidateViewSetState(contentView, st);
+        let sz = candidateViewComputeFittingSize(contentView);
+        let origin = floatingPanelResolvedOrigin(sz, caretRect, Some(visible), 5.0, 6.0, 8.0);
+        floatingPanelUpdateLevel(panel, clientWindowLevelOpt);
+        floatingPanelPresentWithoutAnimation(panel, cgRect(origin.x, origin.y, sz.width, sz.height), () -> {
+            nvhSetFrame(contentView, cgRect(0.0, 0.0, sz.width, sz.height));
+            nvhLayoutSubtreeIfNeeded(effectView);
+            nvhLayout(contentView);
+            nvhDisplayIfNeeded(contentView)
+        })
+    }
+
+pub def candidatePanelUpdateQuickReplies(st: JuxuActionState, selectedRelIdx: Int, caretRect: CGRect, clientWindowLevelOpt: Option Int64): Void =
+    if (vecLen(st.asCandidates) == 0) candidatePanelHide()
+    else {
+        let (panel, effectView, contentView) = ensureCandidatePanel();
+        let visible = visibleScreenFrameForCaret(caretRect);
+        candidateViewSetMaxAllowedWidth(contentView, if (visible.size.width - 24.0 < 680.0) maxFloat(240.0, visible.size.width - 24.0) else 680.0);
+        candidateViewSetStateWithSelection(contentView, st, selectedRelIdx);
         let sz = candidateViewComputeFittingSize(contentView);
         let origin = floatingPanelResolvedOrigin(sz, caretRect, Some(visible), 5.0, 6.0, 8.0);
         floatingPanelUpdateLevel(panel, clientWindowLevelOpt);

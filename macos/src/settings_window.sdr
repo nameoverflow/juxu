@@ -21,6 +21,8 @@ use juxu_shared.{
     ShiftToggleMode, CommitCode, CommitFirst, ShiftClear,
     CandidateOrientation, Horizontal, Vertical,
     JuxuSession, JuxuActionState,
+    QuickReplyConfig, defaultQuickReplyConfig, quickReplyAddItem, quickReplyAddEnabledGlobalApp,
+    quickReplySetSingleDirectCommit, bridgeSaveQuickReplies,
     bridgeNew, bridgeApplyAndSaveConfig, bridgePatchConfig, bridgeSwitchSchema,
     bridgeRefreshUserPhrases, bridgeRefreshTouchProfile,
     bridgeHandleKey, bridgePushTouch, bridgeSelectCandidate, bridgeTurnPage, bridgeClearComposition,
@@ -53,7 +55,11 @@ use macos_ffi.{
     nfhNull, nfhSystem, nfhMono,
     nchRgba, nchAlpha, nchWhite, nchLabel, nchSecondaryLabel, nchTertiaryLabel, nchSeparator, nchAccent, nchWindowBg,
 }
-use candidate_panel.{candidateBarHeight, candidateBarCreate}
+use candidate_panel.{candidateBarHeight, candidateBarCreate, candidateBarCreateSelected}
+use quick_replies_settings.{QuickRepliesEditorState, newQuickRepliesEditorState, buildQuickRepliesPage}
+use quick_reply_controller.{
+    QuickReplyGateContext, qrControllerNew, qrControllerHandleKeyDown, qrControllerBuildPanelState,
+}
 use voice_common.{VpmCloudBYOK, VpmHybrid, VpmLocal}
 use voice_facade.{voiceBuildSettingsPageView, voiceOnSettingsWindowClosed, voiceConfigurePreviewMode}
 use settings_widgets.{
@@ -68,24 +74,25 @@ use settings_widgets.{
 // SettingsSection & Controller State
 // ============================================================================
 
-pub data SettingsSection : Eq { SecSchema, SecTypo, SecLexicon, SecVoice, SecAppearance }
+pub data SettingsSection : Eq { SecSchema, SecTypo, SecLexicon, SecQuickReplies, SecVoice, SecAppearance }
 
 pub def sectionTitle(sec: SettingsSection): String = match sec {
     SecSchema -> "方案与输入", SecAppearance -> "外观与标点", SecLexicon -> "组词与词库",
-    SecTypo -> "纠错与诊断", SecVoice -> "语音输入",
+    SecQuickReplies -> "快捷回复", SecTypo -> "纠错与诊断", SecVoice -> "语音输入",
 }
 pub def sectionSymbolName(sec: SettingsSection): String = match sec {
     SecSchema -> "keyboard", SecAppearance -> "sparkles.rectangle.stack", SecLexicon -> "character.book.closed",
-    SecTypo -> "hand.tap", SecVoice -> "waveform",
+    SecQuickReplies -> "text.bubble", SecTypo -> "hand.tap", SecVoice -> "waveform",
 }
 pub def allSettingsSections(): Vec SettingsSection = {
-    let v: Vec SettingsSection = vecWithCap(5);
-    vecPush(v, SecSchema); vecPush(v, SecAppearance); vecPush(v, SecLexicon); vecPush(v, SecTypo); vecPush(v, SecVoice);
+    let v: Vec SettingsSection = vecWithCap(6);
+    vecPush(v, SecSchema); vecPush(v, SecAppearance); vecPush(v, SecLexicon); vecPush(v, SecQuickReplies); vecPush(v, SecTypo); vecPush(v, SecVoice);
     v
 }
 pub def parseSettingsSection(raw: String): SettingsSection =
     if (raw == "typo" || raw == "误触与热区" || raw == "纠错与诊断") SecTypo
     else if (raw == "lexicon" || raw == "组词与词库") SecLexicon
+    else if (raw == "quick-replies" || raw == "quick_replies" || raw == "quickreplies" || raw == "快捷回复") SecQuickReplies
     else if (raw == "voice" || raw == "语音输入") SecVoice
     else if (raw == "appearance" || raw == "外观与标点") SecAppearance
     else SecSchema
@@ -94,6 +101,7 @@ data SettingsUiState {
     susSession: JuxuSession, susSection: Cell SettingsSection, susIsPreviewChrome: Bool,
     susSidebarContainer: NSViewHandle, susScrollView: NSViewHandle, susLastContentW: Cell Float,
     susPhraseInputText: Cell String, susPhraseBanner: Cell String,
+    susQuickRepliesEd: QuickRepliesEditorState,
     susSimSessionOpt: Cell (Option JuxuSession), susLabCommitted: Cell String,
     susLastTouchInfo: Cell String, susLastSimDot: Cell (Option CGPoint),
 }
@@ -544,6 +552,11 @@ def rebuildSettingsDetail(ui: SettingsUiState, resetScrollTop: Bool): Void = {
         SecSchema -> buildSchemaPage(ui, docView, 24.0, 20.0, contentW),
         SecTypo -> buildTypoPage(ui, docView, 24.0, 20.0, contentW),
         SecLexicon -> buildLexiconPage(ui, docView, 24.0, 20.0, contentW),
+        SecQuickReplies -> buildQuickRepliesPage(
+            ui.susSession, ui.susQuickRepliesEd, ui.susIsPreviewChrome,
+            docView, 24.0, 20.0, contentW,
+            () -> rebuildSettingsDetail(ui, false)
+        ),
         SecVoice -> {
             let vp = voiceBuildSettingsPageView(ui.susSession, contentW);
             let vpH = maxFloat(420.0, nvhFrame(vp).size.height);
@@ -571,7 +584,9 @@ pub def buildSettingsRootView(session: JuxuSession, frame: CGRect, initialSectio
     let ui = SettingsUiState {
         susSession: session, susSection: cellNew(initialSection), susIsPreviewChrome: isPreviewChrome,
         susSidebarContainer: sidebarFlipped, susScrollView: scroll, susLastContentW: cellNew(frame.size.width - 201.0),
-        susPhraseInputText: cellNew(""), susPhraseBanner: cellNew(""), susSimSessionOpt: cellNew(None),
+        susPhraseInputText: cellNew(""), susPhraseBanner: cellNew(""),
+        susQuickRepliesEd: newQuickRepliesEditorState(),
+        susSimSessionOpt: cellNew(None),
         susLabCommitted: cellNew("输入"), susLastTouchInfo: cellNew("点按下方键帽或两键交界处体验连续高斯热区与 N-gram 置信度纠错"), susLastSimDot: cellNew(None),
     };
     let root = nvhCreateHostedSplitView(frame,
@@ -677,6 +692,39 @@ def buildCandidateShowcaseView(isDark: Bool, typoSt: JuxuActionState, shortSt: J
     canvas
 }
 
+def buildQuickReplyCandidatePreviewView(isDark: Bool, qrSt: JuxuActionState, selectedRel: Int): NSViewHandle = {
+    let canvas = nvhCreateDrawable(cgRect(0.0, 0.0, 560.0, 260.0), (v, _d) -> {
+        let bg = if (isDark) nchRgba(0.11, 0.11, 0.12, 1.0) else nchRgba(0.95, 0.95, 0.96, 1.0);
+        drawFillHairlineRect(nvhBounds(v), bg)
+    }, noopClick);
+    nvhAddSubview(canvas, nvhCreateStaticLabel(
+        cgRect(24.0, 20.0, 512.0, 18.0),
+        "微信（com.tencent.xinWeChat）空态按 Tab 唤出快捷回复 · 再次按 Tab 切到第 2 条",
+        nfhSystem(12.0, fontWeightMedium()), nchSecondaryLabel(), false
+    ));
+    nvhAddSubview(canvas, makeInlineEditorBox(cgRect(24.0, 44.0, 512.0, 34.0), isDark, "", ""));
+    let (bv, _, sz) = candidateBarCreateSelected(qrSt, selectedRel, None, None);
+    nvhSetFrame(bv, cgRect(36.0, 86.0, sz.width, sz.height));
+    nvhAddSubview(canvas, bv);
+    canvas
+}
+
+def sampleQuickRepliesConfig(): QuickReplyConfig = {
+    let wechat: Vec String = vecWithCap(1);
+    vecPush(wechat, "com.tencent.xinWeChat");
+    let lark: Vec String = vecWithCap(1);
+    vecPush(lark, "com.electron.lark");
+    let c0 = defaultQuickReplyConfig();
+    let c1 = quickReplyAddItem(c0, "收到，我马上看一下，稍后回复你。", wechat);
+    let c2 = quickReplyAddItem(c1, "我现在正在开会，晚点给你回电话。", wechat);
+    let c3 = quickReplyAddItem(c2, "好的，已同步到进度文档，辛苦查收。", lark);
+    let c4 = quickReplyAddItem(c3, "好的，没问题！", vecNew());
+    let c5 = quickReplyAddItem(c4, "谢谢，辛苦了！", vecNew());
+    let c6 = quickReplyAddEnabledGlobalApp(c5, "com.apple.MobileSMS");
+    let c7 = quickReplyAddEnabledGlobalApp(c6, "com.tinyspeck.slackmacgap");
+    quickReplySetSingleDirectCommit(c7, false)
+}
+
 pub def renderAllMacosPreviews(outDir: String): Bool = {
     let _ = mkdirAll(outDir);
     nsAppSetAccessoryPolicy();
@@ -718,11 +766,26 @@ pub def renderAllMacosPreviews(outDir: String): Bool = {
     let ok4 = renderSettingsChrome(b, SecAppearance, 840.0, 640.0, false, pathJoin(outDir, "settings-appearance-light.png"));
     let ok5 = renderSettingsChrome(b, SecLexicon, 840.0, 620.0, false, pathJoin(outDir, "settings-lexicon-light.png"));
     let ok6 = renderSettingsChrome(b, SecTypo, 840.0, 780.0, true, pathJoin(outDir, "settings-typo-dark.png"));
+    let sampleQr = sampleQuickRepliesConfig();
+    bridgeSaveQuickReplies(b, sampleQr, false);
+    let okQrLight = renderSettingsChrome(b, SecQuickReplies, 840.0, 860.0, false, pathJoin(outDir, "settings-quick-replies-light.png"));
+    let okQrDark = renderSettingsChrome(b, SecQuickReplies, 840.0, 860.0, true, pathJoin(outDir, "settings-quick-replies-dark.png"));
+    let qrCtrl = qrControllerNew();
+    let tabCtx = QuickReplyGateContext {
+        qrgBundleId: "com.tencent.xinWeChat", qrgKeyCode: 0x30,
+        qrgHasCmd: false, qrgHasOption: false, qrgHasCtrl: false, qrgHasShift: false,
+        qrgPreedit: "", qrgIsSecureInput: false, qrgSelectionLength: 0,
+        qrgHostBeforeOpt: Some(""), qrgShadowBefore: "",
+    };
+    let _ = qrControllerHandleKeyDown(qrCtrl, sampleQr, tabCtx, 9, 5);
+    let _ = qrControllerHandleKeyDown(qrCtrl, sampleQr, tabCtx, 9, 5);
+    let (qrPanelSt, qrRelSel) = qrControllerBuildPanelState(qrCtrl, cellGet(b.jsState));
+    let okQrCandLight = nvhRenderToPng2x(buildQuickReplyCandidatePreviewView(false, qrPanelSt, qrRelSel), false, pathJoin(outDir, "quick-replies-candidate-light.png"));
     voiceConfigurePreviewMode(VpmCloudBYOK);
     let ok7 = renderSettingsChrome(b, SecVoice, 840.0, 760.0, false, pathJoin(outDir, "settings-voice-cloud.png"));
     voiceConfigurePreviewMode(VpmHybrid);
     let ok8 = renderSettingsChrome(b, SecVoice, 840.0, 760.0, false, pathJoin(outDir, "settings-voice-hybrid.png"));
     voiceConfigurePreviewMode(VpmLocal);
     let ok9 = renderSettingsChrome(b, SecVoice, 840.0, 760.0, false, pathJoin(outDir, "settings-voice-local.png"));
-    ok1 && ok2 && ok3 && ok4 && ok5 && ok6 && ok7 && ok8 && ok9
+    ok1 && ok2 && ok3 && ok4 && ok5 && ok6 && okQrLight && okQrDark && okQrCandLight && ok7 && ok8 && ok9
 }

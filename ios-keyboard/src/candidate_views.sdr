@@ -7,7 +7,8 @@ use std.math.{abs, floor, ceil}
 use juxu_core.{Candidate, candidateBadge, Shortcode, TypoCorrected, PinyinLookup}
 use juxu_shared.{
     CGPoint, CGRect, cgSize, cgRect, rectContainsPoint, rectInset, rectMaxX,
-    JuxuActionState, maxInt, minFloat, maxFloat, roundHalf, optEq, cleanCandidateAnnotation,
+    JuxuActionState, QuickReplyConfig, QuickReplyItem, quickReplyItemsForIOS, quickReplySingleLinePreview,
+    maxInt, minFloat, maxFloat, roundHalf, optEq, cleanCandidateAnnotation,
 }
 use layout_engine.{keyCornerRadius}
 use clipboard_suggestion.{IOSClipboardSuggestion}
@@ -68,11 +69,17 @@ def callOptVoid(c: Cell (Option (() -> Void))): Void = match cellGet(c) { Some(c
 // IOSRibbonSlotControl
 // ============================================================================
 
-data SlotTitleCacheKey : Eq { sckPrimary: String, sckSecondary: String, sckFontSize: Float, sckIsEmphasized: Bool, sckDark: Bool }
+pub data IOSIdleRibbonEntry : Eq {
+    ireDisplayText: String,
+    ireCommitText: String,
+    ireIsQuickReply: Bool,
+}
+
+data SlotTitleCacheKey : Eq { sckPrimary: String, sckSecondary: String, sckFontSize: Float, sckIsEmphasized: Bool, sckDark: Bool, sckMaxWidth: Float }
 
 data IOSRibbonSlotControl {
     rscView: ViewHandle, rscOwner: OwnedView, rscLabel: ViewHandle,
-    rscSlotIndex: Cell Int, rscStarterWord: Cell (Option String),
+    rscSlotIndex: Cell Int, rscIdleEntry: Cell (Option IOSIdleRibbonEntry),
     rscSlotWidth: Cell Float, rscCachedKey: Cell (Option SlotTitleCacheKey),
 }
 
@@ -84,23 +91,26 @@ def ribbonSlotNew(): IOSRibbonSlotControl = {
     if (!viewHandleIsNull(v)) {
         vhSetOpaque(v, false); vhSetBgColor(v, chWhite(0.5, 0.01)); lhSetContinuousCorner(vhLayer(v), 9.0);
         if (!viewHandleIsNull(lbl)) {
-            lblSetNumberOfLines(lbl, 1); lblSetAlignment(lbl, 1); lblSetLineBreakMode(lbl, 2);
+            lblSetNumberOfLines(lbl, 1); lblSetAlignment(lbl, 1); lblSetLineBreakMode(lbl, 4);
             vhSetUserInteraction(lbl, false); vhAddSubview(v, lbl)
         }
     };
     let slot = IOSRibbonSlotControl {
         rscView: v, rscOwner: ownedV, rscLabel: lbl,
-        rscSlotIndex: cellNew(0), rscStarterWord: cellNew(None), rscSlotWidth: cellNew(0.0), rscCachedKey: cellNew(None),
+        rscSlotIndex: cellNew(0), rscIdleEntry: cellNew(None), rscSlotWidth: cellNew(0.0), rscCachedKey: cellNew(None),
     };
     vhSetHostedCallbacks(v, makeLayoutHighlightCallbacks(
-        () -> vhSetFrame(slot.rscLabel, vhBounds(slot.rscView)),
+        () -> {
+            let b = vhBounds(slot.rscView);
+            vhSetFrame(slot.rscLabel, cgRect(8.0, 0.0, maxFloat(1.0, b.size.width - 16.0), b.size.height))
+        },
         (hl) -> vhSetBgColor(slot.rscView, if (hl) chLabelAlpha(0.10) else chWhite(0.5, 0.01))
     ));
     slot
 }
 
-def ribbonSlotSetContent(slot: IOSRibbonSlotControl, primary: String, secondary: String, fontSize: Float, isEmphasized: Bool, primaryColor: ColorHandle, subtleColor: ColorHandle, dark: Bool): Void = {
-    let key = SlotTitleCacheKey { sckPrimary: primary, sckSecondary: secondary, sckFontSize: fontSize, sckIsEmphasized: isEmphasized, sckDark: dark };
+def ribbonSlotSetContent(slot: IOSRibbonSlotControl, primary: String, secondary: String, fontSize: Float, isEmphasized: Bool, primaryColor: ColorHandle, subtleColor: ColorHandle, dark: Bool, maxSlotWidth: Float): Void = {
+    let key = SlotTitleCacheKey { sckPrimary: primary, sckSecondary: secondary, sckFontSize: fontSize, sckIsEmphasized: isEmphasized, sckDark: dark, sckMaxWidth: maxSlotWidth };
     if (!optEq(cellGet(slot.rscCachedKey), Some(key))) {
         cellSet(slot.rscCachedKey, Some(key));
         let hasSec = strLen(secondary) > 0;
@@ -108,7 +118,8 @@ def ribbonSlotSetContent(slot: IOSRibbonSlotControl, primary: String, secondary:
             slot.rscLabel, primary, fhSystem(fontSize, if (isEmphasized) 1 else 0), primaryColor,
             if (hasSec) " " + secondary else "", if (hasSec) fhMonospaced(11.0, 0) else fhNull(), subtleColor
         );
-        cellSet(slot.rscSlotWidth, w + 24.0)
+        let rawW = w + 24.0;
+        cellSet(slot.rscSlotWidth, if (maxSlotWidth > 0.0 && rawW > maxSlotWidth) maxSlotWidth else rawW)
     }
 }
 
@@ -259,6 +270,51 @@ pub def ribbonStarterWords(): Vec String = {
     v
 }
 
+/// Resolve empty-state iOS candidate ribbon entries:
+/// - If quick replies are configured: show quick replies directly (even in ASCII mode),
+///   with single-line truncated display text and full original commit text.
+/// - Otherwise: keep existing predicted next words / starter words behavior.
+pub def iosResolveIdleRibbonEntries(
+    qrCfg: QuickReplyConfig,
+    predictedWords: Vec String,
+    isAsciiMode: Bool
+): Vec IOSIdleRibbonEntry = {
+    let qrs = quickReplyItemsForIOS(qrCfg);
+    if (vecLen(qrs) > 0) {
+        let out: Vec IOSIdleRibbonEntry = vecWithCap(vecLen(qrs));
+        let i = cell 0;
+        while (@i < vecLen(qrs)) {
+            match vecGet(qrs, @i) {
+                Some(it) -> vecPush(out, IOSIdleRibbonEntry {
+                    ireDisplayText: quickReplySingleLinePreview(it.qrText, 18),
+                    ireCommitText: it.qrText,
+                    ireIsQuickReply: true,
+                }),
+                None -> (),
+            };
+            i <- @i + 1
+        };
+        out
+    } else if (isAsciiMode) vecNew()
+    else {
+        let src = if (vecLen(predictedWords) > 0) predictedWords else ribbonStarterWords();
+        let out: Vec IOSIdleRibbonEntry = vecWithCap(vecLen(src));
+        let i = cell 0;
+        while (@i < vecLen(src)) {
+            let w = vecGetOr(src, @i, "");
+            if (strLen(w) > 0) {
+                vecPush(out, IOSIdleRibbonEntry {
+                    ireDisplayText: w,
+                    ireCommitText: w,
+                    ireIsQuickReply: false,
+                })
+            };
+            i <- @i + 1
+        };
+        out
+    }
+}
+
 pub data IOSCandidateRibbonView {
     rvView: ViewHandle, rvOwner: OwnedView, rvClipContainer: ViewHandle, rvContentTrack: ViewHandle,
     rvEdgeFadeMask: LayerHandle, rvEdgeFadeOwner: OwnedLayer,
@@ -267,9 +323,10 @@ pub data IOSCandidateRibbonView {
     rvSlotControls: Vec IOSRibbonSlotControl, rvSlotDividers: Vec ViewHandle,
     rvContentWidth: Cell Float, rvScrollOffsetX: Cell Float, rvPanStartOffsetX: Cell Float,
     rvActiveClipboard: Cell (Option IOSClipboardSuggestion), rvLastClipboardCompact: Cell (Option Bool),
-    rvLastCandidates: Cell (Option (Vec Candidate)), rvLastIdleWords: Cell (Option (Vec String)),
+    rvLastCandidates: Cell (Option (Vec Candidate)), rvLastIdleEntries: Cell (Option (Vec IOSIdleRibbonEntry)),
     rvLastPreeditEmpty: Cell (Option Bool), rvLastDark: Cell (Option Bool),
     rvOnSelectCandidate: Cell (Option ((Int) -> Void)), rvOnSelectStarterWord: Cell (Option ((String) -> Void)),
+    rvOnSelectQuickReply: Cell (Option ((String) -> Void)),
     rvOnSelectClipboard: Cell (Option ((IOSClipboardSuggestion) -> Void)),
     rvOnDismissClipboard: Cell (Option ((IOSClipboardSuggestion) -> Void)),
     rvOnTapChevron: Cell (Option (() -> Void)),
@@ -398,8 +455,10 @@ def ribbonEnsureSlotCapacity(rv: IOSCandidateRibbonView, count: Int): Void = {
     while (vecLen(rv.rvSlotControls) < count) {
         let ctrl = ribbonSlotNew();
         if (!viewHandleIsNull(ctrl.rscView)) {
-            vhAddControlTap(ctrl.rscView, () -> match cellGet(ctrl.rscStarterWord) {
-                Some(w) -> match cellGet(rv.rvOnSelectStarterWord) { Some(cb) -> cb(w), None -> () },
+            vhAddControlTap(ctrl.rscView, () -> match cellGet(ctrl.rscIdleEntry) {
+                Some(entry) ->
+                    if (entry.ireIsQuickReply) match @(rv.rvOnSelectQuickReply) { Some(cb) -> cb(entry.ireCommitText), None -> () }
+                    else match cellGet(rv.rvOnSelectStarterWord) { Some(cb) -> cb(entry.ireCommitText), None -> () },
                 None -> match cellGet(rv.rvOnSelectCandidate) { Some(cb) -> cb(cellGet(ctrl.rscSlotIndex)), None -> () },
             });
             vhSetHidden(ctrl.rscView, true); ownedViewMount(rv.rvContentTrack, ctrl.rscOwner)
@@ -510,8 +569,8 @@ pub def candidateRibbonViewNew(): IOSCandidateRibbonView = {
         rvSlotControls: vecNew(), rvSlotDividers: vecNew(),
         rvContentWidth: cellNew(0.0), rvScrollOffsetX: cellNew(0.0), rvPanStartOffsetX: cellNew(0.0),
         rvActiveClipboard: cellNew(None), rvLastClipboardCompact: cellNew(None),
-        rvLastCandidates: cellNew(None), rvLastIdleWords: cellNew(None), rvLastPreeditEmpty: cellNew(None), rvLastDark: cellNew(None),
-        rvOnSelectCandidate: cellNew(None), rvOnSelectStarterWord: cellNew(None),
+        rvLastCandidates: cellNew(None), rvLastIdleEntries: cellNew(None), rvLastPreeditEmpty: cellNew(None), rvLastDark: cellNew(None),
+        rvOnSelectCandidate: cellNew(None), rvOnSelectStarterWord: cellNew(None), rvOnSelectQuickReply: cell None,
         rvOnSelectClipboard: cellNew(None), rvOnDismissClipboard: cellNew(None), rvOnTapChevron: cellNew(None),
     };
     if (!viewHandleIsNull(v)) {
@@ -558,6 +617,7 @@ pub def candidateRibbonViewNew(): IOSCandidateRibbonView = {
 pub def candidateRibbonTeardown(rv: IOSCandidateRibbonView): Void = {
     cellSet(rv.rvOnSelectCandidate, None);
     cellSet(rv.rvOnSelectStarterWord, None);
+    rv.rvOnSelectQuickReply <- None;
     cellSet(rv.rvOnSelectClipboard, None);
     cellSet(rv.rvOnDismissClipboard, None);
     cellSet(rv.rvOnTapChevron, None);
@@ -611,17 +671,30 @@ def cloneVec(src: Vec a): Vec a = {
     out
 }
 
-pub def candidateRibbonUpdate(rv: IOSCandidateRibbonView, st: JuxuActionState, dark: Bool, clipboardSuggestionOpt: Option IOSClipboardSuggestion, idleWordsOpt: Option (Vec String)): Void =
+pub def candidateRibbonUpdate(rv: IOSCandidateRibbonView, st: JuxuActionState, dark: Bool, clipboardSuggestionOpt: Option IOSClipboardSuggestion, idleEntriesOpt: Option (Vec IOSIdleRibbonEntry)): Void =
     if (!viewHandleIsNull(rv.rvView)) {
         let isEmpty = strLen(st.asPreedit) == 0;
         let effectiveClipboard = if (isEmpty) clipboardSuggestionOpt else None;
-        let resolvedIdleWords = match idleWordsOpt { Some(w) -> w, None -> ribbonStarterWords() };
-        let sameList = if (isEmpty) match cellGet(rv.rvLastIdleWords) { Some(p) -> vecEqBy(p, resolvedIdleWords), None -> false }
+        let resolvedIdleEntries = match idleEntriesOpt {
+            Some(entries) -> entries,
+            None -> {
+                let sw = ribbonStarterWords();
+                let out: Vec IOSIdleRibbonEntry = vecWithCap(vecLen(sw));
+                let k = cell 0;
+                while (@k < vecLen(sw)) {
+                    let w = vecGetOr(sw, @k, "");
+                    vecPush(out, IOSIdleRibbonEntry { ireDisplayText: w, ireCommitText: w, ireIsQuickReply: false });
+                    k <- @k + 1
+                };
+                out
+            },
+        };
+        let sameList = if (isEmpty) match cellGet(rv.rvLastIdleEntries) { Some(p) -> vecEqBy(p, resolvedIdleEntries), None -> false }
             else match cellGet(rv.rvLastCandidates) { Some(p) -> vecEqBy(p, st.asCandidates), None -> false };
         if (!(optEq(cellGet(rv.rvLastPreeditEmpty), Some(isEmpty)) && optEq(cellGet(rv.rvLastDark), Some(dark)) && optEq(cellGet(rv.rvActiveClipboard), effectiveClipboard) && sameList)) {
             cellSet(rv.rvLastPreeditEmpty, Some(isEmpty)); cellSet(rv.rvLastDark, Some(dark));
             cellSet(rv.rvLastCandidates, Some(cloneVec(st.asCandidates)));
-            cellSet(rv.rvLastIdleWords, if (isEmpty) Some(cloneVec(resolvedIdleWords)) else None);
+            cellSet(rv.rvLastIdleEntries, if (isEmpty) Some(cloneVec(resolvedIdleEntries)) else None);
             cellSet(rv.rvActiveClipboard, effectiveClipboard);
 
             let primaryCol = if (dark) chPureWhite() else chWhite(0.08, 1.0);
@@ -647,7 +720,7 @@ pub def candidateRibbonUpdate(rv: IOSCandidateRibbonView, st: JuxuActionState, d
                     None -> {
                         vhSetHidden(rv.rvClipContainer, false); vhSetHidden(rv.rvClipboardPill.cpcView, true);
                         vhSetHidden(rv.rvClipboardDismissBtn, true); cellSet(rv.rvLastClipboardCompact, None);
-                        let cnt = if (isEmpty) vecLen(resolvedIdleWords) else vecLen(st.asCandidates);
+                        let cnt = if (isEmpty) vecLen(resolvedIdleEntries) else vecLen(st.asCandidates);
                         ribbonEnsureSlotCapacity(rv, cnt);
                         let i = cellNew(0);
                         while (cellGet(i) < vecLen(rv.rvSlotControls)) {
@@ -656,14 +729,20 @@ pub def candidateRibbonUpdate(rv: IOSCandidateRibbonView, st: JuxuActionState, d
                                 Some(ctrl) -> if (idx < cnt) {
                                     cellSet(ctrl.rscSlotIndex, idx);
                                     if (isEmpty) {
-                                        let w = vecGetOr(resolvedIdleWords, idx, "");
-                                        cellSet(ctrl.rscStarterWord, Some(w));
-                                        ribbonSlotSetContent(ctrl, w, "", if (compactBar) 17.0 else 19.0, false, secondaryCol, subtleCol, dark);
-                                        vhSetHidden(ctrl.rscView, false)
+                                        match vecGet(resolvedIdleEntries, idx) {
+                                            Some(entry) -> {
+                                                cellSet(ctrl.rscIdleEntry, Some(entry));
+                                                let fontSize = if (entry.ireIsQuickReply) (if (compactBar) 14.5 else 15.5) else (if (compactBar) 17.0 else 19.0);
+                                                let maxW = if (entry.ireIsQuickReply) 176.0 else 0.0;
+                                                ribbonSlotSetContent(ctrl, entry.ireDisplayText, "", fontSize, false, if (entry.ireIsQuickReply) primaryCol else secondaryCol, subtleCol, dark, maxW);
+                                                vhSetHidden(ctrl.rscView, false)
+                                            },
+                                            None -> vhSetHidden(ctrl.rscView, true),
+                                        }
                                     } else match vecGet(st.asCandidates, idx) {
                                         Some(item) -> {
-                                            cellSet(ctrl.rscStarterWord, None);
-                                            ribbonSlotSetContent(ctrl, item.text, cleanCandidateAnnotation(item), if (compactBar) 17.5 else 19.5, idx == 0, if (idx == 0) primaryCol else secondaryCol, subtleCol, dark);
+                                            cellSet(ctrl.rscIdleEntry, None);
+                                            ribbonSlotSetContent(ctrl, item.text, cleanCandidateAnnotation(item), if (compactBar) 17.5 else 19.5, idx == 0, if (idx == 0) primaryCol else secondaryCol, subtleCol, dark, 0.0);
                                             vhSetHidden(ctrl.rscView, false)
                                         },
                                         None -> vhSetHidden(ctrl.rscView, true),

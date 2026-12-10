@@ -1,0 +1,342 @@
+/// Tab 4 (`JuxuQuickRepliesTabVC` — `"快捷回复"`).
+/// Frameless flat minimalist layout: open whitespace, hairline horizontal dividers, clear typography hierarchy.
+
+use std.option.{Option, Some, None}
+use std.vec.{Vec, vecNew, vecLen, vecPush, vecGetOr, vecClear}
+use std.str.{intToStr}
+use juxu_shared.{
+    QuickReplyItem,
+    quickReplyAddItem, quickReplyUpdateItem, quickReplyRemoveItem,
+    cgSize, cgRect,
+    bridgeShared, bridgeLoadConfigAndUser, bridgeGetQuickReplies, bridgeSaveQuickReplies,
+}
+use uikit_kit.{
+    ViewHandle, VCHandle,
+    vhNull, vhIsNull, vhCreatePlainView, vhCreateDivider, vhCreateLabel,
+    vhCreateSymbolImageView, vhCreatePlainButton, vhCreateActionButton,
+    vhCreateTextField, TextFieldCallbacks, vhGetText, vhSetText, vhBecomeFirstResponder,
+    vhSetScrollContentSize,
+    vhAddTapGesture, vhAddSwipeLeftGesture, observeKeyboardForScroll,
+    vhAddSubview, vhAddOwnedSubview, vhRemoveAllSubviews, vhSetFrame, vhBounds,
+    vhSetBackgroundColor, vhApplyContinuousCorner,
+    vhSetHidden, vhMeasureSize, vhSetLabelText,
+    vhSetButtonTitle, vhSetButtonDisabledColor, vhSetButtonEnabled,
+    vhSetAccessibility, vcView, HostedVCCallbacks, registerHostedVCClass,
+    dismissAllKeyboards, trimUnicodeWhitespace,
+    chLabel, chSecondaryLabel, chTertiaryLabel, chAccent, chWhite, chClear, chPrimary08,
+    fontWeightRegular, fontWeightMedium, fontWeightSemibold,
+    fhSystem, hairlineHeight, roundPx,
+}
+use custom_views.{
+    initTabScrollView, makeSectionHeaderLabel, layoutSectionHeader, makeNonInteractiveChild,
+}
+
+data QuickReplyRowViews {
+    qrvDiv: ViewHandle,
+    qrvRowBox: ViewHandle,
+    qrvTextLbl: ViewHandle,
+    qrvEditBtn: ViewHandle,
+    qrvDelBtn: ViewHandle,
+    qrvDelSym: ViewHandle,
+}
+
+data QuickRepliesTabUi {
+    qruVc: VCHandle,
+    qruScroll: ViewHandle,
+    qruIntroLbl: ViewHandle,
+    qruEditorHdr: ViewHandle,
+    qruInputField: ViewHandle,
+    qruSaveBtn: ViewHandle,
+    qruCancelBtn: ViewHandle,
+    qruFeedbackLbl: ViewHandle,
+    qruTopDiv: ViewHandle,
+    qruListHdr: ViewHandle,
+    qruEmptyLbl: ViewHandle,
+    qruRowsContainer: ViewHandle,
+    qruRows: Vec QuickReplyRowViews,
+    qruEditingId: Cell (Option String),
+    qruInputFocused: Cell Bool,
+    qruFeedbackText: Cell String,
+}
+
+def gQuickRepliesUi: Cell (Option QuickRepliesTabUi) = cell None
+
+pub def dismissQuickRepliesKeyboardState(): Void = {
+    match @gQuickRepliesUi {
+        Some(ui) -> ui.qruInputFocused <- false,
+        None -> (),
+    };
+    dismissAllKeyboards()
+}
+
+def syncEditorControls(ui: QuickRepliesTabUi): Void = {
+    let isEditing = match @(ui.qruEditingId) { Some(_) -> true, None -> false };
+    let canSave = strLen(trimUnicodeWhitespace(vhGetText(ui.qruInputField))) > 0;
+    vhSetLabelText(ui.qruEditorHdr, if (isEditing) "编辑快捷回复" else "新增快捷回复");
+    vhSetButtonTitle(ui.qruSaveBtn, if (isEditing) "保存" else "添加", fhSystem(14.0, fontWeightSemibold()), chWhite());
+    vhSetButtonEnabled(ui.qruSaveBtn, canSave);
+    vhSetBackgroundColor(ui.qruSaveBtn, if (canSave) chAccent() else chPrimary08());
+    vhSetHidden(ui.qruCancelBtn, !isEditing)
+}
+
+def deleteQuickReplyById(ui: QuickRepliesTabUi, id: String): Void =
+    if (strLen(id) > 0) {
+        let s = bridgeShared();
+        let next = quickReplyRemoveItem(bridgeGetQuickReplies(s), id);
+        bridgeSaveQuickReplies(s, next, true);
+        match @(ui.qruEditingId) {
+            Some(eid) if (eid == id) -> {
+                ui.qruEditingId <- None;
+                vhSetText(ui.qruInputField, "")
+            },
+            _ -> (),
+        };
+        ui.qruFeedbackText <- "已删除，并同步至键盘";
+        syncQuickRepliesFromSession(ui)
+    }
+
+def beginEditingItem(ui: QuickRepliesTabUi, item: QuickReplyItem): Void = {
+    ui.qruEditingId <- Some(item.qrId);
+    ui.qruFeedbackText <- "";
+    vhSetText(ui.qruInputField, item.qrText);
+    syncEditorControls(ui);
+    vhSetHidden(ui.qruFeedbackLbl, true);
+    layoutQuickRepliesTab(ui);
+    vhBecomeFirstResponder(ui.qruInputField)
+}
+
+def commitEditorDraft(ui: QuickRepliesTabUi): Void = {
+    let raw = trimUnicodeWhitespace(vhGetText(ui.qruInputField));
+    if (strLen(raw) > 0) {
+        let s = bridgeShared();
+        let cur = bridgeGetQuickReplies(s);
+        let (next, msg) = match @(ui.qruEditingId) {
+            Some(editId) -> (quickReplyUpdateItem(cur, editId, raw, vecNew()), "已更新快捷回复并同步至键盘"),
+            None -> (quickReplyAddItem(cur, raw, vecNew()), "已添加快捷回复并同步至键盘"),
+        };
+        bridgeSaveQuickReplies(s, next, true);
+        ui.qruEditingId <- None;
+        ui.qruFeedbackText <- msg;
+        vhSetText(ui.qruInputField, "");
+        dismissQuickRepliesKeyboardState();
+        syncQuickRepliesFromSession(ui)
+    }
+}
+
+def rebuildQuickReplyRows(ui: QuickRepliesTabUi): Void = {
+    vhRemoveAllSubviews(ui.qruRowsContainer);
+    vecClear(ui.qruRows);
+    let cfg = bridgeGetQuickReplies(bridgeShared());
+    let items = cfg.qrcItems;
+    let n = vecLen(items);
+    vhSetLabelText(ui.qruListHdr, "已保存快捷回复（" + intToStr(n) + "）");
+    vhSetHidden(ui.qruEmptyLbl, n > 0);
+    let dummy = QuickReplyItem { qrId: "", qrText: "", qrBundleIds: vecNew() };
+    let i = cell 0;
+    while (@i < n) {
+        let it = vecGetOr(items, @i, dummy);
+        let itId = it.qrId;
+        let div = vhCreateDivider();
+        let rowBox = vhCreatePlainView(cgRect(0.0, 0.0, 300.0, 40.0));
+        vhSetBackgroundColor(rowBox, chClear());
+        vhAddSwipeLeftGesture(rowBox, () -> deleteQuickReplyById(ui, itId));
+
+        let textLbl = vhCreateLabel(it.qrText, fhSystem(15.0, fontWeightRegular()), chLabel(), 0);
+        let editBtn = vhCreateActionButton("编辑", fhSystem(13.5, fontWeightMedium()), chAccent(), () -> beginEditingItem(ui, it));
+        vhSetAccessibility(editBtn, true, "", "编辑快捷回复", "");
+
+        let delBtn = vhCreatePlainButton(cgRect(0.0, 0.0, 26.0, 26.0), () -> deleteQuickReplyById(ui, itId));
+        vhSetAccessibility(delBtn, true, "", "删除快捷回复", "");
+        let delSym = makeNonInteractiveChild(vhCreateSymbolImageView("xmark.circle.fill", 15.0, 4, chTertiaryLabel()));
+        vhAddOwnedSubview(delBtn, delSym);
+
+        vhAddOwnedSubview(rowBox, textLbl);
+        vhAddOwnedSubview(rowBox, editBtn);
+        vhAddOwnedSubview(rowBox, delBtn);
+        vhAddOwnedSubview(ui.qruRowsContainer, div);
+        vhAddOwnedSubview(ui.qruRowsContainer, rowBox);
+        vecPush(ui.qruRows, QuickReplyRowViews {
+            qrvDiv: div, qrvRowBox: rowBox, qrvTextLbl: textLbl,
+            qrvEditBtn: editBtn, qrvDelBtn: delBtn, qrvDelSym: delSym,
+        });
+        i <- @i + 1
+    }
+}
+
+def syncQuickRepliesFromSession(ui: QuickRepliesTabUi): Void = {
+    syncEditorControls(ui);
+    let fb = @(ui.qruFeedbackText);
+    vhSetLabelText(ui.qruFeedbackLbl, fb);
+    vhSetHidden(ui.qruFeedbackLbl, strLen(fb) == 0);
+    rebuildQuickReplyRows(ui);
+    layoutQuickRepliesTab(ui)
+}
+
+pub def syncQuickRepliesTabUiOnly(): Void = match @gQuickRepliesUi {
+    Some(ui) -> syncQuickRepliesFromSession(ui),
+    None -> (),
+}
+
+pub def refreshQuickRepliesTab(): Void = match @gQuickRepliesUi {
+    Some(ui) -> {
+        bridgeLoadConfigAndUser(bridgeShared(), false);
+        syncQuickRepliesFromSession(ui)
+    },
+    None -> (),
+}
+
+def layoutQuickRepliesTab(ui: QuickRepliesTabUi): Void = {
+    let viewW = (vhBounds(vcView(ui.qruVc))).size.width;
+    if (viewW > 40.0) {
+        let pad = 16.0;
+        let contentW = viewW - pad * 2.0;
+        let hh = hairlineHeight();
+        let curY = cell 14.0;
+
+        let introSz = vhMeasureSize(ui.qruIntroLbl, contentW);
+        vhSetFrame(ui.qruIntroLbl, cgRect(pad, @curY, contentW, introSz.height));
+        curY <- @curY + introSz.height + 16.0;
+
+        curY <- layoutSectionHeader(ui.qruEditorHdr, pad, @curY, contentW);
+
+        let isEditing = match @(ui.qruEditingId) { Some(_) -> true, None -> false };
+        let saveW = 62.0;
+        let cancelW = if (isEditing) 54.0 else 0.0;
+        let btnGap = if (isEditing) 14.0 else 8.0;
+        let tfW = contentW - saveW - cancelW - btnGap;
+        vhSetFrame(ui.qruInputField, cgRect(pad, @curY, if (tfW > 120.0) tfW else 120.0, 36.0));
+        vhSetFrame(ui.qruSaveBtn, cgRect(pad + tfW + 8.0, @curY, saveW, 36.0));
+        if (isEditing) vhSetFrame(ui.qruCancelBtn, cgRect(pad + tfW + 8.0 + saveW + 6.0, @curY, cancelW, 36.0));
+        curY <- @curY + 36.0;
+
+        if (strLen(@(ui.qruFeedbackText)) > 0) {
+            let fbSz = vhMeasureSize(ui.qruFeedbackLbl, contentW);
+            vhSetFrame(ui.qruFeedbackLbl, cgRect(pad, @curY + 8.0, contentW, fbSz.height));
+            curY <- @curY + 8.0 + fbSz.height
+        };
+
+        curY <- @curY + 18.0;
+        vhSetFrame(ui.qruTopDiv, cgRect(pad, @curY, contentW, hh));
+        curY <- @curY + hh + 16.0;
+
+        curY <- layoutSectionHeader(ui.qruListHdr, pad, @curY, contentW);
+
+        let n = vecLen(ui.qruRows);
+        if (n == 0) {
+            let emptySz = vhMeasureSize(ui.qruEmptyLbl, contentW);
+            vhSetFrame(ui.qruEmptyLbl, cgRect(pad, @curY + 4.0, contentW, emptySz.height));
+            vhSetHidden(ui.qruRowsContainer, true);
+            curY <- @curY + 4.0 + emptySz.height + 24.0
+        } else {
+            vhSetHidden(ui.qruRowsContainer, false);
+            let rCurY = cell 0.0;
+            let dummy = QuickReplyRowViews {
+                qrvDiv: vhNull(), qrvRowBox: vhNull(), qrvTextLbl: vhNull(),
+                qrvEditBtn: vhNull(), qrvDelBtn: vhNull(), qrvDelSym: vhNull(),
+            };
+            let i = cell 0;
+            while (@i < n) {
+                let idx = @i;
+                let r = vecGetOr(ui.qruRows, idx, dummy);
+                vhSetFrame(r.qrvDiv, cgRect(0.0, @rCurY, contentW, hh));
+                let rowTop = @rCurY + hh + 12.0;
+                let editW = 38.0;
+                let delW = 26.0;
+                let textW = contentW - editW - delW - 18.0;
+                let txtSz = vhMeasureSize(r.qrvTextLbl, if (textW > 80.0) textW else 80.0);
+                let rowH = if (txtSz.height > 28.0) txtSz.height else 28.0;
+                vhSetFrame(r.qrvRowBox, cgRect(0.0, rowTop, contentW, rowH));
+                vhSetFrame(r.qrvTextLbl, cgRect(0.0, roundPx((rowH - txtSz.height) * 0.5), textW, txtSz.height));
+                vhSetFrame(r.qrvEditBtn, cgRect(contentW - delW - editW - 8.0, roundPx((rowH - 28.0) * 0.5), editW, 28.0));
+                vhSetFrame(r.qrvDelBtn, cgRect(contentW - delW, roundPx((rowH - 26.0) * 0.5), delW, 26.0));
+                vhSetFrame(r.qrvDelSym, cgRect(5.0, 5.0, 16.0, 16.0));
+                rCurY <- rowTop + rowH + 12.0;
+                i <- idx + 1
+            };
+            vhSetFrame(ui.qruRowsContainer, cgRect(pad, @curY, contentW, @rCurY));
+            curY <- @curY + @rCurY + 24.0
+        };
+        vhSetScrollContentSize(ui.qruScroll, cgSize(viewW, @curY))
+    }
+}
+
+def quickRepliesVcViewDidLoad(vc: VCHandle): Void = {
+    let (view, sv) = initTabScrollView(vc, true);
+    vhAddTapGesture(sv, false, () -> match @gQuickRepliesUi {
+        Some(ui) -> if (@(ui.qruInputFocused)) dismissQuickRepliesKeyboardState(),
+        None -> (),
+    });
+
+    let introLbl = vhCreateLabel(
+        "配置常用回复正文后，未输入编码时将直接显示在句序键盘的顶部候选栏，点按即可一键上屏（同 Team Keychain 自动同步）。",
+        fhSystem(13.0, fontWeightRegular()), chSecondaryLabel(), 0
+    );
+    let editorHdr = makeSectionHeaderLabel("新增快捷回复");
+    let inputField = vhCreateTextField("输入快捷回复正文，如：好的，马上处理", Some("QuickReplyInput"), TextFieldCallbacks {
+        tfOnBeginEditing: (_v) -> match @gQuickRepliesUi { Some(ui) -> { ui.qruInputFocused <- true }, None -> () },
+        tfOnEndEditing: (_v) -> match @gQuickRepliesUi { Some(ui) -> { ui.qruInputFocused <- false }, None -> () },
+        tfOnChanged: (_v) -> match @gQuickRepliesUi { Some(ui) -> syncEditorControls(ui), None -> () },
+        tfOnShouldReturn: (_v) -> {
+            match @gQuickRepliesUi { Some(ui) -> commitEditorDraft(ui), None -> dismissQuickRepliesKeyboardState() };
+            true
+        },
+    });
+    let saveBtn = vhCreatePlainButton(cgRect(0.0, 0.0, 62.0, 36.0), () -> match @gQuickRepliesUi {
+        Some(ui) -> commitEditorDraft(ui),
+        None -> (),
+    });
+    vhApplyContinuousCorner(saveBtn, 8.0);
+    vhSetButtonTitle(saveBtn, "添加", fhSystem(14.0, fontWeightSemibold()), chWhite());
+    vhSetButtonDisabledColor(saveBtn, chTertiaryLabel());
+
+    let cancelBtn = vhCreateActionButton("取消", fhSystem(13.5, fontWeightMedium()), chSecondaryLabel(), () -> match @gQuickRepliesUi {
+        Some(ui) -> {
+            ui.qruEditingId <- None;
+            ui.qruFeedbackText <- "";
+            vhSetText(ui.qruInputField, "");
+            dismissQuickRepliesKeyboardState();
+            syncQuickRepliesFromSession(ui)
+        },
+        None -> (),
+    });
+    vhSetHidden(cancelBtn, true);
+
+    let fbLbl = vhCreateLabel("", fhSystem(12.0, fontWeightRegular()), chAccent(), 0);
+    vhSetHidden(fbLbl, true);
+    let topDiv = vhCreateDivider();
+    let listHdr = makeSectionHeaderLabel("已保存快捷回复（0）");
+    let emptyLbl = vhCreateLabel("暂无快捷回复。在上方添加常用语句后，切回任意 App 唤起句序键盘即可在空态候选栏直接点选。", fhSystem(13.0, fontWeightRegular()), chSecondaryLabel(), 0);
+    let rowsCont = vhCreatePlainView(cgRect(0.0, 0.0, 300.0, 40.0));
+    vhSetBackgroundColor(rowsCont, chClear());
+
+    vhAddSubview(sv, introLbl);
+    vhAddSubview(sv, editorHdr);
+    vhAddSubview(sv, inputField);
+    vhAddSubview(sv, saveBtn);
+    vhAddSubview(sv, cancelBtn);
+    vhAddSubview(sv, fbLbl);
+    vhAddSubview(sv, topDiv);
+    vhAddSubview(sv, listHdr);
+    vhAddSubview(sv, emptyLbl);
+    vhAddSubview(sv, rowsCont);
+    observeKeyboardForScroll(sv, view, () -> ());
+
+    let ui = QuickRepliesTabUi {
+        qruVc: vc, qruScroll: sv,
+        qruIntroLbl: introLbl, qruEditorHdr: editorHdr,
+        qruInputField: inputField, qruSaveBtn: saveBtn, qruCancelBtn: cancelBtn,
+        qruFeedbackLbl: fbLbl, qruTopDiv: topDiv, qruListHdr: listHdr, qruEmptyLbl: emptyLbl,
+        qruRowsContainer: rowsCont, qruRows: vecNew(),
+        qruEditingId: cell None, qruInputFocused: cell false, qruFeedbackText: cell "",
+    };
+    gQuickRepliesUi <- Some(ui);
+    syncQuickRepliesFromSession(ui)
+}
+
+pub def registerQuickRepliesTabClass(): Void = registerHostedVCClass("JuxuQuickRepliesTabVC", HostedVCCallbacks {
+    vcOnDidLoad: quickRepliesVcViewDidLoad,
+    vcOnWillAppear: (_vc) -> refreshQuickRepliesTab(),
+    vcOnDidAppear: (_vc) -> (),
+    vcOnDidLayout: (_vc) -> match @gQuickRepliesUi { Some(ui) -> layoutQuickRepliesTab(ui), None -> () },
+    vcOnTraitChanged: (_vc) -> (),
+})
