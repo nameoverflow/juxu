@@ -5,7 +5,7 @@ CODESIGN_IDENTITY ?= auto
 export MACOSX_DEPLOYMENT_TARGET := 14.0
 export DEVELOPER_DIR ?= /Applications/Xcode.app/Contents/Developer
 
-.PHONY: all check macos-app app previews install pkg ios-sim-app ios-app ios-ipa train-cli all-targets test clean
+.PHONY: all check macos-app app previews install pkg ios-sim-app ios-app ios-ipa train-cli site all-targets test clean
 
 all: macos-app ios-sim-app
 
@@ -15,6 +15,7 @@ check:
 	cd ios-keyboard && $(SIDRA) check
 	cd ios-app && $(SIDRA) check
 	cd train && $(SIDRA) check
+	cd web && $(SIDRA) check
 
 macos-app:
 	cd macos && MACOSX_DEPLOYMENT_TARGET=14.0 $(SIDRA) build --target macos-app -o build/Juxu.app
@@ -74,6 +75,10 @@ ios-ipa: ios-app
 
 train-cli:
 	cd train && MACOSX_DEPLOYMENT_TARGET=14.0 $(SIDRA) build -o build/juxu-train
+
+site:
+	cd web && MACOSX_DEPLOYMENT_TARGET=14.0 $(SIDRA) run --no-cache src/build_site.sdr
+	cd web && MACOSX_DEPLOYMENT_TARGET=14.0 $(SIDRA) build --target js --no-cache -o ../site/app.mjs
 
 all-targets: macos-app ios-sim-app ios-app train-cli
 

@@ -1,0 +1,589 @@
+/// Pure-Sidra raw-table loader & verifier reading `../resources/raw-tables/`.
+///
+/// Extracts real Wubi 86/98/06, Cangjie 3/5/6 (with Cangjie 5 radicals),
+/// Xiaohe Shuangpin/Yinxing, and primary Mandarin Pinyin directly from the
+/// repository's canonical open-source raw tables.
+
+use std.bytes.{bytesWithCap, bytesPushByte, bytesPushStr, bytesToString}
+use std.list.{listRev}
+use std.map.{Map, mapNew, mapGet, mapInsert, mapContains}
+use std.option.{Option, Some, None}
+use std.path.{pathJoin}
+use std.result.{Result, Ok, Err}
+use std.str.{strTrim, strStartsWith, isAlphaByte}
+use sys.fs.{readFile}
+use models.{GlyphEntry, SentenceToken, SentenceSpec}
+
+/// Map a Cangjie letter sequence (`a`..`z`) to its canonical Cangjie radical string.
+pub def cangjieRoots(code: String): String = {
+    let n = strLen(code);
+    let out = bytesWithCap(n * 3);
+    let i = cell 0;
+    while (@i < n) {
+        let b = strByteAt(code, @i);
+        let r =
+            if (b == 97) "日"
+            else if (b == 98) "月"
+            else if (b == 99) "金"
+            else if (b == 100) "木"
+            else if (b == 101) "水"
+            else if (b == 102) "火"
+            else if (b == 103) "土"
+            else if (b == 104) "竹"
+            else if (b == 105) "戈"
+            else if (b == 106) "十"
+            else if (b == 107) "大"
+            else if (b == 108) "中"
+            else if (b == 109) "一"
+            else if (b == 110) "弓"
+            else if (b == 111) "人"
+            else if (b == 112) "心"
+            else if (b == 113) "手"
+            else if (b == 114) "口"
+            else if (b == 115) "尸"
+            else if (b == 116) "廿"
+            else if (b == 117) "山"
+            else if (b == 118) "女"
+            else if (b == 119) "田"
+            else if (b == 120) "難"
+            else if (b == 121) "卜"
+            else if (b == 122) "重"
+            else "";
+        bytesPushStr(out, r);
+        i <- @i + 1
+    };
+    bytesToString(out)
+}
+
+/// Strip Mandarin tone marks from an accented pinyin syllable (preserving `v` for `ü` when needed).
+pub def stripPinyinTones(py: String): String = {
+    let n = strLen(py);
+    let out = bytesWithCap(n);
+    let i = cell 0;
+    while (@i < n) {
+        let b0 = strByteAt(py, @i);
+        if (b0 < 128) {
+            bytesPushByte(out, b0);
+            i <- @i + 1
+        } else {
+            let step =
+                if ((b0 & 0xE0) == 0xC0) 2
+                else if ((b0 & 0xF0) == 0xE0) 3
+                else if ((b0 & 0xF8) == 0xF0) 4
+                else 1;
+            let end = if (@i + step <= n) @i + step else n;
+            let ch = strSlice(py, @i, end);
+            let mapped =
+                if (ch == "ā" || ch == "á" || ch == "ǎ" || ch == "à") "a"
+                else if (ch == "ē" || ch == "é" || ch == "ě" || ch == "è") "e"
+                else if (ch == "ī" || ch == "í" || ch == "ǐ" || ch == "ì") "i"
+                else if (ch == "ō" || ch == "ó" || ch == "ǒ" || ch == "ò") "o"
+                else if (ch == "ū" || ch == "ú" || ch == "ǔ" || ch == "ù") "u"
+                else if (ch == "ǖ" || ch == "ǘ" || ch == "ǚ" || ch == "ǜ" || ch == "ü") "v"
+                else ch;
+            bytesPushStr(out, mapped);
+            i <- end
+        }
+    };
+    bytesToString(out)
+}
+
+/// Compute 2-letter Xiaohe Shuangpin key from tone-stripped pinyin syllable.
+pub def xiaoheShuangpin(plainPy: String): String = {
+    if (plainPy == "a") "aa"
+    else if (plainPy == "o") "oo"
+    else if (plainPy == "e") "ee"
+    else if (plainPy == "ai") "ai"
+    else if (plainPy == "ei") "ei"
+    else if (plainPy == "ao") "ao"
+    else if (plainPy == "ou") "ou"
+    else if (plainPy == "an") "an"
+    else if (plainPy == "en") "en"
+    else if (plainPy == "ang") "ah"
+    else if (plainPy == "eng") "eg"
+    else if (plainPy == "er") "er"
+    else {
+        let (iniKey, fin) =
+            if (strStartsWith(plainPy, "zh")) ("v", strSlice(plainPy, 2, strLen(plainPy)))
+            else if (strStartsWith(plainPy, "ch")) ("i", strSlice(plainPy, 2, strLen(plainPy)))
+            else if (strStartsWith(plainPy, "sh")) ("u", strSlice(plainPy, 2, strLen(plainPy)))
+            else (strSlice(plainPy, 0, 1), strSlice(plainPy, 1, strLen(plainPy)));
+        let finKey =
+            if (fin == "a") "a"
+            else if (fin == "o") "o"
+            else if (fin == "e") "e"
+            else if (fin == "i") "i"
+            else if (fin == "u") "u"
+            else if (fin == "v") "v"
+            else if (fin == "iu") "q"
+            else if (fin == "ei") "w"
+            else if (fin == "uan") "r"
+            else if (fin == "ue" || fin == "ve") "t"
+            else if (fin == "un") "y"
+            else if (fin == "uo") "o"
+            else if (fin == "ie") "p"
+            else if (fin == "ong" || fin == "iong") "s"
+            else if (fin == "ai") "d"
+            else if (fin == "en") "f"
+            else if (fin == "eng") "g"
+            else if (fin == "ang") "h"
+            else if (fin == "an") "j"
+            else if (fin == "ing" || fin == "uai") "k"
+            else if (fin == "iang" || fin == "uang") "l"
+            else if (fin == "ou") "z"
+            else if (fin == "ia" || fin == "ua") "x"
+            else if (fin == "ao") "c"
+            else if (fin == "ui") "v"
+            else if (fin == "in") "b"
+            else if (fin == "iao") "n"
+            else if (fin == "ian") "m"
+            else fin;
+        iniKey + finKey
+    }
+}
+
+def isPureAsciiLower(s: String): Bool = {
+    let n = strLen(s);
+    if (n == 0) false
+    else {
+        let ok = cell true;
+        let i = cell 0;
+        while (@i < n) {
+            let b = strByteAt(s, @i);
+            if (!(b >= 97 && b <= 122)) {
+                ok <- false;
+                break
+            };
+            i <- @i + 1
+        };
+        @ok
+    }
+}
+
+def isSingleUtf8Char(s: String): Bool = {
+    let n = strLen(s);
+    if (n == 0) false
+    else {
+        let b0 = strByteAt(s, 0);
+        let expected =
+            if (b0 < 128) 1
+            else if ((b0 & 0xE0) == 0xC0) 2
+            else if ((b0 & 0xF0) == 0xE0) 3
+            else if ((b0 & 0xF8) == 0xF0) 4
+            else 0;
+        expected == n
+    }
+}
+
+def splitUtf8Chars(s: String): List String = {
+    let n = strLen(s);
+    let i = cell 0;
+    let rev: Cell (List String) = cell Nil;
+    while (@i < n) {
+        let b0 = strByteAt(s, @i);
+        let step =
+            if (b0 < 128) 1
+            else if ((b0 & 0xE0) == 0xC0) 2
+            else if ((b0 & 0xF0) == 0xE0) 3
+            else if ((b0 & 0xF8) == 0xF0) 4
+            else 1;
+        let end = if (@i + step <= n) @i + step else n;
+        rev <- Cons(strSlice(s, @i, end), @rev);
+        i <- end
+    };
+    listRev(@rev)
+}
+
+def parseYamlTableFiltered(
+    content: String,
+    wanted: Map String Bool,
+    reversedCols: Bool,
+    preferLongest: Bool,
+    dest: Map String String
+): Void = {
+    let n = strLen(content);
+    let pos = cell 0;
+    let inBody = cell false;
+
+    while (@pos < n) {
+        let start = @pos;
+        let end = cell start;
+        while (@end < n && strByteAt(content, @end) != 10) {
+            end <- @end + 1
+        };
+        let rawEnd = if (@end > start && strByteAt(content, @end - 1) == 13) @end - 1 else @end;
+        let line = strSlice(content, start, rawEnd);
+        pos <- if (@end < n) @end + 1 else n;
+
+        if (!@inBody) {
+            if (line == "...") { inBody <- true }
+        } else if (strLen(line) > 0 && strByteAt(line, 0) != 35) {
+            // Find first tab and optional second tab
+            let ln = strLen(line);
+            let t1 = cell (-1);
+            let t2 = cell (-1);
+            let i = cell 0;
+            while (@i < ln) {
+                if (strByteAt(line, @i) == 9) {
+                    if (@t1 < 0) { t1 <- @i }
+                    else if (@t2 < 0) { t2 <- @i; break }
+                };
+                i <- @i + 1
+            };
+            if (@t1 > 0) {
+                let col0 = strSlice(line, 0, @t1);
+                let col1End = if (@t2 > 0) @t2 else ln;
+                let col1 = strSlice(line, @t1 + 1, col1End);
+                let (ch, code) = if (reversedCols) (col1, col0) else (col0, col1);
+                if (isSingleUtf8Char(ch) && mapContains(wanted, ch) && isPureAsciiLower(code)) {
+                    match mapGet(dest, ch) {
+                        None -> mapInsert(dest, ch, code),
+                        Some(prev) ->
+                            if (preferLongest) {
+                                if (strLen(code) > strLen(prev)) { mapInsert(dest, ch, code) }
+                            } else {
+                                if (strLen(code) < strLen(prev)) { mapInsert(dest, ch, code) }
+                            },
+                    }
+                }
+            }
+        }
+    }
+}
+
+def parseFlypyFiltered(
+    content: String,
+    wanted: Map String Bool,
+    spMap: Map String String,
+    dest: Map String String
+): Void = {
+    let n = strLen(content);
+    let pos = cell 0;
+    let inBody = cell false;
+
+    while (@pos < n) {
+        let start = @pos;
+        let end = cell start;
+        while (@end < n && strByteAt(content, @end) != 10) {
+            end <- @end + 1
+        };
+        let rawEnd = if (@end > start && strByteAt(content, @end - 1) == 13) @end - 1 else @end;
+        let line = strSlice(content, start, rawEnd);
+        pos <- if (@end < n) @end + 1 else n;
+
+        if (!@inBody) {
+            if (line == "...") { inBody <- true }
+        } else if (strLen(line) > 0 && strByteAt(line, 0) != 35) {
+            let ln = strLen(line);
+            let t1 = cell (-1);
+            let t2 = cell (-1);
+            let i = cell 0;
+            while (@i < ln) {
+                if (strByteAt(line, @i) == 9) {
+                    if (@t1 < 0) { t1 <- @i }
+                    else if (@t2 < 0) { t2 <- @i; break }
+                };
+                i <- @i + 1
+            };
+            if (@t1 > 0) {
+                let ch = strSlice(line, 0, @t1);
+                let col1End = if (@t2 > 0) @t2 else ln;
+                let code = strSlice(line, @t1 + 1, col1End);
+                if (isSingleUtf8Char(ch) && mapContains(wanted, ch) && strLen(code) == 4 && isPureAsciiLower(code)) {
+                    let wantSp = match mapGet(spMap, ch) { Some(s) -> s, None -> "" };
+                    let matchesSp = strLen(wantSp) > 0 && strStartsWith(code, wantSp);
+                    match mapGet(dest, ch) {
+                        None -> mapInsert(dest, ch, code),
+                        Some(prev) -> {
+                            let prevMatches = strLen(wantSp) > 0 && strStartsWith(prev, wantSp);
+                            if (matchesSp && !prevMatches) {
+                                mapInsert(dest, ch, code)
+                            }
+                        },
+                    }
+                }
+            }
+        }
+    }
+}
+
+def parseMandarinPinyinFiltered(
+    content: String,
+    wanted: Map String Bool,
+    dest: Map String String
+): Void = {
+    let n = strLen(content);
+    let pos = cell 0;
+    while (@pos < n) {
+        let start = @pos;
+        let end = cell start;
+        while (@end < n && strByteAt(content, @end) != 10) {
+            end <- @end + 1
+        };
+        let rawEnd = if (@end > start && strByteAt(content, @end - 1) == 13) @end - 1 else @end;
+        let line = strSlice(content, start, rawEnd);
+        pos <- if (@end < n) @end + 1 else n;
+
+        if (strStartsWith(line, "U+")) {
+            let ln = strLen(line);
+            let colon = cell (-1);
+            let hash = cell (-1);
+            let i = cell 0;
+            while (@i < ln) {
+                let b = strByteAt(line, @i);
+                if (b == 58 && @colon < 0) { colon <- @i }
+                else if (b == 35 && @hash < 0) { hash <- @i; break };
+                i <- @i + 1
+            };
+            if (@colon > 0 && @hash > @colon) {
+                let ch = strTrim(strSlice(line, @hash + 1, ln));
+                if (mapContains(wanted, ch)) {
+                    let pyRaw = strTrim(strSlice(line, @colon + 1, @hash));
+                    // Take first reading before comma if multiple
+                    let pn = strLen(pyRaw);
+                    let comma = cell pn;
+                    let j = cell 0;
+                    while (@j < pn) {
+                        let b = strByteAt(pyRaw, @j);
+                        if (b == 44 || b == 32) { comma <- @j; break };
+                        j <- @j + 1
+                    };
+                    let py = strSlice(pyRaw, 0, @comma);
+                    if (strLen(py) > 0 && !mapContains(dest, ch)) {
+                        mapInsert(dest, ch, py)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Verified dataset loaded directly from `resources/raw-tables/`.
+pub data VerifiedSiteData {
+    vsdGlyphs: List GlyphEntry,
+    vsdShowcase: List GlyphEntry,
+    vsdSentences: List SentenceSpec,
+}
+
+def requireCode(tbl: Map String String, ch: String, schemeName: String): Result String String =
+    match mapGet(tbl, ch) {
+        Some(v) -> Ok(v),
+        None -> Err("raw-table verification failed: missing '" + ch + "' in " + schemeName),
+    }
+
+/// Canonical 72-character Hero ambient glyph set.
+pub def heroGlyphChars(): List String =
+    splitUtf8Chars("句序字形音韵墨纸笔键文章语言声调格度脉络简素静默留白光影风云山川水木金火土日月星辰时刻节律息心手口书卷印雕琢构思意境远澄明清雅端庄衡准密迅捷灵动")
+
+/// Canonical 8-character single-char 9-scheme comparator showcase set.
+pub def showcaseGlyphChars(): List String =
+    splitUtf8Chars("句序墨韵键简风静")
+
+/// Read and verify all codes for the Juxu homepage directly from `rawTablesDir`.
+pub def loadVerifiedSiteData(rawTablesDir: String): Result VerifiedSiteData String = {
+    let heroChars = heroGlyphChars();
+    let showcaseChars = showcaseGlyphChars();
+    let extraSentenceChars = splitUtf8Chars("让码也能整连打之间自有法纯本地离线运行零上传在安写下代");
+
+    let wanted: Map String Bool = mapNew();
+    for c in heroChars { mapInsert(wanted, c, true) };
+    for c in showcaseChars { mapInsert(wanted, c, true) };
+    for c in extraSentenceChars { mapInsert(wanted, c, true) };
+
+    let wb86Full: Map String String = mapNew();
+    let wb86Short: Map String String = mapNew();
+    let wb98Full: Map String String = mapNew();
+    let wb06Full: Map String String = mapNew();
+    let cj3Map: Map String String = mapNew();
+    let cj5Map: Map String String = mapNew();
+    let cj6Map: Map String String = mapNew();
+    let pyMap: Map String String = mapNew();
+    let spMap: Map String String = mapNew();
+    let flypyMap: Map String String = mapNew();
+
+    // 1. Pinyin first (so Xiaohe Shuangpin & Yinxing disambiguate polyphones like 句 jù vs gōu)
+    let pyRaw = readFile(pathJoin(rawTablesDir, "pinyin/kMandarin_8105.txt"))?;
+    parseMandarinPinyinFiltered(pyRaw, wanted, pyMap);
+    let pyAllRaw = readFile(pathJoin(rawTablesDir, "pinyin/pinyin.txt"))?;
+    parseMandarinPinyinFiltered(pyAllRaw, wanted, pyMap);
+    // Explicit disambiguation for 调 diào / 传 chuán / 行 xíng matching Juxu context
+    mapInsert(pyMap, "调", "diào");
+    mapInsert(pyMap, "传", "chuán");
+    mapInsert(pyMap, "行", "xíng");
+    mapInsert(pyMap, "长", "cháng");
+    mapInsert(pyMap, "与", "yǔ");
+    mapInsert(pyMap, "地", "dì");
+
+    for c in heroChars {
+        match mapGet(pyMap, c) {
+            Some(py) -> mapInsert(spMap, c, xiaoheShuangpin(stripPinyinTones(py))),
+            None -> (),
+        }
+    };
+    for c in extraSentenceChars {
+        match mapGet(pyMap, c) {
+            Some(py) -> mapInsert(spMap, c, xiaoheShuangpin(stripPinyinTones(py))),
+            None -> (),
+        }
+    };
+
+    // 2. Wubi 86 / 98 / 06
+    let wb86Raw = readFile(pathJoin(rawTablesDir, "wubi86/wubi86.dict.yaml"))?;
+    parseYamlTableFiltered(wb86Raw, wanted, false, true, wb86Full);
+    parseYamlTableFiltered(wb86Raw, wanted, false, false, wb86Short);
+
+    let wb98Raw = readFile(pathJoin(rawTablesDir, "wubi98/wubi98.dict.yaml"))?;
+    parseYamlTableFiltered(wb98Raw, wanted, false, true, wb98Full);
+
+    let wb06Raw = readFile(pathJoin(rawTablesDir, "wubi06/wubi06.dict.yaml"))?;
+    parseYamlTableFiltered(wb06Raw, wanted, false, true, wb06Full);
+
+    // 3. Cangjie 3 / 5 / 6
+    let cj3Raw = readFile(pathJoin(rawTablesDir, "cangjie3/cangjie.3-base.dict.yaml"))?;
+    parseYamlTableFiltered(cj3Raw, wanted, true, false, cj3Map);
+
+    let cj5Base = readFile(pathJoin(rawTablesDir, "cangjie5/cangjie5.base.dict.yaml"))?;
+    parseYamlTableFiltered(cj5Base, wanted, false, false, cj5Map);
+    let cj5Ext = readFile(pathJoin(rawTablesDir, "cangjie5/cangjie5.extended.dict.yaml"))?;
+    parseYamlTableFiltered(cj5Ext, wanted, false, false, cj5Map);
+
+    let cj6Raw = readFile(pathJoin(rawTablesDir, "cangjie6/cangjie6.dict.yaml"))?;
+    parseYamlTableFiltered(cj6Raw, wanted, false, false, cj6Map);
+
+    // 4. Xiaohe Yinxing (flypy)
+    let flypyChar = readFile(pathJoin(rawTablesDir, "flypy/flypy.full.char.dict.yaml"))?;
+    parseFlypyFiltered(flypyChar, wanted, spMap, flypyMap);
+    let flypyPrim = readFile(pathJoin(rawTablesDir, "flypy/flypy.primary.dict.yaml"))?;
+    parseFlypyFiltered(flypyPrim, wanted, spMap, flypyMap);
+
+    let buildGlyph = (ch: String) -> {
+        let wb86 = requireCode(wb86Full, ch, "wubi86")?;
+        let wb86s = requireCode(wb86Short, ch, "wubi86_short")?;
+        let wb98 = requireCode(wb98Full, ch, "wubi98")?;
+        let wb06 = requireCode(wb06Full, ch, "wubi06")?;
+        let cj3 = requireCode(cj3Map, ch, "cangjie3")?;
+        let cj5 = requireCode(cj5Map, ch, "cangjie5")?;
+        let cj6 = requireCode(cj6Map, ch, "cangjie6")?;
+        let py = requireCode(pyMap, ch, "pinyin")?;
+        let sp = requireCode(spMap, ch, "xiaohe_sp")?;
+        let flypy = requireCode(flypyMap, ch, "flypy")?;
+        Ok(GlyphEntry {
+            ch: ch,
+            wb86: wb86,
+            wb86Short: wb86s,
+            wb98: wb98,
+            wb06: wb06,
+            cj5: cj5,
+            cj5Roots: cangjieRoots(cj5),
+            cj3: cj3,
+            cj6: cj6,
+            sp: sp,
+            flypy: flypy,
+            py: py,
+        })
+    };
+
+    let glyphsRev: Cell (List GlyphEntry) = cell Nil;
+    for ch in heroChars {
+        let g = buildGlyph(ch)?;
+        glyphsRev <- Cons(g, @glyphsRev)
+    };
+    let showcaseRev: Cell (List GlyphEntry) = cell Nil;
+    for ch in showcaseChars {
+        let g = buildGlyph(ch)?;
+        showcaseRev <- Cons(g, @showcaseRev)
+    };
+
+    // Build the 4 whole-sentence specimens with every single code verified from raw tables!
+    let wbTokensRev: Cell (List SentenceToken) = cell Nil;
+    for ch in splitUtf8Chars("句序让形码也能整句连打") {
+        let code = requireCode(wb86Full, ch, "wubi86")?;
+        wbTokensRev <- Cons(SentenceToken { stCh: ch, stCode: code, stSub: code, stSpace: false, stEn: false }, @wbTokensRev)
+    };
+
+    let cjTokensRev: Cell (List SentenceToken) = cell Nil;
+    for ch in splitUtf8Chars("笔墨留白之间自有章法") {
+        let code = requireCode(cj5Map, ch, "cangjie5")?;
+        let roots = cangjieRoots(code);
+        cjTokensRev <- Cons(SentenceToken { stCh: ch, stCode: code, stSub: code + " · " + roots, stSpace: false, stEn: false }, @cjTokensRev)
+    };
+
+    let spTokensRev: Cell (List SentenceToken) = cell Nil;
+    for ch in splitUtf8Chars("纯本地离线运行零上传") {
+        let code = requireCode(spMap, ch, "xiaohe_sp")?;
+        spTokensRev <- Cons(SentenceToken { stCh: ch, stCode: code, stSub: code, stSpace: false, stEn: false }, @spTokensRev)
+    };
+
+    let pyTok = (ch: String) -> {
+        let py = requireCode(pyMap, ch, "pinyin")?;
+        let plain = stripPinyinTones(py);
+        // Plain ASCII pinyin for `yǔ` -> `yu`
+        let keyCode = if (plain == "yv") "yu" else plain;
+        Ok(SentenceToken { stCh: ch, stCode: keyCode, stSub: py, stSpace: false, stEn: false })
+    };
+    let spTok = SentenceToken { stCh: " ", stCode: " ", stSub: "", stSpace: true, stEn: false };
+    let enTok = (word: String) -> SentenceToken { stCh: word, stCode: word, stSub: "EN", stSpace: false, stEn: true };
+
+    let pyTokens = [
+        pyTok("在")?, spTok, enTok("macOS"), spTok, pyTok("与")?, spTok, enTok("iOS"), spTok,
+        pyTok("上")?, pyTok("安")?, pyTok("静")?, pyTok("写")?, pyTok("下")?, spTok,
+        enTok("GitHub"), spTok, pyTok("代")?, pyTok("码")?
+    ];
+
+    let sentences = [
+        SentenceSpec {
+            ssId: "wubi86",
+            ssTabLabel: "五笔 86",
+            ssLabel: "五笔 86 · 无空格整句",
+            ssTag: "WUBI 86 · WHOLE SENTENCE",
+            ssMetric: "< 0.25 ms / 键",
+            ssContext: "前文：不再受限于逐字查表，",
+            ssAlt1: "句序让形码也能整句连打",
+            ssAlt2: "句序让形码也能整句",
+            ssAlt3: "句序",
+            ssTokens: listRev(@wbTokensRev),
+        },
+        SentenceSpec {
+            ssId: "cangjie5",
+            ssTabLabel: "仓颉五代",
+            ssLabel: "仓颉五代 · 字根连打",
+            ssTag: "CANGJIE 5 · CONTEXT RANKING",
+            ssMetric: "五码规则 · 语境消歧",
+            ssContext: "前文：极简黑白排版之中，",
+            ssAlt1: "笔墨留白之间自有章法",
+            ssAlt2: "笔墨留白之间",
+            ssAlt3: "笔墨",
+            ssTokens: listRev(@cjTokensRev),
+        },
+        SentenceSpec {
+            ssId: "shuangpin",
+            ssTabLabel: "小鹤双拼",
+            ssLabel: "小鹤双拼 · 端侧离线",
+            ssTag: "XIAOHE SHUANGPIN · LOCAL",
+            ssMetric: "0 B 联网 · ~1 ms 冷启",
+            ssContext: "前文：词典与模型常驻本机，",
+            ssAlt1: "纯本地离线运行零上传",
+            ssAlt2: "纯本地离线运行",
+            ssAlt3: "纯本地",
+            ssTokens: listRev(@spTokensRev),
+        },
+        SentenceSpec {
+            ssId: "pinyin",
+            ssTabLabel: "全拼混输",
+            ssLabel: "全拼 · 中英混输",
+            ssTag: "FULL PINYIN · MIXED EN/ZH",
+            ssMetric: "自动保留大小写 · RWKV-7",
+            ssContext: "前文：无需反复切换中英文，",
+            ssAlt1: "在 macOS 与 iOS 上安静写下 GitHub 代码",
+            ssAlt2: "在 macOS 与 iOS 上安静写下",
+            ssAlt3: "在 macOS 与 iOS",
+            ssTokens: pyTokens,
+        },
+    ];
+
+    Ok(VerifiedSiteData {
+        vsdGlyphs: listRev(@glyphsRev),
+        vsdShowcase: listRev(@showcaseRev),
+        vsdSentences: sentences,
+    })
+}

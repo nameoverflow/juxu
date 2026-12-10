@@ -1,0 +1,128 @@
+/// Shared pure-Sidra domain models for Juxu homepage SSG and `--target js` Islands.
+
+/// Verified real-table code record for a single Chinese character across 9 schemes.
+pub data GlyphEntry {
+    ch: String,
+    wb86: String,
+    wb86Short: String,
+    wb98: String,
+    wb06: String,
+    cj5: String,
+    cj5Roots: String,
+    cj3: String,
+    cj6: String,
+    sp: String,
+    flypy: String,
+    py: String,
+}
+
+/// Hero ambient backdrop code display mode.
+pub data BackdropMode : Eq {
+    ModeMixed,
+    ModeWubi86,
+    ModeCangjie5,
+    ModePinyin,
+}
+
+/// View model for a single Hero ambient grid cell.
+pub data HeroCellView {
+    hcvIdx: Int,
+    hcvChar: String,
+    hcvCode: String,
+    hcvQuiet: Bool,
+    hcvPinned: Bool,
+}
+
+/// Messages dispatched by the Hero ambient grid and mode switcher.
+pub data HeroMsg {
+    HeroHover(Int),
+    HeroTogglePin(Int),
+    HeroSetMode(BackdropMode),
+    HeroResize(Int, Int),
+}
+
+/// Single token in a whole-sentence demonstration.
+pub data SentenceToken {
+    stCh: String,
+    stCode: String,
+    stSub: String,
+    stSpace: Bool,
+    stEn: Bool,
+}
+
+/// Whole-sentence context-decoding demonstration descriptor.
+pub data SentenceSpec {
+    ssId: String,
+    ssTabLabel: String,
+    ssLabel: String,
+    ssTag: String,
+    ssMetric: String,
+    ssContext: String,
+    ssAlt1: String,
+    ssAlt2: String,
+    ssAlt3: String,
+    ssTokens: List SentenceToken,
+}
+
+/// View model for one typed keystroke chunk in the sentence stage.
+pub data CodeChunkView {
+    ccvText: String,
+    ccvActive: Bool,
+}
+
+/// View model for one output token in the sentence stage.
+pub data OutputTokenView {
+    otvGlyph: String,
+    otvSub: String,
+    otvSpace: Bool,
+    otvEn: Bool,
+    otvComposing: Bool,
+    otvVisible: Bool,
+}
+
+/// Messages dispatched by the whole-sentence specimen stage.
+pub data StageMsg {
+    StageSelect(Int),
+}
+
+/// View model for one row in the 9-scheme single-character comparator.
+pub data SchemeRowView {
+    srvLabel: String,
+    srvCode: String,
+    srvRoots: String,
+}
+
+/// Messages dispatched by the 9-scheme comparator island.
+pub data CompMsg {
+    CompSelect(Int),
+}
+
+/// Format backdrop code string for glyph `item` at grid index `idx` under `mode`.
+pub def formatBackdropCode(item: GlyphEntry, idx: Int, mode: BackdropMode): String = match mode {
+    ModeWubi86 -> item.wb86,
+    ModeCangjie5 -> item.cj5 + " " + item.cj5Roots,
+    ModePinyin -> item.py,
+    ModeMixed -> {
+        let col = idx % 12;
+        let row = idx / 12;
+        if ((row + col) % 2 == 0) item.wb86
+        else item.cj5 + " " + item.cj5Roots
+    },
+}
+
+/// Build the 9-scheme comparison rows for a single verified `GlyphEntry`.
+pub def schemeRowsFor(item: GlyphEntry): List SchemeRowView = [
+    SchemeRowView { srvLabel: "全拼", srvCode: item.py, srvRoots: "" },
+    SchemeRowView { srvLabel: "小鹤双拼", srvCode: item.sp, srvRoots: "" },
+    SchemeRowView { srvLabel: "小鹤音形", srvCode: item.flypy, srvRoots: "" },
+    SchemeRowView {
+        srvLabel: "五笔 86",
+        srvCode: item.wb86,
+        srvRoots: if (item.wb86Short != item.wb86) "简 " + item.wb86Short else "",
+    },
+    SchemeRowView { srvLabel: "五笔 98", srvCode: item.wb98, srvRoots: "" },
+    SchemeRowView { srvLabel: "新世纪（06）五笔", srvCode: item.wb06, srvRoots: "" },
+    SchemeRowView { srvLabel: "仓颉三代", srvCode: item.cj3, srvRoots: "" },
+    SchemeRowView { srvLabel: "仓颉五代", srvCode: item.cj5, srvRoots: item.cj5Roots },
+    SchemeRowView { srvLabel: "仓颉六代", srvCode: item.cj6, srvRoots: "" },
+]

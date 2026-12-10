@@ -1,0 +1,587 @@
+/// Pure-Sidra `--target js` browser application for 句序 Juxu official homepage.
+///
+/// Zero hand-written business JavaScript — compiles directly to `site/app.mjs`
+/// alongside `html.sdr`'s thin `site/dom_host.mjs` via `sidra build --target js`.
+
+use std.bytes.{bytesWithCap, bytesPushByte, bytesToString}
+use std.list.{listRev, listLen, listNth}
+use std.option.{Option, Some, None}
+use std.str.{intToStr, strTrim, strContains}
+use html.core.{Node, span, br, cls, styleAttr, text, fragment}
+use html.dom.{
+    DomNode, TimerId,
+    byId, queryAll,
+    getText, setText, getAttr, addClass, removeClass,
+    setTimeout, clearTimeout,
+    prefersReducedMotion, windowWidth, windowHeight, rectTop,
+    on, onResize, observeIntersection, copyText
+}
+use html.vdom.{MountedView, mountView, patchView}
+use models.{
+    GlyphEntry, BackdropMode, ModeMixed, ModeWubi86, ModeCangjie5, ModePinyin,
+    HeroCellView, HeroMsg, HeroHover, HeroTogglePin, HeroSetMode, HeroResize,
+    SentenceToken, SentenceSpec, CodeChunkView, OutputTokenView, StageMsg, StageSelect,
+    SchemeRowView, CompMsg, CompSelect,
+    formatBackdropCode, schemeRowsFor
+}
+use generated.glyph_data.{heroGlyphs, showcaseGlyphs, specimenSentences}
+use generated.islands_tpl.{
+    HeroAmbientGrid, HeroReadoutView, HeroModeTabsView,
+    SentenceStageView, ComparatorIslandView
+}
+
+// ============================================================================
+// 1. HERO AMBIENT GLYPH BACKDROP + READOUT + MODE TOGGLE ISLAND
+// ============================================================================
+
+def computeGridShape(): (Int, Int) = {
+    let w = windowWidth();
+    if (w <= 640) (5, 5)
+    else if (w <= 1024) (8, 6)
+    else (12, 6)
+}
+
+def isQuietCell(idx: Int, cols: Int): Bool = {
+    let r = idx / cols;
+    let c = idx % cols;
+    if (cols == 12) r >= 1 && r <= 4 && c >= 0 && c <= 5
+    else if (cols == 8) r >= 1 && r <= 4 && c >= 0 && c <= 4
+    else r >= 1 && r <= 4 && c >= 0 && c <= 3
+}
+
+def buildHeroCells(glyphs: List GlyphEntry, cols: Int, rows: Int, mode: BackdropMode, pinnedIdx: Int): List HeroCellView = {
+    let total = cols * rows;
+    let rev: Cell (List HeroCellView) = cell Nil;
+    let i = cell 0;
+    for g in glyphs {
+        let idx = @i;
+        if (idx >= total) { break };
+        rev <- Cons(HeroCellView {
+            hcvIdx: idx,
+            hcvChar: g.ch,
+            hcvCode: formatBackdropCode(g, idx, mode),
+            hcvQuiet: isQuietCell(idx, cols),
+            hcvPinned: idx == pinnedIdx,
+        }, @rev);
+        i <- idx + 1
+    };
+    listRev(@rev)
+}
+
+def initHeroIsland(glyphs: List GlyphEntry): Void = {
+    match (byId("ambient-field"), byId("hero-readout"), byId("hero-modes"), glyphs) {
+        (Some(fieldEl), Some(readoutEl), Some(modesEl), Cons(firstGlyph, _)) -> {
+            let (initCols, initRows) = computeGridShape();
+            let modeCell = cell ModeMixed;
+            let pinnedCell = cell (-1);
+            let hoveredCell = cell 0;
+            let colsCell = cell initCols;
+            let rowsCell = cell initRows;
+            let gridViewCell: Cell (Option MountedView) = cell None;
+            let readoutViewCell: Cell (Option MountedView) = cell None;
+            let modesViewCell: Cell (Option MountedView) = cell None;
+            let dispatchCell: Cell (HeroMsg -> Void) = cell (_ -> ());
+
+            let renderReadoutByIdx = (idx: Int) -> {
+                let item = match listNth(glyphs, idx) { Some(g) -> g, None -> firstGlyph };
+                match @readoutViewCell {
+                    Some(rv) -> patchView(rv, HeroReadoutView(item)),
+                    None -> (),
+                }
+            };
+
+            let renderGrid = () -> {
+                let cells = buildHeroCells(glyphs, @colsCell, @rowsCell, @modeCell, @pinnedCell);
+                match @gridViewCell {
+                    Some(gv) -> patchView(gv, HeroAmbientGrid(cells, @dispatchCell)),
+                    None -> (),
+                }
+            };
+
+            let renderModes = () -> {
+                match @modesViewCell {
+                    Some(mv) -> patchView(mv, HeroModeTabsView(@modeCell, @dispatchCell)),
+                    None -> (),
+                }
+            };
+
+            let handleMsg = (msg: HeroMsg) -> match msg {
+                HeroHover(idx) -> {
+                    hoveredCell <- idx;
+                    renderReadoutByIdx(idx)
+                },
+                HeroTogglePin(idx) -> {
+                    if (@pinnedCell == idx) {
+                        pinnedCell <- (-1)
+                    } else {
+                        pinnedCell <- idx;
+                        hoveredCell <- idx;
+                        renderReadoutByIdx(idx)
+                    };
+                    renderGrid()
+                },
+                HeroSetMode(nextMode) -> {
+                    if (@modeCell != nextMode) {
+                        modeCell <- nextMode;
+                        renderModes();
+                        renderGrid()
+                    }
+                },
+                HeroResize(c, r) -> {
+                    if (c != @colsCell) {
+                        colsCell <- c;
+                        rowsCell <- r;
+                        pinnedCell <- (-1);
+                        renderGrid()
+                    }
+                },
+            };
+
+            dispatchCell <- handleMsg;
+            let initCells = buildHeroCells(glyphs, initCols, initRows, ModeMixed, -1);
+            gridViewCell <- Some(mountView(fieldEl, HeroAmbientGrid(initCells, handleMsg)));
+            readoutViewCell <- Some(mountView(readoutEl, HeroReadoutView(firstGlyph)));
+            modesViewCell <- Some(mountView(modesEl, HeroModeTabsView(ModeMixed, handleMsg)));
+
+            let resizeTimer: Cell (Option TimerId) = cell None;
+            let _ = onResize(() -> {
+                match @resizeTimer { Some(tid) -> clearTimeout(tid), None -> () };
+                resizeTimer <- Some(setTimeout(160, () -> {
+                    let (nc, nr) = computeGridShape();
+                    handleMsg(HeroResize(nc, nr))
+                }))
+            });
+            ()
+        },
+        _ -> (),
+    }
+}
+
+// ============================================================================
+// 2. WHOLE-SENTENCE KEYSTROKE -> SONGTI SETTLE STAGE ISLAND
+// ============================================================================
+
+def buildSentenceTabs(sentences: List SentenceSpec): List (Int, String) = {
+    let rev: Cell (List (Int, String)) = cell Nil;
+    let i = cell 0;
+    for s in sentences {
+        let idx = @i;
+        rev <- Cons((idx, s.ssTabLabel), @rev);
+        i <- idx + 1
+    };
+    listRev(@rev)
+}
+
+def buildCompletedStageParts(spec: SentenceSpec): (List CodeChunkView, List OutputTokenView) = {
+    let chunksRev: Cell (List CodeChunkView) = cell Nil;
+    let toksRev: Cell (List OutputTokenView) = cell Nil;
+    for tk in spec.ssTokens {
+        if (!tk.stSpace) {
+            chunksRev <- Cons(CodeChunkView { ccvText: tk.stCode, ccvActive: false }, @chunksRev)
+        };
+        toksRev <- Cons(OutputTokenView {
+            otvGlyph: tk.stCh,
+            otvSub: tk.stSub,
+            otvSpace: tk.stSpace,
+            otvEn: tk.stEn,
+            otvComposing: false,
+            otvVisible: true,
+        }, @toksRev)
+    };
+    (listRev(@chunksRev), listRev(@toksRev))
+}
+
+def buildProgressStageParts(spec: SentenceSpec, curTokIdx: Int, charPos: Int): (List CodeChunkView, List OutputTokenView, String) = {
+    let chunksRev: Cell (List CodeChunkView) = cell Nil;
+    let toksRev: Cell (List OutputTokenView) = cell Nil;
+    let committed = cell "";
+    let i = cell 0;
+    for tk in spec.ssTokens {
+        let idx = @i;
+        if (idx < curTokIdx) {
+            if (!tk.stSpace) {
+                chunksRev <- Cons(CodeChunkView { ccvText: tk.stCode, ccvActive: false }, @chunksRev)
+            };
+            toksRev <- Cons(OutputTokenView {
+                otvGlyph: tk.stCh,
+                otvSub: tk.stSub,
+                otvSpace: tk.stSpace,
+                otvEn: tk.stEn,
+                otvComposing: false,
+                otvVisible: true,
+            }, @toksRev);
+            committed <- @committed + tk.stCh
+        } else if (idx == curTokIdx && charPos > 0) {
+            let maxLen = strLen(tk.stCode);
+            let cut = if (charPos > maxLen) maxLen else charPos;
+            let partial = strSlice(tk.stCode, 0, cut);
+            chunksRev <- Cons(CodeChunkView { ccvText: partial, ccvActive: true }, @chunksRev);
+            toksRev <- Cons(OutputTokenView {
+                otvGlyph: partial,
+                otvSub: "",
+                otvSpace: false,
+                otvEn: tk.stEn,
+                otvComposing: true,
+                otvVisible: true,
+            }, @toksRev)
+        };
+        i <- idx + 1
+    };
+    let primary = if (strLen(@committed) > 0) @committed else spec.ssAlt1;
+    (listRev(@chunksRev), listRev(@toksRev), primary)
+}
+
+def initSentenceStageIsland(sentences: List SentenceSpec, reduced: Bool): Void = {
+    match (byId("stage-island"), sentences) {
+        (Some(container), Cons(firstSpec, _)) -> {
+            let tabs = buildSentenceTabs(sentences);
+            let totalSentences = listLen(sentences);
+            let runToken = cell 0;
+            let timerCell: Cell (Option TimerId) = cell None;
+            let viewCell: Cell (Option MountedView) = cell None;
+            let dispatchCell: Cell (StageMsg -> Void) = cell (_ -> ());
+            let playCell: Cell ((Int, Bool) -> Void) = cell ((_, _) -> ());
+
+            let cancelTimer = () -> match @timerCell {
+                Some(tid) -> { clearTimeout(tid); timerCell <- None },
+                None -> (),
+            };
+
+            let renderCompleted = (idx: Int) -> {
+                let spec = match listNth(sentences, idx) { Some(s) -> s, None -> firstSpec };
+                let (chunks, toks) = buildCompletedStageParts(spec);
+                match @viewCell {
+                    Some(mv) -> patchView(mv, SentenceStageView(tabs, idx, spec, chunks, toks, spec.ssAlt1, @dispatchCell)),
+                    None -> (),
+                }
+            };
+
+            let playSentence = (idx: Int, autoAdvance: Bool) -> {
+                cancelTimer();
+                let myRun = @runToken + 1;
+                runToken <- myRun;
+
+                if (reduced) {
+                    renderCompleted(idx)
+                } else {
+                    let spec = match listNth(sentences, idx) { Some(s) -> s, None -> firstSpec };
+                    let tokCount = listLen(spec.ssTokens);
+                    let tIdx = cell 0;
+                    let cPos = cell 0;
+                    let stepCell: Cell (() -> Void) = cell (() -> ());
+
+                    let doStep = () -> {
+                        if (@runToken == myRun) {
+                            let ti = @tIdx;
+                            if (ti >= tokCount) {
+                                renderCompleted(idx);
+                                if (autoAdvance) {
+                                    timerCell <- Some(setTimeout(4200, () -> {
+                                        if (@runToken == myRun) {
+                                            (@playCell)((idx + 1) % totalSentences, true)
+                                        }
+                                    }))
+                                }
+                            } else {
+                                match listNth(spec.ssTokens, ti) {
+                                    None -> (),
+                                    Some(tk) ->
+                                        if (tk.stSpace) {
+                                            tIdx <- ti + 1;
+                                            cPos <- 0;
+                                            let (cks, tks, pri) = buildProgressStageParts(spec, ti + 1, 0);
+                                            match @viewCell {
+                                                Some(mv) -> patchView(mv, SentenceStageView(tabs, idx, spec, cks, tks, pri, @dispatchCell)),
+                                                None -> (),
+                                            };
+                                            timerCell <- Some(setTimeout(55, @stepCell))
+                                        } else {
+                                            let nextPos = @cPos + 1;
+                                            cPos <- nextPos;
+                                            let (cks, tks, pri) = buildProgressStageParts(spec, ti, nextPos);
+                                            match @viewCell {
+                                                Some(mv) -> patchView(mv, SentenceStageView(tabs, idx, spec, cks, tks, pri, @dispatchCell)),
+                                                None -> (),
+                                            };
+                                            if (nextPos < strLen(tk.stCode)) {
+                                                let delay = if (tk.stEn) 65 else 85;
+                                                timerCell <- Some(setTimeout(delay, @stepCell))
+                                            } else {
+                                                timerCell <- Some(setTimeout(95, () -> {
+                                                    if (@runToken == myRun) {
+                                                        tIdx <- ti + 1;
+                                                        cPos <- 0;
+                                                        let (cks2, tks2, pri2) = buildProgressStageParts(spec, ti + 1, 0);
+                                                        match @viewCell {
+                                                            Some(mv) -> patchView(mv, SentenceStageView(tabs, idx, spec, cks2, tks2, pri2, @dispatchCell)),
+                                                            None -> (),
+                                                        };
+                                                        timerCell <- Some(setTimeout(120, @stepCell))
+                                                    }
+                                                }))
+                                            }
+                                        },
+                                }
+                            }
+                        }
+                    };
+
+                    stepCell <- doStep;
+                    doStep()
+                }
+            };
+
+            let handleMsg = (msg: StageMsg) -> match msg {
+                StageSelect(idx) -> playSentence(idx, true),
+            };
+
+            playCell <- playSentence;
+            dispatchCell <- handleMsg;
+
+            let (initChunks, initToks) = buildCompletedStageParts(firstSpec);
+            viewCell <- Some(mountView(container, SentenceStageView(tabs, 0, firstSpec, initChunks, initToks, firstSpec.ssAlt1, handleMsg)));
+
+            if (!reduced) {
+                let started = cell false;
+                let _ = observeIntersection(container, 0.25, true, () -> {
+                    if (!@started) {
+                        started <- true;
+                        timerCell <- Some(setTimeout(1400, () -> playSentence(0, true)))
+                    }
+                });
+                ()
+            }
+        },
+        _ -> (),
+    }
+}
+
+// ============================================================================
+// 3. SINGLE-CHARACTER 9-SCHEME COMPARATOR (WITH 160ms DECODE MORPH)
+// ============================================================================
+
+def scrambleCode(code: String, rowIdx: Int, frame: Int): String = {
+    let alpha = "abcdefghijklmnopqrstuvwxyz";
+    let n = strLen(code);
+    let out = bytesWithCap(n);
+    let k = cell 0;
+    while (@k < n) {
+        let idx = @k;
+        let b =
+            if (idx < frame) strByteAt(code, idx)
+            else strByteAt(alpha, (rowIdx * 7 + idx * 5 + frame * 3) % 26);
+        bytesPushByte(out, b);
+        k <- idx + 1
+    };
+    bytesToString(out)
+}
+
+def scrambleRows(rows: List SchemeRowView, frame: Int): List SchemeRowView = {
+    let rev: Cell (List SchemeRowView) = cell Nil;
+    let i = cell 0;
+    for r in rows {
+        let idx = @i;
+        let nextCode = if (idx == 0) r.srvCode else scrambleCode(r.srvCode, idx, frame);
+        rev <- Cons(SchemeRowView { srvLabel: r.srvLabel, srvCode: nextCode, srvRoots: "" }, @rev);
+        i <- idx + 1
+    };
+    listRev(@rev)
+}
+
+def initComparatorIsland(showcase: List GlyphEntry, reduced: Bool): Void = {
+    match (byId("comparator-island"), showcase) {
+        (Some(container), Cons(firstGlyph, _)) -> {
+            let charsRev: Cell (List (Int, String)) = cell Nil;
+            let ci = cell 0;
+            for g in showcase {
+                let idx = @ci;
+                charsRev <- Cons((idx, g.ch), @charsRev);
+                ci <- idx + 1
+            };
+            let chars = listRev(@charsRev);
+
+            let activeIdxCell = cell 0;
+            let curGlyphCell = cell firstGlyph;
+            let morphTimer: Cell (Option TimerId) = cell None;
+            let morphToken = cell 0;
+            let viewCell: Cell (Option MountedView) = cell None;
+            let dispatchCell: Cell (CompMsg -> Void) = cell (_ -> ());
+
+            let renderFrame = (selIdx: Int, displayGlyph: GlyphEntry, switching: Bool, rows: List SchemeRowView) -> {
+                match @viewCell {
+                    Some(mv) -> patchView(mv, ComparatorIslandView(chars, selIdx, displayGlyph.ch, displayGlyph.py, switching, rows, @dispatchCell)),
+                    None -> (),
+                }
+            };
+
+            let handleMsg = (msg: CompMsg) -> match msg {
+                CompSelect(idx) -> {
+                    if (idx != @activeIdxCell) {
+                        match @morphTimer { Some(tid) -> { clearTimeout(tid); morphTimer <- None }, None -> () };
+                        let myTok = @morphToken + 1;
+                        morphToken <- myTok;
+                        activeIdxCell <- idx;
+                        let target = match listNth(showcase, idx) { Some(g) -> g, None -> firstGlyph };
+                        let targetRows = schemeRowsFor(target);
+
+                        if (reduced) {
+                            curGlyphCell <- target;
+                            renderFrame(idx, target, false, targetRows)
+                        } else {
+                            let prevGlyph = @curGlyphCell;
+                            let frameCell = cell 0;
+                            let tickCell: Cell (() -> Void) = cell (() -> ());
+                            let doTick = () -> {
+                                if (@morphToken == myTok) {
+                                    let f = @frameCell + 1;
+                                    frameCell <- f;
+                                    if (f < 4) {
+                                        renderFrame(idx, prevGlyph, true, scrambleRows(targetRows, f));
+                                        morphTimer <- Some(setTimeout(38, @tickCell))
+                                    } else {
+                                        curGlyphCell <- target;
+                                        renderFrame(idx, target, false, targetRows)
+                                    }
+                                }
+                            };
+                            tickCell <- doTick;
+                            renderFrame(idx, prevGlyph, true, scrambleRows(targetRows, 0));
+                            morphTimer <- Some(setTimeout(35, doTick))
+                        }
+                    }
+                },
+            };
+
+            dispatchCell <- handleMsg;
+            viewCell <- Some(mountView(
+                container,
+                ComparatorIslandView(chars, 0, firstGlyph.ch, firstGlyph.py, false, schemeRowsFor(firstGlyph), handleMsg)
+            ))
+        },
+        _ -> (),
+    }
+}
+
+// ============================================================================
+// 4. SCROLL-TRIGGERED HAIRLINE DRAW & EDITORIAL CHARACTER REVEAL
+// ============================================================================
+
+def splitUtf8Units(s: String): List String = {
+    let n = strLen(s);
+    let i = cell 0;
+    let rev: Cell (List String) = cell Nil;
+    while (@i < n) {
+        let b0 = strByteAt(s, @i);
+        let step =
+            if (b0 < 128) 1
+            else if ((b0 & 0xE0) == 0xC0) 2
+            else if ((b0 & 0xF0) == 0xE0) 3
+            else if ((b0 & 0xF8) == 0xF0) 4
+            else 1;
+        let end = if (@i + step <= n) @i + step else n;
+        rev <- Cons(strSlice(s, @i, end), @rev);
+        i <- end
+    };
+    listRev(@rev)
+}
+
+def buildRevealCharNodes(units: List String, revealed: Bool, multilineThreeLines: Bool): Node = {
+    let rev: Cell (List Node) = cell Nil;
+    let idx = cell 0;
+    for ch in units {
+        if (ch == " " || ch == "\n") {
+            rev <- Cons(text(ch), @rev)
+        } else {
+            let i = @idx;
+            let delayMs = if (i * 22 > 320) 320 else i * 22;
+            let clsName = if (revealed) "char-unit is-in" else "char-unit is-pre";
+            let attrs =
+                if (revealed) [cls(clsName), styleAttr("transition-delay: " + intToStr(delayMs) + "ms")]
+                else [cls(clsName)];
+            rev <- Cons(span(attrs, [text(ch)]), @rev);
+            if (multilineThreeLines && ch == "、") {
+                rev <- Cons(br(), @rev)
+            };
+            idx <- i + 1
+        }
+    };
+    fragment(listRev(@rev))
+}
+
+def initScrollReveals(reduced: Bool): Void = {
+    if (!reduced) {
+        let foldY = intToFloat(windowHeight()) * 0.96;
+
+        // 1. Hairlines (`[data-draw-line]`)
+        for ln in queryAll("[data-draw-line]") {
+            if (rectTop(ln) > foldY) {
+                addClass(ln, "will-draw");
+                let _ = observeIntersection(ln, 0.1, true, () -> {
+                    addClass(ln, "is-drawn")
+                });
+                ()
+            }
+        };
+
+        // 2. Editorial character reveal headings (`[data-reveal-chars]`)
+        for el in queryAll("[data-reveal-chars]") {
+            if (rectTop(el) > foldY) {
+                let rawText = strTrim(getText(el));
+                let units = splitUtf8Units(rawText);
+                let isThreeLineAside = strContains(rawText, "安静、迅速、归于本机。");
+                let mv = mountView(el, buildRevealCharNodes(units, false, isThreeLineAside));
+                let _ = observeIntersection(el, 0.12, true, () -> {
+                    patchView(mv, buildRevealCharNodes(units, true, isThreeLineAside))
+                });
+                ()
+            }
+        }
+    }
+}
+
+// ============================================================================
+// 5. ONE-CLICK CLIPBOARD COPY
+// ============================================================================
+
+def initClipboardButtons(): Void = {
+    for btn in queryAll("[data-copy-target]") {
+        let defaultLabel = getText(btn);
+        let targetId = getAttr(btn, "data-copy-target");
+        let resetTimer: Cell (Option TimerId) = cell None;
+        let _ = on(btn, "click", _ -> {
+            match byId(targetId) {
+                None -> (),
+                Some(targetEl) -> {
+                    let payload = strTrim(getText(targetEl));
+                    copyText(
+                        payload,
+                        () -> {
+                            setText(btn, "已复制 ✓");
+                            addClass(btn, "is-copied");
+                            match @resetTimer { Some(tid) -> clearTimeout(tid), None -> () };
+                            resetTimer <- Some(setTimeout(1800, () -> {
+                                setText(btn, defaultLabel);
+                                removeClass(btn, "is-copied")
+                            }))
+                        },
+                        () -> ()
+                    )
+                },
+            }
+        });
+        ()
+    }
+}
+
+// ============================================================================
+// Browser Entry Point
+// ============================================================================
+
+pub def main(): Void = {
+    let reduced = prefersReducedMotion();
+    initHeroIsland(heroGlyphs());
+    initSentenceStageIsland(specimenSentences(), reduced);
+    initComparatorIsland(showcaseGlyphs(), reduced);
+    initScrollReveals(reduced);
+    initClipboardButtons()
+}

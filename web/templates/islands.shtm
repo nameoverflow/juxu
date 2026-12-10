@@ -1,0 +1,152 @@
+// Interactive client islands for 句序 Juxu homepage — Jade-style `.shtm`
+// Compiled by `html.template` into strongly-typed pure Sidra `.sdr` and built via `--target js`.
+
+@use std.str.{intToStr}
+@use models.{GlyphEntry, BackdropMode, ModeMixed, ModeWubi86, ModeCangjie5, ModePinyin, HeroCellView, HeroMsg, HeroHover, HeroTogglePin, HeroSetMode}
+@use models.{SentenceSpec, CodeChunkView, OutputTokenView, StageMsg, StageSelect, SchemeRowView, CompMsg, CompSelect}
+
+@template HeroAmbientGrid(cells: List HeroCellView) @dispatch HeroMsg
+  @for c in cells
+    .glyph-cell(
+      class:glyph-cell--quiet=c.hcvQuiet,
+      class:is-pinned=c.hcvPinned,
+      data-idx=intToStr(c.hcvIdx),
+      @on:mouseenter=HeroHover(c.hcvIdx),
+      @on:click=HeroTogglePin(c.hcvIdx)
+    )
+      span.glyph-cell__char= c.hcvChar
+      span.glyph-cell__code= c.hcvCode
+
+@template HeroReadoutView(item: GlyphEntry)
+  span#readout-char.ledger__char= item.ch
+  span#readout-codes.ledger__codes
+    span
+      | 五笔86 
+      code= item.wb86
+    span.ledger__sep /
+    span
+      | 五笔98 
+      code= item.wb98
+    span.ledger__sep /
+    span
+      | 仓颉五代 
+      code= item.cj5
+      |  {item.cj5Roots}
+    span.ledger__sep /
+    span
+      | 小鹤音形 
+      code= item.flypy
+    span.ledger__sep /
+    span
+      | 拼音 
+      code= item.py
+
+@template HeroModeTabsView(active: BackdropMode) @dispatch HeroMsg
+  button.mode-tab(
+    type="button",
+    class:is-active=active == ModeMixed,
+    data-mode="mixed",
+    role="tab",
+    aria-selected=if (active == ModeMixed) "true" else "false",
+    @on:click=HeroSetMode(ModeMixed)
+  ) 混排
+  button.mode-tab(
+    type="button",
+    class:is-active=active == ModeWubi86,
+    data-mode="wubi86",
+    role="tab",
+    aria-selected=if (active == ModeWubi86) "true" else "false",
+    @on:click=HeroSetMode(ModeWubi86)
+  ) 五笔 86
+  button.mode-tab(
+    type="button",
+    class:is-active=active == ModeCangjie5,
+    data-mode="cangjie5",
+    role="tab",
+    aria-selected=if (active == ModeCangjie5) "true" else "false",
+    @on:click=HeroSetMode(ModeCangjie5)
+  ) 仓颉五代
+  button.mode-tab(
+    type="button",
+    class:is-active=active == ModePinyin,
+    data-mode="pinyin",
+    role="tab",
+    aria-selected=if (active == ModePinyin) "true" else "false",
+    @on:click=HeroSetMode(ModePinyin)
+  ) 拼音
+
+@template SentenceStageView(tabs: List (Int, String), activeIdx: Int, spec: SentenceSpec, chunks: List CodeChunkView, tokens: List OutputTokenView, primaryCand: String) @dispatch StageMsg
+  .specimen-head
+    .specimen-head__meta
+      span.kicker 00 / 整句语境演进
+      span#stage-tag.specimen-head__tag= spec.ssTag
+    .specimen-tabs(role="tablist", aria-label="选择演示方案")
+      @for (idx, lbl) in tabs
+        @let on = idx == activeIdx
+        button.text-tab(
+          type="button",
+          class:is-active=on,
+          data-sentence=intToStr(idx),
+          role="tab",
+          aria-selected=if (on) "true" else "false",
+          @on:click=StageSelect(idx)
+        )= lbl
+  .hairline.hairline--strong(data-draw-line="")
+  .stage
+    #stage-context.stage__context= spec.ssContext
+    .stage__stream-row(aria-label="实时键入编码流")
+      span.stage__stream-label KEYSTROKES
+      #stage-stream.stage__stream
+        @for ck in chunks
+          span.stage__code-chunk(class:is-active=ck.ccvActive)= ck.ccvText
+        span.stage__caret
+    #stage-output.stage__output(aria-live="polite")
+      @for tk in tokens
+        span.stage-token(
+          class:is-visible=tk.otvVisible,
+          class:is-composing=tk.otvComposing,
+          class:stage-token--space=tk.otvSpace,
+          class:stage-token--en=tk.otvEn
+        )
+          @if !tk.otvSpace
+            span.stage-token__glyph= tk.otvGlyph
+            span.stage-token__sub= tk.otvSub
+    .stage__candidates
+      #stage-candidates.stage__cand-list
+        span.cand-item.cand-item--primary
+          span.cand-item__idx 1
+          span= primaryCand
+        span.cand-item
+          span.cand-item__idx 2
+          span= spec.ssAlt2
+        span.cand-item
+          span.cand-item__idx 3
+          span= spec.ssAlt3
+      #stage-metric.stage__metric= spec.ssMetric
+  .hairline(data-draw-line="")
+
+@template ComparatorIslandView(chars: List (Int, String), activeIdx: Int, activeChar: String, activePy: String, switching: Bool, rows: List SchemeRowView) @dispatch CompMsg
+  .comparator__head
+    span.kicker 单字九方案解码对照
+    #comparator-picker.comparator__picker(role="tablist", aria-label="选择对照汉字")
+      @for (idx, ch) in chars
+        @let on = idx == activeIdx
+        button.char-pick(
+          type="button",
+          class:is-active=on,
+          role="tab",
+          aria-selected=if (on) "true" else "false",
+          @on:click=CompSelect(idx)
+        )= ch
+  .comparator__body
+    .comparator__glyph-col
+      #comp-glyph.comparator__glyph(class:is-switching=switching)= activeChar
+      #comp-py.comparator__pinyin= activePy
+    dl#comp-grid.comparator__grid
+      @for r in rows
+        .comp-cell
+          dt.comp-cell__label= r.srvLabel
+          dd.comp-cell__val
+            span.comp-cell__code= r.srvCode
+            @if strLen(r.srvRoots) > 0
+              span.comp-cell__roots= r.srvRoots
