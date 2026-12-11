@@ -1040,7 +1040,7 @@ function $f_generated$glyph_data$specimenSentences() {
   const $v__$co_$874_$anf = { $: 1, _0: $v__$co_$871_$anf, _1: $v__$co_$872_$anf };
   const $v__$co_$876_$anf = { $: 1, _0: $v__$co_$873_$anf, _1: $v__$co_$874_$anf };
   const $v__$co_$877_$anf = { $: 1, _0: $v__$co_$875_$anf, _1: $v__$co_$876_$anf };
-  const $v__$co_$940_$anf = { $: 0, ssId: _sdr_s("cangjie5"), ssTabLabel: _sdr_s("仓颉五代"), ssLabel: _sdr_s("仓颉五代 · 字根连打"), ssTag: _sdr_s("CANGJIE 5 · CONTEXT RANKING"), ssMetric: _sdr_s("五码规则 · 语境消歧"), ssContext: _sdr_s("前文：极简黑白排版之中，"), ssAlt1: _sdr_s("笔墨留白之间自有章法"), ssAlt2: _sdr_s("笔墨留白之间"), ssAlt3: _sdr_s("笔墨"), ssTokens: $v__$co_$877_$anf };
+  const $v__$co_$940_$anf = { $: 0, ssId: _sdr_s("cangjie5"), ssTabLabel: _sdr_s("仓颉五代"), ssLabel: _sdr_s("仓颉五代 · 字根连打"), ssTag: _sdr_s("CANGJIE 5 · CONTEXT RANKING"), ssMetric: _sdr_s("五码规则 · 语境选字"), ssContext: _sdr_s("前文：极简黑白排版之中，"), ssAlt1: _sdr_s("笔墨留白之间自有章法"), ssAlt2: _sdr_s("笔墨留白之间"), ssAlt3: _sdr_s("笔墨"), ssTokens: $v__$co_$877_$anf };
   const $v__$co_$896_$anf = { $: 0, stCh: _sdr_s("纯"), stCode: _sdr_s("iy"), stSub: _sdr_s("iy"), stSpace: false, stEn: false };
   const $v__$co_$894_$anf = { $: 0, stCh: _sdr_s("本"), stCode: _sdr_s("bf"), stSub: _sdr_s("bf"), stSpace: false, stEn: false };
   const $v__$co_$892_$anf = { $: 0, stCh: _sdr_s("地"), stCode: _sdr_s("di"), stSub: _sdr_s("di"), stSpace: false, stEn: false };
@@ -1062,7 +1062,7 @@ function $f_generated$glyph_data$specimenSentences() {
   const $v__$co_$895_$anf = { $: 1, _0: $v__$co_$892_$anf, _1: $v__$co_$893_$anf };
   const $v__$co_$897_$anf = { $: 1, _0: $v__$co_$894_$anf, _1: $v__$co_$895_$anf };
   const $v__$co_$898_$anf = { $: 1, _0: $v__$co_$896_$anf, _1: $v__$co_$897_$anf };
-  const $v__$co_$938_$anf = { $: 0, ssId: _sdr_s("shuangpin"), ssTabLabel: _sdr_s("小鹤双拼"), ssLabel: _sdr_s("小鹤双拼 · 端侧离线"), ssTag: _sdr_s("XIAOHE SHUANGPIN · LOCAL"), ssMetric: _sdr_s("0 B 联网 · ~1 ms 冷启"), ssContext: _sdr_s("前文：词典与模型常驻本机，"), ssAlt1: _sdr_s("纯本地离线运行零上传"), ssAlt2: _sdr_s("纯本地离线运行"), ssAlt3: _sdr_s("纯本地"), ssTokens: $v__$co_$898_$anf };
+  const $v__$co_$938_$anf = { $: 0, ssId: _sdr_s("shuangpin"), ssTabLabel: _sdr_s("小鹤双拼"), ssLabel: _sdr_s("小鹤双拼 · 端侧离线"), ssTag: _sdr_s("XIAOHE SHUANGPIN · LOCAL"), ssMetric: _sdr_s("0 B 联网 · ~1 ms 启动"), ssContext: _sdr_s("前文：词典与联想常驻本机，"), ssAlt1: _sdr_s("纯本地离线运行零上传"), ssAlt2: _sdr_s("纯本地离线运行"), ssAlt3: _sdr_s("纯本地"), ssTokens: $v__$co_$898_$anf };
   const $v__$co_$933_$anf = { $: 0, stCh: _sdr_s("在"), stCode: _sdr_s("zai"), stSub: _sdr_s("zài"), stSpace: false, stEn: false };
   const $v__$cse_$4459_$val = { $: 0, stCh: _sdr_s(" "), stCode: _sdr_s(" "), stSub: _sdr_s(""), stSpace: true, stEn: false };
   const $v__$co_$931_$anf = $v__$cse_$4459_$val;
@@ -1101,7 +1101,7 @@ function $f_generated$glyph_data$specimenSentences() {
   const $v__$co_$932_$anf = { $: 1, _0: $v__$co_$929_$anf, _1: $v__$co_$930_$anf };
   const $v__$co_$934_$anf = { $: 1, _0: $v__$co_$931_$anf, _1: $v__$co_$932_$anf };
   const $v__$co_$935_$anf = { $: 1, _0: $v__$co_$933_$anf, _1: $v__$co_$934_$anf };
-  const $v__$co_$936_$anf = { $: 0, ssId: _sdr_s("pinyin"), ssTabLabel: _sdr_s("全拼混输"), ssLabel: _sdr_s("全拼 · 中英混输"), ssTag: _sdr_s("FULL PINYIN · MIXED EN/ZH"), ssMetric: _sdr_s("自动保留大小写 · RWKV-7"), ssContext: _sdr_s("前文：无需反复切换中英文，"), ssAlt1: _sdr_s("在 macOS 与 iOS 上安静写下 GitHub 代码"), ssAlt2: _sdr_s("在 macOS 与 iOS 上安静写下"), ssAlt3: _sdr_s("在 macOS 与 iOS"), ssTokens: $v__$co_$935_$anf };
+  const $v__$co_$936_$anf = { $: 0, ssId: _sdr_s("pinyin"), ssTabLabel: _sdr_s("全拼混输"), ssLabel: _sdr_s("全拼 · 中英混输"), ssTag: _sdr_s("FULL PINYIN · MIXED EN/ZH"), ssMetric: _sdr_s("自动保留大小写 · 整句联想"), ssContext: _sdr_s("前文：无需反复切换中英文，"), ssAlt1: _sdr_s("在 macOS 与 iOS 上安静写下 GitHub 代码"), ssAlt2: _sdr_s("在 macOS 与 iOS 上安静写下"), ssAlt3: _sdr_s("在 macOS 与 iOS"), ssTokens: $v__$co_$935_$anf };
   const $v__$co_$937_$anf = { $: 0 };
   const $v__$co_$939_$anf = { $: 1, _0: $v__$co_$936_$anf, _1: $v__$co_$937_$anf };
   const $v__$co_$941_$anf = { $: 1, _0: $v__$co_$938_$anf, _1: $v__$co_$939_$anf };
@@ -1130,7 +1130,7 @@ function $f_generated$islands_tpl$ComparatorIslandView($v_chars, $v_activeIdx, $
   const $v__$co_$948_$anf = $t2;
   const $v__$co_$949_$anf = { $: 0 };
   const $v__$co_$953_$arg = { $: 1, _0: $v__$co_$948_$anf, _1: $v__$co_$949_$anf };
-  const $v__$co_$950_$s = _sdr_s("单字九方案解码对照");
+  const $v__$co_$950_$s = _sdr_s("单字九方案编码对照");
   const $v__$co_$951_$anf = { $: 2, _0: $v__$co_$950_$s };
   const $v__$co_$952_$anf = { $: 0 };
   const $v__$co_$954_$arg = { $: 1, _0: $v__$co_$951_$anf, _1: $v__$co_$952_$anf };
@@ -2042,7 +2042,7 @@ function $f_generated$islands_tpl$SentenceStageView($v_tabs, $v_activeIdx, $v_sp
   const $v__$co_$1400_$anf = $t3;
   const $v__$co_$1401_$anf = { $: 0 };
   const $v__$co_$1405_$arg = { $: 1, _0: $v__$co_$1400_$anf, _1: $v__$co_$1401_$anf };
-  const $v__$co_$1402_$s = _sdr_s("00 / 整句语境演进");
+  const $v__$co_$1402_$s = _sdr_s("00 / 整句输入演示");
   const $v__$co_$1403_$anf = { $: 2, _0: $v__$co_$1402_$s };
   const $v__$co_$1404_$anf = { $: 0 };
   const $v__$co_$1406_$arg = { $: 1, _0: $v__$co_$1403_$anf, _1: $v__$co_$1404_$anf };

@@ -12,7 +12,7 @@
   <a href="#核心优势">核心优势</a> ·
   <a href="#支持方案">支持方案</a> ·
   <a href="#快速安装">快速安装</a> ·
-  <a href="#双端架构与原生体验">双端体验</a> ·
+  <a href="#双端原生体验">双端体验</a> ·
   <a href="#构建与验证">构建与验证</a> ·
   <a href="#问题反馈与本地诊断日志">问题反馈</a> ·
   <a href="#参与贡献">参与贡献</a> ·
@@ -21,36 +21,36 @@
 
 ---
 
-**句序（Juxu）** 是一款面向 **macOS** 与 **iOS** 的纯本地智能中文输入法。所有词典与模型权重均在设备端离线运行，统一驱动**全拼（26 键 / 九宫格 T9）、小鹤双拼、小鹤音形、86 / 98 / 新世纪五笔与仓颉三 / 五 / 六代**，让每一种中文输入方式都能享受由 **[RWKV-7](https://github.com/BlinkDL/RWKV-LM)** 驱动的整句上下文感知与低延迟输入体验。
+**句序（Juxu）** 是一款面向 **macOS** 与 **iOS** 的纯本地智能中文输入法。完全在设备本地离线运行，不联网、不上传任何输入内容；内置**全拼（26 键 / 九宫格）、小鹤双拼、小鹤音形、86 / 98 / 新世纪五笔与仓颉三 / 五 / 六代**共 9 套方案，让每一种中文输入方式都能获得流畅自然的整句连打体验。
 
 ---
 
 ## 核心优势
 
-### 1. 纯本地、不联网、零隐私问题
-- **完全离线运行**：词典与语言模型全部内置在本地，打字过程不发任何网络请求，不收集按键记录，也不会向云端上传你的输入内容。
-- **瞬时启动、极低内存占用**：词典与模型权重通过只读内存映射（`mmap`）直接加载，冷启动约 `1 ms`，常驻内存轻盈无负担。
-- **数据只属于你**：个人词库与打字习惯仅保存在本机或你的个人 Apple Keychain；macOS 语音输入同样支持纯本地离线模型（Whisper / Qwen3-ASR / Apple 端侧语音），遇到密码框和无痕窗口时自动拦截。
+### 1. 纯本地、不联网、无隐私顾虑
+- **完全离线运行**：词典与智能联想全部内置在本地，打字过程不发出任何网络请求，不收集按键记录，也不会向云端上传你的输入内容。
+- **启动迅速、内存占用极低**：打开即可直接输入，日常常驻内存轻盈无负担。
+- **数据只属于你**：个人词库与打字习惯仅保存在本机；macOS 语音输入同样支持完全离线识别，遇到密码框和无痕窗口时会自动停用。
 
-### 2. 拼音、双拼、形码均支持整句输入与上下文感知
-- **全方案统一整句体验**：无论使用全拼 / 九宫格 T9、小鹤双拼与音形，还是 86 / 98 / 新世纪五笔与仓颉三 / 五 / 六代，都能直接整句连打并结合前文语境选字，形码与双拼不再局限于传统静态查表。
-- **选一次就记住，跨方案互通**：手动选过的新词、人名或专有名词会立即生效，下次直接排在前面；就算临时在全拼、双拼、五笔、仓颉之间切换，个人词条依然实时互通。
-- **自然中英混输**：不用反复切中英文，直接混合输入即可，常见英文词与大小写（如 `iPhone`、`macOS`、`GitHub`）会自动识别保留，无需手动维护词表。
+### 2. 拼音、双拼、形码皆可整句连打
+- **全方案统一整句体验**：无论使用全拼 / 九宫格、小鹤双拼与音形，还是 86 / 98 / 新世纪五笔与仓颉三 / 五 / 六代，都能直接整句连打并结合上下文选字，让五笔与仓颉告别逐字选词的停顿。
+- **选一次就记住，跨方案沿用**：手动选过的新词、人名或专有名词会立刻记住，下次直接排在前面；就算临时在全拼、双拼、五笔、仓颉之间切换，个人词条与输入习惯依然自动沿用。
+- **自然中英混输**：不用反复切换中英文，直接混合输入即可，常见英文词与大小写（如 `iPhone`、`macOS`、`GitHub`）会自动识别保留，无需手动维护词表。
 
-### 3. 最强 RNN 架构 RWKV-7 驱动，丝滑准确
-- **天生适合输入法的语言模型**：内置专为端侧定制的轻量 **[RWKV-7](https://github.com/BlinkDL/RWKV-LM)** 语言模型。相比传统靠堆超大静态词库的方案，它能以很小的体积持续记住上文语境，长句连打更准、更自然。
-- **端侧硬件加速，跟手不掉帧**：底层直接利用 Apple Silicon 的 ARM64 NEON 向量指令加速推理，五笔逐键响应不到 `0.25 ms`，全拼与九宫格整句解码在 120Hz 高刷屏上依然流畅跟手。
-- **移动端智能防误触**：在 iOS 键盘上，引擎会结合手指实际落点、下一键预测与个人拇指偏习惯自动纠错，盲打按偏、漏按或双指按反也能准确救回。
+### 3. 整句联想更自然，快打跟手防误触
+- **懂语境的本地联想**：内置轻量级本地语言模型，无需庞大词库也能持续理解前文语境，长句连打选字更自然、更贴合表达习惯。
+- **敲击跟手不卡顿**：针对 Apple 设备深度优化，逐键响应极快，全拼与九宫格整句连打在 120Hz 高刷屏上依然顺滑流畅。
+- **移动端智能防误触**：在 iOS 键盘上，会自动适应你的指尖落点与拇指按键习惯，快打按偏、漏按或双指按反也能准确纠正、不易漏字。
 
 ---
 
 ## 支持方案
 
-三大体系共 **9 套输入方案**，支持毫秒级热切换与个人词条实时跨方案共享：
+三大体系共 **9 套输入方案**，支持随时即时切换，个人词条在全部方案间自动共享：
 
 | 体系 | 支持方案 | 核心能力 |
 | :--- | :--- | :--- |
-| **拼音体系** | 全拼（26 键 / iOS 九宫格 T9）、小鹤双拼、小鹤音形 | 整句连打、声母简拼、多音字纠偏、中英混输、音形消歧 |
+| **拼音体系** | 全拼（26 键 / iOS 九宫格）、小鹤双拼、小鹤音形 | 整句连打、声母简拼、多音字联想、中英混输、音形辅助选字 |
 | **五笔体系** | 86 版五笔、98 版五笔、新世纪（06）五笔 | 四码唯一上屏、第五码顶字、**无空格整句连打**、跨版本自动适配编码 |
 | **仓颉体系** | 仓颉三代、仓颉五代、仓颉六代 | 五码规则、键帽字根提示、`z` 万能反查、结合上下文排序重码 |
 
@@ -66,7 +66,7 @@
 curl -fsSL https://raw.githubusercontent.com/nameoverflow/juxu/main/scripts/install-macos.sh | sh
 ```
 
-脚本会自动校验 SHA-256、安装至 `/Library/Input Methods/Juxu.app`（首次写入需验证一次管理员密码 / Touch ID，设为 `staff` 组可写后后续升级免密）并自动注册拉起启用确认，**无需手动寻找隐藏目录、无需注销或重启**，安装完成后按 `Ctrl + Space`（或地球键 🌐）即可切换使用。
+脚本会自动校验安装包完整性、安装至 `/Library/Input Methods/Juxu.app`（首次写入需验证一次管理员密码 / Touch ID，设为 `staff` 组可写后后续升级免密）并自动启用，**无需手动寻找隐藏目录、无需注销或重启**，安装完成后按 `Ctrl + Space`（或地球键 🌐）即可切换使用。
 
 #### 方式二：`.pkg` 安装向导
 
@@ -80,7 +80,7 @@ curl -fsSL https://raw.githubusercontent.com/nameoverflow/juxu/main/scripts/inst
 
 1. 前往 [GitHub Releases](https://github.com/nameoverflow/juxu/releases/latest) 下载最新的 `Juxu-*-iOS-arm64.ipa`。
 2. 使用 **AltStore / SideStore / Sideloadly**（免费 Apple ID 可 7 天自动续签）或 **TrollStore** 安装到 iPhone / iPad；**安装时请保留键盘扩展（`JuxuKeyboard.appex`）**。
-3. 前往手机「设置 → 通用 → 键盘 → 键盘 → 添加新键盘 → **句序**」启用即可离线打字（宿主 App 与键盘扩展通过同 Team Keychain 自动同步设置与个人词库）。
+3. 前往手机「设置 → 通用 → 键盘 → 键盘 → 添加新键盘 → **句序**」启用即可离线打字（配套应用与键盘会自动在本机同步设置与个人词库，无需联网）。
 
 #### 方式二：macOS + Xcode 重签直装真机（给 AI Agent 的一行 Prompt）
 
@@ -92,34 +92,32 @@ curl -fsSL https://raw.githubusercontent.com/nameoverflow/juxu/main/scripts/inst
 
 ---
 
-## 双端架构与原生体验
+## 双端原生体验
 
-仓库包含 5 个 Sidra 包，核心引擎来自 [`juxu_core`](https://github.com/nameoverflow/juxu-core)（`v0.1.16`），通过 [`objc`](https://github.com/sidra-lang/objc.sdr) 直接调用 Apple 原生框架：
+专为 Apple 平台原生打造，双端共享同一套输入核心，轻巧安静、贴合系统手感：
 
-- **`macos/`**：原生 AppKit 输入法，支持横 / 竖排候选浮窗（深浅色自适应）、毛玻璃模式切换提示、偏好设置窗与 26 键打字演练台，以及可选的本地语音输入浮窗。
-- **`ios-keyboard/`**：贴合 iOS 原生手感与尺寸的键盘扩展，支持多指快速连打、按键放大气泡与长按选符号、退格上滑清行与下滑撤回、长按键盘变触控板移动光标、剪贴板与短信验证码快捷胶囊。
-- **`ios-app/`**：原生宿主应用，内置启用指南与实时试打区、输入方案与规则设置、个人 26 键触控热区偏移图与词库管理。
-- **`shared/`**：跨端共享会话管理、智能成对标点、中英/数字自动空格与 Keychain 词库同步。
-- **`train/`**：端侧 RWKV-7 模型的语料打包与训练工具链。
+- **macOS**：原生桌面输入法，支持横 / 竖排候选浮窗（深浅色随系统自适应）、液态玻璃模式切换提示、偏好设置窗与 26 键打字演练台，以及可选的本地离线语音输入浮窗；遇到密码框与隐私无痕窗口自动停用。
+- **iOS**：贴合系统原生手感与尺寸的输入键盘与配套应用。键盘支持多指快打、按键放大气泡与长按选符号、退格上滑清行与下滑撤回、长按变触控板移动光标、剪贴板与短信验证码快捷填充；配套应用内置启用指南、试打区、输入方案设置与个人按键习惯统计。
 
 ---
 
 ## 构建与验证
 
-确保本机已安装 [Sidra](https://github.com/sidra-lang/sidra.sdr) 编译器（默认路径 `~/.sidra/bin/sidra`）与 Apple Command Line Tools / Xcode：
+本仓库面向开发者提供完整构建与测试脚本，使用 [Sidra](https://github.com/sidra-lang/sidra.sdr) 编写，包含 `shared/`、`macos/`、`ios-keyboard/`、`ios-app/`、`train/` 与 `web/` 六个包（核心引擎来自 [`juxu-core`](https://github.com/nameoverflow/juxu-core)）。确保本机已安装 Sidra 编译器（默认路径 `~/.sidra/bin/sidra`）与 Apple Command Line Tools / Xcode：
 
 ```sh
-make check        # 对 shared、macos、ios-keyboard、ios-app、train 全部 5 个包执行类型检查
+make check        # 对 shared、macos、ios-keyboard、ios-app、train、web 全部包执行类型检查
 make test         # 运行全部 Sidra 单元与快照对偶测试套件
 make macos-app    # 编译并签名 macOS 输入法 macos/build/Juxu.app (arm64-apple-macosx14.0)
-make app          # 编译 Qwen3-ASR 辅助进程与完整 macOS 输入法包 build/Juxu.app
+make app          # 编译并打包 macOS 输入法 build/Juxu.app
 make pkg          # 构建 macOS 向导安装包 build/Juxu-*-macOS-arm64.pkg
 make install      # 安装并注册启用至 /Library/Input Methods/Juxu.app
 make previews     # 渲染 macOS 2x Retina 候选窗与设置页预览图至 build/previews/
 make ios-sim-app  # 编译并签名 iOS 模拟器包 ios-app/build/Juxu.app (含 JuxuKeyboard.appex)
 make ios-app      # 编译 iOS 真机包 ios-app/build/Juxu-device.app (arm64-apple-ios16.0)
 make ios-ipa      # 打包 iOS 侧载安装包 build/Juxu-*-iOS-arm64.ipa
-make train-cli    # 编译 Micro-RWKV-7 训练命令行工具 train/build/juxu-train
+make site         # 构建官网静态站点至 site/
+make train-cli    # 编译本地语言模型训练命令行工具 train/build/juxu-train
 ```
 
 ---
@@ -151,8 +149,8 @@ make train-cli    # 编译 Micro-RWKV-7 训练命令行工具 train/build/juxu-t
    - 前往 Sidra 语言官方仓库：**[github.com/sidra-lang/sidra.sdr](https://github.com/sidra-lang/sidra.sdr)** 查看语言规范、安装步骤与工具链说明。
    - 安装完成后，可直接在终端运行 `sidra guide` 阅读与当前编译器版本严格同步的语言速查指南，或运行 `sidra doc <module>` 查阅标准库与项目模块 API。
 2. **明确仓库分工**：
-   - **本仓库（`nameoverflow/juxu`）**：macOS / iOS 双端壳层、UI 交互、词典资源、安装脚本与模型训练管线。
-   - **内核仓库（[`nameoverflow/juxu-core`](https://github.com/nameoverflow/juxu-core)）**：零依赖通用输入法内核、词典格式编译、整句束搜索、触控热区模型与 Micro-RWKV-7 推理引擎。
+   - **本仓库（`nameoverflow/juxu`）**：macOS / iOS 双端应用、官网、词典资源、安装脚本与模型训练管线。
+   - **内核仓库（[`nameoverflow/juxu-core`](https://github.com/nameoverflow/juxu-core)）**：通用输入法内核、词典编译、整句搜索、触控纠错与本地语言模型推理引擎。
 3. **提交前验证**：
    - 改动代码后请运行 `make check && make test` 确保全部包的类型检查、静态诊断与单元测试通过；涉及 macOS / iOS 端改动请同时验证 `make macos-app` 或 `make ios-sim-app`。
 
