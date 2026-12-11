@@ -36,7 +36,7 @@ use juxu_shared.{
     bridgeNew, bridgeApplyAndSaveConfig, bridgeSwitchSchema,
     bridgeSetKeyLayout52, bridgeHandleKey, bridgePushTouch,
     bridgeClearComposition, bridgeAbandonComposition,
-    bridgeSetContext, bridgeAcceptPrediction, bridgePredictNextWords,
+    bridgeSetContext, bridgeHasPredictionContext, bridgeAcceptPrediction, bridgePredictNextWords,
     QuickReplyConfig, defaultQuickReplyConfig, quickReplyAddItem,
 }
 use layout_engine.{
@@ -1711,39 +1711,90 @@ def main(): Void = {
         cellSet(biMode, cellGet(biMode) + 1)
     };
 
-    // 25. iOS Empty-State Quick Replies Candidate Ribbon Logic & Atomic Commit
+    // 25. iOS Idle Candidate Ribbon Priority (Contextual Predictions vs Quick Replies) & Atomic Commit
     let preds: Vec String = vecWithCap(2);
     vecPush(preds, "你好");
     vecPush(preds, "谢谢");
     let dummyIdle = IOSIdleRibbonEntry { ireDisplayText: "", ireCommitText: "", ireIsQuickReply: false };
 
     // 25a. No quick replies configured -> keeps existing predictions / ASCII empty behavior
-    let noQrZh = iosResolveIdleRibbonEntries(defaultQuickReplyConfig(), preds, false);
-    check(vecLen(noQrZh) == 2 && !vecGetOr(noQrZh, 0, dummyIdle).ireIsQuickReply && vecGetOr(noQrZh, 0, dummyIdle).ireCommitText == "你好", "25a fallback to predictions when no quick replies");
-    let noQrEn = iosResolveIdleRibbonEntries(defaultQuickReplyConfig(), preds, true);
+    let noQrZhEmpty = iosResolveIdleRibbonEntries(defaultQuickReplyConfig(), preds, false, false);
+    check(vecLen(noQrZhEmpty) == 2 && !vecGetOr(noQrZhEmpty, 0, dummyIdle).ireIsQuickReply && vecGetOr(noQrZhEmpty, 0, dummyIdle).ireCommitText == "你好", "25a fallback to predictions when no quick replies");
+    let noQrZhCtx = iosResolveIdleRibbonEntries(defaultQuickReplyConfig(), preds, true, false);
+    check(vecLen(noQrZhCtx) == 2 && !vecGetOr(noQrZhCtx, 0, dummyIdle).ireIsQuickReply && vecGetOr(noQrZhCtx, 0, dummyIdle).ireCommitText == "你好", "25a contextual predictions when no quick replies");
+    let noQrEn = iosResolveIdleRibbonEntries(defaultQuickReplyConfig(), preds, false, true);
     check(vecLen(noQrEn) == 0, "25a empty in ASCII mode when no quick replies");
 
-    // 25b. Configured quick replies override idle predictions in both Chinese and ASCII modes,
+    // 25b. Configured quick replies appear in empty-context / no-prediction idle (both Chinese and ASCII),
     //      with clean single-line truncated preview and full original commit text
     let longReply = "我现在正在开会中，\n大概半小时后给您回电话确认具体细节";
     let qrCfg = quickReplyAddItem(quickReplyAddItem(defaultQuickReplyConfig(), "好的，马上处理", vecNew()), longReply, vecNew());
-    let qrIdleZh = iosResolveIdleRibbonEntries(qrCfg, preds, false);
-    check(vecLen(qrIdleZh) == 2, "25b quick replies count in Zh");
+    let qrIdleZh = iosResolveIdleRibbonEntries(qrCfg, preds, false, false);
+    check(vecLen(qrIdleZh) == 2, "25b quick replies count in empty-context Zh");
     let e0 = vecGetOr(qrIdleZh, 0, dummyIdle);
     let e1 = vecGetOr(qrIdleZh, 1, dummyIdle);
     check(e0.ireIsQuickReply && e0.ireDisplayText == "好的，马上处理" && e0.ireCommitText == "好的，马上处理", "25b short quick reply");
     check(e1.ireIsQuickReply && e1.ireCommitText == longReply && !strContains(e1.ireDisplayText, "\n") && strEndsWith(e1.ireDisplayText, "…"), "25b long multiline quick reply truncated cleanly with full commit text");
-    let qrIdleEn = iosResolveIdleRibbonEntries(qrCfg, preds, true);
-    check(vecLen(qrIdleEn) == 2 && vecGetOr(qrIdleEn, 0, dummyIdle).ireIsQuickReply, "25b quick replies visible in ASCII empty state too");
+    let qrIdleEn = iosResolveIdleRibbonEntries(qrCfg, preds, true, true);
+    check(vecLen(qrIdleEn) == 2 && vecGetOr(qrIdleEn, 0, dummyIdle).ireIsQuickReply, "25b quick replies visible in ASCII mode");
+    let qrNoPredFallback = iosResolveIdleRibbonEntries(qrCfg, vecNew(), true, false);
+    check(vecLen(qrNoPredFallback) == 2 && vecGetOr(qrNoPredFallback, 0, dummyIdle).ireIsQuickReply, "25b fallback to quick replies when engine returns no predictions");
 
-    // 25c. Atomic commit of full quick reply text via markedSessionInsertPassthrough
+    // 25c. Contextual predictions NEVER preempted or suppressed by quick replies (end-to-end with live engine)
+    let qrBridge = bridgeNew(Some(dictsDir), true);
+    bridgeSwitchSchema(qrBridge, 20, false); // Full Pinyin
+    bridgeSetContext(qrBridge, "");
+    check(!bridgeHasPredictionContext(qrBridge), "25c empty input has no prediction context");
+    let emptyBar = iosResolveIdleRibbonEntries(qrCfg, bridgePredictNextWords(qrBridge, 8), bridgeHasPredictionContext(qrBridge), false);
+    check(vecLen(emptyBar) == 2 && vecGetOr(emptyBar, 0, dummyIdle).ireIsQuickReply && vecGetOr(emptyBar, 0, dummyIdle).ireCommitText == "好的，马上处理", "25c empty input shows quick replies instead of generic starters");
+
+    // Commit Chinese word via typing ("qingxu" + Space -> "情绪") -> immediately shows contextual predictions
+    let _ = bridgeHandleKey(qrBridge, 0, 113, false, intToI64(5000)); // q
+    let _ = bridgeHandleKey(qrBridge, 0, 105, false, intToI64(5010)); // i
+    let _ = bridgeHandleKey(qrBridge, 0, 110, false, intToI64(5020)); // n
+    let _ = bridgeHandleKey(qrBridge, 0, 103, false, intToI64(5030)); // g
+    let _ = bridgeHandleKey(qrBridge, 0, 120, false, intToI64(5040)); // x
+    let _ = bridgeHandleKey(qrBridge, 0, 117, false, intToI64(5050)); // u
+    let qxOut = bridgeHandleKey(qrBridge, 0x31, 32, false, intToI64(5060));
+    check(qxOut.asCommitText == "情绪" && strLen(qxOut.asPreedit) == 0, "25c committed 情绪");
+    check(bridgeHasPredictionContext(qrBridge), "25c committing 情绪 activates prediction context");
+    let afterQxBar = iosResolveIdleRibbonEntries(qrCfg, bridgePredictNextWords(qrBridge, 8), bridgeHasPredictionContext(qrBridge), false);
+    let qxTop0 = vecGetOr(afterQxBar, 0, dummyIdle);
+    check(vecLen(afterQxBar) > 0 && !qxTop0.ireIsQuickReply && qxTop0.ireCommitText != "我" && qxTop0.ireCommitText != "好的，马上处理",
+        "25c shows contextual predictions after committing '情绪' instead of quick replies: got " + qxTop0.ireCommitText);
+
+    // Prefix completion ("大模" -> "型") + chained prediction after accepting ("型") stay active
+    bridgeSetContext(qrBridge, "大模");
+    check(bridgeHasPredictionContext(qrBridge), "25c '大模' activates prediction context");
+    let afterDamoBar = iosResolveIdleRibbonEntries(qrCfg, bridgePredictNextWords(qrBridge, 8), bridgeHasPredictionContext(qrBridge), false);
+    check(vecLen(afterDamoBar) > 0 && !vecGetOr(afterDamoBar, 0, dummyIdle).ireIsQuickReply && vecGetOr(afterDamoBar, 0, dummyIdle).ireCommitText == "型", "25c shows '型' completion after '大模' even with quick replies configured");
+
+    // Accept prediction ("型") -> chained predictions stay active and not overridden by quick replies
+    bridgeAcceptPrediction(qrBridge, "型", intToI64(5070));
+    check(bridgeHasPredictionContext(qrBridge), "25c chained prediction keeps context active");
+    let afterModelBar = iosResolveIdleRibbonEntries(qrCfg, bridgePredictNextWords(qrBridge, 8), bridgeHasPredictionContext(qrBridge), false);
+    check(vecLen(afterModelBar) > 0 && !vecGetOr(afterModelBar, 0, dummyIdle).ireIsQuickReply && vecGetOr(afterModelBar, 0, dummyIdle).ireCommitText != "型", "25c chained predictions after '大模型' are not suppressed by quick replies");
+
+    // Punctuation or clearing input resets context -> falls back cleanly to quick replies
+    bridgeSetContext(qrBridge, "大模型，");
+    check(!bridgeHasPredictionContext(qrBridge), "25c punctuation clears prediction context");
+    let afterPunctBar = iosResolveIdleRibbonEntries(qrCfg, bridgePredictNextWords(qrBridge, 8), bridgeHasPredictionContext(qrBridge), false);
+    check(vecLen(afterPunctBar) == 2 && vecGetOr(afterPunctBar, 0, dummyIdle).ireIsQuickReply, "25c punctuation falls back to quick replies");
+
+    // Moving cursor after existing Chinese context ("小红") -> restores contextual prediction ("书")
+    bridgeSetContext(qrBridge, "小红");
+    check(bridgeHasPredictionContext(qrBridge), "25c existing Chinese context activates prediction context");
+    let xhsBar = iosResolveIdleRibbonEntries(qrCfg, bridgePredictNextWords(qrBridge, 8), bridgeHasPredictionContext(qrBridge), false);
+    check(vecLen(xhsBar) > 0 && !vecGetOr(xhsBar, 0, dummyIdle).ireIsQuickReply && vecGetOr(xhsBar, 0, dummyIdle).ireCommitText == "书", "25c cursor after '小红' predicts '书' instead of quick replies");
+
+    // 25d. Atomic commit of full quick reply text via markedSessionInsertPassthrough
     let qrHost = hostMockNew(false, "", Some(0));
     let qrTi = tiOutputMockNew(hostMockSink(qrHost));
     let qrProxy = tiOutputSink(qrTi);
     let qrSess = markedSessionNew();
     let _ = markedSessionInsertPassthrough(qrSess, e1.ireCommitText, qrProxy);
     tiDrainTurn(qrTi, qrSess);
-    check(@(qrHost.hmStorage) == longReply, "25c atomic verbatim quick reply commit");
+    check(@(qrHost.hmStorage) == longReply, "25d atomic verbatim quick reply commit");
 
     // 26. Idle Backspace with active host selection (single deleteBackward, no pairing/autospace/chunk interference)
     // 26a. Multi-char CJK + emoji selection inside paired parens must NOT trigger punctuation-pair forward delete

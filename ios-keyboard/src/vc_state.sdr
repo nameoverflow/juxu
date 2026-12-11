@@ -9,7 +9,7 @@ use juxu_shared.{
     tailScalars, optEq, JuxuActionState, configIsCangjieFamily, PunctuationPairingTracker,
     AutoSpaceOptions, autoSpaceOptionsFromConfig, autoSpaceTrackerEffectiveBefore,
     JuxuSession, bridgeFlushUserDataAsync, bridgeSetKeyLayout52, bridgeSetT9Layout16,
-    bridgeAllCandidates, bridgeSetContext, bridgePredictNextWords, bridgeGetQuickReplies,
+    bridgeAllCandidates, bridgeSetContext, bridgeHasPredictionContext, bridgePredictNextWords, bridgeGetQuickReplies,
 }
 use layout_engine.{
     IOSKeyPlane, IOSShiftState, IOSReturnKeyRole, mapUIReturnKeyType,
@@ -100,8 +100,9 @@ pub def syncContextFromProxyIfIdle(st: KeyboardVCState): Void =
 pub def currentIdleEntries(st: KeyboardVCState, actionSt: JuxuActionState): Option (Vec IOSIdleRibbonEntry) =
     if (strLen(actionSt.asPreedit) > 0) None
     else {
+        let hasCtx = !actionSt.asAsciiMode && bridgeHasPredictionContext(st.vcBridge);
         let predicted = if (actionSt.asAsciiMode) vecNew() else bridgePredictNextWords(st.vcBridge, 8);
-        Some(iosResolveIdleRibbonEntries(bridgeGetQuickReplies(st.vcBridge), predicted, actionSt.asAsciiMode))
+        Some(iosResolveIdleRibbonEntries(bridgeGetQuickReplies(st.vcBridge), predicted, hasCtx, actionSt.asAsciiMode))
     }
 
 pub def updateT9SidebarVisibility(st: KeyboardVCState): Void = {
@@ -144,8 +145,9 @@ pub def reloadExpandedGrid(st: KeyboardVCState): Void = {
     let actionSt = cellGet(st.vcBridge.jsState);
     let dark = vcIsDark(st);
     if (strLen(actionSt.asPreedit) == 0) {
+        let hasCtx = !actionSt.asAsciiMode && bridgeHasPredictionContext(st.vcBridge);
         let predicted: Vec String = if (actionSt.asAsciiMode) vecNew() else bridgePredictNextWords(st.vcBridge, 24);
-        let entries = iosResolveIdleRibbonEntries(bridgeGetQuickReplies(st.vcBridge), predicted, actionSt.asAsciiMode);
+        let entries = iosResolveIdleRibbonEntries(bridgeGetQuickReplies(st.vcBridge), predicted, hasCtx, actionSt.asAsciiMode);
         cellSet(st.vcExpandedIdleEntries, Some(entries));
         let items: Vec Candidate = vecWithCap(vecLen(entries));
         let i = cellNew(0);

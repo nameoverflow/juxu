@@ -13,7 +13,7 @@ use apple_geom.{
     SerialQueue, serialQueueNew, serialQueueAsync, serialQueueSync,
     isIosPlatform, iosDocumentsDir, iosAppGroupDir,
     mainBundleResourcePath, mainBundlePath,
-    appleHomeDirectory, appleTemporaryDirectory, systemUptimeSeconds, utf8ScalarCount,
+    appleHomeDirectory, appleTemporaryDirectory, systemUptimeSeconds, utf8ScalarCount, utf8LastScalar,
     dispatchMainAsync, dispatchMainAfterMs, appendFileMode,
 }
 use juxu_core.{
@@ -101,7 +101,44 @@ pub data JuxuSession {
     pendingRingFlushArmed: Cell Bool,
     pendingUserDataFlushArmed: Cell Bool,
     pendingUserDataTsv: Cell String,
+    hasPredictionContext: Cell Bool,
+    prevHasPredictionContext: Cell Bool,
 }
+
+pub def isCjkPredictionScalar(cp: Int): Bool =
+    (cp >= 0x4E00 && cp <= 0x9FFF)
+    || (cp >= 0x3400 && cp <= 0x4DBF)
+    || (cp >= 0x20000 && cp <= 0x323AF)
+    || (cp >= 0xF900 && cp <= 0xFAFF)
+    || cp == 0x3007
+
+pub def textEndsWithCjkContext(text: String): Bool =
+    if (strLen(text) == 0) false
+    else {
+        let (cp, _) = utf8LastScalar(text);
+        isCjkPredictionScalar(cp)
+    }
+
+def recordCommitPredictionContext(s: JuxuSession, committed: String): Void = {
+    s.prevHasPredictionContext <- @(s.hasPredictionContext);
+    s.hasPredictionContext <- textEndsWithCjkContext(committed)
+}
+
+def updatePredictionContextAfterStep(s: JuxuSession, ev: InputEvent, wasComposing: Bool, st: JuxuActionState): Void =
+    match ev {
+        ToggleAscii ->
+            if (st.asAsciiMode || wasComposing) {
+                s.prevHasPredictionContext <- @(s.hasPredictionContext);
+                s.hasPredictionContext <- false
+            },
+        Key { key: RawKey { keycode: kc, scalar: _ }, hasCmdOrCtrl: _, atMs: _ }
+            if (!wasComposing && strLen(st.asCommitText) == 0 && (kc == 0x31 || kc == 0x24 || kc == 0x4C)) -> {
+            s.prevHasPredictionContext <- @(s.hasPredictionContext);
+            s.hasPredictionContext <- false
+        },
+        _ ->
+            if (strLen(st.asCommitText) > 0) recordCommitPredictionContext(s, st.asCommitText),
+    }
 
 def gSharedSession: Cell (Option JuxuSession) = cellNew(None)
 
@@ -598,6 +635,8 @@ pub def bridgeNew(customDictsDirOpt: Option String, inMemoryOnly: Bool): JuxuSes
         pendingRingFlushArmed: cellNew(false),
         pendingUserDataFlushArmed: cellNew(false),
         pendingUserDataTsv: cellNew(""),
+        hasPredictionContext: cellNew(false),
+        prevHasPredictionContext: cellNew(false),
     };
     configureDefaultPaths(s, inMemoryOnly);
     bridgeDiscoverDicts(s, customDictsDirOpt);
@@ -908,7 +947,9 @@ def ensureActiveDictReady(s: JuxuSession): Void =
 
 def stepAndDrain(s: JuxuSession, ensureDict: Bool, ev: InputEvent): JuxuActionState = {
     if (ensureDict) ensureActiveDictReady(s);
+    let wasComposing = strLen((@(s.jsState)).asPreedit) > 0;
     let st = applySnapToSession(s, step(s.engine, ev));
+    updatePredictionContextAfterStep(s, ev, wasComposing, st);
     drainEvalLogIfNeeded(s);
     st
 }
@@ -937,7 +978,12 @@ pub def bridgeCommitPending(s: JuxuSession, timestampMs: Int64): JuxuActionState
 pub def bridgeResetQuoteState(s: JuxuSession): Void = resetQuoteState(s.engine)
 pub def bridgeAllCandidates(s: JuxuSession, maxCount: Int): Vec Candidate = allCandidates(s.engine, if (maxCount < 1) 1 else maxCount)
 pub def bridgeTurnPage(s: JuxuSession, delta: Int): JuxuActionState = applySnapToSession(s, step(s.engine, TurnPage(if (delta < 0) PagePrev else PageNext)))
-pub def bridgeToggleAsciiMode(s: JuxuSession): JuxuActionState = applySnapToSession(s, step(s.engine, ToggleAscii))
+pub def bridgeToggleAsciiMode(s: JuxuSession): JuxuActionState = {
+    let wasComposing = strLen((@(s.jsState)).asPreedit) > 0;
+    let st = applySnapToSession(s, step(s.engine, ToggleAscii));
+    updatePredictionContextAfterStep(s, ToggleAscii, wasComposing, st);
+    st
+}
 
 pub def bridgeClearComposition(s: JuxuSession): Void = {
     clear(s.engine);
@@ -960,11 +1006,24 @@ pub def bridgeAbandonComposition(s: JuxuSession, timestampMs: Int64): Void = {
 
 pub def bridgeNotifyPostCommitBackspace(s: JuxuSession, timestampMs: Int64): Void = {
     notifyPostCommitBackspace(s.engine, timestampMs);
+    s.hasPredictionContext <- @(s.prevHasPredictionContext);
     drainEvalLogIfNeeded(s)
 }
 
-pub def bridgeSetContext(s: JuxuSession, text: String): Void = setContext(s.engine, text)
-pub def bridgeAcceptPrediction(s: JuxuSession, text: String, timestampMs: Int64): Void = acceptPrediction(s.engine, text, timestampMs)
+pub def bridgeSetContext(s: JuxuSession, text: String): Void = {
+    setContext(s.engine, text);
+    let hasCtx = textEndsWithCjkContext(text);
+    s.prevHasPredictionContext <- hasCtx;
+    s.hasPredictionContext <- hasCtx
+}
+
+pub def bridgeHasPredictionContext(s: JuxuSession): Bool = @(s.hasPredictionContext)
+
+pub def bridgeAcceptPrediction(s: JuxuSession, text: String, timestampMs: Int64): Void = {
+    acceptPrediction(s.engine, text, timestampMs);
+    if (strLen(text) > 0) recordCommitPredictionContext(s, text)
+}
+
 pub def bridgePredictNextWords(s: JuxuSession, maxCount: Int): Vec String = predictNext(s.engine, if (maxCount < 1) 1 else maxCount)
 
 // ============================================================================
@@ -1120,8 +1179,10 @@ pub def sessionSaveConfig(s: JuxuSession): Bool = {
 
 pub def sessionStep(s: JuxuSession, ev: InputEvent): EngineSnapshot = {
     ensureActiveDictReady(s);
+    let wasComposing = strLen((@(s.jsState)).asPreedit) > 0;
     let snap = step(s.engine, ev);
-    let _ = applySnapToSession(s, snap);
+    let st = applySnapToSession(s, snap);
+    updatePredictionContextAfterStep(s, ev, wasComposing, st);
     drainEvalLogIfNeeded(s);
     snap
 }

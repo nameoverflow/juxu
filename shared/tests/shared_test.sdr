@@ -8,8 +8,9 @@ use sys.proc.{exit}
 use juxu_core.{Candidate, emptyCandidate}
 use juxu_shared.{
     bridgeNew, bridgeSwitchSchema, bridgeAddUserPhrase, bridgeHandleKey, bridgePushTouch,
-    bridgeCommitPending, bridgeResetQuoteState, bridgeSetContext, bridgePredictNextWords,
-    bridgeAcceptPrediction, bridgeApplyAndSaveConfig, activeInlinePreedit, macOSPreedit,
+    bridgeCommitPending, bridgeResetQuoteState, bridgeSetContext, bridgeHasPredictionContext,
+    bridgePredictNextWords, bridgeAcceptPrediction, bridgeToggleAsciiMode, bridgeApplyAndSaveConfig,
+    textEndsWithCjkContext, activeInlinePreedit, macOSPreedit,
     AutoSpaceOptions, formatAutoSpaceFull, smartNumericPunctuation,
     AutoSpaceHostCapabilities, autoSpaceHostCapabilitiesFull,
     AutoSpaceCommitPlan, PassthroughPlain, PassthroughSkipTrailingSpace,
@@ -450,12 +451,42 @@ def main(): Void = {
     let cleared = bridgeHandleKey(b, 0x33, 0, true, intToI64(900));
     assertTrue(cleared.asConsumed && strLen(cleared.asPreedit) == 0, "Cmd+Backspace clears");
 
-    // Predictions & quote reset
+    // Predictions, prediction-context tracking & quote reset
+    assertTrue(!textEndsWithCjkContext(""), "empty text has no CJK context");
+    assertTrue(!textEndsWithCjkContext("\n"), "newline has no CJK context");
+    assertTrue(!textEndsWithCjkContext("小红，"), "trailing punctuation clears CJK context");
+    assertTrue(!textEndsWithCjkContext("hello"), "latin has no CJK context");
+    assertTrue(!textEndsWithCjkContext("你好😀"), "emoji has no CJK context");
+    assertTrue(textEndsWithCjkContext("小红"), "CJK text has CJK context");
+    assertTrue(textEndsWithCjkContext("AI大模"), "mixed ending in CJK has CJK context");
+
     bridgeSwitchSchema(b, 20, false);
+    bridgeSetContext(b, "");
+    assertTrue(!bridgeHasPredictionContext(b), "empty context -> no prediction context");
     bridgeSetContext(b, "小红");
+    assertTrue(bridgeHasPredictionContext(b), "CJK context -> has prediction context");
     let preds = bridgePredictNextWords(b, 8);
     assertTrue(vecGetOr(preds, 0, "") == "书", "predict 书 after 小红");
     bridgeAcceptPrediction(b, "书", intToI64(1000));
+    assertTrue(bridgeHasPredictionContext(b), "accept CJK prediction keeps prediction context");
+    bridgeSetContext(b, "小红书，");
+    assertTrue(!bridgeHasPredictionContext(b), "punctuation resets prediction context");
+    // Real keystroke commit ("qingxu" + Space -> "情绪") sets prediction context automatically
+    let _ = bridgeHandleKey(b, 0, 113, false, intToI64(1020)); // q
+    let _ = bridgeHandleKey(b, 0, 105, false, intToI64(1030)); // i
+    let _ = bridgeHandleKey(b, 0, 110, false, intToI64(1040)); // n
+    let _ = bridgeHandleKey(b, 0, 103, false, intToI64(1050)); // g
+    let _ = bridgeHandleKey(b, 0, 120, false, intToI64(1060)); // x
+    let _ = bridgeHandleKey(b, 0, 117, false, intToI64(1070)); // u
+    let qxCommit = bridgeHandleKey(b, 0x31, 32, false, intToI64(1080));
+    assertTrue(qxCommit.asCommitText == "情绪" && strLen(qxCommit.asPreedit) == 0, "pinyin commit 情绪");
+    assertTrue(bridgeHasPredictionContext(b), "committing Chinese sets prediction context");
+    let qxPreds = bridgePredictNextWords(b, 8);
+    assertTrue(vecLen(qxPreds) > 0 && vecGetOr(qxPreds, 0, "") != "我", "predict contextual next words after committing 情绪");
+    let _ = bridgeToggleAsciiMode(b);
+    assertTrue(!bridgeHasPredictionContext(b), "toggling to ASCII clears prediction context");
+    let _ = bridgeToggleAsciiMode(b);
+    assertTrue(!bridgeHasPredictionContext(b), "toggling back from ASCII starts with empty prediction context");
     bridgeResetQuoteState(b);
     let _ = bridgeCommitPending(b, intToI64(1010));
     let _ = bridgeApplyAndSaveConfig;

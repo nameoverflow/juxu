@@ -270,48 +270,63 @@ pub def ribbonStarterWords(): Vec String = {
     v
 }
 
-/// Resolve empty-state iOS candidate ribbon entries:
-/// - If quick replies are configured: show quick replies directly (even in ASCII mode),
-///   with single-line truncated display text and full original commit text.
-/// - Otherwise: keep existing predicted next words / starter words behavior.
+def idleEntriesFromWords(words: Vec String): Vec IOSIdleRibbonEntry = {
+    let out: Vec IOSIdleRibbonEntry = vecWithCap(vecLen(words));
+    let i = cell 0;
+    while (@i < vecLen(words)) {
+        let w = vecGetOr(words, @i, "");
+        if (strLen(w) > 0) {
+            vecPush(out, IOSIdleRibbonEntry {
+                ireDisplayText: w,
+                ireCommitText: w,
+                ireIsQuickReply: false,
+            })
+        };
+        i <- @i + 1
+    };
+    out
+}
+
+/// Resolve idle-state iOS candidate ribbon entries with clear priority:
+/// 1. Contextual prediction/completion (Chinese mode + active CJK context + engine predictions):
+///    always show predictions and never allow quick replies to preempt or suppress them.
+/// 2. Empty-context / no-prediction idle (empty input, line start, post-punctuation/space,
+///    ASCII mode, or empty engine predictions) when quick replies are configured:
+///    show quick replies with single-line truncated preview and full original commit text.
+/// 3. Fallback when no quick replies are configured:
+///    ASCII mode -> empty; Chinese mode -> engine predictions or starter words.
 pub def iosResolveIdleRibbonEntries(
     qrCfg: QuickReplyConfig,
     predictedWords: Vec String,
+    hasPredictionContext: Bool,
     isAsciiMode: Bool
 ): Vec IOSIdleRibbonEntry = {
-    let qrs = quickReplyItemsForIOS(qrCfg);
-    if (vecLen(qrs) > 0) {
-        let out: Vec IOSIdleRibbonEntry = vecWithCap(vecLen(qrs));
-        let i = cell 0;
-        while (@i < vecLen(qrs)) {
-            match vecGet(qrs, @i) {
-                Some(it) -> vecPush(out, IOSIdleRibbonEntry {
-                    ireDisplayText: quickReplySingleLinePreview(it.qrText, 18),
-                    ireCommitText: it.qrText,
-                    ireIsQuickReply: true,
-                }),
-                None -> (),
-            };
-            i <- @i + 1
-        };
-        out
-    } else if (isAsciiMode) vecNew()
+    let contextualPreds =
+        if (!isAsciiMode && hasPredictionContext) idleEntriesFromWords(predictedWords)
+        else vecNew();
+    if (vecLen(contextualPreds) > 0) contextualPreds
     else {
-        let src = if (vecLen(predictedWords) > 0) predictedWords else ribbonStarterWords();
-        let out: Vec IOSIdleRibbonEntry = vecWithCap(vecLen(src));
-        let i = cell 0;
-        while (@i < vecLen(src)) {
-            let w = vecGetOr(src, @i, "");
-            if (strLen(w) > 0) {
-                vecPush(out, IOSIdleRibbonEntry {
-                    ireDisplayText: w,
-                    ireCommitText: w,
-                    ireIsQuickReply: false,
-                })
+        let qrs = quickReplyItemsForIOS(qrCfg);
+        if (vecLen(qrs) > 0) {
+            let out: Vec IOSIdleRibbonEntry = vecWithCap(vecLen(qrs));
+            let i = cell 0;
+            while (@i < vecLen(qrs)) {
+                match vecGet(qrs, @i) {
+                    Some(it) -> vecPush(out, IOSIdleRibbonEntry {
+                        ireDisplayText: quickReplySingleLinePreview(it.qrText, 18),
+                        ireCommitText: it.qrText,
+                        ireIsQuickReply: true,
+                    }),
+                    None -> (),
+                };
+                i <- @i + 1
             };
-            i <- @i + 1
-        };
-        out
+            out
+        } else if (isAsciiMode) vecNew()
+        else {
+            let src = if (vecLen(predictedWords) > 0) predictedWords else ribbonStarterWords();
+            idleEntriesFromWords(src)
+        }
     }
 }
 
