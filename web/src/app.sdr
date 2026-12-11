@@ -11,7 +11,7 @@ use html.core.{Node, span, br, cls, styleAttr, text, fragment}
 use html.dom.{
     DomNode, TimerId,
     byId, queryAll,
-    getText, setText, getAttr, addClass, removeClass,
+    getText, setText, getAttr, setAttr, addClass, removeClass,
     setTimeout, clearTimeout,
     prefersReducedMotion, windowWidth, windowHeight, rectTop,
     on, onResize, observeIntersection, copyText
@@ -513,7 +513,94 @@ def initScrollReveals(reduced: Bool): Void = {
 }
 
 // ============================================================================
-// 5. ONE-CLICK CLIPBOARD COPY
+// 5. REAL MACOS & IOS NATIVE UI SHOWCASE SWITCHER + MINIMAL LIGHTBOX
+// ============================================================================
+
+def initPlatformUiShowcases(): Void = {
+    let bindPlatform = (plat: String) -> {
+        let tabs = queryAll("[data-ui-tab=\"" + plat + "\"]");
+        for btn in tabs {
+            let _ = on(btn, "click", _ -> {
+                let src = getAttr(btn, "data-ui-src");
+                let alt = getAttr(btn, "data-ui-alt");
+                let cap = getAttr(btn, "data-ui-caption");
+                for other in tabs {
+                    removeClass(other, "is-active");
+                    setAttr(other, "aria-selected", "false")
+                };
+                addClass(btn, "is-active");
+                setAttr(btn, "aria-selected", "true");
+                match byId("platform-img-" + plat) {
+                    Some(imgEl) -> {
+                        setAttr(imgEl, "src", src);
+                        setAttr(imgEl, "alt", alt)
+                    },
+                    None -> (),
+                };
+                match byId("platform-cap-" + plat) {
+                    Some(capEl) -> setText(capEl, cap),
+                    None -> (),
+                }
+            });
+            ()
+        }
+    };
+
+    bindPlatform("macos");
+    bindPlatform("ios");
+
+    // Minimal full-res lightbox preview
+    match (byId("ui-lightbox"), byId("ui-lightbox-img"), byId("ui-lightbox-caption")) {
+        (Some(lbEl), Some(lbImg), Some(lbCap)) -> {
+            let closeLb = () -> {
+                removeClass(lbEl, "is-open");
+                setAttr(lbEl, "aria-hidden", "true")
+            };
+            let openLb = (plat: String) -> {
+                match byId("platform-img-" + plat) {
+                    Some(imgEl) -> {
+                        let src = getAttr(imgEl, "src");
+                        let alt = getAttr(imgEl, "alt");
+                        setAttr(lbImg, "src", src);
+                        setAttr(lbImg, "alt", alt);
+                        if (plat == "ios") {
+                            addClass(lbImg, "is-ios")
+                        } else {
+                            removeClass(lbImg, "is-ios")
+                        };
+                        match byId("platform-cap-" + plat) {
+                            Some(capEl) -> setText(lbCap, getText(capEl)),
+                            None -> setText(lbCap, alt),
+                        };
+                        addClass(lbEl, "is-open");
+                        setAttr(lbEl, "aria-hidden", "false")
+                    },
+                    None -> (),
+                }
+            };
+            for zbtn in queryAll("[data-ui-zoom]") {
+                let plat = getAttr(zbtn, "data-ui-zoom");
+                let _ = on(zbtn, "click", _ -> openLb(plat));
+                ()
+            };
+            match byId("ui-lightbox-close") {
+                Some(closeBtn) -> { let _ = on(closeBtn, "click", _ -> closeLb()); () },
+                None -> (),
+            };
+            let _ = on(lbEl, "click", _ -> closeLb());
+            for bodyEl in queryAll("body") {
+                let _ = on(bodyEl, "keydown", ev -> {
+                    if (ev.key == "Escape") { closeLb() }
+                });
+                ()
+            }
+        },
+        _ -> (),
+    }
+}
+
+// ============================================================================
+// 6. ONE-CLICK CLIPBOARD COPY
 // ============================================================================
 
 def initClipboardButtons(): Void = {
@@ -555,6 +642,7 @@ pub def main(): Void = {
     initHeroIsland(heroGlyphs());
     initSentenceStageIsland(specimenSentences(), reduced);
     initComparatorIsland(showcaseGlyphs(), reduced);
+    initPlatformUiShowcases();
     initScrollReveals(reduced);
     initClipboardButtons()
 }

@@ -15,7 +15,7 @@ use std.result.{Result, Ok, Err}
 use std.sha256.{sha256Hex}
 use std.str.{intToStr, strEndsWith}
 use sys.env.{args}
-use sys.fs.{readFile, writeFile, readDir, mkdirAll}
+use sys.fs.{readFile, writeFile, readFileBytes, writeFileBytes, readDir, mkdirAll}
 use html.{
     TmplVal, tObj, tList, tStr, tBool,
     renderTemplateWithPartials, compileTemplate
@@ -183,6 +183,26 @@ def assetHref(relPath: String, filePath: String): Result String String = {
     Ok(relPath + "?v=" + digest)
 }
 
+def syncUiImageAsset(fileName: String): Result String String = {
+    let srcPath = pathJoin("assets/ui", fileName);
+    let dstDir = "../site/assets/ui";
+    mkdirAll(dstDir)?;
+    let dstPath = pathJoin(dstDir, fileName);
+    let raw = readFileBytes(srcPath)?;
+    writeFileBytes(dstPath, raw)?;
+    let digest = strSlice(sha256Hex(bytesToString(raw)), 0, 12);
+    Ok("./assets/ui/" + fileName + "?v=" + digest)
+}
+
+def uiTabVal(id: String, label: String, src: String, alt: String, caption: String, active: Bool): TmplVal = tObj([
+    ("id", tStr(id)),
+    ("label", tStr(label)),
+    ("src", tStr(src)),
+    ("alt", tStr(alt)),
+    ("caption", tStr(caption)),
+    ("active", tBool(active)),
+])
+
 def buildInitialBackdropVals(glyphs: List GlyphEntry): List TmplVal = {
     let cols = 12;
     let total = 72;
@@ -244,6 +264,67 @@ pub def main(): Result Void String = {
             let appHref = assetHref("./app.mjs", "../site/app.mjs")?;
             let bootScript = "import \"" + domHostHref + "\";\nimport \"" + appHref + "\";";
 
+            // 4b. Sync & content-hash real macOS / iOS native UI screenshots into ../site/assets/ui/
+            let macHorizHref = syncUiImageAsset("macos-horizontal-light.png")?;
+            let macVertHref = syncUiImageAsset("macos-vertical-light.png")?;
+            let macDarkHref = syncUiImageAsset("macos-dark.png")?;
+            let ios26Href = syncUiImageAsset("ios-26-light.png")?;
+            let iosT9Href = syncUiImageAsset("ios-t9-light.png")?;
+            let iosDarkHref = syncUiImageAsset("ios-26-dark.png")?;
+
+            let macosUiTabs = [
+                uiTabVal(
+                    "mac-horiz",
+                    "横排候选",
+                    macHorizHref,
+                    "句序 macOS 原生横排候选窗，正在全拼整句输入「去公园散步」",
+                    "原生单行横排候选窗，行内预编辑与系统光标自然衔接",
+                    true
+                ),
+                uiTabVal(
+                    "mac-vert",
+                    "竖排候选",
+                    macVertHref,
+                    "句序 macOS 原生竖排候选窗，正在全拼整句输入「今天晚上风很轻柔」",
+                    "支持切换竖排候选列表，长句与多候选一目了然",
+                    false
+                ),
+                uiTabVal(
+                    "mac-dark",
+                    "深色外观",
+                    macDarkHref,
+                    "句序 macOS 深色模式下的原生横排候选窗，正在输入「去公园散步」",
+                    "深浅色外观随 macOS 系统自动切换，夜间输入柔和清晰",
+                    false
+                ),
+            ];
+            let iosUiTabs = [
+                uiTabVal(
+                    "ios-26",
+                    "全拼 26 键",
+                    ios26Href,
+                    "句序 iOS 原生全拼 26 键键盘与候选栏，正在整句输入「去公园散步」",
+                    "贴合原生尺寸的纯平 26 键与独立候选栏，整句连打利落跟手",
+                    true
+                ),
+                uiTabVal(
+                    "ios-t9",
+                    "九宫格",
+                    iosT9Href,
+                    "句序 iOS 原生九宫格全拼键盘与左侧音节栏，正在输入「去公园跑步 / 去公园散步」",
+                    "单手九宫格全拼，左侧实时显示候选音节，轻松切分多音词",
+                    false
+                ),
+                uiTabVal(
+                    "ios-dark",
+                    "深色外观",
+                    iosDarkHref,
+                    "句序 iOS 深色模式下的全拼 26 键键盘与候选栏，正在输入「去公园散步」",
+                    "深色模式自动适配，低光环境下键帽对比度依然清晰",
+                    false
+                ),
+            ];
+
             // 5. Build runtime TmplVal context and render ../site/index.html from Jade `.shtm`
             let showcaseValsRev: Cell (List TmplVal) = cell Nil;
             for g in siteData.vsdShowcase { showcaseValsRev <- Cons(glyphToTmplVal(g), @showcaseValsRev) };
@@ -276,6 +357,20 @@ pub def main(): Result Void String = {
                 ("initialCompRows", tList(listRev(@compRowsRev))),
                 ("firstSentence", sentenceToTmplVal(firstSentence)),
                 ("sentences", tList(listRev(@sentenceValsRev))),
+                ("platformUi", tObj([
+                    ("macos", tObj([
+                        ("defaultSrc", tStr(macHorizHref)),
+                        ("defaultAlt", tStr("句序 macOS 原生横排候选窗，正在全拼整句输入「去公园散步」")),
+                        ("defaultCaption", tStr("原生单行横排候选窗，行内预编辑与系统光标自然衔接")),
+                        ("tabs", tList(macosUiTabs)),
+                    ])),
+                    ("ios", tObj([
+                        ("defaultSrc", tStr(ios26Href)),
+                        ("defaultAlt", tStr("句序 iOS 原生全拼 26 键键盘与候选栏，正在整句输入「去公园散步」")),
+                        ("defaultCaption", tStr("贴合原生尺寸的纯平 26 键与独立候选栏，整句连打利落跟手")),
+                        ("tabs", tList(iosUiTabs)),
+                    ])),
+                ])),
                 ("metrics", tList([
                     tObj([("label", tStr("联网上传")), ("value", tStr("0 B")), ("note", tStr("词典与联想全部离线运行"))]),
                     tObj([("label", tStr("启动速度")), ("value", tStr("~1 ms")), ("note", tStr("打开即用，内存占用极低"))]),

@@ -35,7 +35,7 @@ use juxu_shared.{
     configIsPinyinFamily, configIsCangjieFamily, configIsWubiFamily,
     calibratedProgressText, formatFixed2Signed, EvalLogMetricItem, evalLogMetrics,
     maxCodeChineseNumeral, pushCodeChineseNumeral, maxCodeDigits, pushCodeDigits,
-    utf8ScalarCount, tailScalars, scalarToString, dispatchMainAsync,
+    utf8ScalarCount, tailScalars, scalarToString, dispatchMainAsync, macOSPreedit,
     CGPoint, CGRect, cgPoint, cgSize, cgRect,
 }
 use macos_ffi.{
@@ -55,7 +55,7 @@ use macos_ffi.{
     nfhNull, nfhSystem, nfhMono,
     nchRgba, nchAlpha, nchWhite, nchLabel, nchSecondaryLabel, nchTertiaryLabel, nchSeparator, nchAccent, nchWindowBg,
 }
-use candidate_panel.{candidateBarHeight, candidateBarCreate, candidateBarCreateSelected}
+use candidate_panel.{candidateBarHeight, candidateBarCreate, candidateBarCreateSelected, candidateViewSetMaxAllowedWidth, candidateViewComputeFittingSize}
 use quick_replies_settings.{QuickRepliesEditorState, newQuickRepliesEditorState, buildQuickRepliesPage}
 use quick_reply_controller.{
     QuickReplyGateContext, qrControllerNew, qrControllerHandleKeyDown, qrControllerBuildPanelState,
@@ -725,6 +725,86 @@ def sampleQuickRepliesConfig(): QuickReplyConfig = {
     quickReplySetSingleDirectCommit(c7, false)
 }
 
+def typeAsciiKeys(b: JuxuSession, keys: String, t0: Int): JuxuActionState = {
+    let n = strLen(keys);
+    let i = cell 0;
+    let last = cell cellGet(b.jsState);
+    while (@i < n) {
+        let idx = @i;
+        let ch = strByteAt(keys, idx);
+        last <- bridgeHandleKey(b, 0, ch, false, intToI64(t0 + idx * 35));
+        i <- idx + 1
+    };
+    @last
+}
+
+def buildWebMacosTypingScene(
+    isDark: Bool,
+    docTitle: String,
+    metaLine: String,
+    paraLine1: String,
+    paraLine2: String,
+    activePrefix: String,
+    st: JuxuActionState
+): NSViewHandle = {
+    let w = 560.0;
+    let h = 360.0;
+    let titleH = 34.0;
+    let padX = 32.0;
+    let bodyFont = nfhSystem(15.5, fontWeightRegular());
+    let metaFont = nfhSystem(11.5, fontWeightMedium());
+    let preedit = macOSPreedit(st);
+    let prefixSz = measureTextSize(activePrefix, bodyFont);
+    let preeditSz = measureTextSize(preedit, bodyFont);
+    let line3Y = 148.0;
+    let preeditX = padX + prefixSz.width;
+    let caretX = preeditX + preeditSz.width + 0.5;
+
+    let canvas = nvhCreateDrawable(cgRect(0.0, 0.0, w, h), (v, _d) -> {
+        let b = nvhBounds(v);
+        let titleBg = if (isDark) nchRgba(0.16, 0.16, 0.17, 1.0) else nchRgba(0.965, 0.965, 0.97, 1.0);
+        let paperBg = if (isDark) nchRgba(0.115, 0.115, 0.12, 1.0) else nchRgba(0.992, 0.992, 0.995, 1.0);
+        drawFillRoundedRect(b, 12.0, paperBg);
+        // Native macOS title bar strip
+        drawFillRoundedRect(cgRect(0.0, 0.0, b.size.width, titleH + 8.0), 12.0, titleBg);
+        drawFillHairlineRect(cgRect(0.0, titleH, b.size.width, 8.0), paperBg);
+        drawFillHairlineRect(cgRect(0.0, titleH, b.size.width, 1.0), nchSeparator());
+        // Native traffic light window controls
+        drawFillRoundedRect(cgRect(14.0, 11.0, 12.0, 12.0), 6.0, nchRgba(1.0, 0.37, 0.34, 1.0));
+        drawFillRoundedRect(cgRect(34.0, 11.0, 12.0, 12.0), 6.0, nchRgba(1.0, 0.74, 0.18, 1.0));
+        drawFillRoundedRect(cgRect(54.0, 11.0, 12.0, 12.0), 6.0, nchRgba(0.16, 0.78, 0.25, 1.0));
+        // Document metadata and preceding prose
+        drawTextAtPoint(metaLine, cgPoint(padX, 56.0), metaFont, nchTertiaryLabel());
+        drawTextAtPoint(paraLine1, cgPoint(padX, 82.0), bodyFont, nchSecondaryLabel());
+        drawTextAtPoint(paraLine2, cgPoint(padX, 110.0), bodyFont, nchSecondaryLabel());
+        // Active line with real inline underlined preedit and native caret
+        drawTextAtPoint(activePrefix, cgPoint(padX, line3Y), bodyFont, nchLabel());
+        drawTextAtPoint(preedit, cgPoint(preeditX, line3Y), bodyFont, nchLabel());
+        drawFillHairlineRect(cgRect(preeditX, line3Y + preeditSz.height - 1.0, preeditSz.width, 1.2), nchAlpha(nchLabel(), 0.55));
+        drawFillHairlineRect(cgRect(caretX, line3Y + 1.0, 1.6, 18.0), nchAccent());
+        // Crisp native window hairline border
+        drawStrokeRoundedRect(b, 12.0, 0.8, nchAlpha(nchLabel(), if (isDark) 0.18 else 0.12))
+    }, noopClick);
+
+    let titleLbl = nvhCreateStaticLabel(cgRect(0.0, 8.0, w, 18.0), docTitle, nfhSystem(12.5, fontWeightMedium()), nchSecondaryLabel(), false);
+    nvhSetAlignment(titleLbl, textAlignCenter());
+    nvhAddSubview(canvas, titleLbl);
+
+    let (bv, content, _) = candidateBarCreate(st, None, None);
+    let maxBarW = w - 40.0;
+    candidateViewSetMaxAllowedWidth(content, maxBarW);
+    let sz = candidateViewComputeFittingSize(content);
+    let fitRect = cgRect(0.0, 0.0, sz.width, sz.height);
+    nvhSetFrame(bv, fitRect);
+    nvhSetFrame(content, fitRect);
+    let desiredX = if (st.asVertical) preeditX else if (preeditX + sz.width <= w - 24.0) preeditX else padX;
+    let clampedX = clampFloat(desiredX, 20.0, maxFloat(20.0, w - sz.width - 20.0));
+    let barY = line3Y + preeditSz.height + 10.0;
+    nvhSetFrame(bv, cgRect(clampedX, barY, sz.width, sz.height));
+    nvhAddSubview(canvas, bv);
+    canvas
+}
+
 pub def renderAllMacosPreviews(outDir: String): Bool = {
     let _ = mkdirAll(outDir);
     nsAppSetAccessoryPolicy();
@@ -787,5 +867,48 @@ pub def renderAllMacosPreviews(outDir: String): Bool = {
     let ok8 = renderSettingsChrome(b, SecVoice, 840.0, 760.0, false, pathJoin(outDir, "settings-voice-hybrid.png"));
     voiceConfigurePreviewMode(VpmLocal);
     let ok9 = renderSettingsChrome(b, SecVoice, 840.0, 760.0, false, pathJoin(outDir, "settings-voice-local.png"));
-    ok1 && ok2 && ok3 && ok4 && ok5 && ok6 && okQrLight && okQrDark && okQrCandLight && ok7 && ok8 && ok9
+
+    // Clean editorial macOS native typing scenes for the official homepage
+    let wb = bridgeNew(None, true);
+    bridgeSwitchSchema(wb, 20, false);
+    bridgePatchConfig(wb, SetPageSize(5), false);
+    bridgePatchConfig(wb, SetOrientation(Horizontal), false);
+    bridgeSetContext(wb, "秋日的午后渐渐安静下来，窗外偶尔掠过几只白鸽，桌上的清茶还留着微温。趁着阳光正好，");
+    let pyHorizSt = typeAsciiKeys(wb, "qugongyuansanbu", 1000);
+    let okWebMacHL = nvhRenderToPng2x(
+        buildWebMacosTypingScene(
+            false, "随笔.md", "十月十二日 · 全拼整句",
+            "秋日的午后渐渐安静下来，窗外偶尔掠过几只白鸽，",
+            "桌上的清茶还留着微温。",
+            "趁着阳光正好，", pyHorizSt
+        ),
+        false,
+        pathJoin(outDir, "web-macos-horizontal-light.png")
+    );
+    let okWebMacHD = nvhRenderToPng2x(
+        buildWebMacosTypingScene(
+            true, "随笔.md", "十月十二日 · 深色外观",
+            "秋日的午后渐渐安静下来，窗外偶尔掠过几只白鸽，",
+            "桌上的清茶还留着微温。",
+            "趁着阳光正好，", pyHorizSt
+        ),
+        true,
+        pathJoin(outDir, "web-macos-dark.png")
+    );
+    bridgeClearComposition(wb);
+    bridgePatchConfig(wb, SetOrientation(Vertical), false);
+    bridgeSetContext(wb, "晚饭后沿着河岸走了一圈，路灯一盏盏亮起来，");
+    let pyVertSt = typeAsciiKeys(wb, "jintianwanshangfenghenqingrou", 2000);
+    let okWebMacVL = nvhRenderToPng2x(
+        buildWebMacosTypingScene(
+            false, "随笔.md", "十月十二日 · 竖排候选",
+            "晚饭后沿着河岸慢慢走了一圈，路灯一盏盏亮起来，",
+            "水面映着城市远处的微光。",
+            "微风吹过，", pyVertSt
+        ),
+        false,
+        pathJoin(outDir, "web-macos-vertical-light.png")
+    );
+
+    ok1 && ok2 && ok3 && ok4 && ok5 && ok6 && okQrLight && okQrDark && okQrCandLight && ok7 && ok8 && ok9 && okWebMacHL && okWebMacHD && okWebMacVL
 }

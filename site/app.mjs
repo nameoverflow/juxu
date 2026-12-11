@@ -351,7 +351,7 @@ function $f_buildHeroCells($v_glyphs, $v_cols, $v_rows, $v_pinnedIdx) {
   const $v_i = { v: 0n };
   const $v_$for_cur_4 = { v: $v_glyphs };
   const $v_$for_brk_2 = { v: false };
-  const $v__$licm_$4453_$inv = ($v_cols > 0n);
+  const $v__$licm_$4483_$inv = ($v_cols > 0n);
   while (true) {
     let $t1 = false;
     if ((!$v_$for_brk_2.v)) {
@@ -394,7 +394,7 @@ function $f_buildHeroCells($v_glyphs, $v_cols, $v_rows, $v_pinnedIdx) {
         const $v__$co_$606_$anf = $t7;
         const $v__$co_$607_$anf = $f_models$formatBackdropCode($v_$for_el_5, $v_$lc_v_3, $v_cols);
         let $t10;
-        if ($v__$licm_$4453_$inv) {
+        if ($v__$licm_$4483_$inv) {
           $t10 = $v_cols;
         } else {
           $t10 = 12n;
@@ -438,7 +438,7 @@ function $f_buildProgressStageParts($v_spec, $v_curTokIdx, $v_charPos) {
   }
   if (!$t3) throw new Error("Sidra non-exhaustive match failure");
   const $v_$for_cur_12 = { v: $t1 };
-  const $v__$licm_$4454_$inv = ($v_charPos > 0n);
+  const $v__$licm_$4484_$inv = ($v_charPos > 0n);
   while (true) {
     let $t4;
     const $t5 = $v_$for_cur_12.v;
@@ -548,7 +548,7 @@ function $f_buildProgressStageParts($v_spec, $v_curTokIdx, $v_charPos) {
       } else {
         let $t33 = false;
         if (($v_idx === $v_curTokIdx)) {
-          $t33 = $v__$licm_$4454_$inv;
+          $t33 = $v__$licm_$4484_$inv;
         }
         if ($t33) {
           let $t34;
@@ -668,12 +668,12 @@ function $f_buildRevealCharNodes($v_units, $v_revealed, $v_multilineThreeLines) 
         $v_rev.v = $t7;
       } else {
         const $v_i = $v_idx.v;
-        const $v__$cse_$4455_$val = BigInt.asIntN(64, $v_i * 22n);
+        const $v__$cse_$4485_$val = BigInt.asIntN(64, $v_i * 22n);
         let $t8;
-        if (($v__$cse_$4455_$val > 320n)) {
+        if (($v__$cse_$4485_$val > 320n)) {
           $t8 = 320n;
         } else {
-          $t8 = $v__$cse_$4455_$val;
+          $t8 = $v__$cse_$4485_$val;
         }
         const $v_delayMs = $t8;
         let $t9;
@@ -994,8 +994,8 @@ function $f_generated$glyph_data$showcaseGlyphs() {
 }
 
 function $f_generated$glyph_data$specimenSentences() {
-  const $v__$cse_$4458_$val = { $: 0, stCh: _sdr_s("句"), stCode: _sdr_s("qkd"), stSub: _sdr_s("qkd"), stSpace: false, stEn: false };
-  const $v__$co_$854_$anf = $v__$cse_$4458_$val;
+  const $v__$cse_$4488_$val = { $: 0, stCh: _sdr_s("句"), stCode: _sdr_s("qkd"), stSub: _sdr_s("qkd"), stSpace: false, stEn: false };
+  const $v__$co_$854_$anf = $v__$cse_$4488_$val;
   const $v__$co_$852_$anf = { $: 0, stCh: _sdr_s("序"), stCode: _sdr_s("ycbk"), stSub: _sdr_s("ycbk"), stSpace: false, stEn: false };
   const $v__$co_$850_$anf = { $: 0, stCh: _sdr_s("让"), stCode: _sdr_s("yhg"), stSub: _sdr_s("yhg"), stSpace: false, stEn: false };
   const $v__$co_$848_$anf = { $: 0, stCh: _sdr_s("形"), stCode: _sdr_s("gaet"), stSub: _sdr_s("gaet"), stSpace: false, stEn: false };
@@ -1003,7 +1003,7 @@ function $f_generated$glyph_data$specimenSentences() {
   const $v__$co_$844_$anf = { $: 0, stCh: _sdr_s("也"), stCode: _sdr_s("bnhn"), stSub: _sdr_s("bnhn"), stSpace: false, stEn: false };
   const $v__$co_$842_$anf = { $: 0, stCh: _sdr_s("能"), stCode: _sdr_s("cexx"), stSub: _sdr_s("cexx"), stSpace: false, stEn: false };
   const $v__$co_$840_$anf = { $: 0, stCh: _sdr_s("整"), stCode: _sdr_s("gkih"), stSub: _sdr_s("gkih"), stSpace: false, stEn: false };
-  const $v__$co_$838_$anf = $v__$cse_$4458_$val;
+  const $v__$co_$838_$anf = $v__$cse_$4488_$val;
   const $v__$co_$836_$anf = { $: 0, stCh: _sdr_s("连"), stCode: _sdr_s("lpk"), stSub: _sdr_s("lpk"), stSpace: false, stEn: false };
   const $v__$co_$834_$anf = { $: 0, stCh: _sdr_s("打"), stCode: _sdr_s("rsh"), stSub: _sdr_s("rsh"), stSpace: false, stEn: false };
   const $v__$co_$835_$anf = { $: 0 };
@@ -1064,22 +1064,22 @@ function $f_generated$glyph_data$specimenSentences() {
   const $v__$co_$898_$anf = { $: 1, _0: $v__$co_$896_$anf, _1: $v__$co_$897_$anf };
   const $v__$co_$938_$anf = { $: 0, ssId: _sdr_s("shuangpin"), ssTabLabel: _sdr_s("小鹤双拼"), ssLabel: _sdr_s("小鹤双拼 · 端侧离线"), ssTag: _sdr_s("XIAOHE SHUANGPIN · LOCAL"), ssMetric: _sdr_s("0 B 联网 · ~1 ms 启动"), ssContext: _sdr_s("前文：词典与联想常驻本机，"), ssAlt1: _sdr_s("纯本地离线运行零上传"), ssAlt2: _sdr_s("纯本地离线运行"), ssAlt3: _sdr_s("纯本地"), ssTokens: $v__$co_$898_$anf };
   const $v__$co_$933_$anf = { $: 0, stCh: _sdr_s("在"), stCode: _sdr_s("zai"), stSub: _sdr_s("zài"), stSpace: false, stEn: false };
-  const $v__$cse_$4459_$val = { $: 0, stCh: _sdr_s(" "), stCode: _sdr_s(" "), stSub: _sdr_s(""), stSpace: true, stEn: false };
-  const $v__$co_$931_$anf = $v__$cse_$4459_$val;
+  const $v__$cse_$4489_$val = { $: 0, stCh: _sdr_s(" "), stCode: _sdr_s(" "), stSub: _sdr_s(""), stSpace: true, stEn: false };
+  const $v__$co_$931_$anf = $v__$cse_$4489_$val;
   const $v__$co_$929_$anf = { $: 0, stCh: _sdr_s("macOS"), stCode: _sdr_s("macOS"), stSub: _sdr_s("EN"), stSpace: false, stEn: true };
-  const $v__$co_$927_$anf = $v__$cse_$4459_$val;
+  const $v__$co_$927_$anf = $v__$cse_$4489_$val;
   const $v__$co_$925_$anf = { $: 0, stCh: _sdr_s("与"), stCode: _sdr_s("yu"), stSub: _sdr_s("yǔ"), stSpace: false, stEn: false };
-  const $v__$co_$923_$anf = $v__$cse_$4459_$val;
+  const $v__$co_$923_$anf = $v__$cse_$4489_$val;
   const $v__$co_$921_$anf = { $: 0, stCh: _sdr_s("iOS"), stCode: _sdr_s("iOS"), stSub: _sdr_s("EN"), stSpace: false, stEn: true };
-  const $v__$co_$919_$anf = $v__$cse_$4459_$val;
+  const $v__$co_$919_$anf = $v__$cse_$4489_$val;
   const $v__$co_$917_$anf = { $: 0, stCh: _sdr_s("上"), stCode: _sdr_s("shang"), stSub: _sdr_s("shàng"), stSpace: false, stEn: false };
   const $v__$co_$915_$anf = { $: 0, stCh: _sdr_s("安"), stCode: _sdr_s("an"), stSub: _sdr_s("ān"), stSpace: false, stEn: false };
   const $v__$co_$913_$anf = { $: 0, stCh: _sdr_s("静"), stCode: _sdr_s("jing"), stSub: _sdr_s("jìng"), stSpace: false, stEn: false };
   const $v__$co_$911_$anf = { $: 0, stCh: _sdr_s("写"), stCode: _sdr_s("xie"), stSub: _sdr_s("xiě"), stSpace: false, stEn: false };
   const $v__$co_$909_$anf = { $: 0, stCh: _sdr_s("下"), stCode: _sdr_s("xia"), stSub: _sdr_s("xià"), stSpace: false, stEn: false };
-  const $v__$co_$907_$anf = $v__$cse_$4459_$val;
+  const $v__$co_$907_$anf = $v__$cse_$4489_$val;
   const $v__$co_$905_$anf = { $: 0, stCh: _sdr_s("GitHub"), stCode: _sdr_s("GitHub"), stSub: _sdr_s("EN"), stSpace: false, stEn: true };
-  const $v__$co_$903_$anf = $v__$cse_$4459_$val;
+  const $v__$co_$903_$anf = $v__$cse_$4489_$val;
   const $v__$co_$901_$anf = { $: 0, stCh: _sdr_s("代"), stCode: _sdr_s("dai"), stSub: _sdr_s("dài"), stSpace: false, stEn: false };
   const $v__$co_$899_$anf = { $: 0, stCh: _sdr_s("码"), stCode: _sdr_s("ma"), stSub: _sdr_s("mǎ"), stSpace: false, stEn: false };
   const $v__$co_$900_$anf = { $: 0 };
@@ -1329,11 +1329,11 @@ function $f_generated$islands_tpl$ComparatorIslandView($v_chars, $v_activeIdx, $
   let $t18;
   const $v__shtm_acc_19 = { v: { $: 0 } };
   const $v_$for_cur_11 = { v: $v_rows };
-  const $v__$licm_$4460_$inv = (BigInt(_sdr_s("comp-cell").length) === 0n);
-  const $v__$licm_$4461_$inv = (BigInt(_sdr_s("comp-cell__label").length) === 0n);
-  const $v__$licm_$4462_$inv = (BigInt(_sdr_s("comp-cell__val").length) === 0n);
-  const $v__$licm_$4463_$inv = (BigInt(_sdr_s("comp-cell__code").length) === 0n);
-  const $v__$licm_$4464_$inv = (BigInt(_sdr_s("comp-cell__roots").length) === 0n);
+  const $v__$licm_$4490_$inv = (BigInt(_sdr_s("comp-cell").length) === 0n);
+  const $v__$licm_$4491_$inv = (BigInt(_sdr_s("comp-cell__label").length) === 0n);
+  const $v__$licm_$4492_$inv = (BigInt(_sdr_s("comp-cell__val").length) === 0n);
+  const $v__$licm_$4493_$inv = (BigInt(_sdr_s("comp-cell__code").length) === 0n);
+  const $v__$licm_$4494_$inv = (BigInt(_sdr_s("comp-cell__roots").length) === 0n);
   while (true) {
     let $t20;
     const $t21 = $v_$for_cur_11.v;
@@ -1358,7 +1358,7 @@ function $f_generated$islands_tpl$ComparatorIslandView($v_chars, $v_activeIdx, $
       let $t25;
       const $v__$co_$1066_$name = _sdr_s("comp-cell");
       let $t26;
-      if ($v__$licm_$4460_$inv) {
+      if ($v__$licm_$4490_$inv) {
         $t26 = { $: 4 };
       } else {
         $t26 = { $: 0, _0: _sdr_s("class"), _1: $v__$co_$1066_$name };
@@ -1368,7 +1368,7 @@ function $f_generated$islands_tpl$ComparatorIslandView($v_chars, $v_activeIdx, $
       const $v__$co_$1116_$arg = { $: 1, _0: $v__$co_$1067_$anf, _1: $v__$co_$1068_$anf };
       const $v__$co_$1069_$name = _sdr_s("comp-cell__label");
       let $t27;
-      if ($v__$licm_$4461_$inv) {
+      if ($v__$licm_$4491_$inv) {
         $t27 = { $: 4 };
       } else {
         $t27 = { $: 0, _0: _sdr_s("class"), _1: $v__$co_$1069_$name };
@@ -1393,7 +1393,7 @@ function $f_generated$islands_tpl$ComparatorIslandView($v_chars, $v_activeIdx, $
       const $v__$co_$1111_$anf = { $: 0, tag: $v__$co_$1077_$tag, attrs: $v__$co_$1075_$arg, children: $v__$co_$1076_$arg };
       const $v__$co_$1078_$name = _sdr_s("comp-cell__val");
       let $t31;
-      if ($v__$licm_$4462_$inv) {
+      if ($v__$licm_$4492_$inv) {
         $t31 = { $: 4 };
       } else {
         $t31 = { $: 0, _0: _sdr_s("class"), _1: $v__$co_$1078_$name };
@@ -1403,7 +1403,7 @@ function $f_generated$islands_tpl$ComparatorIslandView($v_chars, $v_activeIdx, $
       const $v__$co_$1106_$arg = { $: 1, _0: $v__$co_$1079_$anf, _1: $v__$co_$1080_$anf };
       const $v__$co_$1081_$name = _sdr_s("comp-cell__code");
       let $t32;
-      if ($v__$licm_$4463_$inv) {
+      if ($v__$licm_$4493_$inv) {
         $t32 = { $: 4 };
       } else {
         $t32 = { $: 0, _0: _sdr_s("class"), _1: $v__$co_$1081_$name };
@@ -1439,7 +1439,7 @@ function $f_generated$islands_tpl$ComparatorIslandView($v_chars, $v_activeIdx, $
       if ((BigInt($t37.length) > 0n)) {
         const $v__$co_$1090_$name = _sdr_s("comp-cell__roots");
         let $t40;
-        if ($v__$licm_$4464_$inv) {
+        if ($v__$licm_$4494_$inv) {
           $t40 = { $: 4 };
         } else {
           $t40 = { $: 0, _0: _sdr_s("class"), _1: $v__$co_$1090_$name };
@@ -1517,14 +1517,14 @@ function $f_generated$islands_tpl$ComparatorIslandView($v_chars, $v_activeIdx, $
 function $f_generated$islands_tpl$ComparatorIslandView$inner$closure$$tmp12($v__, $env) {
   const $v_dispatch = $env[0];
   const $v_idx = $env[1];
-  const $v__$co_$4439_$arg = { $: 0, _0: $v_idx };
-  return ($v_dispatch)($v__$co_$4439_$arg);
+  const $v__$co_$4469_$arg = { $: 0, _0: $v_idx };
+  return ($v_dispatch)($v__$co_$4469_$arg);
 }
 
 function $f_generated$islands_tpl$HeroAmbientGrid($v_cells, $v_dispatch) {
   const $v__shtm_acc = { v: { $: 0 } };
   const $v_$for_cur_15 = { v: $v_cells };
-  const $v__$licm_$4465_$inv = (BigInt(_sdr_s("glyph-cell__char").length) === 0n);
+  const $v__$licm_$4495_$inv = (BigInt(_sdr_s("glyph-cell__char").length) === 0n);
   while (true) {
     let $t1;
     const $t2 = $v_$for_cur_15.v;
@@ -1617,7 +1617,7 @@ function $f_generated$islands_tpl$HeroAmbientGrid($v_cells, $v_dispatch) {
       const $v__$co_$1208_$arg = { $: 1, _0: $v__$co_$1176_$anf, _1: $v__$co_$1177_$anf };
       const $v__$co_$1178_$name = _sdr_s("glyph-cell__char");
       let $t20;
-      if ($v__$licm_$4465_$inv) {
+      if ($v__$licm_$4495_$inv) {
         $t20 = { $: 4 };
       } else {
         $t20 = { $: 0, _0: _sdr_s("class"), _1: $v__$co_$1178_$name };
@@ -1708,9 +1708,9 @@ function $f_generated$islands_tpl$HeroAmbientGrid$inner$closure$$tmp45($v__, $en
     $t1 = $v_$tmp6;
   }
   if (!$t3) throw new Error("Sidra non-exhaustive match failure");
-  const $v__$co_$4440_$anf = $t1;
-  const $v__$co_$4441_$arg = { $: 0, _0: $v__$co_$4440_$anf };
-  return ($v_dispatch)($v__$co_$4441_$arg);
+  const $v__$co_$4470_$anf = $t1;
+  const $v__$co_$4471_$arg = { $: 0, _0: $v__$co_$4470_$anf };
+  return ($v_dispatch)($v__$co_$4471_$arg);
 }
 
 function $f_generated$islands_tpl$HeroAmbientGrid$inner$closure$$tmp89($v__, $env) {
@@ -1725,9 +1725,9 @@ function $f_generated$islands_tpl$HeroAmbientGrid$inner$closure$$tmp89($v__, $en
     $t1 = $v_$tmp10;
   }
   if (!$t3) throw new Error("Sidra non-exhaustive match failure");
-  const $v__$co_$4442_$anf = $t1;
-  const $v__$co_$4443_$arg = { $: 1, _0: $v__$co_$4442_$anf };
-  return ($v_dispatch)($v__$co_$4443_$arg);
+  const $v__$co_$4472_$anf = $t1;
+  const $v__$co_$4473_$arg = { $: 1, _0: $v__$co_$4472_$anf };
+  return ($v_dispatch)($v__$co_$4473_$arg);
 }
 
 function $f_generated$islands_tpl$HeroReadoutView($v_item) {
@@ -1800,9 +1800,9 @@ function $f_generated$islands_tpl$HeroReadoutView($v_item) {
   const $v__$co_$1250_$tag = _sdr_s("span");
   const $v__$co_$1380_$anf = { $: 0, tag: $v__$co_$1250_$tag, attrs: $v__$co_$1248_$arg, children: $v__$co_$1249_$arg };
   const $v__$co_$1251_$name = _sdr_s("ledger__sep");
-  const $v__$cse_$4466_$val = BigInt($v__$co_$1251_$name.length);
+  const $v__$cse_$4496_$val = BigInt($v__$co_$1251_$name.length);
   let $t9;
-  if (($v__$cse_$4466_$val === 0n)) {
+  if (($v__$cse_$4496_$val === 0n)) {
     $t9 = { $: 4 };
   } else {
     $t9 = { $: 0, _0: _sdr_s("class"), _1: $v__$co_$1251_$name };
@@ -1845,7 +1845,7 @@ function $f_generated$islands_tpl$HeroReadoutView($v_item) {
   const $v__$co_$1376_$anf = { $: 0, tag: $v__$co_$1276_$tag, attrs: $v__$co_$1274_$arg, children: $v__$co_$1275_$arg };
   const $v__$co_$1277_$name = _sdr_s("ledger__sep");
   let $t13;
-  if (($v__$cse_$4466_$val === 0n)) {
+  if (($v__$cse_$4496_$val === 0n)) {
     $t13 = { $: 4 };
   } else {
     $t13 = { $: 0, _0: _sdr_s("class"), _1: $v__$co_$1277_$name };
@@ -1906,7 +1906,7 @@ function $f_generated$islands_tpl$HeroReadoutView($v_item) {
   const $v__$co_$1372_$anf = { $: 0, tag: $v__$co_$1311_$tag, attrs: $v__$co_$1309_$arg, children: $v__$co_$1310_$arg };
   const $v__$co_$1312_$name = _sdr_s("ledger__sep");
   let $t20;
-  if (($v__$cse_$4466_$val === 0n)) {
+  if (($v__$cse_$4496_$val === 0n)) {
     $t20 = { $: 4 };
   } else {
     $t20 = { $: 0, _0: _sdr_s("class"), _1: $v__$co_$1312_$name };
@@ -1949,7 +1949,7 @@ function $f_generated$islands_tpl$HeroReadoutView($v_item) {
   const $v__$co_$1368_$anf = { $: 0, tag: $v__$co_$1337_$tag, attrs: $v__$co_$1335_$arg, children: $v__$co_$1336_$arg };
   const $v__$co_$1338_$name = _sdr_s("ledger__sep");
   let $t24;
-  if (($v__$cse_$4466_$val === 0n)) {
+  if (($v__$cse_$4496_$val === 0n)) {
     $t24 = { $: 4 };
   } else {
     $t24 = { $: 0, _0: _sdr_s("class"), _1: $v__$co_$1338_$name };
@@ -2431,8 +2431,8 @@ function $f_generated$islands_tpl$SentenceStageView($v_tabs, $v_activeIdx, $v_sp
   let $t46;
   const $v__shtm_acc_47 = { v: { $: 0 } };
   const $v_$for_cur_21 = { v: $v_tokens };
-  const $v__$licm_$4467_$inv = (BigInt(_sdr_s("stage-token__glyph").length) === 0n);
-  const $v__$licm_$4468_$inv = (BigInt(_sdr_s("stage-token__sub").length) === 0n);
+  const $v__$licm_$4497_$inv = (BigInt(_sdr_s("stage-token__glyph").length) === 0n);
+  const $v__$licm_$4498_$inv = (BigInt(_sdr_s("stage-token__sub").length) === 0n);
   while (true) {
     let $t48;
     const $t49 = $v_$for_cur_21.v;
@@ -2522,7 +2522,7 @@ function $f_generated$islands_tpl$SentenceStageView($v_tabs, $v_activeIdx, $v_sp
       if ((!$t67)) {
         const $v__$co_$1622_$name = _sdr_s("stage-token__glyph");
         let $t70;
-        if ($v__$licm_$4467_$inv) {
+        if ($v__$licm_$4497_$inv) {
           $t70 = { $: 4 };
         } else {
           $t70 = { $: 0, _0: _sdr_s("class"), _1: $v__$co_$1622_$name };
@@ -2547,7 +2547,7 @@ function $f_generated$islands_tpl$SentenceStageView($v_tabs, $v_activeIdx, $v_sp
         const $v__$co_$1642_$anf = { $: 0, tag: $v__$co_$1630_$tag, attrs: $v__$co_$1628_$arg, children: $v__$co_$1629_$arg };
         const $v__$co_$1631_$name = _sdr_s("stage-token__sub");
         let $t74;
-        if ($v__$licm_$4468_$inv) {
+        if ($v__$licm_$4498_$inv) {
           $t74 = { $: 4 };
         } else {
           $t74 = { $: 0, _0: _sdr_s("class"), _1: $v__$co_$1631_$name };
@@ -2633,9 +2633,9 @@ function $f_generated$islands_tpl$SentenceStageView($v_tabs, $v_activeIdx, $v_sp
   const $v__$co_$1671_$anf = { $: 0 };
   const $v__$co_$1693_$arg = { $: 1, _0: $v__$co_$1670_$anf, _1: $v__$co_$1671_$anf };
   const $v__$co_$1672_$name = _sdr_s("cand-item__idx");
-  const $v__$cse_$4469_$val = BigInt($v__$co_$1672_$name.length);
+  const $v__$cse_$4499_$val = BigInt($v__$co_$1672_$name.length);
   let $t81;
-  if (($v__$cse_$4469_$val === 0n)) {
+  if (($v__$cse_$4499_$val === 0n)) {
     $t81 = { $: 4 };
   } else {
     $t81 = { $: 0, _0: _sdr_s("class"), _1: $v__$co_$1672_$name };
@@ -2664,9 +2664,9 @@ function $f_generated$islands_tpl$SentenceStageView($v_tabs, $v_activeIdx, $v_sp
   const $v__$co_$1695_$tag = _sdr_s("span");
   const $v__$co_$1753_$anf = { $: 0, tag: $v__$co_$1695_$tag, attrs: $v__$co_$1693_$arg, children: $v__$co_$1694_$arg };
   const $v__$co_$1696_$name = _sdr_s("cand-item");
-  const $v__$cse_$4470_$val = BigInt($v__$co_$1696_$name.length);
+  const $v__$cse_$4500_$val = BigInt($v__$co_$1696_$name.length);
   let $t82;
-  if (($v__$cse_$4470_$val === 0n)) {
+  if (($v__$cse_$4500_$val === 0n)) {
     $t82 = { $: 4 };
   } else {
     $t82 = { $: 0, _0: _sdr_s("class"), _1: $v__$co_$1696_$name };
@@ -2676,7 +2676,7 @@ function $f_generated$islands_tpl$SentenceStageView($v_tabs, $v_activeIdx, $v_sp
   const $v__$co_$1721_$arg = { $: 1, _0: $v__$co_$1697_$anf, _1: $v__$co_$1698_$anf };
   const $v__$co_$1699_$name = _sdr_s("cand-item__idx");
   let $t83;
-  if (($v__$cse_$4469_$val === 0n)) {
+  if (($v__$cse_$4499_$val === 0n)) {
     $t83 = { $: 4 };
   } else {
     $t83 = { $: 0, _0: _sdr_s("class"), _1: $v__$co_$1699_$name };
@@ -2716,7 +2716,7 @@ function $f_generated$islands_tpl$SentenceStageView($v_tabs, $v_activeIdx, $v_sp
   const $v__$co_$1751_$anf = { $: 0, tag: $v__$co_$1723_$tag, attrs: $v__$co_$1721_$arg, children: $v__$co_$1722_$arg };
   const $v__$co_$1724_$name = _sdr_s("cand-item");
   let $t87;
-  if (($v__$cse_$4470_$val === 0n)) {
+  if (($v__$cse_$4500_$val === 0n)) {
     $t87 = { $: 4 };
   } else {
     $t87 = { $: 0, _0: _sdr_s("class"), _1: $v__$co_$1724_$name };
@@ -2726,7 +2726,7 @@ function $f_generated$islands_tpl$SentenceStageView($v_tabs, $v_activeIdx, $v_sp
   const $v__$co_$1747_$arg = { $: 1, _0: $v__$co_$1725_$anf, _1: $v__$co_$1726_$anf };
   const $v__$co_$1727_$name = _sdr_s("cand-item__idx");
   let $t88;
-  if (($v__$cse_$4469_$val === 0n)) {
+  if (($v__$cse_$4499_$val === 0n)) {
     $t88 = { $: 4 };
   } else {
     $t88 = { $: 0, _0: _sdr_s("class"), _1: $v__$co_$1727_$name };
@@ -2823,8 +2823,8 @@ function $f_generated$islands_tpl$SentenceStageView($v_tabs, $v_activeIdx, $v_sp
 function $f_generated$islands_tpl$SentenceStageView$inner$closure$$tmp23($v__, $env) {
   const $v_dispatch = $env[0];
   const $v_idx = $env[1];
-  const $v__$co_$4444_$arg = { $: 0, _0: $v_idx };
-  return ($v_dispatch)($v__$co_$4444_$arg);
+  const $v__$co_$4474_$arg = { $: 0, _0: $v_idx };
+  return ($v_dispatch)($v__$co_$4474_$arg);
 }
 
 function $f_html$core$a($v_attrs, $v_children) {
@@ -4611,8 +4611,8 @@ function $f_html$dom$on($v__$pat_$25, $v_eventName, $v_handler) {
 
 function $f_html$dom$on$inner$closure$$tmp12($v_evType, $v_key, $v_value, $v_checked, $env) {
   const $v_handler = $env[0];
-  const $v__$co_$4445_$arg = { $: 0, eventType: $v_evType, key: $v_key, value: $v_value, checked: $v_checked };
-  return ($v_handler)($v__$co_$4445_$arg);
+  const $v__$co_$4475_$arg = { $: 0, eventType: $v_evType, key: $v_key, value: $v_value, checked: $v_checked };
+  return ($v_handler)($v__$co_$4475_$arg);
 }
 
 function $f_html$dom$onResize($v_cb) {
@@ -6216,15 +6216,15 @@ function $f_html$eval$epParseCmp($v_ep) {
           const $t18 = $v__$co_$2073_$anf;
           let $t19 = false;
           if (!$t19 && ($t18.$ === 0)) {
-            const $v__$dt_$4833_$f = $t18._0;
+            const $v__$dt_$4863_$f = $t18._0;
             $t19 = true;
             const $t20 = $v_$try_ok_3;
             let $t21 = false;
             if (!$t21 && ($t20.$ === 0)) {
-              const $v__$dt_$4834_$f = $t20._0;
+              const $v__$dt_$4864_$f = $t20._0;
               $t21 = true;
-              const $v_a = $v__$dt_$4833_$f;
-              const $v_c = $v__$dt_$4834_$f;
+              const $v_a = $v__$dt_$4863_$f;
+              const $v_c = $v__$dt_$4864_$f;
               $t17 = (_sdr_strCmp($v_a, $v_c) <= 0);
             }
             if (!$t21) {
@@ -6234,22 +6234,22 @@ function $f_html$eval$epParseCmp($v_ep) {
             if (!$t21) throw new Error("Sidra non-exhaustive match failure");
           }
           if (!$t19 && ($t18.$ === 1)) {
-            const $v__$dt_$4835_$f = $t18._0;
+            const $v__$dt_$4865_$f = $t18._0;
             $t19 = true;
             const $t22 = $v_$try_ok_3;
             let $t23 = false;
             if (!$t23 && ($t22.$ === 1)) {
-              const $v__$dt_$4836_$f = $t22._0;
+              const $v__$dt_$4866_$f = $t22._0;
               $t23 = true;
-              const $v_a_24 = $v__$dt_$4835_$f;
-              const $v_c_25 = $v__$dt_$4836_$f;
+              const $v_a_24 = $v__$dt_$4865_$f;
+              const $v_c_25 = $v__$dt_$4866_$f;
               $t17 = ($v_a_24 <= $v_c_25);
             }
             if (!$t23 && ($t22.$ === 2)) {
-              const $v__$dt_$4837_$f = $t22._0;
+              const $v__$dt_$4867_$f = $t22._0;
               $t23 = true;
-              const $v_a_26 = $v__$dt_$4835_$f;
-              const $v_c_27 = $v__$dt_$4837_$f;
+              const $v_a_26 = $v__$dt_$4865_$f;
+              const $v_c_27 = $v__$dt_$4867_$f;
               $t17 = (Number($v_a_26) <= $v_c_27);
             }
             if (!$t23) {
@@ -6259,22 +6259,22 @@ function $f_html$eval$epParseCmp($v_ep) {
             if (!$t23) throw new Error("Sidra non-exhaustive match failure");
           }
           if (!$t19 && ($t18.$ === 2)) {
-            const $v__$dt_$4838_$f = $t18._0;
+            const $v__$dt_$4868_$f = $t18._0;
             $t19 = true;
             const $t28 = $v_$try_ok_3;
             let $t29 = false;
             if (!$t29 && ($t28.$ === 1)) {
-              const $v__$dt_$4839_$f = $t28._0;
+              const $v__$dt_$4869_$f = $t28._0;
               $t29 = true;
-              const $v_a_30 = $v__$dt_$4838_$f;
-              const $v_c_31 = $v__$dt_$4839_$f;
+              const $v_a_30 = $v__$dt_$4868_$f;
+              const $v_c_31 = $v__$dt_$4869_$f;
               $t17 = ($v_a_30 <= Number($v_c_31));
             }
             if (!$t29 && ($t28.$ === 2)) {
-              const $v__$dt_$4840_$f = $t28._0;
+              const $v__$dt_$4870_$f = $t28._0;
               $t29 = true;
-              const $v_a_32 = $v__$dt_$4838_$f;
-              const $v_c_33 = $v__$dt_$4840_$f;
+              const $v_a_32 = $v__$dt_$4868_$f;
+              const $v_c_33 = $v__$dt_$4870_$f;
               $t17 = ($v_a_32 <= $v_c_33);
             }
             if (!$t29) {
@@ -6331,15 +6331,15 @@ function $f_html$eval$epParseCmp($v_ep) {
             const $t45 = $v__$co_$2075_$anf;
             let $t46 = false;
             if (!$t46 && ($t45.$ === 0)) {
-              const $v__$dt_$4841_$f = $t45._0;
+              const $v__$dt_$4871_$f = $t45._0;
               $t46 = true;
               const $t47 = $v_$try_ok_5;
               let $t48 = false;
               if (!$t48 && ($t47.$ === 0)) {
-                const $v__$dt_$4842_$f = $t47._0;
+                const $v__$dt_$4872_$f = $t47._0;
                 $t48 = true;
-                const $v_a_49 = $v__$dt_$4841_$f;
-                const $v_c_50 = $v__$dt_$4842_$f;
+                const $v_a_49 = $v__$dt_$4871_$f;
+                const $v_c_50 = $v__$dt_$4872_$f;
                 $t44 = (_sdr_strCmp($v_a_49, $v_c_50) >= 0);
               }
               if (!$t48) {
@@ -6349,22 +6349,22 @@ function $f_html$eval$epParseCmp($v_ep) {
               if (!$t48) throw new Error("Sidra non-exhaustive match failure");
             }
             if (!$t46 && ($t45.$ === 1)) {
-              const $v__$dt_$4843_$f = $t45._0;
+              const $v__$dt_$4873_$f = $t45._0;
               $t46 = true;
               const $t51 = $v_$try_ok_5;
               let $t52 = false;
               if (!$t52 && ($t51.$ === 1)) {
-                const $v__$dt_$4844_$f = $t51._0;
+                const $v__$dt_$4874_$f = $t51._0;
                 $t52 = true;
-                const $v_a_53 = $v__$dt_$4843_$f;
-                const $v_c_54 = $v__$dt_$4844_$f;
+                const $v_a_53 = $v__$dt_$4873_$f;
+                const $v_c_54 = $v__$dt_$4874_$f;
                 $t44 = ($v_a_53 >= $v_c_54);
               }
               if (!$t52 && ($t51.$ === 2)) {
-                const $v__$dt_$4845_$f = $t51._0;
+                const $v__$dt_$4875_$f = $t51._0;
                 $t52 = true;
-                const $v_a_55 = $v__$dt_$4843_$f;
-                const $v_c_56 = $v__$dt_$4845_$f;
+                const $v_a_55 = $v__$dt_$4873_$f;
+                const $v_c_56 = $v__$dt_$4875_$f;
                 $t44 = (Number($v_a_55) >= $v_c_56);
               }
               if (!$t52) {
@@ -6374,22 +6374,22 @@ function $f_html$eval$epParseCmp($v_ep) {
               if (!$t52) throw new Error("Sidra non-exhaustive match failure");
             }
             if (!$t46 && ($t45.$ === 2)) {
-              const $v__$dt_$4846_$f = $t45._0;
+              const $v__$dt_$4876_$f = $t45._0;
               $t46 = true;
               const $t57 = $v_$try_ok_5;
               let $t58 = false;
               if (!$t58 && ($t57.$ === 1)) {
-                const $v__$dt_$4847_$f = $t57._0;
+                const $v__$dt_$4877_$f = $t57._0;
                 $t58 = true;
-                const $v_a_59 = $v__$dt_$4846_$f;
-                const $v_c_60 = $v__$dt_$4847_$f;
+                const $v_a_59 = $v__$dt_$4876_$f;
+                const $v_c_60 = $v__$dt_$4877_$f;
                 $t44 = ($v_a_59 >= Number($v_c_60));
               }
               if (!$t58 && ($t57.$ === 2)) {
-                const $v__$dt_$4848_$f = $t57._0;
+                const $v__$dt_$4878_$f = $t57._0;
                 $t58 = true;
-                const $v_a_61 = $v__$dt_$4846_$f;
-                const $v_c_62 = $v__$dt_$4848_$f;
+                const $v_a_61 = $v__$dt_$4876_$f;
+                const $v_c_62 = $v__$dt_$4878_$f;
                 $t44 = ($v_a_61 >= $v_c_62);
               }
               if (!$t58) {
@@ -6446,15 +6446,15 @@ function $f_html$eval$epParseCmp($v_ep) {
               const $t74 = $v__$co_$2077_$anf;
               let $t75 = false;
               if (!$t75 && ($t74.$ === 0)) {
-                const $v__$dt_$4849_$f = $t74._0;
+                const $v__$dt_$4879_$f = $t74._0;
                 $t75 = true;
                 const $t76 = $v_$try_ok_7;
                 let $t77 = false;
                 if (!$t77 && ($t76.$ === 0)) {
-                  const $v__$dt_$4850_$f = $t76._0;
+                  const $v__$dt_$4880_$f = $t76._0;
                   $t77 = true;
-                  const $v_a_78 = $v__$dt_$4849_$f;
-                  const $v_c_79 = $v__$dt_$4850_$f;
+                  const $v_a_78 = $v__$dt_$4879_$f;
+                  const $v_c_79 = $v__$dt_$4880_$f;
                   $t73 = (_sdr_strCmp($v_a_78, $v_c_79) < 0);
                 }
                 if (!$t77) {
@@ -6464,22 +6464,22 @@ function $f_html$eval$epParseCmp($v_ep) {
                 if (!$t77) throw new Error("Sidra non-exhaustive match failure");
               }
               if (!$t75 && ($t74.$ === 1)) {
-                const $v__$dt_$4851_$f = $t74._0;
+                const $v__$dt_$4881_$f = $t74._0;
                 $t75 = true;
                 const $t80 = $v_$try_ok_7;
                 let $t81 = false;
                 if (!$t81 && ($t80.$ === 1)) {
-                  const $v__$dt_$4852_$f = $t80._0;
+                  const $v__$dt_$4882_$f = $t80._0;
                   $t81 = true;
-                  const $v_a_82 = $v__$dt_$4851_$f;
-                  const $v_c_83 = $v__$dt_$4852_$f;
+                  const $v_a_82 = $v__$dt_$4881_$f;
+                  const $v_c_83 = $v__$dt_$4882_$f;
                   $t73 = ($v_a_82 < $v_c_83);
                 }
                 if (!$t81 && ($t80.$ === 2)) {
-                  const $v__$dt_$4853_$f = $t80._0;
+                  const $v__$dt_$4883_$f = $t80._0;
                   $t81 = true;
-                  const $v_a_84 = $v__$dt_$4851_$f;
-                  const $v_c_85 = $v__$dt_$4853_$f;
+                  const $v_a_84 = $v__$dt_$4881_$f;
+                  const $v_c_85 = $v__$dt_$4883_$f;
                   $t73 = (Number($v_a_84) < $v_c_85);
                 }
                 if (!$t81) {
@@ -6489,22 +6489,22 @@ function $f_html$eval$epParseCmp($v_ep) {
                 if (!$t81) throw new Error("Sidra non-exhaustive match failure");
               }
               if (!$t75 && ($t74.$ === 2)) {
-                const $v__$dt_$4854_$f = $t74._0;
+                const $v__$dt_$4884_$f = $t74._0;
                 $t75 = true;
                 const $t86 = $v_$try_ok_7;
                 let $t87 = false;
                 if (!$t87 && ($t86.$ === 1)) {
-                  const $v__$dt_$4855_$f = $t86._0;
+                  const $v__$dt_$4885_$f = $t86._0;
                   $t87 = true;
-                  const $v_a_88 = $v__$dt_$4854_$f;
-                  const $v_c_89 = $v__$dt_$4855_$f;
+                  const $v_a_88 = $v__$dt_$4884_$f;
+                  const $v_c_89 = $v__$dt_$4885_$f;
                   $t73 = ($v_a_88 < Number($v_c_89));
                 }
                 if (!$t87 && ($t86.$ === 2)) {
-                  const $v__$dt_$4856_$f = $t86._0;
+                  const $v__$dt_$4886_$f = $t86._0;
                   $t87 = true;
-                  const $v_a_90 = $v__$dt_$4854_$f;
-                  const $v_c_91 = $v__$dt_$4856_$f;
+                  const $v_a_90 = $v__$dt_$4884_$f;
+                  const $v_c_91 = $v__$dt_$4886_$f;
                   $t73 = ($v_a_90 < $v_c_91);
                 }
                 if (!$t87) {
@@ -6561,15 +6561,15 @@ function $f_html$eval$epParseCmp($v_ep) {
                 const $t103 = $v__$co_$2079_$anf;
                 let $t104 = false;
                 if (!$t104 && ($t103.$ === 0)) {
-                  const $v__$dt_$4857_$f = $t103._0;
+                  const $v__$dt_$4887_$f = $t103._0;
                   $t104 = true;
                   const $t105 = $v_$try_ok_9;
                   let $t106 = false;
                   if (!$t106 && ($t105.$ === 0)) {
-                    const $v__$dt_$4858_$f = $t105._0;
+                    const $v__$dt_$4888_$f = $t105._0;
                     $t106 = true;
-                    const $v_a_107 = $v__$dt_$4857_$f;
-                    const $v_c_108 = $v__$dt_$4858_$f;
+                    const $v_a_107 = $v__$dt_$4887_$f;
+                    const $v_c_108 = $v__$dt_$4888_$f;
                     $t102 = (_sdr_strCmp($v_a_107, $v_c_108) > 0);
                   }
                   if (!$t106) {
@@ -6579,22 +6579,22 @@ function $f_html$eval$epParseCmp($v_ep) {
                   if (!$t106) throw new Error("Sidra non-exhaustive match failure");
                 }
                 if (!$t104 && ($t103.$ === 1)) {
-                  const $v__$dt_$4859_$f = $t103._0;
+                  const $v__$dt_$4889_$f = $t103._0;
                   $t104 = true;
                   const $t109 = $v_$try_ok_9;
                   let $t110 = false;
                   if (!$t110 && ($t109.$ === 1)) {
-                    const $v__$dt_$4860_$f = $t109._0;
+                    const $v__$dt_$4890_$f = $t109._0;
                     $t110 = true;
-                    const $v_a_111 = $v__$dt_$4859_$f;
-                    const $v_c_112 = $v__$dt_$4860_$f;
+                    const $v_a_111 = $v__$dt_$4889_$f;
+                    const $v_c_112 = $v__$dt_$4890_$f;
                     $t102 = ($v_a_111 > $v_c_112);
                   }
                   if (!$t110 && ($t109.$ === 2)) {
-                    const $v__$dt_$4861_$f = $t109._0;
+                    const $v__$dt_$4891_$f = $t109._0;
                     $t110 = true;
-                    const $v_a_113 = $v__$dt_$4859_$f;
-                    const $v_c_114 = $v__$dt_$4861_$f;
+                    const $v_a_113 = $v__$dt_$4889_$f;
+                    const $v_c_114 = $v__$dt_$4891_$f;
                     $t102 = (Number($v_a_113) > $v_c_114);
                   }
                   if (!$t110) {
@@ -6604,22 +6604,22 @@ function $f_html$eval$epParseCmp($v_ep) {
                   if (!$t110) throw new Error("Sidra non-exhaustive match failure");
                 }
                 if (!$t104 && ($t103.$ === 2)) {
-                  const $v__$dt_$4862_$f = $t103._0;
+                  const $v__$dt_$4892_$f = $t103._0;
                   $t104 = true;
                   const $t115 = $v_$try_ok_9;
                   let $t116 = false;
                   if (!$t116 && ($t115.$ === 1)) {
-                    const $v__$dt_$4863_$f = $t115._0;
+                    const $v__$dt_$4893_$f = $t115._0;
                     $t116 = true;
-                    const $v_a_117 = $v__$dt_$4862_$f;
-                    const $v_c_118 = $v__$dt_$4863_$f;
+                    const $v_a_117 = $v__$dt_$4892_$f;
+                    const $v_c_118 = $v__$dt_$4893_$f;
                     $t102 = ($v_a_117 > Number($v_c_118));
                   }
                   if (!$t116 && ($t115.$ === 2)) {
-                    const $v__$dt_$4864_$f = $t115._0;
+                    const $v__$dt_$4894_$f = $t115._0;
                     $t116 = true;
-                    const $v_a_119 = $v__$dt_$4862_$f;
-                    const $v_c_120 = $v__$dt_$4864_$f;
+                    const $v_a_119 = $v__$dt_$4892_$f;
+                    const $v_c_120 = $v__$dt_$4894_$f;
                     $t102 = ($v_a_119 > $v_c_120);
                   }
                   if (!$t116) {
@@ -6982,9 +6982,9 @@ function $f_html$eval$epParseMul($v_ep) {
         }
         if (!$t20) throw new Error("Sidra non-exhaustive match failure");
         const $v_$lc_v_8 = _sdr_strByteAt($t17, $t18.v);
-        const $v__$cse_$4487_$val = ($v_$lc_v_8 === 42n);
+        const $v__$cse_$4517_$val = ($v_$lc_v_8 === 42n);
         let $t22 = true;
-        if (!($v__$cse_$4487_$val)) {
+        if (!($v__$cse_$4517_$val)) {
           $t22 = ($v_$lc_v_8 === 47n);
         }
         let $t21 = true;
@@ -7031,7 +7031,7 @@ function $f_html$eval$epParseMul($v_ep) {
               const $v_c = $t33[1]._0;
               $t34 = true;
               let $t35;
-              if ($v__$cse_$4487_$val) {
+              if ($v__$cse_$4517_$val) {
                 const $v__$co_$2087_$anf = BigInt.asIntN(64, $v_a * $v_c);
                 const $v__$co_$2088_$anf = { $: 1, _0: $v__$co_$2087_$anf };
                 $t35 = { $: 0, _0: $v__$co_$2088_$anf };
@@ -7145,7 +7145,7 @@ function $f_html$eval$epParseMul($v_ep) {
               const $v_c_54 = $t33[1]._0;
               $t34 = true;
               let $t55;
-              if ($v__$cse_$4487_$val) {
+              if ($v__$cse_$4517_$val) {
                 const $v__$co_$2097_$anf = ($v_a_53 * $v_c_54);
                 $t55 = { $: 2, _0: $v__$co_$2097_$anf };
               } else {
@@ -7160,7 +7160,7 @@ function $f_html$eval$epParseMul($v_ep) {
               const $v_c_57 = $t33[1]._0;
               $t34 = true;
               let $t58;
-              if ($v__$cse_$4487_$val) {
+              if ($v__$cse_$4517_$val) {
                 const $v__$co_$2100_$anf = (Number($v_a_56) * $v_c_57);
                 $t58 = { $: 2, _0: $v__$co_$2100_$anf };
               } else {
@@ -7175,7 +7175,7 @@ function $f_html$eval$epParseMul($v_ep) {
               const $v_c_60 = $t33[1]._0;
               $t34 = true;
               let $t61;
-              if ($v__$cse_$4487_$val) {
+              if ($v__$cse_$4517_$val) {
                 const $v__$co_$2103_$anf = ($v_a_59 * Number($v_c_60));
                 $t61 = { $: 2, _0: $v__$co_$2103_$anf };
               } else {
@@ -7596,17 +7596,17 @@ function $f_html$eval$epParsePostfix($v_ep) {
             if (!$t73) throw new Error("Sidra non-exhaustive match failure");
             const $v_field = _sdr_strSlice($t70, $v_start, $t71.v);
             let $t74;
-            const $v__$dt_$4865_$s = $v_cur.v;
-            const $t75 = $v__$dt_$4865_$s;
+            const $v__$dt_$4895_$s = $v_cur.v;
+            const $t75 = $v__$dt_$4895_$s;
             let $t76 = false;
             if (!$t76 && ($t75.$ === 0)) {
-              const $v__$dt_$4866_$f = $t75._0;
+              const $v__$dt_$4896_$f = $t75._0;
               $t76 = true;
               let $t77;
-              const $v_s = $v__$dt_$4866_$f;
+              const $v_s = $v__$dt_$4896_$f;
               $t77 = _sdr_strEq($v_field, _sdr_s("length"));
               if ($t77) {
-                const $v_s_78 = $v__$dt_$4866_$f;
+                const $v_s_78 = $v__$dt_$4896_$f;
                 const $v__$co_$2116_$anf = BigInt($v_s_78.length);
                 $t74 = { $: 1, _0: $v__$co_$2116_$anf };
               } else {
@@ -7614,13 +7614,13 @@ function $f_html$eval$epParsePostfix($v_ep) {
               }
             }
             if (!$t76 && ($t75.$ === 5)) {
-              const $v__$dt_$4867_$f = $t75._0;
+              const $v__$dt_$4897_$f = $t75._0;
               $t76 = true;
               let $t79;
-              const $v_xs = $v__$dt_$4867_$f;
+              const $v_xs = $v__$dt_$4897_$f;
               $t79 = _sdr_strEq($v_field, _sdr_s("length"));
               if ($t79) {
-                const $v_xs_80 = $v__$dt_$4867_$f;
+                const $v_xs_80 = $v__$dt_$4897_$f;
                 const $v__$co_$2115_$anf = $f_std$list$lenLoop__$Q17_68746d6c2e6576616c2e546d706c56616c_$($v_xs_80, 0n);
                 $t74 = { $: 1, _0: $v__$co_$2115_$anf };
               } else {
@@ -7628,9 +7628,9 @@ function $f_html$eval$epParsePostfix($v_ep) {
               }
             }
             if (!$t76 && ($t75.$ === 6)) {
-              const $v__$dt_$4868_$f = $t75._0;
+              const $v__$dt_$4898_$f = $t75._0;
               $t76 = true;
-              const $v_fs = $v__$dt_$4868_$f;
+              const $v_fs = $v__$dt_$4898_$f;
               const $t81 = $f_html$eval$lookupField($v_fs, $v_field);
               let $t82 = false;
               if (!$t82 && ($t81.$ === 1)) {
@@ -7779,15 +7779,15 @@ function $f_html$eval$epParsePostfix($v_ep) {
                 const $t121 = $v__$co_$2118_$anf;
                 let $t122 = false;
                 if (!$t122 && ($t121.$ === 5)) {
-                  const $v__$dt_$4869_$f = $t121._0;
+                  const $v__$dt_$4899_$f = $t121._0;
                   $t122 = true;
                   const $t123 = $v_$try_ok_5;
                   let $t124 = false;
                   if (!$t124 && ($t123.$ === 1)) {
-                    const $v__$dt_$4870_$f = $t123._0;
+                    const $v__$dt_$4900_$f = $t123._0;
                     $t124 = true;
-                    const $v_xs_125 = $v__$dt_$4869_$f;
-                    const $v_idx = $v__$dt_$4870_$f;
+                    const $v_xs_125 = $v__$dt_$4899_$f;
+                    const $v_idx = $v__$dt_$4900_$f;
                     const $t126 = $f_html$eval$listGetIdx($v_xs_125, $v_idx);
                     let $t127 = false;
                     if (!$t127 && ($t126.$ === 1)) {
@@ -7808,15 +7808,15 @@ function $f_html$eval$epParsePostfix($v_ep) {
                   if (!$t124) throw new Error("Sidra non-exhaustive match failure");
                 }
                 if (!$t122 && ($t121.$ === 6)) {
-                  const $v__$dt_$4871_$f = $t121._0;
+                  const $v__$dt_$4901_$f = $t121._0;
                   $t122 = true;
                   const $t128 = $v_$try_ok_5;
                   let $t129 = false;
                   if (!$t129 && ($t128.$ === 0)) {
-                    const $v__$dt_$4872_$f = $t128._0;
+                    const $v__$dt_$4902_$f = $t128._0;
                     $t129 = true;
-                    const $v_fs_130 = $v__$dt_$4871_$f;
-                    const $v_k = $v__$dt_$4872_$f;
+                    const $v_fs_130 = $v__$dt_$4901_$f;
+                    const $v_k = $v__$dt_$4902_$f;
                     const $t131 = $f_html$eval$lookupField($v_fs_130, $v_k);
                     let $t132 = false;
                     if (!$t132 && ($t131.$ === 1)) {
@@ -8325,7 +8325,7 @@ function $f_html$eval$epStartsWithKeyword($v_ep, $v_kw) {
   if (!$t3) throw new Error("Sidra non-exhaustive match failure");
   const $v_p = $t1.v;
   const $v_kn = BigInt($v_kw.length);
-  const $v__$cse_$4501_$val = BigInt.asIntN(64, $v_p + $v_kn);
+  const $v__$cse_$4531_$val = BigInt.asIntN(64, $v_p + $v_kn);
   let $t4;
   const $t5 = $v_ep;
   let $t6 = false;
@@ -8335,7 +8335,7 @@ function $f_html$eval$epStartsWithKeyword($v_ep, $v_kw) {
     $t4 = $v_$tmp2;
   }
   if (!$t6) throw new Error("Sidra non-exhaustive match failure");
-  if (($v__$cse_$4501_$val > $t4)) {
+  if (($v__$cse_$4531_$val > $t4)) {
     return false;
   } else {
     let $t7;
@@ -8347,7 +8347,7 @@ function $f_html$eval$epStartsWithKeyword($v_ep, $v_kw) {
       $t7 = $v_$tmp3;
     }
     if (!$t9) throw new Error("Sidra non-exhaustive match failure");
-    if ((!_sdr_strEq(_sdr_strSlice($t7, $v_p, $v__$cse_$4501_$val), $v_kw))) {
+    if ((!_sdr_strEq(_sdr_strSlice($t7, $v_p, $v__$cse_$4531_$val), $v_kw))) {
       return false;
     } else {
       let $t10;
@@ -8359,7 +8359,7 @@ function $f_html$eval$epStartsWithKeyword($v_ep, $v_kw) {
         $t10 = $v_$tmp4;
       }
       if (!$t12) throw new Error("Sidra non-exhaustive match failure");
-      if (($v__$cse_$4501_$val === $t10)) {
+      if (($v__$cse_$4531_$val === $t10)) {
         return true;
       } else {
         let $t13;
@@ -8371,7 +8371,7 @@ function $f_html$eval$epStartsWithKeyword($v_ep, $v_kw) {
           $t13 = $v_$tmp5;
         }
         if (!$t15) throw new Error("Sidra non-exhaustive match failure");
-        const $v_nxt = _sdr_strByteAt($t13, $v__$cse_$4501_$val);
+        const $v_nxt = _sdr_strByteAt($t13, $v__$cse_$4531_$val);
         let $t19 = false;
         if (($v_nxt >= 65n)) {
           $t19 = ($v_nxt <= 90n);
@@ -8414,7 +8414,7 @@ function $f_html$eval$epStartsWithOp($v_ep, $v_op) {
   if (!$t3) throw new Error("Sidra non-exhaustive match failure");
   const $v_p = $t1.v;
   const $v_on = BigInt($v_op.length);
-  const $v__$cse_$4502_$val = BigInt.asIntN(64, $v_p + $v_on);
+  const $v__$cse_$4532_$val = BigInt.asIntN(64, $v_p + $v_on);
   let $t4;
   const $t5 = $v_ep;
   let $t6 = false;
@@ -8424,7 +8424,7 @@ function $f_html$eval$epStartsWithOp($v_ep, $v_op) {
     $t4 = $v_$tmp2;
   }
   if (!$t6) throw new Error("Sidra non-exhaustive match failure");
-  if (($v__$cse_$4502_$val > $t4)) {
+  if (($v__$cse_$4532_$val > $t4)) {
     return false;
   } else {
     let $t7;
@@ -8436,7 +8436,7 @@ function $f_html$eval$epStartsWithOp($v_ep, $v_op) {
       $t7 = $v_$tmp3;
     }
     if (!$t9) throw new Error("Sidra non-exhaustive match failure");
-    return _sdr_strEq(_sdr_strSlice($t7, $v_p, $v__$cse_$4502_$val), $v_op);
+    return _sdr_strEq(_sdr_strSlice($t7, $v_p, $v__$cse_$4532_$val), $v_op);
   }
 }
 
@@ -8508,14 +8508,14 @@ function $f_html$eval$evalAttrs($v_idOpt, $v_staticClasses, $v_attrs, $v_env) {
       const $t13 = $v_$for_el_2;
       let $t14 = false;
       if (!$t14 && ($t13.$ === 0)) {
-        const $v__$dt_$4873_$f = $t13._0;
-        const $v__$dt_$4874_$f = $t13._1;
+        const $v__$dt_$4903_$f = $t13._0;
+        const $v__$dt_$4904_$f = $t13._1;
         $t14 = true;
-        const $t15 = $v__$dt_$4873_$f;
+        const $t15 = $v__$dt_$4903_$f;
         let $t16 = false;
         if (!$t16 && _sdr_strEq($t15, _sdr_s("class"))) {
           $t16 = true;
-          const $v_v = $v__$dt_$4874_$f;
+          const $v_v = $v__$dt_$4904_$f;
           if ((BigInt($v_v.length) > 0n)) {
             let $t17;
             const $v__$co_$2147_$anf = [$v_v, true];
@@ -8527,8 +8527,8 @@ function $f_html$eval$evalAttrs($v_idOpt, $v_staticClasses, $v_attrs, $v_env) {
         }
         if (!$t16) {
           $t16 = true;
-          const $v_k = $v__$dt_$4873_$f;
-          const $v_v_18 = $v__$dt_$4874_$f;
+          const $v_k = $v__$dt_$4903_$f;
+          const $v_v_18 = $v__$dt_$4904_$f;
           let $t19;
           const $v__$co_$2153_$anf = { $: 0, _0: $v_k, _1: $v_v_18 };
           const $v__$co_$2154_$anf = $v_otherRev.v;
@@ -8538,14 +8538,14 @@ function $f_html$eval$evalAttrs($v_idOpt, $v_staticClasses, $v_attrs, $v_env) {
         if (!$t16) throw new Error("Sidra non-exhaustive match failure");
       }
       if (!$t14 && ($t13.$ === 1)) {
-        const $v__$dt_$4875_$f = $t13._0;
-        const $v__$dt_$4876_$f = $t13._1;
+        const $v__$dt_$4905_$f = $t13._0;
+        const $v__$dt_$4906_$f = $t13._1;
         $t14 = true;
-        const $t20 = $v__$dt_$4875_$f;
+        const $t20 = $v__$dt_$4905_$f;
         let $t21 = false;
         if (!$t21 && _sdr_strEq($t20, _sdr_s("class"))) {
           $t21 = true;
-          const $v_pts = $v__$dt_$4876_$f;
+          const $v_pts = $v__$dt_$4906_$f;
           const $t22 = $f_html$eval$evalTextPartsToString($v_pts, $v_env);
           let $t23 = false;
           if (!$t23 && ($t22.$ === 1)) {
@@ -8569,8 +8569,8 @@ function $f_html$eval$evalAttrs($v_idOpt, $v_staticClasses, $v_attrs, $v_env) {
         }
         if (!$t21) {
           $t21 = true;
-          const $v_k_25 = $v__$dt_$4875_$f;
-          const $v_pts_26 = $v__$dt_$4876_$f;
+          const $v_k_25 = $v__$dt_$4905_$f;
+          const $v_pts_26 = $v__$dt_$4906_$f;
           const $t27 = $f_html$eval$evalTextPartsToString($v_pts_26, $v_env);
           let $t28 = false;
           if (!$t28 && ($t27.$ === 1)) {
@@ -8592,14 +8592,14 @@ function $f_html$eval$evalAttrs($v_idOpt, $v_staticClasses, $v_attrs, $v_env) {
         if (!$t21) throw new Error("Sidra non-exhaustive match failure");
       }
       if (!$t14 && ($t13.$ === 2)) {
-        const $v__$dt_$4877_$f = $t13._0;
-        const $v__$dt_$4878_$f = $t13._1;
+        const $v__$dt_$4907_$f = $t13._0;
+        const $v__$dt_$4908_$f = $t13._1;
         $t14 = true;
-        const $t30 = $v__$dt_$4877_$f;
+        const $t30 = $v__$dt_$4907_$f;
         let $t31 = false;
         if (!$t31 && _sdr_strEq($t30, _sdr_s("class"))) {
           $t31 = true;
-          const $v_e = $v__$dt_$4878_$f;
+          const $v_e = $v__$dt_$4908_$f;
           const $t32 = $f_html$eval$evalExpr($v_e, $v_env);
           let $t33 = false;
           if (!$t33 && ($t32.$ === 1)) {
@@ -8624,8 +8624,8 @@ function $f_html$eval$evalAttrs($v_idOpt, $v_staticClasses, $v_attrs, $v_env) {
         }
         if (!$t31) {
           $t31 = true;
-          const $v_k_35 = $v__$dt_$4877_$f;
-          const $v_e_36 = $v__$dt_$4878_$f;
+          const $v_k_35 = $v__$dt_$4907_$f;
+          const $v_e_36 = $v__$dt_$4908_$f;
           const $t37 = $f_html$eval$evalExpr($v_e_36, $v_env);
           let $t38 = false;
           if (!$t38 && ($t37.$ === 1)) {
@@ -8662,11 +8662,11 @@ function $f_html$eval$evalAttrs($v_idOpt, $v_staticClasses, $v_attrs, $v_env) {
         if (!$t31) throw new Error("Sidra non-exhaustive match failure");
       }
       if (!$t14 && ($t13.$ === 3)) {
-        const $v__$dt_$4879_$f = $t13._0;
-        const $v__$dt_$4880_$f = $t13._1;
+        const $v__$dt_$4909_$f = $t13._0;
+        const $v__$dt_$4910_$f = $t13._1;
         $t14 = true;
-        const $v_k_43 = $v__$dt_$4879_$f;
-        const $v_e_44 = $v__$dt_$4880_$f;
+        const $v_k_43 = $v__$dt_$4909_$f;
+        const $v_e_44 = $v__$dt_$4910_$f;
         const $t45 = $f_html$eval$evalExpr($v_e_44, $v_env);
         let $t46 = false;
         if (!$t46 && ($t45.$ === 1)) {
@@ -8687,11 +8687,11 @@ function $f_html$eval$evalAttrs($v_idOpt, $v_staticClasses, $v_attrs, $v_env) {
         if (!$t46) throw new Error("Sidra non-exhaustive match failure");
       }
       if (!$t14 && ($t13.$ === 4)) {
-        const $v__$dt_$4881_$f = $t13._0;
-        const $v__$dt_$4882_$f = $t13._1;
+        const $v__$dt_$4911_$f = $t13._0;
+        const $v__$dt_$4912_$f = $t13._1;
         $t14 = true;
-        const $v_cn = $v__$dt_$4881_$f;
-        const $v_condExpr = $v__$dt_$4882_$f;
+        const $v_cn = $v__$dt_$4911_$f;
+        const $v_condExpr = $v__$dt_$4912_$f;
         const $t48 = $f_html$eval$evalExpr($v_condExpr, $v_env);
         let $t49 = false;
         if (!$t49 && ($t48.$ === 1)) {
@@ -9370,17 +9370,17 @@ function $f_html$eval$evalStmt($v_stmt, $v_env, $v_partials, $v_depth) {
             $t79 = true;
             $v_$for_cur_14.v = $v_$for_rest_16;
             const $v_i = $v_idx.v;
-            const $v__$cse_$4506_$val = { $: 1, _0: $v_i };
-            const $v__$co_$2239_$anf = $v__$cse_$4506_$val;
+            const $v__$cse_$4536_$val = { $: 1, _0: $v_i };
+            const $v__$co_$2239_$anf = $v__$cse_$4536_$val;
             const $v__$co_$2255_$anf = [_sdr_s("index"), $v__$co_$2239_$anf];
-            const $v__$cse_$4507_$val = BigInt.asIntN(64, $v_i + 1n);
-            const $v__$co_$2240_$anf = $v__$cse_$4507_$val;
+            const $v__$cse_$4537_$val = BigInt.asIntN(64, $v_i + 1n);
+            const $v__$co_$2240_$anf = $v__$cse_$4537_$val;
             const $v__$co_$2241_$anf = { $: 1, _0: $v__$co_$2240_$anf };
             const $v__$co_$2253_$anf = [_sdr_s("index1"), $v__$co_$2241_$anf];
             const $v__$co_$2242_$anf = ($v_i === 0n);
             const $v__$co_$2243_$anf = { $: 3, _0: $v__$co_$2242_$anf };
             const $v__$co_$2251_$anf = [_sdr_s("first"), $v__$co_$2243_$anf];
-            const $v__$co_$2244_$anf = ($v__$cse_$4507_$val === $v_total);
+            const $v__$co_$2244_$anf = ($v__$cse_$4537_$val === $v_total);
             const $v__$co_$2245_$anf = { $: 3, _0: $v__$co_$2244_$anf };
             const $v__$co_$2249_$anf = [_sdr_s("last"), $v__$co_$2245_$anf];
             const $v__$co_$2246_$anf = { $: 1, _0: $v_total };
@@ -9403,18 +9403,18 @@ function $f_html$eval$evalStmt($v_stmt, $v_env, $v_partials, $v_depth) {
               $t80 = { $: 1, _0: $v__$co_$2265_$anf, _1: $v__$co_$2266_$anf };
             }
             if (!$t82 && ($t81.$ === 1)) {
-              const $v__$dt_$4886_$f = $t81._0;
+              const $v__$dt_$4916_$f = $t81._0;
               $t82 = true;
-              const $t83 = $v__$dt_$4886_$f;
+              const $t83 = $v__$dt_$4916_$f;
               let $t84 = false;
               if (!$t84) {
-                const $v__$dt_$4887_$f = $t83[0];
-                const $v__$dt_$4888_$f = $t83[1];
+                const $v__$dt_$4917_$f = $t83[0];
+                const $v__$dt_$4918_$f = $t83[1];
                 $t84 = true;
-                const $v_iName = $v__$dt_$4887_$f;
-                const $v_vName = $v__$dt_$4888_$f;
+                const $v_iName = $v__$dt_$4917_$f;
+                const $v_vName = $v__$dt_$4918_$f;
                 const $v__$co_$2262_$anf = [$v_vName, $v_$for_el_15];
-                const $v__$co_$2258_$anf = $v__$cse_$4506_$val;
+                const $v__$co_$2258_$anf = $v__$cse_$4536_$val;
                 const $v__$co_$2260_$anf = [$v_iName, $v__$co_$2258_$anf];
                 const $v__$co_$2259_$anf = [_sdr_s("loop"), $v_loopObj];
                 const $v__$co_$2261_$anf = { $: 1, _0: $v__$co_$2259_$anf, _1: $v_env };
@@ -9439,7 +9439,7 @@ function $f_html$eval$evalStmt($v_stmt, $v_env, $v_partials, $v_depth) {
               const $v__$co_$2267_$anf = $v_nodesRev.v;
               $t87 = { $: 1, _0: $v_$try_ok_29, _1: $v__$co_$2267_$anf };
               $v_nodesRev.v = $t87;
-              $v_idx.v = $v__$cse_$4507_$val;
+              $v_idx.v = $v__$cse_$4537_$val;
             }
             if (!$t86) throw new Error("Sidra non-exhaustive match failure");
           }
@@ -9731,8 +9731,8 @@ function $f_html$eval$evalStmtList($v_stmts, $v_env, $v_partials, $v_depth) {
     $t20 = true;
     const $v__$co_$2277_$xs = $v_nodesRev.v;
     const $v__$co_$2278_$arg = { $: 0 };
-    const $v__$dt_$4889_$s = $f_std$list$revLoop__$Q14_68746d6c2e636f72652e4e6f6465_$($v__$co_$2277_$xs, $v__$co_$2278_$arg);
-    const $t21 = $v__$dt_$4889_$s;
+    const $v__$dt_$4919_$s = $f_std$list$revLoop__$Q14_68746d6c2e636f72652e4e6f6465_$($v__$co_$2277_$xs, $v__$co_$2278_$arg);
+    const $t21 = $v__$dt_$4919_$s;
     let $t22 = false;
     if (!$t22 && ($t21.$ === 0)) {
       $t22 = true;
@@ -9740,19 +9740,19 @@ function $f_html$eval$evalStmtList($v_stmts, $v_env, $v_partials, $v_depth) {
       return { $: 0, _0: $v__$co_$2279_$anf };
     }
     if (!$t22 && ($t21.$ === 1)) {
-      const $v__$dt_$4890_$f = $t21._0;
-      const $v__$dt_$4891_$f = $t21._1;
+      const $v__$dt_$4920_$f = $t21._0;
+      const $v__$dt_$4921_$f = $t21._1;
       $t22 = true;
-      const $t23 = $v__$dt_$4891_$f;
+      const $t23 = $v__$dt_$4921_$f;
       let $t24 = false;
       if (!$t24 && ($t23.$ === 0)) {
         $t24 = true;
-        const $v_only = $v__$dt_$4890_$f;
+        const $v_only = $v__$dt_$4920_$f;
         return { $: 0, _0: $v_only };
       }
       if (!$t24 && ($t23.$ === 1)) {
         $t24 = true;
-        const $v_many = $v__$dt_$4889_$s;
+        const $v_many = $v__$dt_$4919_$s;
         const $v__$co_$2280_$anf = { $: 4, _0: $v_many };
         return { $: 0, _0: $v__$co_$2280_$anf };
       }
@@ -9772,26 +9772,26 @@ function $f_html$eval$evalTextPartsToNode($v_parts, $v_env) {
     return { $: 0, _0: $v__$co_$2281_$anf };
   }
   if (!$t2 && ($t1.$ === 1)) {
-    const $v__$dt_$4892_$f = $t1._0;
-    const $v__$dt_$4893_$f = $t1._1;
+    const $v__$dt_$4922_$f = $t1._0;
+    const $v__$dt_$4923_$f = $t1._1;
     $t2 = true;
-    const $t3 = $v__$dt_$4893_$f;
+    const $t3 = $v__$dt_$4923_$f;
     let $t4 = false;
     if (!$t4 && ($t3.$ === 0)) {
       $t4 = true;
-      const $t5 = $v__$dt_$4892_$f;
+      const $t5 = $v__$dt_$4922_$f;
       let $t6 = false;
       if (!$t6 && ($t5.$ === 0)) {
-        const $v__$dt_$4894_$f = $t5._0;
+        const $v__$dt_$4924_$f = $t5._0;
         $t6 = true;
-        const $v_s = $v__$dt_$4894_$f;
+        const $v_s = $v__$dt_$4924_$f;
         const $v__$co_$2282_$anf = { $: 2, _0: $v_s };
         return { $: 0, _0: $v__$co_$2282_$anf };
       }
       if (!$t6 && ($t5.$ === 1)) {
-        const $v__$dt_$4895_$f = $t5._0;
+        const $v__$dt_$4925_$f = $t5._0;
         $t6 = true;
-        const $v_e = $v__$dt_$4895_$f;
+        const $v_e = $v__$dt_$4925_$f;
         const $t7 = $f_html$eval$evalExpr($v_e, $v_env);
         let $t8 = false;
         if (!$t8 && ($t7.$ === 1)) {
@@ -9809,9 +9809,9 @@ function $f_html$eval$evalTextPartsToNode($v_parts, $v_env) {
         if (!$t8) throw new Error("Sidra non-exhaustive match failure");
       }
       if (!$t6 && ($t5.$ === 2)) {
-        const $v__$dt_$4896_$f = $t5._0;
+        const $v__$dt_$4926_$f = $t5._0;
         $t6 = true;
-        const $v_e_9 = $v__$dt_$4896_$f;
+        const $v_e_9 = $v__$dt_$4926_$f;
         const $t10 = $f_html$eval$evalExpr($v_e_9, $v_env);
         let $t11 = false;
         if (!$t11 && ($t10.$ === 1)) {
@@ -10104,7 +10104,7 @@ function $f_html$eval$jpParseHex4($v_jp) {
   }
   if (!$t3) throw new Error("Sidra non-exhaustive match failure");
   const $v_p = $t1.v;
-  const $v__$cse_$4510_$val = BigInt.asIntN(64, $v_p + 4n);
+  const $v__$cse_$4540_$val = BigInt.asIntN(64, $v_p + 4n);
   let $t4;
   const $t5 = $v_jp;
   let $t6 = false;
@@ -10114,7 +10114,7 @@ function $f_html$eval$jpParseHex4($v_jp) {
     $t4 = $v_$tmp2;
   }
   if (!$t6) throw new Error("Sidra non-exhaustive match failure");
-  if (($v__$cse_$4510_$val > $t4)) {
+  if (($v__$cse_$4540_$val > $t4)) {
     let $t7;
     if (($v_p === 0n)) {
       $t7 = _sdr_s("0");
@@ -10212,7 +10212,7 @@ function $f_html$eval$jpParseHex4($v_jp) {
         $t29 = $v_$tmp7;
       }
       if (!$t31) throw new Error("Sidra non-exhaustive match failure");
-      $t29.v = $v__$cse_$4510_$val;
+      $t29.v = $v__$cse_$4540_$val;
       const $t32 = BigInt.asIntN(64, $v_d0 << (12n & 63n));
       const $t33 = BigInt.asIntN(64, $t32 | BigInt.asIntN(64, $v_d1 << (8n & 63n)));
       const $v__$co_$2331_$anf = BigInt.asIntN(64, BigInt.asIntN(64, $t33 | BigInt.asIntN(64, $v_d2 << (4n & 63n))) | $v_d3);
@@ -11920,14 +11920,14 @@ function $f_html$eval$matchPatternVal($v_patRaw, $v_scrut, $v_env) {
         } else {
           let $t7 = false;
           if ((BigInt($v_pat.length) > 0n)) {
-            const $v__$cse_$4518_$val = _sdr_strByteAt($v_pat, 0n);
+            const $v__$cse_$4548_$val = _sdr_strByteAt($v_pat, 0n);
             let $t9 = true;
-            if (!(($v__$cse_$4518_$val === 34n))) {
-              $t9 = ($v__$cse_$4518_$val === 39n);
+            if (!(($v__$cse_$4548_$val === 34n))) {
+              $t9 = ($v__$cse_$4548_$val === 39n);
             }
             let $t8 = true;
             if (!($t9)) {
-              const $v__$inl_$242_$b = $v__$cse_$4518_$val;
+              const $v__$inl_$242_$b = $v__$cse_$4548_$val;
               if (($v__$inl_$242_$b >= 48n)) {
                 $t8 = ($v__$inl_$242_$b <= 57n);
               } else {
@@ -11937,7 +11937,7 @@ function $f_html$eval$matchPatternVal($v_patRaw, $v_scrut, $v_env) {
             if ($t8) {
               $t7 = true;
             } else {
-              $t7 = ($v__$cse_$4518_$val === 45n);
+              $t7 = ($v__$cse_$4548_$val === 45n);
             }
           }
           if ($t7) {
@@ -12180,15 +12180,15 @@ function $f_html$eval$tEquals($v_a, $v_b) {
   const $t1 = $v_a;
   let $t2 = false;
   if (!$t2 && ($t1.$ === 0)) {
-    const $v__$dt_$4897_$f = $t1._0;
+    const $v__$dt_$4927_$f = $t1._0;
     $t2 = true;
     const $t3 = $v_b;
     let $t4 = false;
     if (!$t4 && ($t3.$ === 0)) {
-      const $v__$dt_$4898_$f = $t3._0;
+      const $v__$dt_$4928_$f = $t3._0;
       $t4 = true;
-      const $v_x = $v__$dt_$4897_$f;
-      const $v_y = $v__$dt_$4898_$f;
+      const $v_x = $v__$dt_$4927_$f;
+      const $v_y = $v__$dt_$4928_$f;
       return _sdr_strEq($v_x, $v_y);
     }
     if (!$t4) {
@@ -12198,22 +12198,22 @@ function $f_html$eval$tEquals($v_a, $v_b) {
     if (!$t4) throw new Error("Sidra non-exhaustive match failure");
   }
   if (!$t2 && ($t1.$ === 1)) {
-    const $v__$dt_$4899_$f = $t1._0;
+    const $v__$dt_$4929_$f = $t1._0;
     $t2 = true;
     const $t5 = $v_b;
     let $t6 = false;
     if (!$t6 && ($t5.$ === 1)) {
-      const $v__$dt_$4900_$f = $t5._0;
+      const $v__$dt_$4930_$f = $t5._0;
       $t6 = true;
-      const $v_x_7 = $v__$dt_$4899_$f;
-      const $v_y_8 = $v__$dt_$4900_$f;
+      const $v_x_7 = $v__$dt_$4929_$f;
+      const $v_y_8 = $v__$dt_$4930_$f;
       return ($v_x_7 === $v_y_8);
     }
     if (!$t6 && ($t5.$ === 2)) {
-      const $v__$dt_$4901_$f = $t5._0;
+      const $v__$dt_$4931_$f = $t5._0;
       $t6 = true;
-      const $v_x_9 = $v__$dt_$4899_$f;
-      const $v_y_10 = $v__$dt_$4901_$f;
+      const $v_x_9 = $v__$dt_$4929_$f;
+      const $v_y_10 = $v__$dt_$4931_$f;
       return (Number($v_x_9) === $v_y_10);
     }
     if (!$t6) {
@@ -12223,22 +12223,22 @@ function $f_html$eval$tEquals($v_a, $v_b) {
     if (!$t6) throw new Error("Sidra non-exhaustive match failure");
   }
   if (!$t2 && ($t1.$ === 2)) {
-    const $v__$dt_$4902_$f = $t1._0;
+    const $v__$dt_$4932_$f = $t1._0;
     $t2 = true;
     const $t11 = $v_b;
     let $t12 = false;
     if (!$t12 && ($t11.$ === 1)) {
-      const $v__$dt_$4903_$f = $t11._0;
+      const $v__$dt_$4933_$f = $t11._0;
       $t12 = true;
-      const $v_x_13 = $v__$dt_$4902_$f;
-      const $v_y_14 = $v__$dt_$4903_$f;
+      const $v_x_13 = $v__$dt_$4932_$f;
+      const $v_y_14 = $v__$dt_$4933_$f;
       return ($v_x_13 === Number($v_y_14));
     }
     if (!$t12 && ($t11.$ === 2)) {
-      const $v__$dt_$4904_$f = $t11._0;
+      const $v__$dt_$4934_$f = $t11._0;
       $t12 = true;
-      const $v_x_15 = $v__$dt_$4902_$f;
-      const $v_y_16 = $v__$dt_$4904_$f;
+      const $v_x_15 = $v__$dt_$4932_$f;
+      const $v_y_16 = $v__$dt_$4934_$f;
       return ($v_x_15 === $v_y_16);
     }
     if (!$t12) {
@@ -12248,15 +12248,15 @@ function $f_html$eval$tEquals($v_a, $v_b) {
     if (!$t12) throw new Error("Sidra non-exhaustive match failure");
   }
   if (!$t2 && ($t1.$ === 3)) {
-    const $v__$dt_$4905_$f = $t1._0;
+    const $v__$dt_$4935_$f = $t1._0;
     $t2 = true;
     const $t17 = $v_b;
     let $t18 = false;
     if (!$t18 && ($t17.$ === 3)) {
-      const $v__$dt_$4906_$f = $t17._0;
+      const $v__$dt_$4936_$f = $t17._0;
       $t18 = true;
-      const $v_x_19 = $v__$dt_$4905_$f;
-      const $v_y_20 = $v__$dt_$4906_$f;
+      const $v_x_19 = $v__$dt_$4935_$f;
+      const $v_y_20 = $v__$dt_$4936_$f;
       return ($v_x_19 === $v_y_20);
     }
     if (!$t18) {
@@ -12613,18 +12613,18 @@ function $f_html$template$collectRawTextBlock($v_p, $v_minIndent) {
   const $v_trimmedRev = { v: $v_rawLinesRev.v };
   while (true) {
     let $t52;
-    const $v__$dt_$4907_$s = $v_trimmedRev.v;
-    const $t53 = $v__$dt_$4907_$s;
+    const $v__$dt_$4937_$s = $v_trimmedRev.v;
+    const $t53 = $v__$dt_$4937_$s;
     let $t54 = false;
     if (!$t54 && ($t53.$ === 1)) {
-      const $v__$dt_$4908_$f = $t53._0;
-      const $v__$dt_$4909_$f = $t53._1;
+      const $v__$dt_$4938_$f = $t53._0;
+      const $v__$dt_$4939_$f = $t53._1;
       $t54 = true;
-      const $t55 = $v__$dt_$4908_$f;
+      const $t55 = $v__$dt_$4938_$f;
       let $t56 = false;
       if (!$t56 && _sdr_strEq($t55, _sdr_s(""))) {
         $t56 = true;
-        const $v_rest = $v__$dt_$4909_$f;
+        const $v_rest = $v__$dt_$4939_$f;
         $v_trimmedRev.v = $v_rest;
         $t52 = true;
       }
@@ -12891,8 +12891,8 @@ function $f_html$template$emitAttrListExpr($v_idOpt, $v_staticClasses, $v_attrs,
   const $v__$co_$2584_$arg = { $: 0 };
   const $v_dynClasses = $f_std$list$revLoop_String($v__$co_$2583_$xs, $v__$co_$2584_$arg);
   const $v_baseStatic = $f_std$str$strJoin($v_staticClasses, _sdr_s(" "));
-  const $v__$cse_$4532_$val = BigInt($v_baseStatic.length);
-  const $v__$co_$2585_$anf = ($v__$cse_$4532_$val > 0n);
+  const $v__$cse_$4562_$val = BigInt($v_baseStatic.length);
+  const $v__$co_$2585_$anf = ($v__$cse_$4562_$val > 0n);
   const $t16 = $v_dynClasses;
   let $t17 = false;
   if (!$t17 && ($t16.$ === 0)) {
@@ -13292,35 +13292,35 @@ function $f_html$template$emitStmtListAsNode($v_out, $v_stmts, $v_ind, $v_hasDis
     return $f_std$bytes$bytesPushStr($v_out, _sdr_s("_h.empty()"));
   }
   if (!$t2 && ($t1.$ === 1)) {
-    const $v__$dt_$4910_$f = $t1._0;
-    const $v__$dt_$4911_$f = $t1._1;
+    const $v__$dt_$4940_$f = $t1._0;
+    const $v__$dt_$4941_$f = $t1._1;
     $t2 = true;
-    const $t3 = $v__$dt_$4910_$f;
+    const $t3 = $v__$dt_$4940_$f;
     let $t4 = false;
     if (!$t4 && ($t3.$ === 10)) {
-      const $v__$dt_$4912_$f = $t3.tlPat;
-      const $v__$dt_$4913_$f = $t3.tlVal;
+      const $v__$dt_$4942_$f = $t3.tlPat;
+      const $v__$dt_$4943_$f = $t3.tlVal;
       $t4 = true;
-      const $v_tlPat = $v__$dt_$4912_$f;
-      const $v_tlVal = $v__$dt_$4913_$f;
-      const $v_rest = $v__$dt_$4911_$f;
+      const $v_tlPat = $v__$dt_$4942_$f;
+      const $v_tlVal = $v__$dt_$4943_$f;
+      const $v_rest = $v__$dt_$4941_$f;
       $f_std$bytes$bytesPushStr($v_out, _sdr_s("{\n"));
-      const $v__$cse_$4545_$val = BigInt.asIntN(64, $v_ind + 1n);
-      $f_html$template$pushIndent($v_out, $v__$cse_$4545_$val);
+      const $v__$cse_$4575_$val = BigInt.asIntN(64, $v_ind + 1n);
+      $f_html$template$pushIndent($v_out, $v__$cse_$4575_$val);
       $f_std$bytes$bytesPushStr($v_out, _sdr_strConcat(_sdr_strConcat(_sdr_strConcat(_sdr_strConcat(_sdr_s("let "), $v_tlPat), _sdr_s(" = ")), $v_tlVal), _sdr_s(";\n")));
-      $f_html$template$pushIndent($v_out, $v__$cse_$4545_$val);
-      $f_html$template$emitStmtListAsNode($v_out, $v_rest, $v__$cse_$4545_$val, $v_hasDispatch);
+      $f_html$template$pushIndent($v_out, $v__$cse_$4575_$val);
+      $f_html$template$emitStmtListAsNode($v_out, $v_rest, $v__$cse_$4575_$val, $v_hasDispatch);
       $f_std$bytes$bytesPushStr($v_out, _sdr_s("\n"));
       $f_html$template$pushIndent($v_out, $v_ind);
       return $f_std$bytes$bytesPushStr($v_out, _sdr_s("}"));
     }
     if (!$t4) {
       $t4 = true;
-      const $t5 = $v__$dt_$4911_$f;
+      const $t5 = $v__$dt_$4941_$f;
       let $t6 = false;
       if (!$t6 && ($t5.$ === 0)) {
         $t6 = true;
-        const $v_only = $v__$dt_$4910_$f;
+        const $v_only = $v__$dt_$4940_$f;
         return $f_html$template$emitStmtNode($v_out, $v_only, $v_ind, $v_hasDispatch);
       }
       if (!$t6 && ($t5.$ === 1)) {
@@ -13368,7 +13368,7 @@ function $f_html$template$emitStmtListAsNode($v_out, $v_stmts, $v_ind, $v_hasDis
           $f_std$bytes$bytesPushStr($v_out, _sdr_s("_h.fragment([\n"));
           const $v_first = { v: true };
           const $v_$for_cur_4 = { v: $v_stmts };
-          const $v__$licm_$4543_$inv = BigInt.asIntN(64, $v_ind + 1n);
+          const $v__$licm_$4573_$inv = BigInt.asIntN(64, $v_ind + 1n);
           while (true) {
             let $t14;
             const $t15 = $v_$for_cur_4.v;
@@ -13395,8 +13395,8 @@ function $f_html$template$emitStmtListAsNode($v_out, $v_stmts, $v_ind, $v_hasDis
               } else {
               }
               $v_first.v = false;
-              $f_html$template$pushIndent($v_out, $v__$licm_$4543_$inv);
-              $f_html$template$emitStmtNode($v_out, $v_$for_el_5, $v__$licm_$4543_$inv, $v_hasDispatch);
+              $f_html$template$pushIndent($v_out, $v__$licm_$4573_$inv);
+              $f_html$template$emitStmtNode($v_out, $v_$for_el_5, $v__$licm_$4573_$inv, $v_hasDispatch);
             }
             if (!$t18 && ($t17.$ === 0)) {
               $t18 = true;
@@ -13408,11 +13408,11 @@ function $f_html$template$emitStmtListAsNode($v_out, $v_stmts, $v_ind, $v_hasDis
           return $f_std$bytes$bytesPushStr($v_out, _sdr_s("])"));
         } else {
           $f_std$bytes$bytesPushStr($v_out, _sdr_s("{\n"));
-          const $v__$cse_$4548_$val = BigInt.asIntN(64, $v_ind + 1n);
-          $f_html$template$pushIndent($v_out, $v__$cse_$4548_$val);
+          const $v__$cse_$4578_$val = BigInt.asIntN(64, $v_ind + 1n);
+          $f_html$template$pushIndent($v_out, $v__$cse_$4578_$val);
           $f_std$bytes$bytesPushStr($v_out, _sdr_s("let _shtm_seq: Cell (List Node) = cell Nil;\n"));
           const $v_$for_cur_7 = { v: $v_stmts };
-          const $v__$licm_$4544_$inv = $v__$cse_$4548_$val;
+          const $v__$licm_$4574_$inv = $v__$cse_$4578_$val;
           while (true) {
             let $t19;
             const $t20 = $v_$for_cur_7.v;
@@ -13434,7 +13434,7 @@ function $f_html$template$emitStmtListAsNode($v_out, $v_stmts, $v_ind, $v_hasDis
               const $v_$for_rest_9 = $t22._1;
               $t23 = true;
               $v_$for_cur_7.v = $v_$for_rest_9;
-              $f_html$template$pushIndent($v_out, $v__$licm_$4544_$inv);
+              $f_html$template$pushIndent($v_out, $v__$licm_$4574_$inv);
               const $t24 = $v_$for_el_8;
               let $t25 = false;
               if (!$t25 && ($t24.$ === 10)) {
@@ -13446,7 +13446,7 @@ function $f_html$template$emitStmtListAsNode($v_out, $v_stmts, $v_ind, $v_hasDis
               if (!$t25) {
                 $t25 = true;
                 $f_std$bytes$bytesPushStr($v_out, _sdr_s("_shtm_seq <- Cons("));
-                $f_html$template$emitStmtNode($v_out, $v_$for_el_8, $v__$licm_$4544_$inv, $v_hasDispatch);
+                $f_html$template$emitStmtNode($v_out, $v_$for_el_8, $v__$licm_$4574_$inv, $v_hasDispatch);
                 $f_std$bytes$bytesPushStr($v_out, _sdr_s(", @_shtm_seq);\n"));
               }
               if (!$t25) throw new Error("Sidra non-exhaustive match failure");
@@ -13456,7 +13456,7 @@ function $f_html$template$emitStmtListAsNode($v_out, $v_stmts, $v_ind, $v_hasDis
             }
             if (!$t23) throw new Error("Sidra non-exhaustive match failure");
           }
-          $f_html$template$pushIndent($v_out, $v__$cse_$4548_$val);
+          $f_html$template$pushIndent($v_out, $v__$cse_$4578_$val);
           $f_std$bytes$bytesPushStr($v_out, _sdr_s("_h.fragment(_h.revNodes(@_shtm_seq))\n"));
           $f_html$template$pushIndent($v_out, $v_ind);
           return $f_std$bytes$bytesPushStr($v_out, _sdr_s("}"));
@@ -13530,14 +13530,14 @@ function $f_html$template$emitStmtNode($v_out, $v_stmt, $v_ind, $v_hasDispatch) 
         return $f_std$bytes$bytesPushStr($v_out, _sdr_strConcat(_sdr_strConcat(_sdr_strConcat(_sdr_strConcat(_sdr_s("_h.elem("), $f_html$template$sidraStrLit($v_teTag)), _sdr_s(", ")), $v_attrsJs), _sdr_s(", [])")));
       }
       if (!$t6 && ($t5.$ === 1)) {
-        const $v__$dt_$4914_$f = $t5._0;
-        const $v__$dt_$4915_$f = $t5._1;
+        const $v__$dt_$4944_$f = $t5._0;
+        const $v__$dt_$4945_$f = $t5._1;
         $t6 = true;
-        const $t7 = $v__$dt_$4915_$f;
+        const $t7 = $v__$dt_$4945_$f;
         let $t8 = false;
         if (!$t8 && ($t7.$ === 0)) {
           $t8 = true;
-          const $v_single = $v__$dt_$4914_$f;
+          const $v_single = $v__$dt_$4944_$f;
           const $t9 = $v_single;
           let $t10 = false;
           if (!$t10 && ($t9.$ === 10)) {
@@ -13547,9 +13547,9 @@ function $f_html$template$emitStmtNode($v_out, $v_stmt, $v_ind, $v_hasDispatch) 
           if (!$t10) {
             $t10 = true;
             $f_std$bytes$bytesPushStr($v_out, _sdr_strConcat(_sdr_strConcat(_sdr_strConcat(_sdr_strConcat(_sdr_s("_h.elem("), $f_html$template$sidraStrLit($v_teTag)), _sdr_s(", ")), $v_attrsJs), _sdr_s(", [\n")));
-            const $v__$cse_$4552_$val = BigInt.asIntN(64, $v_ind + 1n);
-            $f_html$template$pushIndent($v_out, $v__$cse_$4552_$val);
-            $f_html$template$emitStmtNode($v_out, $v_single, $v__$cse_$4552_$val, $v_hasDispatch);
+            const $v__$cse_$4582_$val = BigInt.asIntN(64, $v_ind + 1n);
+            $f_html$template$pushIndent($v_out, $v__$cse_$4582_$val);
+            $f_html$template$emitStmtNode($v_out, $v_single, $v__$cse_$4582_$val, $v_hasDispatch);
             $f_std$bytes$bytesPushStr($v_out, _sdr_s("\n"));
             $f_html$template$pushIndent($v_out, $v_ind);
             return $f_std$bytes$bytesPushStr($v_out, _sdr_s("])"));
@@ -13559,9 +13559,9 @@ function $f_html$template$emitStmtNode($v_out, $v_stmt, $v_ind, $v_hasDispatch) 
         if (!$t8 && ($t7.$ === 1)) {
           $t8 = true;
           $f_std$bytes$bytesPushStr($v_out, _sdr_strConcat(_sdr_strConcat(_sdr_strConcat(_sdr_strConcat(_sdr_s("_h.elem("), $f_html$template$sidraStrLit($v_teTag)), _sdr_s(", ")), $v_attrsJs), _sdr_s(", [\n")));
-          const $v__$cse_$4553_$val = BigInt.asIntN(64, $v_ind + 1n);
-          $f_html$template$pushIndent($v_out, $v__$cse_$4553_$val);
-          $f_html$template$emitStmtListAsNode($v_out, $v_teChildren, $v__$cse_$4553_$val, $v_hasDispatch);
+          const $v__$cse_$4583_$val = BigInt.asIntN(64, $v_ind + 1n);
+          $f_html$template$pushIndent($v_out, $v__$cse_$4583_$val);
+          $f_html$template$emitStmtListAsNode($v_out, $v_teChildren, $v__$cse_$4583_$val, $v_hasDispatch);
           $f_std$bytes$bytesPushStr($v_out, _sdr_s("\n"));
           $f_html$template$pushIndent($v_out, $v_ind);
           return $f_std$bytes$bytesPushStr($v_out, _sdr_s("])"));
@@ -13577,15 +13577,15 @@ function $f_html$template$emitStmtNode($v_out, $v_stmt, $v_ind, $v_hasDispatch) 
     const $v_tiElse = $t1.tiElse;
     $t2 = true;
     $f_std$bytes$bytesPushStr($v_out, _sdr_strConcat(_sdr_strConcat(_sdr_s("if ("), $v_tiCond), _sdr_s(") {\n")));
-    const $v__$cse_$4554_$val = BigInt.asIntN(64, $v_ind + 1n);
-    $f_html$template$pushIndent($v_out, $v__$cse_$4554_$val);
-    $f_html$template$emitStmtListAsNode($v_out, $v_tiThen, $v__$cse_$4554_$val, $v_hasDispatch);
+    const $v__$cse_$4584_$val = BigInt.asIntN(64, $v_ind + 1n);
+    $f_html$template$pushIndent($v_out, $v__$cse_$4584_$val);
+    $f_html$template$emitStmtListAsNode($v_out, $v_tiThen, $v__$cse_$4584_$val, $v_hasDispatch);
     $f_std$bytes$bytesPushStr($v_out, _sdr_s("\n"));
     $f_html$template$pushIndent($v_out, $v_ind);
     $f_std$bytes$bytesPushStr($v_out, _sdr_s("}"));
     const $v_hasFinalElse = { v: false };
     const $v_$for_cur_1 = { v: $v_tiElse };
-    const $v__$licm_$4550_$inv = $v__$cse_$4554_$val;
+    const $v__$licm_$4580_$inv = $v__$cse_$4584_$val;
     while (true) {
       let $t11;
       const $t12 = $v_$for_cur_1.v;
@@ -13614,8 +13614,8 @@ function $f_html$template$emitStmtNode($v_out, $v_stmt, $v_ind, $v_hasDispatch) 
           const $v_body = $t16._1;
           $t17 = true;
           $f_std$bytes$bytesPushStr($v_out, _sdr_strConcat(_sdr_strConcat(_sdr_s(" else if ("), $v_ec), _sdr_s(") {\n")));
-          $f_html$template$pushIndent($v_out, $v__$licm_$4550_$inv);
-          $f_html$template$emitStmtListAsNode($v_out, $v_body, $v__$licm_$4550_$inv, $v_hasDispatch);
+          $f_html$template$pushIndent($v_out, $v__$licm_$4580_$inv);
+          $f_html$template$emitStmtListAsNode($v_out, $v_body, $v__$licm_$4580_$inv, $v_hasDispatch);
           $f_std$bytes$bytesPushStr($v_out, _sdr_s("\n"));
           $f_html$template$pushIndent($v_out, $v_ind);
           $f_std$bytes$bytesPushStr($v_out, _sdr_s("}"));
@@ -13625,8 +13625,8 @@ function $f_html$template$emitStmtNode($v_out, $v_stmt, $v_ind, $v_hasDispatch) 
           $t17 = true;
           $v_hasFinalElse.v = true;
           $f_std$bytes$bytesPushStr($v_out, _sdr_s(" else {\n"));
-          $f_html$template$pushIndent($v_out, $v__$licm_$4550_$inv);
-          $f_html$template$emitStmtListAsNode($v_out, $v_body_18, $v__$licm_$4550_$inv, $v_hasDispatch);
+          $f_html$template$pushIndent($v_out, $v__$licm_$4580_$inv);
+          $f_html$template$emitStmtListAsNode($v_out, $v_body_18, $v__$licm_$4580_$inv, $v_hasDispatch);
           $f_std$bytes$bytesPushStr($v_out, _sdr_s("\n"));
           $f_html$template$pushIndent($v_out, $v_ind);
           $f_std$bytes$bytesPushStr($v_out, _sdr_s("}"));
@@ -13650,19 +13650,19 @@ function $f_html$template$emitStmtNode($v_out, $v_stmt, $v_ind, $v_hasDispatch) 
     const $v_tfBody = $t1.tfBody;
     $t2 = true;
     $f_std$bytes$bytesPushStr($v_out, _sdr_s("{\n"));
-    const $v__$cse_$4555_$val = BigInt.asIntN(64, $v_ind + 1n);
-    $f_html$template$pushIndent($v_out, $v__$cse_$4555_$val);
+    const $v__$cse_$4585_$val = BigInt.asIntN(64, $v_ind + 1n);
+    $f_html$template$pushIndent($v_out, $v__$cse_$4585_$val);
     $f_std$bytes$bytesPushStr($v_out, _sdr_s("let _shtm_acc: Cell (List Node) = cell Nil;\n"));
-    $f_html$template$pushIndent($v_out, $v__$cse_$4555_$val);
+    $f_html$template$pushIndent($v_out, $v__$cse_$4585_$val);
     $f_std$bytes$bytesPushStr($v_out, _sdr_strConcat(_sdr_strConcat(_sdr_strConcat(_sdr_strConcat(_sdr_s("for "), $v_tfPat), _sdr_s(" in (")), $v_tfIter), _sdr_s(") {\n")));
-    const $v__$cse_$4556_$val = BigInt.asIntN(64, $v_ind + 2n);
-    $f_html$template$pushIndent($v_out, $v__$cse_$4556_$val);
+    const $v__$cse_$4586_$val = BigInt.asIntN(64, $v_ind + 2n);
+    $f_html$template$pushIndent($v_out, $v__$cse_$4586_$val);
     $f_std$bytes$bytesPushStr($v_out, _sdr_s("_shtm_acc <- Cons("));
-    $f_html$template$emitStmtListAsNode($v_out, $v_tfBody, $v__$cse_$4556_$val, $v_hasDispatch);
+    $f_html$template$emitStmtListAsNode($v_out, $v_tfBody, $v__$cse_$4586_$val, $v_hasDispatch);
     $f_std$bytes$bytesPushStr($v_out, _sdr_s(", @_shtm_acc)\n"));
-    $f_html$template$pushIndent($v_out, $v__$cse_$4555_$val);
+    $f_html$template$pushIndent($v_out, $v__$cse_$4585_$val);
     $f_std$bytes$bytesPushStr($v_out, _sdr_s("};\n"));
-    $f_html$template$pushIndent($v_out, $v__$cse_$4555_$val);
+    $f_html$template$pushIndent($v_out, $v__$cse_$4585_$val);
     $f_std$bytes$bytesPushStr($v_out, _sdr_s("_h.fragment(_h.revNodes(@_shtm_acc))\n"));
     $f_html$template$pushIndent($v_out, $v_ind);
     return $f_std$bytes$bytesPushStr($v_out, _sdr_s("}"));
@@ -13673,7 +13673,7 @@ function $f_html$template$emitStmtNode($v_out, $v_stmt, $v_ind, $v_hasDispatch) 
     $t2 = true;
     $f_std$bytes$bytesPushStr($v_out, _sdr_strConcat(_sdr_strConcat(_sdr_s("match ("), $v_tmScrut), _sdr_s(") {\n")));
     const $v_$for_cur_6 = { v: $v_tmArms };
-    const $v__$licm_$4551_$inv = BigInt.asIntN(64, $v_ind + 1n);
+    const $v__$licm_$4581_$inv = BigInt.asIntN(64, $v_ind + 1n);
     while (true) {
       let $t19;
       const $t20 = $v_$for_cur_6.v;
@@ -13695,7 +13695,7 @@ function $f_html$template$emitStmtNode($v_out, $v_stmt, $v_ind, $v_hasDispatch) 
         const $v_$for_rest_8 = $t22._1;
         $t23 = true;
         $v_$for_cur_6.v = $v_$for_rest_8;
-        $f_html$template$pushIndent($v_out, $v__$licm_$4551_$inv);
+        $f_html$template$pushIndent($v_out, $v__$licm_$4581_$inv);
         let $t24;
         const $t25 = $v_$for_el_7;
         let $t26 = false;
@@ -13715,7 +13715,7 @@ function $f_html$template$emitStmtNode($v_out, $v_stmt, $v_ind, $v_hasDispatch) 
           $t27 = $v_$tmp5;
         }
         if (!$t29) throw new Error("Sidra non-exhaustive match failure");
-        $f_html$template$emitStmtListAsNode($v_out, $t27, $v__$licm_$4551_$inv, $v_hasDispatch);
+        $f_html$template$emitStmtListAsNode($v_out, $t27, $v__$licm_$4581_$inv, $v_hasDispatch);
         $f_std$bytes$bytesPushStr($v_out, _sdr_s(",\n"));
       }
       if (!$t23 && ($t22.$ === 0)) {
@@ -13922,31 +13922,31 @@ function $f_html$template$emitTextPartsNode($v_out, $v_parts) {
     return $f_std$bytes$bytesPushStr($v_out, _sdr_s("_h.empty()"));
   }
   if (!$t2 && ($t1.$ === 1)) {
-    const $v__$dt_$4916_$f = $t1._0;
-    const $v__$dt_$4917_$f = $t1._1;
+    const $v__$dt_$4946_$f = $t1._0;
+    const $v__$dt_$4947_$f = $t1._1;
     $t2 = true;
-    const $t3 = $v__$dt_$4917_$f;
+    const $t3 = $v__$dt_$4947_$f;
     let $t4 = false;
     if (!$t4 && ($t3.$ === 0)) {
       $t4 = true;
-      const $t5 = $v__$dt_$4916_$f;
+      const $t5 = $v__$dt_$4946_$f;
       let $t6 = false;
       if (!$t6 && ($t5.$ === 0)) {
-        const $v__$dt_$4918_$f = $t5._0;
+        const $v__$dt_$4948_$f = $t5._0;
         $t6 = true;
-        const $v_s = $v__$dt_$4918_$f;
+        const $v_s = $v__$dt_$4948_$f;
         return $f_std$bytes$bytesPushStr($v_out, _sdr_strConcat(_sdr_strConcat(_sdr_s("_h.text("), $f_html$template$sidraStrLit($v_s)), _sdr_s(")")));
       }
       if (!$t6 && ($t5.$ === 1)) {
-        const $v__$dt_$4919_$f = $t5._0;
+        const $v__$dt_$4949_$f = $t5._0;
         $t6 = true;
-        const $v_e = $v__$dt_$4919_$f;
+        const $v_e = $v__$dt_$4949_$f;
         return $f_std$bytes$bytesPushStr($v_out, _sdr_strConcat(_sdr_strConcat(_sdr_s("_h.text("), $v_e), _sdr_s(")")));
       }
       if (!$t6 && ($t5.$ === 2)) {
-        const $v__$dt_$4920_$f = $t5._0;
+        const $v__$dt_$4950_$f = $t5._0;
         $t6 = true;
-        const $v_e_7 = $v__$dt_$4920_$f;
+        const $v_e_7 = $v__$dt_$4950_$f;
         return $f_std$bytes$bytesPushStr($v_out, _sdr_strConcat(_sdr_strConcat(_sdr_s("_h.rawHtml("), $v_e_7), _sdr_s(")")));
       }
       if (!$t6) throw new Error("Sidra non-exhaustive match failure");
@@ -14043,8 +14043,8 @@ function $f_html$template$findKeywordIn($v_s) {
     }
     if (!($t1)) break;
     const $v_$lc_v_2 = $v_i.v;
-    const $v__$cse_$4564_$val = _sdr_strByteAt($v_s, $v_$lc_v_2);
-    const $v_$lc_v_3 = $v__$cse_$4564_$val;
+    const $v__$cse_$4594_$val = _sdr_strByteAt($v_s, $v_$lc_v_2);
+    const $v_$lc_v_3 = $v__$cse_$4594_$val;
     if (($v_$lc_v_3 === 40n)) {
       $v_pDepth.v = BigInt.asIntN(64, $v_pDepth.v + 1n);
       $v_i.v = BigInt.asIntN(64, $v_$lc_v_2 + 1n);
@@ -14083,7 +14083,7 @@ function $f_html$template$findKeywordIn($v_s) {
                 }
                 let $t5 = false;
                 if ($t6) {
-                  $t5 = ($v__$cse_$4564_$val === 32n);
+                  $t5 = ($v__$cse_$4594_$val === 32n);
                 }
                 let $t4 = false;
                 if ($t5) {
@@ -14811,10 +14811,10 @@ function $f_html$template$looksLikeAttrStart($v_s, $v_start) {
   if (($v_start >= $v_n)) {
     return false;
   } else {
-    const $v__$cse_$4623_$val = _sdr_strSlice($v_s, $v_start, $v_n);
+    const $v__$cse_$4653_$val = _sdr_strSlice($v_s, $v_start, $v_n);
     let $t1 = true;
-    if (!($f_std$str$strStartsWith($v__$cse_$4623_$val, _sdr_s("@on:")))) {
-      $t1 = $f_std$str$strStartsWith($v__$cse_$4623_$val, _sdr_s("@key="));
+    if (!($f_std$str$strStartsWith($v__$cse_$4653_$val, _sdr_s("@on:")))) {
+      $t1 = $f_std$str$strStartsWith($v__$cse_$4653_$val, _sdr_s("@key="));
     }
     if ($t1) {
       return true;
@@ -15312,7 +15312,7 @@ function $f_html$template$parseBlock($v_p, $v_expectedIndent) {
   const $v_stmtsRev = { v: { $: 0 } };
   const $v_$try_ret_1 = { v: { $: 0 } };
   const $v_$loop_brk_9 = { v: false };
-  const $v__$licm_$4637_$inv = ($v_expectedIndent === 0n);
+  const $v__$licm_$4667_$inv = ($v_expectedIndent === 0n);
   while (true) {
     let $t1 = false;
     if ((!$v_$loop_brk_9.v)) {
@@ -15438,7 +15438,7 @@ function $f_html$template$parseBlock($v_p, $v_expectedIndent) {
           if (!$t33) throw new Error("Sidra non-exhaustive match failure");
           const $t34 = BigInt.asIntN(64, $t31 + 1n);
           let $t35;
-          if ($v__$licm_$4637_$inv) {
+          if ($v__$licm_$4667_$inv) {
             $t35 = _sdr_s("0");
           } else {
             const $v__$co_$2714_$cap = 32n;
@@ -15548,11 +15548,11 @@ function $f_html$template$parseElementStmt($v_p, $v_ln) {
   const $v_s = $t1;
   const $v_n = BigInt($v_s.length);
   const $v_pos = { v: 0n };
-  const $v__$cse_$4638_$val = _sdr_strByteAt($v_s, 0n);
+  const $v__$cse_$4668_$val = _sdr_strByteAt($v_s, 0n);
   let $t4;
   let $t5 = true;
-  if (!(($v__$cse_$4638_$val === 35n))) {
-    $t5 = ($v__$cse_$4638_$val === 46n);
+  if (!(($v__$cse_$4668_$val === 35n))) {
+    $t5 = ($v__$cse_$4668_$val === 46n);
   }
   if ($t5) {
     $t4 = _sdr_s("div");
@@ -15666,8 +15666,8 @@ function $f_html$template$parseElementStmt($v_p, $v_ln) {
       }
     } else {
       if (($v_$lc_v_10 === 46n)) {
-        const $v__$cse_$4640_$val = BigInt.asIntN(64, $v_$lc_v_9 + 1n);
-        const $v_$lc_v_11 = $f_html$template$trimRightSpaces(_sdr_strSlice($v_s, $v__$cse_$4640_$val, $v_n));
+        const $v__$cse_$4670_$val = BigInt.asIntN(64, $v_$lc_v_9 + 1n);
+        const $v_$lc_v_11 = $f_html$template$trimRightSpaces(_sdr_strSlice($v_s, $v__$cse_$4670_$val, $v_n));
         if ((BigInt($v_$lc_v_11.length) === 0n)) {
           $v_isRawDotBlock.v = true;
           $v_pos.v = $v_n;
@@ -15675,7 +15675,7 @@ function $f_html$template$parseElementStmt($v_p, $v_ln) {
         } else {
         }
         if ((!$v_$loop_brk_8.v)) {
-          const $v_start_27 = $v__$cse_$4640_$val;
+          const $v_start_27 = $v__$cse_$4670_$val;
           const $v_j_28 = { v: $v_start_27 };
           while (true) {
             let $t29 = false;
@@ -16483,8 +16483,8 @@ function $f_html$template$parseQuotedString($v_s, $v_start, $v_quoteByte, $v_fil
   const $v__$co_$3270_$anf = { v: 0n };
   const $v__$co_$3271_$anf = { v: $v__$co_$3267_$cap };
   const $v_out = { $: 0, raw: $v__$co_$3269_$anf, len: $v__$co_$3270_$anf, cap: $v__$co_$3271_$anf };
-  const $v__$cse_$4657_$val = BigInt.asIntN(64, $v_start + 1n);
-  const $v_i = { v: $v__$cse_$4657_$val };
+  const $v__$cse_$4687_$val = BigInt.asIntN(64, $v_start + 1n);
+  const $v_i = { v: $v__$cse_$4687_$val };
   const $v_closed = { v: false };
   const $v_$loop_brk_1 = { v: false };
   while (true) {
@@ -16550,7 +16550,7 @@ function $f_html$template$parseQuotedString($v_s, $v_start, $v_quoteByte, $v_fil
     }
   }
   if ((!$v_closed.v)) {
-    const $v__$co_$3272_$anf = $f_html$template$diagErr($v_file, $v_lineNum, $v__$cse_$4657_$val, _sdr_s("unterminated string literal in attribute"));
+    const $v__$co_$3272_$anf = $f_html$template$diagErr($v_file, $v_lineNum, $v__$cse_$4687_$val, _sdr_s("unterminated string literal in attribute"));
     return { $: 1, _0: $v__$co_$3272_$anf };
   } else {
     const $t4 = $v__$co_$3269_$anf.v;
@@ -16707,14 +16707,14 @@ function $f_html$template$parseSingleLineStmt($v_p, $v_ln) {
           return { $: 0, _0: $v__$co_$3284_$anf };
         }
       } else {
-        const $v__$cse_$4675_$val = _sdr_strEq($v_c, _sdr_s("doctype"));
+        const $v__$cse_$4705_$val = _sdr_strEq($v_c, _sdr_s("doctype"));
         let $t42 = true;
-        if (!($v__$cse_$4675_$val)) {
+        if (!($v__$cse_$4705_$val)) {
           $t42 = $f_std$str$strStartsWith($v_c, _sdr_s("doctype "));
         }
         if ($t42) {
           let $t43;
-          if ($v__$cse_$4675_$val) {
+          if ($v__$cse_$4705_$val) {
             $t43 = _sdr_s("html");
           } else {
             $t43 = $f_std$str$strTrim(_sdr_strSlice($v_c, 8n, $v_n));
@@ -16816,8 +16816,8 @@ function $f_html$template$parseSingleLineStmt($v_p, $v_ln) {
             } else {
               const $v_pname = _sdr_strSlice($v_rest, 0n, $v_i.v);
               const $v_tail = $f_std$str$strTrim(_sdr_strSlice($v_rest, $v_i.v, $v_rn));
-              const $v__$cse_$4678_$val = BigInt($v_tail.length);
-              if (($v__$cse_$4678_$val === 0n)) {
+              const $v__$cse_$4708_$val = BigInt($v_tail.length);
+              if (($v__$cse_$4708_$val === 0n)) {
                 const $v__$co_$3292_$anf = { $: 0 };
                 let $t63;
                 const $t64 = $v_ln;
@@ -16834,10 +16834,10 @@ function $f_html$template$parseSingleLineStmt($v_p, $v_ln) {
               } else {
                 let $t66 = false;
                 if ((_sdr_strByteAt($v_tail, 0n) === 40n)) {
-                  $t66 = (_sdr_strByteAt($v_tail, BigInt.asIntN(64, $v__$cse_$4678_$val - 1n)) === 41n);
+                  $t66 = (_sdr_strByteAt($v_tail, BigInt.asIntN(64, $v__$cse_$4708_$val - 1n)) === 41n);
                 }
                 if ($t66) {
-                  const $v_argBody = _sdr_strSlice($v_tail, 1n, BigInt.asIntN(64, $v__$cse_$4678_$val - 1n));
+                  const $v_argBody = _sdr_strSlice($v_tail, 1n, BigInt.asIntN(64, $v__$cse_$4708_$val - 1n));
                   let $t67;
                   const $t68 = $v_p;
                   let $t69 = false;
@@ -17610,8 +17610,8 @@ function $f_html$template$parseTextInterpolation($v_s, $v_allowRaw, $v_file, $v_
       $t7 = (BigInt.asIntN(64, $v_idx + 1n) < $v_n);
     }
     if ($t7) {
-      const $v__$cse_$4695_$val = BigInt.asIntN(64, $v_idx + 1n);
-      const $v_nxt = _sdr_strByteAt($v_s, $v__$cse_$4695_$val);
+      const $v__$cse_$4725_$val = BigInt.asIntN(64, $v_idx + 1n);
+      const $v_nxt = _sdr_strByteAt($v_s, $v__$cse_$4725_$val);
       let $t9 = true;
       if (!(($v_nxt === 123n))) {
         $t9 = ($v_nxt === 125n);
@@ -17625,7 +17625,7 @@ function $f_html$template$parseTextInterpolation($v_s, $v_allowRaw, $v_file, $v_
         $v_i.v = BigInt.asIntN(64, $v_idx + 2n);
       } else {
         $f_std$bytes$bytesPushByte($v_litBuf.v, $v_b);
-        $v_i.v = $v__$cse_$4695_$val;
+        $v_i.v = $v__$cse_$4725_$val;
       }
     } else {
       if (($v_b === 123n)) {
@@ -17742,8 +17742,8 @@ function $f_html$template$parseTextInterpolation($v_s, $v_allowRaw, $v_file, $v_
         if (!$t21) throw new Error("Sidra non-exhaustive match failure");
         if ($t19) {
           const $v_rawInner = $f_std$str$strTrim(_sdr_strSlice($v_s, $v_exprStart, BigInt.asIntN(64, $v_j.v - 1n)));
-          const $v__$cse_$4704_$val = BigInt($v_rawInner.length);
-          if (($v__$cse_$4704_$val === 0n)) {
+          const $v__$cse_$4734_$val = BigInt($v_rawInner.length);
+          if (($v__$cse_$4734_$val === 0n)) {
             const $v__$inl_$266_$msg = $f_html$template$diagErr($v_file, $v_lineNum, BigInt.asIntN(64, $v_colBase + $v_idx), _sdr_s("empty '{}' interpolation"));
             $v_$try_ret_1.v = { $: 1, _0: $v__$inl_$266_$msg };
           } else {
@@ -17766,7 +17766,7 @@ function $f_html$template$parseTextInterpolation($v_s, $v_allowRaw, $v_file, $v_
               $t25 = $f_std$str$strStartsWith($v_rawInner, _sdr_s("!"));
             }
             if ($t25) {
-              const $v_expr = $f_std$str$strTrim(_sdr_strSlice($v_rawInner, 1n, $v__$cse_$4704_$val));
+              const $v_expr = $f_std$str$strTrim(_sdr_strSlice($v_rawInner, 1n, $v__$cse_$4734_$val));
               if ((BigInt($v_expr.length) === 0n)) {
                 const $v__$inl_$267_$msg = $f_html$template$diagErr($v_file, $v_lineNum, BigInt.asIntN(64, $v_colBase + $v_idx), _sdr_s("empty '{!}' raw interpolation"));
                 $v_$try_ret_1.v = { $: 1, _0: $v__$inl_$267_$msg };
@@ -18245,14 +18245,14 @@ function $f_html$template$skipIgnorable($v_p) {
       }
     }
     if (!$t19) throw new Error("Sidra non-exhaustive match failure");
-    const $v__$dt_$4921_$s = $t17;
-    const $t21 = $v__$dt_$4921_$s;
+    const $v__$dt_$4951_$s = $t17;
+    const $t21 = $v__$dt_$4951_$s;
     let $t22 = false;
     if (!$t22 && ($t21.$ === 1)) {
-      const $v__$dt_$4922_$f = $t21._0;
+      const $v__$dt_$4952_$f = $t21._0;
       $t22 = true;
       let $t23;
-      const $v_$lc_p_10 = $v__$dt_$4922_$f;
+      const $v_$lc_p_10 = $v__$dt_$4952_$f;
       let $t24;
       const $t25 = $v_$lc_p_10;
       let $t26 = false;
@@ -18278,7 +18278,7 @@ function $f_html$template$skipIgnorable($v_p) {
         $t23 = $f_std$str$strStartsWith($v__$co_$3599_$content, _sdr_s("//"));
       }
       if ($t23) {
-        const $v_$lc_p_10_30 = $v__$dt_$4922_$f;
+        const $v_$lc_p_10_30 = $v__$dt_$4952_$f;
         let $t31;
         const $t32 = $v_p;
         let $t33 = false;
@@ -18597,8 +18597,8 @@ function $f_html$vdom$applyInitialAttrs($v_me, $v_attrs) {
             $t21 = $v_$tmp5;
           }
           if (!$t23) throw new Error("Sidra non-exhaustive match failure");
-          const $v__$dt_$4923_$s = $f_std$map$mapGet_String__$T2_$_$Q19_68746d6c2e646f6d2e4c697374656e65724964_$_$S_$_$A_$Cell_$B_$_$F1_$_$Q19_68746d6c2e636f72652e4576656e7444617461_$_$R_$_$V_$_$E_$E_$E($t21, $v_evName);
-          const $t24 = $v__$dt_$4923_$s;
+          const $v__$dt_$4953_$s = $f_std$map$mapGet_String__$T2_$_$Q19_68746d6c2e646f6d2e4c697374656e65724964_$_$S_$_$A_$Cell_$B_$_$F1_$_$Q19_68746d6c2e636f72652e4576656e7444617461_$_$R_$_$V_$_$E_$E_$E($t21, $v_evName);
+          const $t24 = $v__$dt_$4953_$s;
           let $t25 = false;
           if (!$t25 && ($t24.$ === 0)) {
             $t25 = true;
@@ -18630,14 +18630,14 @@ function $f_html$vdom$applyInitialAttrs($v_me, $v_attrs) {
             $f_std$map$mapInsert_String__$T2_$_$Q19_68746d6c2e646f6d2e4c697374656e65724964_$_$S_$_$A_$Cell_$B_$_$F1_$_$Q19_68746d6c2e636f72652e4576656e7444617461_$_$R_$_$V_$_$E_$E_$E($v__$co_$3610_$arg, $v_evName, $v__$co_$3611_$arg);
           }
           if (!$t25 && ($t24.$ === 1)) {
-            const $v__$dt_$4924_$f = $t24._0;
+            const $v__$dt_$4954_$f = $t24._0;
             $t25 = true;
-            const $t33 = $v__$dt_$4924_$f;
+            const $t33 = $v__$dt_$4954_$f;
             let $t34 = false;
             if (!$t34) {
-              const $v__$dt_$4926_$f = $t33[1];
+              const $v__$dt_$4956_$f = $t33[1];
               $t34 = true;
-              const $v_hCell_35 = $v__$dt_$4926_$f;
+              const $v_hCell_35 = $v__$dt_$4956_$f;
               $v_hCell_35.v = $v_handler;
             }
             if (!$t34) throw new Error("Sidra non-exhaustive match failure");
@@ -18709,14 +18709,14 @@ function $f_html$vdom$cleanupMounted($v_m) {
         const $t9 = $v_$for_el_6;
         let $t10 = false;
         if (!$t10) {
-          const $v__$dt_$4928_$f = $t9[1];
+          const $v__$dt_$4958_$f = $t9[1];
           $t10 = true;
-          const $t11 = $v__$dt_$4928_$f;
+          const $t11 = $v__$dt_$4958_$f;
           let $t12 = false;
           if (!$t12) {
-            const $v__$dt_$4929_$f = $t11[0];
+            const $v__$dt_$4959_$f = $t11[0];
             $t12 = true;
-            const $v_lid = $v__$dt_$4929_$f;
+            const $v_lid = $v__$dt_$4959_$f;
             $f_html$dom$off($v_lid);
           }
           if (!$t12) throw new Error("Sidra non-exhaustive match failure");
@@ -19393,13 +19393,13 @@ function $f_html$vdom$patchAttrs($v_me, $v_attrs) {
             $t71 = $v_$tmp28;
           }
           if (!$t73) throw new Error("Sidra non-exhaustive match failure");
-          const $v__$dt_$4931_$s = $f_std$map$mapGet_String_Bool($t71, $v_k_68);
-          const $t74 = $v__$dt_$4931_$s;
+          const $v__$dt_$4961_$s = $f_std$map$mapGet_String_Bool($t71, $v_k_68);
+          const $t74 = $v__$dt_$4961_$s;
           let $t75 = false;
           if (!$t75 && ($t74.$ === 1)) {
-            const $v__$dt_$4932_$f = $t74._0;
+            const $v__$dt_$4962_$f = $t74._0;
             $t75 = true;
-            if ($v__$dt_$4932_$f) {
+            if ($v__$dt_$4962_$f) {
               $t70 = true;
             } else {
               $t70 = false;
@@ -19467,16 +19467,16 @@ function $f_html$vdom$patchAttrs($v_me, $v_attrs) {
       const $t88 = $v_$for_el_42;
       let $t89 = false;
       if (!$t89) {
-        const $v__$dt_$4933_$f = $t88[0];
-        const $v__$dt_$4934_$f = $t88[1];
+        const $v__$dt_$4963_$f = $t88[0];
+        const $v__$dt_$4964_$f = $t88[1];
         $t89 = true;
-        const $t90 = $v__$dt_$4934_$f;
+        const $t90 = $v__$dt_$4964_$f;
         let $t91 = false;
         if (!$t91) {
-          const $v__$dt_$4935_$f = $t90[0];
+          const $v__$dt_$4965_$f = $t90[0];
           $t91 = true;
-          const $v_evName_92 = $v__$dt_$4933_$f;
-          const $v_lid = $v__$dt_$4935_$f;
+          const $v_evName_92 = $v__$dt_$4963_$f;
+          const $v_lid = $v__$dt_$4965_$f;
           const $t93 = $f_std$map$mapGet_String__$F1_$_$Q19_68746d6c2e636f72652e4576656e7444617461_$_$R_$_$V_$_$E($v_nextEv, $v_evName_92);
           let $t94 = false;
           if (!$t94 && ($t93.$ === 1)) {
@@ -19532,8 +19532,8 @@ function $f_html$vdom$patchAttrs($v_me, $v_attrs) {
           $t106 = $v_$tmp43;
         }
         if (!$t108) throw new Error("Sidra non-exhaustive match failure");
-        const $v__$dt_$4937_$s = $f_std$map$mapGet_String__$T2_$_$Q19_68746d6c2e646f6d2e4c697374656e65724964_$_$S_$_$A_$Cell_$B_$_$F1_$_$Q19_68746d6c2e636f72652e4576656e7444617461_$_$R_$_$V_$_$E_$E_$E($t106, $v_evName_104);
-        const $t109 = $v__$dt_$4937_$s;
+        const $v__$dt_$4967_$s = $f_std$map$mapGet_String__$T2_$_$Q19_68746d6c2e646f6d2e4c697374656e65724964_$_$S_$_$A_$Cell_$B_$_$F1_$_$Q19_68746d6c2e636f72652e4576656e7444617461_$_$R_$_$V_$_$E_$E_$E($t106, $v_evName_104);
+        const $t109 = $v__$dt_$4967_$s;
         let $t110 = false;
         if (!$t110 && ($t109.$ === 0)) {
           $t110 = true;
@@ -19565,14 +19565,14 @@ function $f_html$vdom$patchAttrs($v_me, $v_attrs) {
           $f_std$map$mapInsert_String__$T2_$_$Q19_68746d6c2e646f6d2e4c697374656e65724964_$_$S_$_$A_$Cell_$B_$_$F1_$_$Q19_68746d6c2e636f72652e4576656e7444617461_$_$R_$_$V_$_$E_$E_$E($v__$co_$3761_$arg, $v_evName_104, $v__$co_$3762_$arg);
         }
         if (!$t110 && ($t109.$ === 1)) {
-          const $v__$dt_$4938_$f = $t109._0;
+          const $v__$dt_$4968_$f = $t109._0;
           $t110 = true;
-          const $t119 = $v__$dt_$4938_$f;
+          const $t119 = $v__$dt_$4968_$f;
           let $t120 = false;
           if (!$t120) {
-            const $v__$dt_$4940_$f = $t119[1];
+            const $v__$dt_$4970_$f = $t119[1];
             $t120 = true;
-            const $v_hCell_121 = $v__$dt_$4940_$f;
+            const $v_hCell_121 = $v__$dt_$4970_$f;
             $v_hCell_121.v = $v_handler_105;
           }
           if (!$t120) throw new Error("Sidra non-exhaustive match failure");
@@ -19673,15 +19673,15 @@ function $f_html$vdom$patchChildList($v_parent, $v_prevCell, $v_nextNodes, $v_in
     const $t16 = $v__$co_$3777_$anf;
     let $t17 = false;
     if (!$t17 && ($t16.$ === 1)) {
-      const $v__$dt_$4941_$f = $t16._0;
+      const $v__$dt_$4971_$f = $t16._0;
       $t17 = true;
       const $t18 = $v__$co_$3778_$anf;
       let $t19 = false;
       if (!$t19 && ($t18.$ === 1)) {
-        const $v__$dt_$4942_$f = $t18._0;
+        const $v__$dt_$4972_$f = $t18._0;
         $t19 = true;
-        const $v_oldM = $v__$dt_$4941_$f;
-        const $v_nextF = $v__$dt_$4942_$f;
+        const $v_oldM = $v__$dt_$4971_$f;
+        const $v_nextF = $v__$dt_$4972_$f;
         const $v_patched = $f_html$vdom$patchFlatNode($v_parent, $v_oldM, $v_nextF, $v_inSvg);
         $f_std$vec$vecPush__$Q21_68746d6c2e76646f6d2e4d6f756e7465644e6f6465_$($v_updated, $v_patched);
       }
@@ -20192,8 +20192,8 @@ function $f_initClipboardButtons$inner$closure$$tmp34($env) {
   let $t3;
   const $t4 = [$v_btn, $v_defaultLabel];
   const $v_$tmp7 = (...$a) => $f_initClipboardButtons$inner$closure$$tmp56(...$a, $t4);
-  const $v__$co_$4449_$anf = $f_html$dom$setTimeout(1800n, $v_$tmp7);
-  $t3 = { $: 1, _0: $v__$co_$4449_$anf };
+  const $v__$co_$4479_$anf = $f_html$dom$setTimeout(1800n, $v_$tmp7);
+  $t3 = { $: 1, _0: $v__$co_$4479_$anf };
   $v_resetTimer.v = $t3;
   return undefined;
 }
@@ -20214,15 +20214,15 @@ function $f_initComparatorIsland($v_showcase, $v_reduced) {
   const $t1 = $v__$co_$3799_$anf;
   let $t2 = false;
   if (!$t2 && ($t1.$ === 1)) {
-    const $v__$dt_$4943_$f = $t1._0;
+    const $v__$dt_$4973_$f = $t1._0;
     $t2 = true;
     const $t3 = $v_showcase;
     let $t4 = false;
     if (!$t4 && ($t3.$ === 1)) {
-      const $v__$dt_$4944_$f = $t3._0;
+      const $v__$dt_$4974_$f = $t3._0;
       $t4 = true;
-      const $v_container = $v__$dt_$4943_$f;
-      const $v_firstGlyph = $v__$dt_$4944_$f;
+      const $v_container = $v__$dt_$4973_$f;
+      const $v_firstGlyph = $v__$dt_$4974_$f;
       const $v_charsRev = { v: { $: 0 } };
       const $v_ci = { v: 0n };
       const $v_$for_cur_2 = { v: $v_showcase };
@@ -20338,21 +20338,21 @@ function $f_initHeroIsland($v_glyphs) {
   const $t1 = $v__$co_$3838_$anf;
   let $t2 = false;
   if (!$t2 && ($t1.$ === 1)) {
-    const $v__$dt_$4946_$f = $t1._0;
+    const $v__$dt_$4976_$f = $t1._0;
     $t2 = true;
     const $t3 = $v__$co_$3839_$anf;
     let $t4 = false;
     if (!$t4 && ($t3.$ === 1)) {
-      const $v__$dt_$4947_$f = $t3._0;
+      const $v__$dt_$4977_$f = $t3._0;
       $t4 = true;
       const $t5 = $v_glyphs;
       let $t6 = false;
       if (!$t6 && ($t5.$ === 1)) {
-        const $v__$dt_$4948_$f = $t5._0;
+        const $v__$dt_$4978_$f = $t5._0;
         $t6 = true;
-        const $v_fieldEl = $v__$dt_$4946_$f;
-        const $v_readoutEl = $v__$dt_$4947_$f;
-        const $v_firstGlyph = $v__$dt_$4948_$f;
+        const $v_fieldEl = $v__$dt_$4976_$f;
+        const $v_readoutEl = $v__$dt_$4977_$f;
+        const $v_firstGlyph = $v__$dt_$4978_$f;
         const $v__$co_$3840_$w = $f_html$dom$windowWidth();
         let $t7;
         if (($v__$co_$3840_$w <= 640n)) {
@@ -20419,6 +20419,232 @@ function $f_initHeroIsland($v_glyphs) {
 }
 
 function $f_initHeroIsland$inner$closure$$tmp12($v__) {
+  return undefined;
+}
+
+function $f_initPlatformUiShowcases() {
+  $f_initPlatformUiShowcases$inner$closure$bindPlatform1(_sdr_s("macos"));
+  $f_initPlatformUiShowcases$inner$closure$bindPlatform1(_sdr_s("ios"));
+  const $v__$co_$3901_$anf = $f_html$dom$byId(_sdr_s("ui-lightbox"));
+  const $v__$co_$3902_$anf = $f_html$dom$byId(_sdr_s("ui-lightbox-img"));
+  const $v__$co_$3903_$anf = $f_html$dom$byId(_sdr_s("ui-lightbox-caption"));
+  const $t1 = $v__$co_$3901_$anf;
+  let $t2 = false;
+  if (!$t2 && ($t1.$ === 1)) {
+    const $v__$dt_$4980_$f = $t1._0;
+    $t2 = true;
+    const $t3 = $v__$co_$3902_$anf;
+    let $t4 = false;
+    if (!$t4 && ($t3.$ === 1)) {
+      const $v__$dt_$4981_$f = $t3._0;
+      $t4 = true;
+      const $t5 = $v__$co_$3903_$anf;
+      let $t6 = false;
+      if (!$t6 && ($t5.$ === 1)) {
+        const $v__$dt_$4982_$f = $t5._0;
+        $t6 = true;
+        const $v_lbEl = $v__$dt_$4980_$f;
+        const $v_lbImg = $v__$dt_$4981_$f;
+        const $v_lbCap = $v__$dt_$4982_$f;
+        const $v_$for_cur_16 = { v: $f_html$dom$queryAll(_sdr_s("[data-ui-zoom]")) };
+        while (true) {
+          let $t7;
+          const $t8 = $v_$for_cur_16.v;
+          let $t9 = false;
+          if (!$t9 && ($t8.$ === 0)) {
+            $t9 = true;
+            $t7 = false;
+          }
+          if (!$t9 && ($t8.$ === 1)) {
+            $t9 = true;
+            $t7 = true;
+          }
+          if (!$t9) throw new Error("Sidra non-exhaustive match failure");
+          if (!($t7)) break;
+          const $t10 = $v_$for_cur_16.v;
+          let $t11 = false;
+          if (!$t11 && ($t10.$ === 1)) {
+            const $v_$for_el_17 = $t10._0;
+            const $v_$for_rest_18 = $t10._1;
+            $t11 = true;
+            $v_$for_cur_16.v = $v_$for_rest_18;
+            const $v_plat = $f_html$dom$getAttr($v_$for_el_17, _sdr_s("data-ui-zoom"));
+            const $t12 = [$v_lbCap, $v_lbEl, $v_lbImg, $v_plat];
+            const $v_$tmp15 = (...$a) => $f_initPlatformUiShowcases$inner$closure$$tmp1314_$cprop_$3904(...$a, $t12);
+            const $v__ = $f_html$dom$on($v_$for_el_17, _sdr_s("click"), $v_$tmp15);
+          }
+          if (!$t11 && ($t10.$ === 0)) {
+            $t11 = true;
+          }
+          if (!$t11) throw new Error("Sidra non-exhaustive match failure");
+        }
+        const $t13 = $f_html$dom$byId(_sdr_s("ui-lightbox-close"));
+        let $t14 = false;
+        if (!$t14 && ($t13.$ === 1)) {
+          const $v_closeBtn = $t13._0;
+          $t14 = true;
+          const $t15 = [$v_lbEl];
+          const $v_$tmp21 = (...$a) => $f_initPlatformUiShowcases$inner$closure$$tmp1920_$cprop_$3917(...$a, $t15);
+          const $v___16 = $f_html$dom$on($v_closeBtn, _sdr_s("click"), $v_$tmp21);
+        }
+        if (!$t14 && ($t13.$ === 0)) {
+          $t14 = true;
+        }
+        if (!$t14) throw new Error("Sidra non-exhaustive match failure");
+        const $t17 = [$v_lbEl];
+        const $v_$tmp24 = (...$a) => $f_initPlatformUiShowcases$inner$closure$$tmp2223_$cprop_$3921(...$a, $t17);
+        const $v___18 = $f_html$dom$on($v_lbEl, _sdr_s("click"), $v_$tmp24);
+        const $v_$for_cur_29 = { v: $f_html$dom$queryAll(_sdr_s("body")) };
+        while (true) {
+          let $t19;
+          const $t20 = $v_$for_cur_29.v;
+          let $t21 = false;
+          if (!$t21 && ($t20.$ === 0)) {
+            $t21 = true;
+            $t19 = false;
+          }
+          if (!$t21 && ($t20.$ === 1)) {
+            $t21 = true;
+            $t19 = true;
+          }
+          if (!$t21) throw new Error("Sidra non-exhaustive match failure");
+          if (!($t19)) break;
+          const $t22 = $v_$for_cur_29.v;
+          let $t23 = false;
+          if (!$t23 && ($t22.$ === 1)) {
+            const $v_$for_el_30 = $t22._0;
+            const $v_$for_rest_31 = $t22._1;
+            $t23 = true;
+            $v_$for_cur_29.v = $v_$for_rest_31;
+            const $t24 = [$v_lbEl];
+            const $v_$tmp28 = (...$a) => $f_initPlatformUiShowcases$inner$closure$$tmp2526_$cprop_$3925(...$a, $t24);
+            const $v___25 = $f_html$dom$on($v_$for_el_30, _sdr_s("keydown"), $v_$tmp28);
+          }
+          if (!$t23 && ($t22.$ === 0)) {
+            $t23 = true;
+          }
+          if (!$t23) throw new Error("Sidra non-exhaustive match failure");
+        }
+        return undefined;
+      }
+      if (!$t6 && ($t5.$ === 0)) {
+        $t6 = true;
+        return undefined;
+      }
+      if (!$t6) throw new Error("Sidra non-exhaustive match failure");
+    }
+    if (!$t4 && ($t3.$ === 0)) {
+      $t4 = true;
+      return undefined;
+    }
+    if (!$t4) throw new Error("Sidra non-exhaustive match failure");
+  }
+  if (!$t2 && ($t1.$ === 0)) {
+    $t2 = true;
+    return undefined;
+  }
+  if (!$t2) throw new Error("Sidra non-exhaustive match failure");
+}
+
+function $f_initPlatformUiShowcases$inner$closure$$tmp23($v__, $env) {
+  const $v_btn = $env[0];
+  const $v_plat = $env[1];
+  const $v_tabs = $env[2];
+  const $v_src = $f_html$dom$getAttr($v_btn, _sdr_s("data-ui-src"));
+  const $v_alt = $f_html$dom$getAttr($v_btn, _sdr_s("data-ui-alt"));
+  const $v_cap = $f_html$dom$getAttr($v_btn, _sdr_s("data-ui-caption"));
+  const $v_$for_cur_4 = { v: $v_tabs };
+  while (true) {
+    let $t1;
+    const $t2 = $v_$for_cur_4.v;
+    let $t3 = false;
+    if (!$t3 && ($t2.$ === 0)) {
+      $t3 = true;
+      $t1 = false;
+    }
+    if (!$t3 && ($t2.$ === 1)) {
+      $t3 = true;
+      $t1 = true;
+    }
+    if (!$t3) throw new Error("Sidra non-exhaustive match failure");
+    if (!($t1)) break;
+    const $t4 = $v_$for_cur_4.v;
+    let $t5 = false;
+    if (!$t5 && ($t4.$ === 1)) {
+      const $v_$for_el_5 = $t4._0;
+      const $v_$for_rest_6 = $t4._1;
+      $t5 = true;
+      $v_$for_cur_4.v = $v_$for_rest_6;
+      $f_html$dom$removeClass($v_$for_el_5, _sdr_s("is-active"));
+      $f_html$dom$setAttr($v_$for_el_5, _sdr_s("aria-selected"), _sdr_s("false"));
+    }
+    if (!$t5 && ($t4.$ === 0)) {
+      $t5 = true;
+    }
+    if (!$t5) throw new Error("Sidra non-exhaustive match failure");
+  }
+  $f_html$dom$addClass($v_btn, _sdr_s("is-active"));
+  $f_html$dom$setAttr($v_btn, _sdr_s("aria-selected"), _sdr_s("true"));
+  const $t6 = $f_html$dom$byId(_sdr_strConcat(_sdr_s("platform-img-"), $v_plat));
+  let $t7 = false;
+  if (!$t7 && ($t6.$ === 1)) {
+    const $v_imgEl = $t6._0;
+    $t7 = true;
+    $f_html$dom$setAttr($v_imgEl, _sdr_s("src"), $v_src);
+    $f_html$dom$setAttr($v_imgEl, _sdr_s("alt"), $v_alt);
+  }
+  if (!$t7 && ($t6.$ === 0)) {
+    $t7 = true;
+  }
+  if (!$t7) throw new Error("Sidra non-exhaustive match failure");
+  const $t8 = $f_html$dom$byId(_sdr_strConcat(_sdr_s("platform-cap-"), $v_plat));
+  let $t9 = false;
+  if (!$t9 && ($t8.$ === 1)) {
+    const $v_capEl = $t8._0;
+    $t9 = true;
+    return $f_html$dom$setText($v_capEl, $v_cap);
+  }
+  if (!$t9 && ($t8.$ === 0)) {
+    $t9 = true;
+    return undefined;
+  }
+  if (!$t9) throw new Error("Sidra non-exhaustive match failure");
+}
+
+function $f_initPlatformUiShowcases$inner$closure$bindPlatform1($v_plat) {
+  const $v_tabs = $f_html$dom$queryAll(_sdr_strConcat(_sdr_strConcat(_sdr_s("[data-ui-tab=\""), $v_plat), _sdr_s("\"]")));
+  const $v_$for_cur_8 = { v: $v_tabs };
+  while (true) {
+    let $t1;
+    const $t2 = $v_$for_cur_8.v;
+    let $t3 = false;
+    if (!$t3 && ($t2.$ === 0)) {
+      $t3 = true;
+      $t1 = false;
+    }
+    if (!$t3 && ($t2.$ === 1)) {
+      $t3 = true;
+      $t1 = true;
+    }
+    if (!$t3) throw new Error("Sidra non-exhaustive match failure");
+    if (!($t1)) break;
+    const $t4 = $v_$for_cur_8.v;
+    let $t5 = false;
+    if (!$t5 && ($t4.$ === 1)) {
+      const $v_$for_el_9 = $t4._0;
+      const $v_$for_rest_10 = $t4._1;
+      $t5 = true;
+      $v_$for_cur_8.v = $v_$for_rest_10;
+      const $v_btn = $v_$for_el_9;
+      const $t6 = [$v_btn, $v_plat, $v_tabs];
+      const $v_$tmp7 = (...$a) => $f_initPlatformUiShowcases$inner$closure$$tmp23(...$a, $t6);
+      const $v__ = $f_html$dom$on($v_$for_el_9, _sdr_s("click"), $v_$tmp7);
+    }
+    if (!$t5 && ($t4.$ === 0)) {
+      $t5 = true;
+    }
+    if (!$t5) throw new Error("Sidra non-exhaustive match failure");
+  }
   return undefined;
 }
 
@@ -20518,19 +20744,19 @@ function $f_initScrollReveals$inner$closure$$tmp78($env) {
 }
 
 function $f_initSentenceStageIsland($v_sentences, $v_reduced) {
-  const $v__$co_$3903_$anf = $f_html$dom$byId(_sdr_s("stage-island"));
-  const $t1 = $v__$co_$3903_$anf;
+  const $v__$co_$3933_$anf = $f_html$dom$byId(_sdr_s("stage-island"));
+  const $t1 = $v__$co_$3933_$anf;
   let $t2 = false;
   if (!$t2 && ($t1.$ === 1)) {
-    const $v__$dt_$4950_$f = $t1._0;
+    const $v__$dt_$4983_$f = $t1._0;
     $t2 = true;
     const $t3 = $v_sentences;
     let $t4 = false;
     if (!$t4 && ($t3.$ === 1)) {
-      const $v__$dt_$4951_$f = $t3._0;
+      const $v__$dt_$4984_$f = $t3._0;
       $t4 = true;
-      const $v_container = $v__$dt_$4950_$f;
-      const $v_firstSpec = $v__$dt_$4951_$f;
+      const $v_container = $v__$dt_$4983_$f;
+      const $v_firstSpec = $v__$dt_$4984_$f;
       const $v_tabs = $f_buildSentenceTabs($v_sentences);
       const $v_totalSentences = $f_std$list$lenLoop__$Q19_6d6f64656c732e53656e74656e636553706563_$($v_sentences, 0n);
       const $v_runToken = { v: 0n };
@@ -20545,9 +20771,9 @@ function $f_initSentenceStageIsland($v_sentences, $v_reduced) {
       $t6 = $v_$tmp6;
       const $v_playCell = { v: $t6 };
       const $t7 = [$v_timerCell, $v_dispatchCell, $v_firstSpec, $v_playCell, $v_reduced, $v_sentences, $v_tabs, $v_viewCell, $v_runToken, $v_totalSentences];
-      const $v_playSentence = (...$a) => $f_initSentenceStageIsland$inner$closure$playSentence11_$cprop_$3904(...$a, $t7);
+      const $v_playSentence = (...$a) => $f_initSentenceStageIsland$inner$closure$playSentence11_$cprop_$3934(...$a, $t7);
       const $t8 = [$v_timerCell, $v_dispatchCell, $v_firstSpec, $v_playCell, $v_reduced, $v_sentences, $v_tabs, $v_viewCell, $v_runToken, $v_totalSentences];
-      const $v_handleMsg = (...$a) => $f_initSentenceStageIsland$inner$closure$handleMsg62_$cprop_$4036(...$a, $t8);
+      const $v_handleMsg = (...$a) => $f_initSentenceStageIsland$inner$closure$handleMsg62_$cprop_$4066(...$a, $t8);
       $v_playCell.v = $v_playSentence;
       $v_dispatchCell.v = $v_handleMsg;
       const $t9 = $f_buildCompletedStageParts($v_firstSpec);
@@ -20566,13 +20792,13 @@ function $f_initSentenceStageIsland($v_sentences, $v_reduced) {
           $t12 = $v_$tmp63;
         }
         if (!$t14) throw new Error("Sidra non-exhaustive match failure");
-        const $v__$co_$4094_$anf = $f_html$vdom$mountView($v_container, $f_generated$islands_tpl$SentenceStageView($v_tabs, 0n, $v_firstSpec, $v_initChunks, $v_initToks, $t12, $v_handleMsg));
-        $t11 = { $: 1, _0: $v__$co_$4094_$anf };
+        const $v__$co_$4124_$anf = $f_html$vdom$mountView($v_container, $f_generated$islands_tpl$SentenceStageView($v_tabs, 0n, $v_firstSpec, $v_initChunks, $v_initToks, $t12, $v_handleMsg));
+        $t11 = { $: 1, _0: $v__$co_$4124_$anf };
         $v_viewCell.v = $t11;
         if ((!$v_reduced)) {
           const $v_started = { v: false };
           const $t15 = [$v_timerCell, $v_dispatchCell, $v_firstSpec, $v_playCell, $v_reduced, $v_sentences, $v_tabs, $v_viewCell, $v_runToken, $v_totalSentences, $v_started];
-          const $v_$tmp69 = (...$a) => $f_initSentenceStageIsland$inner$closure$$tmp6465_$cprop_$4095(...$a, $t15);
+          const $v_$tmp69 = (...$a) => $f_initSentenceStageIsland$inner$closure$$tmp6465_$cprop_$4125(...$a, $t15);
           const $v__ = $f_html$dom$observeIntersection($v_container, _sdr_bits64ToFloat(0x3FD0000000000000n), true, $v_$tmp69);
           return undefined;
         } else {
@@ -20611,6 +20837,7 @@ function $f_main() {
   $f_initHeroIsland($f_generated$glyph_data$heroGlyphs());
   $f_initSentenceStageIsland($f_generated$glyph_data$specimenSentences(), $v_reduced);
   $f_initComparatorIsland($f_generated$glyph_data$showcaseGlyphs(), $v_reduced);
+  $f_initPlatformUiShowcases();
   $f_initScrollReveals($v_reduced);
   return $f_initClipboardButtons();
 }
@@ -20623,10 +20850,10 @@ function $f_models$formatBackdropCode($v_item, $v_idx, $v_cols) {
   } else {
     $t2 = 12n;
   }
-  const $v__$co_$4104_$safeCols = $t2;
-  const $v__$co_$4105_$col = _sdr_irem64($v_idx, $v__$co_$4104_$safeCols);
-  const $v__$co_$4106_$row = _sdr_idiv64($v_idx, $v__$co_$4104_$safeCols);
-  $t1 = (_sdr_irem64(BigInt.asIntN(64, $v__$co_$4106_$row + $v__$co_$4105_$col), 2n) !== 0n);
+  const $v__$co_$4134_$safeCols = $t2;
+  const $v__$co_$4135_$col = _sdr_irem64($v_idx, $v__$co_$4134_$safeCols);
+  const $v__$co_$4136_$row = _sdr_idiv64($v_idx, $v__$co_$4134_$safeCols);
+  $t1 = (_sdr_irem64(BigInt.asIntN(64, $v__$co_$4136_$row + $v__$co_$4135_$col), 2n) !== 0n);
   if ($t1) {
     const $t3 = $v_item;
     let $t4 = false;
@@ -20719,8 +20946,8 @@ function $f_models$schemeRowsFor($v_item) {
     $t1 = $v_$tmp1;
   }
   if (!$t3) throw new Error("Sidra non-exhaustive match failure");
-  const $v__$co_$4107_$anf = $t1;
-  const $v__$co_$4134_$anf = { $: 0, srvLabel: _sdr_s("全拼"), srvCode: $v__$co_$4107_$anf, srvRoots: _sdr_s("") };
+  const $v__$co_$4137_$anf = $t1;
+  const $v__$co_$4164_$anf = { $: 0, srvLabel: _sdr_s("全拼"), srvCode: $v__$co_$4137_$anf, srvRoots: _sdr_s("") };
   let $t4;
   const $t5 = $v_item;
   let $t6 = false;
@@ -20730,8 +20957,8 @@ function $f_models$schemeRowsFor($v_item) {
     $t4 = $v_$tmp2;
   }
   if (!$t6) throw new Error("Sidra non-exhaustive match failure");
-  const $v__$co_$4108_$anf = $t4;
-  const $v__$co_$4132_$anf = { $: 0, srvLabel: _sdr_s("小鹤双拼"), srvCode: $v__$co_$4108_$anf, srvRoots: _sdr_s("") };
+  const $v__$co_$4138_$anf = $t4;
+  const $v__$co_$4162_$anf = { $: 0, srvLabel: _sdr_s("小鹤双拼"), srvCode: $v__$co_$4138_$anf, srvRoots: _sdr_s("") };
   let $t7;
   const $t8 = $v_item;
   let $t9 = false;
@@ -20741,8 +20968,8 @@ function $f_models$schemeRowsFor($v_item) {
     $t7 = $v_$tmp3;
   }
   if (!$t9) throw new Error("Sidra non-exhaustive match failure");
-  const $v__$co_$4109_$anf = $t7;
-  const $v__$co_$4130_$anf = { $: 0, srvLabel: _sdr_s("小鹤音形"), srvCode: $v__$co_$4109_$anf, srvRoots: _sdr_s("") };
+  const $v__$co_$4139_$anf = $t7;
+  const $v__$co_$4160_$anf = { $: 0, srvLabel: _sdr_s("小鹤音形"), srvCode: $v__$co_$4139_$anf, srvRoots: _sdr_s("") };
   let $t10;
   const $t11 = $v_item;
   let $t12 = false;
@@ -20752,7 +20979,7 @@ function $f_models$schemeRowsFor($v_item) {
     $t10 = $v_$tmp4;
   }
   if (!$t12) throw new Error("Sidra non-exhaustive match failure");
-  const $v__$co_$4110_$anf = $t10;
+  const $v__$co_$4140_$anf = $t10;
   let $t13;
   let $t14;
   const $t15 = $v_item;
@@ -20787,8 +21014,8 @@ function $f_models$schemeRowsFor($v_item) {
   } else {
     $t13 = _sdr_s("");
   }
-  const $v__$co_$4111_$anf = $t13;
-  const $v__$co_$4128_$anf = { $: 0, srvLabel: _sdr_s("五笔 86"), srvCode: $v__$co_$4110_$anf, srvRoots: $v__$co_$4111_$anf };
+  const $v__$co_$4141_$anf = $t13;
+  const $v__$co_$4158_$anf = { $: 0, srvLabel: _sdr_s("五笔 86"), srvCode: $v__$co_$4140_$anf, srvRoots: $v__$co_$4141_$anf };
   let $t24;
   const $t25 = $v_item;
   let $t26 = false;
@@ -20798,8 +21025,8 @@ function $f_models$schemeRowsFor($v_item) {
     $t24 = $v_$tmp8;
   }
   if (!$t26) throw new Error("Sidra non-exhaustive match failure");
-  const $v__$co_$4112_$anf = $t24;
-  const $v__$co_$4126_$anf = { $: 0, srvLabel: _sdr_s("五笔 98"), srvCode: $v__$co_$4112_$anf, srvRoots: _sdr_s("") };
+  const $v__$co_$4142_$anf = $t24;
+  const $v__$co_$4156_$anf = { $: 0, srvLabel: _sdr_s("五笔 98"), srvCode: $v__$co_$4142_$anf, srvRoots: _sdr_s("") };
   let $t27;
   const $t28 = $v_item;
   let $t29 = false;
@@ -20809,8 +21036,8 @@ function $f_models$schemeRowsFor($v_item) {
     $t27 = $v_$tmp9;
   }
   if (!$t29) throw new Error("Sidra non-exhaustive match failure");
-  const $v__$co_$4113_$anf = $t27;
-  const $v__$co_$4124_$anf = { $: 0, srvLabel: _sdr_s("新世纪（06）五笔"), srvCode: $v__$co_$4113_$anf, srvRoots: _sdr_s("") };
+  const $v__$co_$4143_$anf = $t27;
+  const $v__$co_$4154_$anf = { $: 0, srvLabel: _sdr_s("新世纪（06）五笔"), srvCode: $v__$co_$4143_$anf, srvRoots: _sdr_s("") };
   let $t30;
   const $t31 = $v_item;
   let $t32 = false;
@@ -20820,8 +21047,8 @@ function $f_models$schemeRowsFor($v_item) {
     $t30 = $v_$tmp10;
   }
   if (!$t32) throw new Error("Sidra non-exhaustive match failure");
-  const $v__$co_$4114_$anf = $t30;
-  const $v__$co_$4122_$anf = { $: 0, srvLabel: _sdr_s("仓颉三代"), srvCode: $v__$co_$4114_$anf, srvRoots: _sdr_s("") };
+  const $v__$co_$4144_$anf = $t30;
+  const $v__$co_$4152_$anf = { $: 0, srvLabel: _sdr_s("仓颉三代"), srvCode: $v__$co_$4144_$anf, srvRoots: _sdr_s("") };
   let $t33;
   const $t34 = $v_item;
   let $t35 = false;
@@ -20831,7 +21058,7 @@ function $f_models$schemeRowsFor($v_item) {
     $t33 = $v_$tmp11;
   }
   if (!$t35) throw new Error("Sidra non-exhaustive match failure");
-  const $v__$co_$4115_$anf = $t33;
+  const $v__$co_$4145_$anf = $t33;
   let $t36;
   const $t37 = $v_item;
   let $t38 = false;
@@ -20841,8 +21068,8 @@ function $f_models$schemeRowsFor($v_item) {
     $t36 = $v_$tmp12;
   }
   if (!$t38) throw new Error("Sidra non-exhaustive match failure");
-  const $v__$co_$4116_$anf = $t36;
-  const $v__$co_$4120_$anf = { $: 0, srvLabel: _sdr_s("仓颉五代"), srvCode: $v__$co_$4115_$anf, srvRoots: $v__$co_$4116_$anf };
+  const $v__$co_$4146_$anf = $t36;
+  const $v__$co_$4150_$anf = { $: 0, srvLabel: _sdr_s("仓颉五代"), srvCode: $v__$co_$4145_$anf, srvRoots: $v__$co_$4146_$anf };
   let $t39;
   const $t40 = $v_item;
   let $t41 = false;
@@ -20852,18 +21079,18 @@ function $f_models$schemeRowsFor($v_item) {
     $t39 = $v_$tmp13;
   }
   if (!$t41) throw new Error("Sidra non-exhaustive match failure");
-  const $v__$co_$4117_$anf = $t39;
-  const $v__$co_$4118_$anf = { $: 0, srvLabel: _sdr_s("仓颉六代"), srvCode: $v__$co_$4117_$anf, srvRoots: _sdr_s("") };
-  const $v__$co_$4119_$anf = { $: 0 };
-  const $v__$co_$4121_$anf = { $: 1, _0: $v__$co_$4118_$anf, _1: $v__$co_$4119_$anf };
-  const $v__$co_$4123_$anf = { $: 1, _0: $v__$co_$4120_$anf, _1: $v__$co_$4121_$anf };
-  const $v__$co_$4125_$anf = { $: 1, _0: $v__$co_$4122_$anf, _1: $v__$co_$4123_$anf };
-  const $v__$co_$4127_$anf = { $: 1, _0: $v__$co_$4124_$anf, _1: $v__$co_$4125_$anf };
-  const $v__$co_$4129_$anf = { $: 1, _0: $v__$co_$4126_$anf, _1: $v__$co_$4127_$anf };
-  const $v__$co_$4131_$anf = { $: 1, _0: $v__$co_$4128_$anf, _1: $v__$co_$4129_$anf };
-  const $v__$co_$4133_$anf = { $: 1, _0: $v__$co_$4130_$anf, _1: $v__$co_$4131_$anf };
-  const $v__$co_$4135_$anf = { $: 1, _0: $v__$co_$4132_$anf, _1: $v__$co_$4133_$anf };
-  return { $: 1, _0: $v__$co_$4134_$anf, _1: $v__$co_$4135_$anf };
+  const $v__$co_$4147_$anf = $t39;
+  const $v__$co_$4148_$anf = { $: 0, srvLabel: _sdr_s("仓颉六代"), srvCode: $v__$co_$4147_$anf, srvRoots: _sdr_s("") };
+  const $v__$co_$4149_$anf = { $: 0 };
+  const $v__$co_$4151_$anf = { $: 1, _0: $v__$co_$4148_$anf, _1: $v__$co_$4149_$anf };
+  const $v__$co_$4153_$anf = { $: 1, _0: $v__$co_$4150_$anf, _1: $v__$co_$4151_$anf };
+  const $v__$co_$4155_$anf = { $: 1, _0: $v__$co_$4152_$anf, _1: $v__$co_$4153_$anf };
+  const $v__$co_$4157_$anf = { $: 1, _0: $v__$co_$4154_$anf, _1: $v__$co_$4155_$anf };
+  const $v__$co_$4159_$anf = { $: 1, _0: $v__$co_$4156_$anf, _1: $v__$co_$4157_$anf };
+  const $v__$co_$4161_$anf = { $: 1, _0: $v__$co_$4158_$anf, _1: $v__$co_$4159_$anf };
+  const $v__$co_$4163_$anf = { $: 1, _0: $v__$co_$4160_$anf, _1: $v__$co_$4161_$anf };
+  const $v__$co_$4165_$anf = { $: 1, _0: $v__$co_$4162_$anf, _1: $v__$co_$4163_$anf };
+  return { $: 1, _0: $v__$co_$4164_$anf, _1: $v__$co_$4165_$anf };
 }
 
 function $f_scrambleCode($v_code, $v_rowIdx, $v_frame) {
@@ -20875,14 +21102,14 @@ function $f_scrambleCode($v_code, $v_rowIdx, $v_frame) {
   } else {
     $t1 = $v_n;
   }
-  const $v__$co_$4136_$actual = $t1;
-  const $v__$co_$4137_$anf = { v: _sdr_ptrAlloc(Number($v__$co_$4136_$actual)) };
-  const $v__$co_$4138_$anf = { v: 0n };
-  const $v__$co_$4139_$anf = { v: $v__$co_$4136_$actual };
-  const $v_out = { $: 0, raw: $v__$co_$4137_$anf, len: $v__$co_$4138_$anf, cap: $v__$co_$4139_$anf };
+  const $v__$co_$4166_$actual = $t1;
+  const $v__$co_$4167_$anf = { v: _sdr_ptrAlloc(Number($v__$co_$4166_$actual)) };
+  const $v__$co_$4168_$anf = { v: 0n };
+  const $v__$co_$4169_$anf = { v: $v__$co_$4166_$actual };
+  const $v_out = { $: 0, raw: $v__$co_$4167_$anf, len: $v__$co_$4168_$anf, cap: $v__$co_$4169_$anf };
   const $v_k = { v: 0n };
-  const $v__$licm_$4759_$inv = BigInt.asIntN(64, $v_rowIdx * 7n);
-  const $v__$licm_$4760_$inv = BigInt.asIntN(64, $v_frame * 3n);
+  const $v__$licm_$4789_$inv = BigInt.asIntN(64, $v_rowIdx * 7n);
+  const $v__$licm_$4790_$inv = BigInt.asIntN(64, $v_frame * 3n);
   while (true) {
     if (!(($v_k.v < $v_n))) break;
     const $v_idx = $v_k.v;
@@ -20890,14 +21117,14 @@ function $f_scrambleCode($v_code, $v_rowIdx, $v_frame) {
     if (($v_idx < $v_frame)) {
       $t2 = _sdr_strByteAt($v_code, $v_idx);
     } else {
-      $t2 = _sdr_strByteAt($v_alpha, _sdr_irem64(BigInt.asIntN(64, BigInt.asIntN(64, $v__$licm_$4759_$inv + BigInt.asIntN(64, $v_idx * 5n)) + $v__$licm_$4760_$inv), 26n));
+      $t2 = _sdr_strByteAt($v_alpha, _sdr_irem64(BigInt.asIntN(64, BigInt.asIntN(64, $v__$licm_$4789_$inv + BigInt.asIntN(64, $v_idx * 5n)) + $v__$licm_$4790_$inv), 26n));
     }
     const $v_b = $t2;
     $f_std$bytes$bytesPushByte($v_out, $v_b);
     $v_k.v = BigInt.asIntN(64, $v_idx + 1n);
   }
-  const $t3 = $v__$co_$4137_$anf.v;
-  return _sdr_ptrSliceToString($t3, Number($v__$co_$4138_$anf.v));
+  const $t3 = $v__$co_$4167_$anf.v;
+  return _sdr_ptrSliceToString($t3, Number($v__$co_$4168_$anf.v));
 }
 
 function $f_scrambleRows($v_rows, $v_frame) {
@@ -20959,10 +21186,10 @@ function $f_scrambleRows($v_rows, $v_frame) {
         $t13 = $v_$tmp3;
       }
       if (!$t15) throw new Error("Sidra non-exhaustive match failure");
-      const $v__$co_$4144_$anf = $t13;
-      const $v__$co_$4145_$anf = { $: 0, srvLabel: $v__$co_$4144_$anf, srvCode: $v_nextCode, srvRoots: _sdr_s("") };
-      const $v__$co_$4146_$anf = $v_rev.v;
-      $t12 = { $: 1, _0: $v__$co_$4145_$anf, _1: $v__$co_$4146_$anf };
+      const $v__$co_$4174_$anf = $t13;
+      const $v__$co_$4175_$anf = { $: 0, srvLabel: $v__$co_$4174_$anf, srvCode: $v_nextCode, srvRoots: _sdr_s("") };
+      const $v__$co_$4176_$anf = $v_rev.v;
+      $t12 = { $: 1, _0: $v__$co_$4175_$anf, _1: $v__$co_$4176_$anf };
       $v_rev.v = $t12;
       $v_i.v = BigInt.asIntN(64, $v_idx + 1n);
     }
@@ -20971,9 +21198,9 @@ function $f_scrambleRows($v_rows, $v_frame) {
     }
     if (!$t5) throw new Error("Sidra non-exhaustive match failure");
   }
-  const $v__$co_$4147_$xs = $v_rev.v;
-  const $v__$co_$4148_$arg = { $: 0 };
-  return $f_std$list$revLoop__$Q20_6d6f64656c732e536368656d65526f7756696577_$($v__$co_$4147_$xs, $v__$co_$4148_$arg);
+  const $v__$co_$4177_$xs = $v_rev.v;
+  const $v__$co_$4178_$arg = { $: 0 };
+  return $f_std$list$revLoop__$Q20_6d6f64656c732e536368656d65526f7756696577_$($v__$co_$4177_$xs, $v__$co_$4178_$arg);
 }
 
 function $f_splitUtf8Units($v_s) {
@@ -21010,15 +21237,15 @@ function $f_splitUtf8Units($v_s) {
     }
     const $v_end = $t2;
     let $t3;
-    const $v__$co_$4149_$anf = _sdr_strSlice($v_s, $v_i.v, $v_end);
-    const $v__$co_$4150_$anf = $v_rev.v;
-    $t3 = { $: 1, _0: $v__$co_$4149_$anf, _1: $v__$co_$4150_$anf };
+    const $v__$co_$4179_$anf = _sdr_strSlice($v_s, $v_i.v, $v_end);
+    const $v__$co_$4180_$anf = $v_rev.v;
+    $t3 = { $: 1, _0: $v__$co_$4179_$anf, _1: $v__$co_$4180_$anf };
     $v_rev.v = $t3;
     $v_i.v = $v_end;
   }
-  const $v__$co_$4151_$xs = $v_rev.v;
-  const $v__$co_$4152_$arg = { $: 0 };
-  return $f_std$list$revLoop_String($v__$co_$4151_$xs, $v__$co_$4152_$arg);
+  const $v__$co_$4181_$xs = $v_rev.v;
+  const $v__$co_$4182_$arg = { $: 0 };
+  return $f_std$list$revLoop_String($v__$co_$4181_$xs, $v__$co_$4182_$arg);
 }
 
 function $f_std$bytes$bytesClear($v_b) {
@@ -21037,19 +21264,19 @@ function $f_std$bytes$bytesCopy($v_dst, $v_dstOff, $v_src, $v_srcOff, $v_count) 
   const $t1 = $v_dst;
   let $t2 = false;
   if (!$t2 && ($t1.$ === 0)) {
-    const $v__$dt_$4953_$f = $t1.raw;
-    const $v__$dt_$4954_$f = $t1.len;
+    const $v__$dt_$4986_$f = $t1.raw;
+    const $v__$dt_$4987_$f = $t1.len;
     $t2 = true;
     const $t3 = $v_src;
     let $t4 = false;
     if (!$t4 && ($t3.$ === 0)) {
-      const $v__$dt_$4956_$f = $t3.raw;
-      const $v__$dt_$4957_$f = $t3.len;
+      const $v__$dt_$4989_$f = $t3.raw;
+      const $v__$dt_$4990_$f = $t3.len;
       $t4 = true;
-      const $v_dpCell = $v__$dt_$4953_$f;
-      const $v_dnCell = $v__$dt_$4954_$f;
-      const $v_spCell = $v__$dt_$4956_$f;
-      const $v_snCell = $v__$dt_$4957_$f;
+      const $v_dpCell = $v__$dt_$4986_$f;
+      const $v_dnCell = $v__$dt_$4987_$f;
+      const $v_spCell = $v__$dt_$4989_$f;
+      const $v_snCell = $v__$dt_$4990_$f;
       const $v_dn = $v_dnCell.v;
       const $v_sn = $v_snCell.v;
       let $t8 = true;
@@ -21088,17 +21315,17 @@ function $f_std$bytes$bytesCopy($v_dst, $v_dstOff, $v_src, $v_srcOff, $v_count) 
 function $f_std$bytes$bytesFromString($v_s) {
   const $v_n = BigInt($v_s.length);
   if (($v_n === 0n)) {
-    const $v__$co_$4153_$anf = { v: _sdr_ptrAlloc(Number(1n)) };
-    const $v__$co_$4154_$anf = { v: 0n };
-    const $v__$co_$4155_$anf = { v: 1n };
-    return { $: 0, raw: $v__$co_$4153_$anf, len: $v__$co_$4154_$anf, cap: $v__$co_$4155_$anf };
+    const $v__$co_$4183_$anf = { v: _sdr_ptrAlloc(Number(1n)) };
+    const $v__$co_$4184_$anf = { v: 0n };
+    const $v__$co_$4185_$anf = { v: 1n };
+    return { $: 0, raw: $v__$co_$4183_$anf, len: $v__$co_$4184_$anf, cap: $v__$co_$4185_$anf };
   } else {
     const $v_p = _sdr_ptrAlloc(Number($v_n));
     _sdr_ptrCopyFromStr($v_p, Number(0n), $v_s, Number($v_n));
-    const $v__$co_$4156_$anf = { v: $v_p };
-    const $v__$co_$4157_$anf = { v: $v_n };
-    const $v__$co_$4158_$anf = { v: $v_n };
-    return { $: 0, raw: $v__$co_$4156_$anf, len: $v__$co_$4157_$anf, cap: $v__$co_$4158_$anf };
+    const $v__$co_$4186_$anf = { v: $v_p };
+    const $v__$co_$4187_$anf = { v: $v_n };
+    const $v__$co_$4188_$anf = { v: $v_n };
+    return { $: 0, raw: $v__$co_$4186_$anf, len: $v__$co_$4187_$anf, cap: $v__$co_$4188_$anf };
   }
 }
 
@@ -21135,11 +21362,11 @@ function $f_std$bytes$bytesLen($v_b) {
 }
 
 function $f_std$bytes$bytesNew() {
-  const $v__$co_$4159_$cap = 32n;
-  const $v__$co_$4161_$anf = { v: _sdr_ptrAlloc(Number($v__$co_$4159_$cap)) };
-  const $v__$co_$4162_$anf = { v: 0n };
-  const $v__$co_$4163_$anf = { v: $v__$co_$4159_$cap };
-  return { $: 0, raw: $v__$co_$4161_$anf, len: $v__$co_$4162_$anf, cap: $v__$co_$4163_$anf };
+  const $v__$co_$4189_$cap = 32n;
+  const $v__$co_$4191_$anf = { v: _sdr_ptrAlloc(Number($v__$co_$4189_$cap)) };
+  const $v__$co_$4192_$anf = { v: 0n };
+  const $v__$co_$4193_$anf = { v: $v__$co_$4189_$cap };
+  return { $: 0, raw: $v__$co_$4191_$anf, len: $v__$co_$4192_$anf, cap: $v__$co_$4193_$anf };
 }
 
 function $f_std$bytes$bytesPushByte($v_b, $v_byte) {
@@ -21163,9 +21390,9 @@ function $f_std$bytes$bytesPushBytes($v_dst, $v_src) {
   const $t2 = $v_src;
   let $t3 = false;
   if (!$t3 && ($t2.$ === 0)) {
-    const $v__$co_$4164_$lenCell = $t2.len;
+    const $v__$co_$4194_$lenCell = $t2.len;
     $t3 = true;
-    $t1 = $v__$co_$4164_$lenCell.v;
+    $t1 = $v__$co_$4194_$lenCell.v;
   }
   if (!$t3) throw new Error("Sidra non-exhaustive match failure");
   return $f_std$bytes$bytesPushSlice($v_dst, $v_src, 0n, $t1);
@@ -21363,17 +21590,17 @@ function $f_std$bytes$bytesSlice($v_b, $v_start, $v_end) {
     } else {
       const $v_subLen = BigInt.asIntN(64, $v_end - $v_start);
       if (($v_subLen === 0n)) {
-        const $v__$co_$4165_$anf = { v: _sdr_ptrAlloc(Number(1n)) };
-        const $v__$co_$4166_$anf = { v: 0n };
-        const $v__$co_$4167_$anf = { v: 1n };
-        return { $: 0, raw: $v__$co_$4165_$anf, len: $v__$co_$4166_$anf, cap: $v__$co_$4167_$anf };
+        const $v__$co_$4195_$anf = { v: _sdr_ptrAlloc(Number(1n)) };
+        const $v__$co_$4196_$anf = { v: 0n };
+        const $v__$co_$4197_$anf = { v: 1n };
+        return { $: 0, raw: $v__$co_$4195_$anf, len: $v__$co_$4196_$anf, cap: $v__$co_$4197_$anf };
       } else {
         const $v_dst = _sdr_ptrAlloc(Number($v_subLen));
         _sdr_ptrCopyBytes($v_dst, Number(0n), $v_dataCell.v, Number($v_start), Number($v_subLen));
-        const $v__$co_$4168_$anf = { v: $v_dst };
-        const $v__$co_$4169_$anf = { v: $v_subLen };
-        const $v__$co_$4170_$anf = { v: $v_subLen };
-        return { $: 0, raw: $v__$co_$4168_$anf, len: $v__$co_$4169_$anf, cap: $v__$co_$4170_$anf };
+        const $v__$co_$4198_$anf = { v: $v_dst };
+        const $v__$co_$4199_$anf = { v: $v_subLen };
+        const $v__$co_$4200_$anf = { v: $v_subLen };
+        return { $: 0, raw: $v__$co_$4198_$anf, len: $v__$co_$4199_$anf, cap: $v__$co_$4200_$anf };
       }
     }
   }
@@ -21430,10 +21657,10 @@ function $f_std$bytes$bytesWithCap($v_cap) {
     $t1 = $v_cap;
   }
   const $v_actual = $t1;
-  const $v__$co_$4171_$anf = { v: _sdr_ptrAlloc(Number($v_actual)) };
-  const $v__$co_$4172_$anf = { v: 0n };
-  const $v__$co_$4173_$anf = { v: $v_actual };
-  return { $: 0, raw: $v__$co_$4171_$anf, len: $v__$co_$4172_$anf, cap: $v__$co_$4173_$anf };
+  const $v__$co_$4201_$anf = { v: _sdr_ptrAlloc(Number($v_actual)) };
+  const $v__$co_$4202_$anf = { v: 0n };
+  const $v__$co_$4203_$anf = { v: $v_actual };
+  return { $: 0, raw: $v__$co_$4201_$anf, len: $v__$co_$4202_$anf, cap: $v__$co_$4203_$anf };
 }
 
 function $f_std$bytes$bytesZeroed($v_len) {
@@ -21441,10 +21668,10 @@ function $f_std$bytes$bytesZeroed($v_len) {
     return (() => { throw new Error("Panic: " + _sdr_toJsStr(_sdr_s("Bytes negative length"))); })();
   } else {
     if (($v_len === 0n)) {
-      const $v__$co_$4174_$anf = { v: _sdr_ptrAlloc(Number(1n)) };
-      const $v__$co_$4175_$anf = { v: 0n };
-      const $v__$co_$4176_$anf = { v: 1n };
-      return { $: 0, raw: $v__$co_$4174_$anf, len: $v__$co_$4175_$anf, cap: $v__$co_$4176_$anf };
+      const $v__$co_$4204_$anf = { v: _sdr_ptrAlloc(Number(1n)) };
+      const $v__$co_$4205_$anf = { v: 0n };
+      const $v__$co_$4206_$anf = { v: 1n };
+      return { $: 0, raw: $v__$co_$4204_$anf, len: $v__$co_$4205_$anf, cap: $v__$co_$4206_$anf };
     } else {
       const $v_p = _sdr_ptrAlloc(Number($v_len));
       const $v_i = { v: 0n };
@@ -21454,10 +21681,10 @@ function $f_std$bytes$bytesZeroed($v_len) {
         _sdr_ptrSetByte($v_p, Number($v_k), 0n);
         $v_i.v = BigInt.asIntN(64, $v_k + 1n);
       }
-      const $v__$co_$4177_$anf = { v: $v_p };
-      const $v__$co_$4178_$anf = { v: $v_len };
-      const $v__$co_$4179_$anf = { v: $v_len };
-      return { $: 0, raw: $v__$co_$4177_$anf, len: $v__$co_$4178_$anf, cap: $v__$co_$4179_$anf };
+      const $v__$co_$4207_$anf = { v: $v_p };
+      const $v__$co_$4208_$anf = { v: $v_len };
+      const $v__$co_$4209_$anf = { v: $v_len };
+      return { $: 0, raw: $v__$co_$4207_$anf, len: $v__$co_$4208_$anf, cap: $v__$co_$4209_$anf };
     }
   }
 }
@@ -21481,9 +21708,9 @@ function $f_std$bytes$ensureExtra($v_b, $v_needed) {
     if ($t3) {
       return (() => { throw new Error("Panic: " + _sdr_toJsStr(_sdr_s("Bytes capacity overflow"))); })();
     } else {
-      const $v__$cse_$4761_$val = BigInt.asIntN(64, $v_curLen + $v_needed);
-      if (($v__$cse_$4761_$val > $v_curCap)) {
-        const $v_target = $v__$cse_$4761_$val;
+      const $v__$cse_$4791_$val = BigInt.asIntN(64, $v_curLen + $v_needed);
+      if (($v__$cse_$4791_$val > $v_curCap)) {
+        const $v_target = $v__$cse_$4791_$val;
         let $t4;
         if (($v_curCap < 32n)) {
           $t4 = 32n;
@@ -21552,10 +21779,10 @@ function $f_std$hash$hashString($v_s) {
     $v_h.v = BigInt.asIntN(64, BigInt.asIntN(64, $t3 ^ _sdr_strByteAt($v_s, $v_index)) * 16777619n);
     $v_i.v = BigInt.asIntN(64, $v_index + 1n);
   }
-  const $v__$co_$4180_$x = $v_h.v;
-  const $v__$co_$4181_$h1 = BigInt.asIntN(64, BigInt.asIntN(64, $v__$co_$4180_$x ^ BigInt.asIntN(64, BigInt.asUintN(64, $v__$co_$4180_$x) >> (16n & 63n))) * 73244475n);
-  const $v__$co_$4182_$h2 = BigInt.asIntN(64, BigInt.asIntN(64, $v__$co_$4181_$h1 ^ BigInt.asIntN(64, BigInt.asUintN(64, $v__$co_$4181_$h1) >> (16n & 63n))) * 73244475n);
-  const $v__$inl_$305_$h = BigInt.asIntN(64, $v__$co_$4182_$h2 ^ BigInt.asIntN(64, BigInt.asUintN(64, $v__$co_$4182_$h2) >> (16n & 63n)));
+  const $v__$co_$4210_$x = $v_h.v;
+  const $v__$co_$4211_$h1 = BigInt.asIntN(64, BigInt.asIntN(64, $v__$co_$4210_$x ^ BigInt.asIntN(64, BigInt.asUintN(64, $v__$co_$4210_$x) >> (16n & 63n))) * 73244475n);
+  const $v__$co_$4212_$h2 = BigInt.asIntN(64, BigInt.asIntN(64, $v__$co_$4211_$h1 ^ BigInt.asIntN(64, BigInt.asUintN(64, $v__$co_$4211_$h1) >> (16n & 63n))) * 73244475n);
+  const $v__$inl_$305_$h = BigInt.asIntN(64, $v__$co_$4212_$h2 ^ BigInt.asIntN(64, BigInt.asUintN(64, $v__$co_$4212_$h2) >> (16n & 63n)));
   return BigInt.asIntN(64, $v__$inl_$305_$h & 2147483647n);
 }
 
@@ -21804,93 +22031,93 @@ function $f_std$list$listNth__$Q20_6d6f64656c732e53656e74656e6365546f6b656e_$($v
 }
 
 function $f_std$list$listRev__$Q14_68746d6c2e636f72652e41747472_$($v_xs) {
-  const $v__$co_$4183_$arg = { $: 0 };
-  return $f_std$list$revLoop__$Q14_68746d6c2e636f72652e41747472_$($v_xs, $v__$co_$4183_$arg);
+  const $v__$co_$4213_$arg = { $: 0 };
+  return $f_std$list$revLoop__$Q14_68746d6c2e636f72652e41747472_$($v_xs, $v__$co_$4213_$arg);
 }
 
 function $f_std$list$listRev__$Q14_68746d6c2e636f72652e4e6f6465_$($v_xs) {
-  const $v__$co_$4184_$arg = { $: 0 };
-  return $f_std$list$revLoop__$Q14_68746d6c2e636f72652e4e6f6465_$($v_xs, $v__$co_$4184_$arg);
+  const $v__$co_$4214_$arg = { $: 0 };
+  return $f_std$list$revLoop__$Q14_68746d6c2e636f72652e4e6f6465_$($v_xs, $v__$co_$4214_$arg);
 }
 
 function $f_std$list$listRev__$Q17_68746d6c2e6576616c2e546d706c56616c_$($v_xs) {
-  const $v__$co_$4185_$arg = { $: 0 };
-  return $f_std$list$revLoop__$Q17_68746d6c2e6576616c2e546d706c56616c_$($v_xs, $v__$co_$4185_$arg);
+  const $v__$co_$4215_$arg = { $: 0 };
+  return $f_std$list$revLoop__$Q17_68746d6c2e6576616c2e546d706c56616c_$($v_xs, $v__$co_$4215_$arg);
 }
 
 function $f_std$list$listRev__$Q19_6d6f64656c732e4865726f43656c6c56696577_$($v_xs) {
-  const $v__$co_$4186_$arg = { $: 0 };
-  return $f_std$list$revLoop__$Q19_6d6f64656c732e4865726f43656c6c56696577_$($v_xs, $v__$co_$4186_$arg);
+  const $v__$co_$4216_$arg = { $: 0 };
+  return $f_std$list$revLoop__$Q19_6d6f64656c732e4865726f43656c6c56696577_$($v_xs, $v__$co_$4216_$arg);
 }
 
 function $f_std$list$listRev__$Q20_6d6f64656c732e436f64654368756e6b56696577_$($v_xs) {
-  const $v__$co_$4187_$arg = { $: 0 };
-  return $f_std$list$revLoop__$Q20_6d6f64656c732e436f64654368756e6b56696577_$($v_xs, $v__$co_$4187_$arg);
+  const $v__$co_$4217_$arg = { $: 0 };
+  return $f_std$list$revLoop__$Q20_6d6f64656c732e436f64654368756e6b56696577_$($v_xs, $v__$co_$4217_$arg);
 }
 
 function $f_std$list$listRev__$Q20_6d6f64656c732e536368656d65526f7756696577_$($v_xs) {
-  const $v__$co_$4188_$arg = { $: 0 };
-  return $f_std$list$revLoop__$Q20_6d6f64656c732e536368656d65526f7756696577_$($v_xs, $v__$co_$4188_$arg);
+  const $v__$co_$4218_$arg = { $: 0 };
+  return $f_std$list$revLoop__$Q20_6d6f64656c732e536368656d65526f7756696577_$($v_xs, $v__$co_$4218_$arg);
 }
 
 function $f_std$list$listRev__$Q21_68746d6c2e74656d706c6174652e54706c41747472_$($v_xs) {
-  const $v__$co_$4189_$arg = { $: 0 };
-  return $f_std$list$revLoop__$Q21_68746d6c2e74656d706c6174652e54706c41747472_$($v_xs, $v__$co_$4189_$arg);
+  const $v__$co_$4219_$arg = { $: 0 };
+  return $f_std$list$revLoop__$Q21_68746d6c2e74656d706c6174652e54706c41747472_$($v_xs, $v__$co_$4219_$arg);
 }
 
 function $f_std$list$listRev__$Q21_68746d6c2e74656d706c6174652e54706c53746d74_$($v_xs) {
-  const $v__$co_$4190_$arg = { $: 0 };
-  return $f_std$list$revLoop__$Q21_68746d6c2e74656d706c6174652e54706c53746d74_$($v_xs, $v__$co_$4190_$arg);
+  const $v__$co_$4220_$arg = { $: 0 };
+  return $f_std$list$revLoop__$Q21_68746d6c2e74656d706c6174652e54706c53746d74_$($v_xs, $v__$co_$4220_$arg);
 }
 
 function $f_std$list$listRev__$Q22_68746d6c2e74656d706c6174652e4d6174636841726d_$($v_xs) {
-  const $v__$co_$4191_$arg = { $: 0 };
-  return $f_std$list$revLoop__$Q22_68746d6c2e74656d706c6174652e4d6174636841726d_$($v_xs, $v__$co_$4191_$arg);
+  const $v__$co_$4221_$arg = { $: 0 };
+  return $f_std$list$revLoop__$Q22_68746d6c2e74656d706c6174652e4d6174636841726d_$($v_xs, $v__$co_$4221_$arg);
 }
 
 function $f_std$list$listRev__$Q22_68746d6c2e74656d706c6174652e5465787450617274_$($v_xs) {
-  const $v__$co_$4192_$arg = { $: 0 };
-  return $f_std$list$revLoop__$Q22_68746d6c2e74656d706c6174652e5465787450617274_$($v_xs, $v__$co_$4192_$arg);
+  const $v__$co_$4222_$arg = { $: 0 };
+  return $f_std$list$revLoop__$Q22_68746d6c2e74656d706c6174652e5465787450617274_$($v_xs, $v__$co_$4222_$arg);
 }
 
 function $f_std$list$listRev__$Q22_6d6f64656c732e4f7574707574546f6b656e56696577_$($v_xs) {
-  const $v__$co_$4193_$arg = { $: 0 };
-  return $f_std$list$revLoop__$Q22_6d6f64656c732e4f7574707574546f6b656e56696577_$($v_xs, $v__$co_$4193_$arg);
+  const $v__$co_$4223_$arg = { $: 0 };
+  return $f_std$list$revLoop__$Q22_6d6f64656c732e4f7574707574546f6b656e56696577_$($v_xs, $v__$co_$4223_$arg);
 }
 
 function $f_std$list$listRev__$Q24_68746d6c2e74656d706c6174652e456c73654272616e6368_$($v_xs) {
-  const $v__$co_$4194_$arg = { $: 0 };
-  return $f_std$list$revLoop__$Q24_68746d6c2e74656d706c6174652e456c73654272616e6368_$($v_xs, $v__$co_$4194_$arg);
+  const $v__$co_$4224_$arg = { $: 0 };
+  return $f_std$list$revLoop__$Q24_68746d6c2e74656d706c6174652e456c73654272616e6368_$($v_xs, $v__$co_$4224_$arg);
 }
 
 function $f_std$list$listRev__$Q26_68746d6c2e74656d706c6174652e54656d706c6174654465636c_$($v_xs) {
-  const $v__$co_$4195_$arg = { $: 0 };
-  return $f_std$list$revLoop__$Q26_68746d6c2e74656d706c6174652e54656d706c6174654465636c_$($v_xs, $v__$co_$4195_$arg);
+  const $v__$co_$4225_$arg = { $: 0 };
+  return $f_std$list$revLoop__$Q26_68746d6c2e74656d706c6174652e54656d706c6174654465636c_$($v_xs, $v__$co_$4225_$arg);
 }
 
 function $f_std$list$listRev__$T2_$Int_$S_$String_$E($v_xs) {
-  const $v__$co_$4196_$arg = { $: 0 };
-  return $f_std$list$revLoop__$T2_$Int_$S_$String_$E($v_xs, $v__$co_$4196_$arg);
+  const $v__$co_$4226_$arg = { $: 0 };
+  return $f_std$list$revLoop__$T2_$Int_$S_$String_$E($v_xs, $v__$co_$4226_$arg);
 }
 
 function $f_std$list$listRev__$T2_$String_$S_$_$Q17_68746d6c2e6576616c2e546d706c56616c_$_$E($v_xs) {
-  const $v__$co_$4197_$arg = { $: 0 };
-  return $f_std$list$revLoop__$T2_$String_$S_$_$Q17_68746d6c2e6576616c2e546d706c56616c_$_$E($v_xs, $v__$co_$4197_$arg);
+  const $v__$co_$4227_$arg = { $: 0 };
+  return $f_std$list$revLoop__$T2_$String_$S_$_$Q17_68746d6c2e6576616c2e546d706c56616c_$_$E($v_xs, $v__$co_$4227_$arg);
 }
 
 function $f_std$list$listRev__$T2_$String_$S_$Bool_$E($v_xs) {
-  const $v__$co_$4198_$arg = { $: 0 };
-  return $f_std$list$revLoop__$T2_$String_$S_$Bool_$E($v_xs, $v__$co_$4198_$arg);
+  const $v__$co_$4228_$arg = { $: 0 };
+  return $f_std$list$revLoop__$T2_$String_$S_$Bool_$E($v_xs, $v__$co_$4228_$arg);
 }
 
 function $f_std$list$listRev__$T2_$String_$S_$String_$E($v_xs) {
-  const $v__$co_$4199_$arg = { $: 0 };
-  return $f_std$list$revLoop__$T2_$String_$S_$String_$E($v_xs, $v__$co_$4199_$arg);
+  const $v__$co_$4229_$arg = { $: 0 };
+  return $f_std$list$revLoop__$T2_$String_$S_$String_$E($v_xs, $v__$co_$4229_$arg);
 }
 
 function $f_std$list$listRev_String($v_xs) {
-  const $v__$co_$4200_$arg = { $: 0 };
-  return $f_std$list$revLoop_String($v_xs, $v__$co_$4200_$arg);
+  const $v__$co_$4230_$arg = { $: 0 };
+  return $f_std$list$revLoop_String($v_xs, $v__$co_$4230_$arg);
 }
 
 function $f_std$list$revLoop__$Q14_68746d6c2e636f72652e41747472_$($v_xs, $v_acc) {
@@ -21905,9 +22132,9 @@ function $f_std$list$revLoop__$Q14_68746d6c2e636f72652e41747472_$($v_xs, $v_acc)
       const $v_h = $t1._0;
       const $v_t = $t1._1;
       $t2 = true;
-      const $v__$co_$4201_$arg = { $: 1, _0: $v_h, _1: $v_acc };
+      const $v__$co_$4231_$arg = { $: 1, _0: $v_h, _1: $v_acc };
       const $t3 = $v_t;
-      const $t4 = $v__$co_$4201_$arg;
+      const $t4 = $v__$co_$4231_$arg;
       $v_xs = $t3;
       $v_acc = $t4;
       continue;
@@ -21928,9 +22155,9 @@ function $f_std$list$revLoop__$Q14_68746d6c2e636f72652e4e6f6465_$($v_xs, $v_acc)
       const $v_h = $t1._0;
       const $v_t = $t1._1;
       $t2 = true;
-      const $v__$co_$4202_$arg = { $: 1, _0: $v_h, _1: $v_acc };
+      const $v__$co_$4232_$arg = { $: 1, _0: $v_h, _1: $v_acc };
       const $t3 = $v_t;
-      const $t4 = $v__$co_$4202_$arg;
+      const $t4 = $v__$co_$4232_$arg;
       $v_xs = $t3;
       $v_acc = $t4;
       continue;
@@ -21951,9 +22178,9 @@ function $f_std$list$revLoop__$Q17_68746d6c2e6576616c2e546d706c56616c_$($v_xs, $
       const $v_h = $t1._0;
       const $v_t = $t1._1;
       $t2 = true;
-      const $v__$co_$4203_$arg = { $: 1, _0: $v_h, _1: $v_acc };
+      const $v__$co_$4233_$arg = { $: 1, _0: $v_h, _1: $v_acc };
       const $t3 = $v_t;
-      const $t4 = $v__$co_$4203_$arg;
+      const $t4 = $v__$co_$4233_$arg;
       $v_xs = $t3;
       $v_acc = $t4;
       continue;
@@ -21974,9 +22201,9 @@ function $f_std$list$revLoop__$Q19_6d6f64656c732e4865726f43656c6c56696577_$($v_x
       const $v_h = $t1._0;
       const $v_t = $t1._1;
       $t2 = true;
-      const $v__$co_$4204_$arg = { $: 1, _0: $v_h, _1: $v_acc };
+      const $v__$co_$4234_$arg = { $: 1, _0: $v_h, _1: $v_acc };
       const $t3 = $v_t;
-      const $t4 = $v__$co_$4204_$arg;
+      const $t4 = $v__$co_$4234_$arg;
       $v_xs = $t3;
       $v_acc = $t4;
       continue;
@@ -21997,9 +22224,9 @@ function $f_std$list$revLoop__$Q20_6d6f64656c732e436f64654368756e6b56696577_$($v
       const $v_h = $t1._0;
       const $v_t = $t1._1;
       $t2 = true;
-      const $v__$co_$4205_$arg = { $: 1, _0: $v_h, _1: $v_acc };
+      const $v__$co_$4235_$arg = { $: 1, _0: $v_h, _1: $v_acc };
       const $t3 = $v_t;
-      const $t4 = $v__$co_$4205_$arg;
+      const $t4 = $v__$co_$4235_$arg;
       $v_xs = $t3;
       $v_acc = $t4;
       continue;
@@ -22020,9 +22247,9 @@ function $f_std$list$revLoop__$Q20_6d6f64656c732e536368656d65526f7756696577_$($v
       const $v_h = $t1._0;
       const $v_t = $t1._1;
       $t2 = true;
-      const $v__$co_$4206_$arg = { $: 1, _0: $v_h, _1: $v_acc };
+      const $v__$co_$4236_$arg = { $: 1, _0: $v_h, _1: $v_acc };
       const $t3 = $v_t;
-      const $t4 = $v__$co_$4206_$arg;
+      const $t4 = $v__$co_$4236_$arg;
       $v_xs = $t3;
       $v_acc = $t4;
       continue;
@@ -22043,9 +22270,9 @@ function $f_std$list$revLoop__$Q21_68746d6c2e74656d706c6174652e54706c41747472_$(
       const $v_h = $t1._0;
       const $v_t = $t1._1;
       $t2 = true;
-      const $v__$co_$4207_$arg = { $: 1, _0: $v_h, _1: $v_acc };
+      const $v__$co_$4237_$arg = { $: 1, _0: $v_h, _1: $v_acc };
       const $t3 = $v_t;
-      const $t4 = $v__$co_$4207_$arg;
+      const $t4 = $v__$co_$4237_$arg;
       $v_xs = $t3;
       $v_acc = $t4;
       continue;
@@ -22066,9 +22293,9 @@ function $f_std$list$revLoop__$Q21_68746d6c2e74656d706c6174652e54706c53746d74_$(
       const $v_h = $t1._0;
       const $v_t = $t1._1;
       $t2 = true;
-      const $v__$co_$4208_$arg = { $: 1, _0: $v_h, _1: $v_acc };
+      const $v__$co_$4238_$arg = { $: 1, _0: $v_h, _1: $v_acc };
       const $t3 = $v_t;
-      const $t4 = $v__$co_$4208_$arg;
+      const $t4 = $v__$co_$4238_$arg;
       $v_xs = $t3;
       $v_acc = $t4;
       continue;
@@ -22089,9 +22316,9 @@ function $f_std$list$revLoop__$Q22_68746d6c2e74656d706c6174652e4d6174636841726d_
       const $v_h = $t1._0;
       const $v_t = $t1._1;
       $t2 = true;
-      const $v__$co_$4209_$arg = { $: 1, _0: $v_h, _1: $v_acc };
+      const $v__$co_$4239_$arg = { $: 1, _0: $v_h, _1: $v_acc };
       const $t3 = $v_t;
-      const $t4 = $v__$co_$4209_$arg;
+      const $t4 = $v__$co_$4239_$arg;
       $v_xs = $t3;
       $v_acc = $t4;
       continue;
@@ -22112,9 +22339,9 @@ function $f_std$list$revLoop__$Q22_68746d6c2e74656d706c6174652e5465787450617274_
       const $v_h = $t1._0;
       const $v_t = $t1._1;
       $t2 = true;
-      const $v__$co_$4210_$arg = { $: 1, _0: $v_h, _1: $v_acc };
+      const $v__$co_$4240_$arg = { $: 1, _0: $v_h, _1: $v_acc };
       const $t3 = $v_t;
-      const $t4 = $v__$co_$4210_$arg;
+      const $t4 = $v__$co_$4240_$arg;
       $v_xs = $t3;
       $v_acc = $t4;
       continue;
@@ -22135,9 +22362,9 @@ function $f_std$list$revLoop__$Q22_6d6f64656c732e4f7574707574546f6b656e56696577_
       const $v_h = $t1._0;
       const $v_t = $t1._1;
       $t2 = true;
-      const $v__$co_$4211_$arg = { $: 1, _0: $v_h, _1: $v_acc };
+      const $v__$co_$4241_$arg = { $: 1, _0: $v_h, _1: $v_acc };
       const $t3 = $v_t;
-      const $t4 = $v__$co_$4211_$arg;
+      const $t4 = $v__$co_$4241_$arg;
       $v_xs = $t3;
       $v_acc = $t4;
       continue;
@@ -22158,9 +22385,9 @@ function $f_std$list$revLoop__$Q24_68746d6c2e74656d706c6174652e456c73654272616e6
       const $v_h = $t1._0;
       const $v_t = $t1._1;
       $t2 = true;
-      const $v__$co_$4212_$arg = { $: 1, _0: $v_h, _1: $v_acc };
+      const $v__$co_$4242_$arg = { $: 1, _0: $v_h, _1: $v_acc };
       const $t3 = $v_t;
-      const $t4 = $v__$co_$4212_$arg;
+      const $t4 = $v__$co_$4242_$arg;
       $v_xs = $t3;
       $v_acc = $t4;
       continue;
@@ -22181,9 +22408,9 @@ function $f_std$list$revLoop__$Q26_68746d6c2e74656d706c6174652e54656d706c6174654
       const $v_h = $t1._0;
       const $v_t = $t1._1;
       $t2 = true;
-      const $v__$co_$4213_$arg = { $: 1, _0: $v_h, _1: $v_acc };
+      const $v__$co_$4243_$arg = { $: 1, _0: $v_h, _1: $v_acc };
       const $t3 = $v_t;
-      const $t4 = $v__$co_$4213_$arg;
+      const $t4 = $v__$co_$4243_$arg;
       $v_xs = $t3;
       $v_acc = $t4;
       continue;
@@ -22204,9 +22431,9 @@ function $f_std$list$revLoop__$T2_$Int_$S_$String_$E($v_xs, $v_acc) {
       const $v_h = $t1._0;
       const $v_t = $t1._1;
       $t2 = true;
-      const $v__$co_$4214_$arg = { $: 1, _0: $v_h, _1: $v_acc };
+      const $v__$co_$4244_$arg = { $: 1, _0: $v_h, _1: $v_acc };
       const $t3 = $v_t;
-      const $t4 = $v__$co_$4214_$arg;
+      const $t4 = $v__$co_$4244_$arg;
       $v_xs = $t3;
       $v_acc = $t4;
       continue;
@@ -22227,9 +22454,9 @@ function $f_std$list$revLoop__$T2_$String_$S_$_$Q17_68746d6c2e6576616c2e546d706c
       const $v_h = $t1._0;
       const $v_t = $t1._1;
       $t2 = true;
-      const $v__$co_$4215_$arg = { $: 1, _0: $v_h, _1: $v_acc };
+      const $v__$co_$4245_$arg = { $: 1, _0: $v_h, _1: $v_acc };
       const $t3 = $v_t;
-      const $t4 = $v__$co_$4215_$arg;
+      const $t4 = $v__$co_$4245_$arg;
       $v_xs = $t3;
       $v_acc = $t4;
       continue;
@@ -22250,9 +22477,9 @@ function $f_std$list$revLoop__$T2_$String_$S_$Bool_$E($v_xs, $v_acc) {
       const $v_h = $t1._0;
       const $v_t = $t1._1;
       $t2 = true;
-      const $v__$co_$4216_$arg = { $: 1, _0: $v_h, _1: $v_acc };
+      const $v__$co_$4246_$arg = { $: 1, _0: $v_h, _1: $v_acc };
       const $t3 = $v_t;
-      const $t4 = $v__$co_$4216_$arg;
+      const $t4 = $v__$co_$4246_$arg;
       $v_xs = $t3;
       $v_acc = $t4;
       continue;
@@ -22273,9 +22500,9 @@ function $f_std$list$revLoop__$T2_$String_$S_$String_$E($v_xs, $v_acc) {
       const $v_h = $t1._0;
       const $v_t = $t1._1;
       $t2 = true;
-      const $v__$co_$4217_$arg = { $: 1, _0: $v_h, _1: $v_acc };
+      const $v__$co_$4247_$arg = { $: 1, _0: $v_h, _1: $v_acc };
       const $t3 = $v_t;
-      const $t4 = $v__$co_$4217_$arg;
+      const $t4 = $v__$co_$4247_$arg;
       $v_xs = $t3;
       $v_acc = $t4;
       continue;
@@ -22296,9 +22523,9 @@ function $f_std$list$revLoop_String($v_xs, $v_acc) {
       const $v_h = $t1._0;
       const $v_t = $t1._1;
       $t2 = true;
-      const $v__$co_$4218_$arg = { $: 1, _0: $v_h, _1: $v_acc };
+      const $v__$co_$4248_$arg = { $: 1, _0: $v_h, _1: $v_acc };
       const $t3 = $v_t;
-      const $t4 = $v__$co_$4218_$arg;
+      const $t4 = $v__$co_$4248_$arg;
       $v_xs = $t3;
       $v_acc = $t4;
       continue;
@@ -22323,14 +22550,14 @@ function $f_std$map$capacityFor($v_entries, $v_minimum) {
 
 function $f_std$map$emptySlot($v_ctrl, $v_tag) {
   const $v_cap = BigInt($v_ctrl.length);
-  const $v__$cse_$4763_$val = BigInt.asIntN(64, $v_cap - 1n);
-  const $v_i = { v: BigInt.asIntN(64, BigInt.asIntN(64, $v_tag - 2n) & $v__$cse_$4763_$val) };
-  const $v__$licm_$4762_$inv = $v__$cse_$4763_$val;
+  const $v__$cse_$4793_$val = BigInt.asIntN(64, $v_cap - 1n);
+  const $v_i = { v: BigInt.asIntN(64, BigInt.asIntN(64, $v_tag - 2n) & $v__$cse_$4793_$val) };
+  const $v__$licm_$4792_$inv = $v__$cse_$4793_$val;
   while (true) {
     if (!((_sdr_arrayGet($v_ctrl, $v_i.v) !== 0))) break;
     let $t1;
     const $v__$inl_$308_$i = $v_i.v;
-    $t1 = BigInt.asIntN(64, BigInt.asIntN(64, $v__$inl_$308_$i + 1n) & $v__$licm_$4762_$inv);
+    $t1 = BigInt.asIntN(64, BigInt.asIntN(64, $v__$inl_$308_$i + 1n) & $v__$licm_$4792_$inv);
     $v_i.v = $t1;
   }
   return $v_i.v;
@@ -22381,14 +22608,14 @@ function $f_std$map$intern($v_pool, $v_s) {
       $t6 = $v_$tmp2;
     }
     if (!$t8) throw new Error("Sidra non-exhaustive match failure");
-    const $v__$co_$4219_$v = $t6;
+    const $v__$co_$4249_$v = $t6;
     let $t9;
-    const $t10 = $v__$co_$4219_$v;
+    const $t10 = $v__$co_$4249_$v;
     let $t11 = false;
     if (!$t11 && ($t10.$ === 0)) {
-      const $v__$co_$4220_$lenCell = $t10.len;
+      const $v__$co_$4250_$lenCell = $t10.len;
       $t11 = true;
-      $t9 = $v__$co_$4220_$lenCell.v;
+      $t9 = $v__$co_$4250_$lenCell.v;
     }
     if (!$t11) throw new Error("Sidra non-exhaustive match failure");
     const $v_nextId = $t9;
@@ -22427,26 +22654,26 @@ function $f_std$map$internerCount($v_pool) {
     $t1 = $v_$tmp1;
   }
   if (!$t3) throw new Error("Sidra non-exhaustive match failure");
-  const $v__$co_$4221_$v = $t1;
-  const $t4 = $v__$co_$4221_$v;
+  const $v__$co_$4251_$v = $t1;
+  const $t4 = $v__$co_$4251_$v;
   let $t5 = false;
   if (!$t5 && ($t4.$ === 0)) {
-    const $v__$co_$4222_$lenCell = $t4.len;
+    const $v__$co_$4252_$lenCell = $t4.len;
     $t5 = true;
-    return $v__$co_$4222_$lenCell.v;
+    return $v__$co_$4252_$lenCell.v;
   }
   if (!$t5) throw new Error("Sidra non-exhaustive match failure");
 }
 
 function $f_std$map$internerNew() {
-  const $v__$co_$4223_$anf = { v: { $: 0 } };
-  const $v__$co_$4224_$anf = { v: 0n };
-  const $v__$co_$4229_$anf = { $: 0, table: $v__$co_$4223_$anf, counts: $v__$co_$4224_$anf };
-  const $v__$co_$4225_$cap = 8n;
-  const $v__$co_$4227_$anf = { v: _sdr_arrayNew($v__$co_$4225_$cap, _sdr_emptyStr) };
-  const $v__$co_$4228_$anf = { v: 0n };
-  const $v__$co_$4230_$anf = { $: 0, arr: $v__$co_$4227_$anf, len: $v__$co_$4228_$anf };
-  return { $: 0, toId: $v__$co_$4229_$anf, toStr: $v__$co_$4230_$anf };
+  const $v__$co_$4253_$anf = { v: { $: 0 } };
+  const $v__$co_$4254_$anf = { v: 0n };
+  const $v__$co_$4259_$anf = { $: 0, table: $v__$co_$4253_$anf, counts: $v__$co_$4254_$anf };
+  const $v__$co_$4255_$cap = 8n;
+  const $v__$co_$4257_$anf = { v: _sdr_arrayNew($v__$co_$4255_$cap, _sdr_emptyStr) };
+  const $v__$co_$4258_$anf = { v: 0n };
+  const $v__$co_$4260_$anf = { $: 0, arr: $v__$co_$4257_$anf, len: $v__$co_$4258_$anf };
+  return { $: 0, toId: $v__$co_$4259_$anf, toStr: $v__$co_$4260_$anf };
 }
 
 function $f_std$map$internerResolve($v_pool, $v_id) {
@@ -22459,23 +22686,23 @@ function $f_std$map$internerResolve($v_pool, $v_id) {
     $t1 = $v_$tmp1;
   }
   if (!$t3) throw new Error("Sidra non-exhaustive match failure");
-  const $v__$co_$4231_$v = $t1;
-  const $v__$co_$4232_$fallback = _sdr_s("");
-  const $t4 = $v__$co_$4231_$v;
+  const $v__$co_$4261_$v = $t1;
+  const $v__$co_$4262_$fallback = _sdr_s("");
+  const $t4 = $v__$co_$4261_$v;
   let $t5 = false;
   if (!$t5 && ($t4.$ === 0)) {
-    const $v__$co_$4233_$arrCell = $t4.arr;
-    const $v__$co_$4234_$lenCell = $t4.len;
+    const $v__$co_$4263_$arrCell = $t4.arr;
+    const $v__$co_$4264_$lenCell = $t4.len;
     $t5 = true;
-    const $v__$co_$4235_$curLen = $v__$co_$4234_$lenCell.v;
+    const $v__$co_$4265_$curLen = $v__$co_$4264_$lenCell.v;
     let $t6 = true;
     if (!(($v_id < 0n))) {
-      $t6 = ($v_id >= $v__$co_$4235_$curLen);
+      $t6 = ($v_id >= $v__$co_$4265_$curLen);
     }
     if ($t6) {
-      return $v__$co_$4232_$fallback;
+      return $v__$co_$4262_$fallback;
     } else {
-      return _sdr_arrayGet($v__$co_$4233_$arrCell.v, $v_id);
+      return _sdr_arrayGet($v__$co_$4263_$arrCell.v, $v_id);
     }
   }
   if (!$t5) throw new Error("Sidra non-exhaustive match failure");
@@ -22526,34 +22753,34 @@ function $f_std$map$mapGet_String__$F1_$_$Q19_68746d6c2e636f72652e4576656e744461
     if (($t3 === 0n)) {
       return { $: 0 };
     } else {
-      const $v__$dt_$4959_$s = $v_table.v;
-      const $t4 = $v__$dt_$4959_$s;
+      const $v__$dt_$4992_$s = $v_table.v;
+      const $t4 = $v__$dt_$4992_$s;
       let $t5 = false;
       if (!$t5 && ($t4.$ === 0)) {
         $t5 = true;
         return { $: 0 };
       }
       if (!$t5 && ($t4.$ === 1)) {
-        const $v__$dt_$4960_$f = $t4._0;
+        const $v__$dt_$4993_$f = $t4._0;
         $t5 = true;
-        const $t6 = $v__$dt_$4960_$f;
+        const $t6 = $v__$dt_$4993_$f;
         let $t7 = false;
         if (!$t7 && ($t6.$ === 0)) {
-          const $v__$dt_$4961_$f = $t6.tCtrl;
-          const $v__$dt_$4962_$f = $t6.tKeys;
-          const $v__$dt_$4963_$f = $t6.tVals;
+          const $v__$dt_$4994_$f = $t6.tCtrl;
+          const $v__$dt_$4995_$f = $t6.tKeys;
+          const $v__$dt_$4996_$f = $t6.tVals;
           $t7 = true;
-          const $v_ctrl = $v__$dt_$4961_$f;
-          const $v_keys = $v__$dt_$4962_$f;
-          const $v_vals = $v__$dt_$4963_$f;
+          const $v_ctrl = $v__$dt_$4994_$f;
+          const $v_keys = $v__$dt_$4995_$f;
+          const $v_vals = $v__$dt_$4996_$f;
           const $v__$inl_$311_$h = $f_std$hash$hashString($v_key);
-          const $v__$co_$4248_$arg = BigInt.asIntN(64, BigInt.asIntN(64, $v__$inl_$311_$h & 1073741823n) + 2n);
-          const $v_slot = $f_std$map$probeSlot_String($v_ctrl, $v_keys, $v_key, $v__$co_$4248_$arg, false);
+          const $v__$co_$4278_$arg = BigInt.asIntN(64, BigInt.asIntN(64, $v__$inl_$311_$h & 1073741823n) + 2n);
+          const $v_slot = $f_std$map$probeSlot_String($v_ctrl, $v_keys, $v_key, $v__$co_$4278_$arg, false);
           if (($v_slot < 0n)) {
             return { $: 0 };
           } else {
-            const $v__$co_$4249_$anf = _sdr_arrayGet($v_vals, $v_slot);
-            return { $: 1, _0: $v__$co_$4249_$anf };
+            const $v__$co_$4279_$anf = _sdr_arrayGet($v_vals, $v_slot);
+            return { $: 1, _0: $v__$co_$4279_$anf };
           }
         }
         if (!$t7) throw new Error("Sidra non-exhaustive match failure");
@@ -22577,34 +22804,34 @@ function $f_std$map$mapGet_String__$T2_$_$Q19_68746d6c2e646f6d2e4c697374656e6572
     if (($t3 === 0n)) {
       return { $: 0 };
     } else {
-      const $v__$dt_$4964_$s = $v_table.v;
-      const $t4 = $v__$dt_$4964_$s;
+      const $v__$dt_$4997_$s = $v_table.v;
+      const $t4 = $v__$dt_$4997_$s;
       let $t5 = false;
       if (!$t5 && ($t4.$ === 0)) {
         $t5 = true;
         return { $: 0 };
       }
       if (!$t5 && ($t4.$ === 1)) {
-        const $v__$dt_$4965_$f = $t4._0;
+        const $v__$dt_$4998_$f = $t4._0;
         $t5 = true;
-        const $t6 = $v__$dt_$4965_$f;
+        const $t6 = $v__$dt_$4998_$f;
         let $t7 = false;
         if (!$t7 && ($t6.$ === 0)) {
-          const $v__$dt_$4966_$f = $t6.tCtrl;
-          const $v__$dt_$4967_$f = $t6.tKeys;
-          const $v__$dt_$4968_$f = $t6.tVals;
+          const $v__$dt_$4999_$f = $t6.tCtrl;
+          const $v__$dt_$5000_$f = $t6.tKeys;
+          const $v__$dt_$5001_$f = $t6.tVals;
           $t7 = true;
-          const $v_ctrl = $v__$dt_$4966_$f;
-          const $v_keys = $v__$dt_$4967_$f;
-          const $v_vals = $v__$dt_$4968_$f;
+          const $v_ctrl = $v__$dt_$4999_$f;
+          const $v_keys = $v__$dt_$5000_$f;
+          const $v_vals = $v__$dt_$5001_$f;
           const $v__$inl_$313_$h = $f_std$hash$hashString($v_key);
-          const $v__$co_$4250_$arg = BigInt.asIntN(64, BigInt.asIntN(64, $v__$inl_$313_$h & 1073741823n) + 2n);
-          const $v_slot = $f_std$map$probeSlot_String($v_ctrl, $v_keys, $v_key, $v__$co_$4250_$arg, false);
+          const $v__$co_$4280_$arg = BigInt.asIntN(64, BigInt.asIntN(64, $v__$inl_$313_$h & 1073741823n) + 2n);
+          const $v_slot = $f_std$map$probeSlot_String($v_ctrl, $v_keys, $v_key, $v__$co_$4280_$arg, false);
           if (($v_slot < 0n)) {
             return { $: 0 };
           } else {
-            const $v__$co_$4251_$anf = _sdr_arrayGet($v_vals, $v_slot);
-            return { $: 1, _0: $v__$co_$4251_$anf };
+            const $v__$co_$4281_$anf = _sdr_arrayGet($v_vals, $v_slot);
+            return { $: 1, _0: $v__$co_$4281_$anf };
           }
         }
         if (!$t7) throw new Error("Sidra non-exhaustive match failure");
@@ -22628,34 +22855,34 @@ function $f_std$map$mapGet_String_Bool($v_m, $v_key) {
     if (($t3 === 0n)) {
       return { $: 0 };
     } else {
-      const $v__$dt_$4969_$s = $v_table.v;
-      const $t4 = $v__$dt_$4969_$s;
+      const $v__$dt_$5002_$s = $v_table.v;
+      const $t4 = $v__$dt_$5002_$s;
       let $t5 = false;
       if (!$t5 && ($t4.$ === 0)) {
         $t5 = true;
         return { $: 0 };
       }
       if (!$t5 && ($t4.$ === 1)) {
-        const $v__$dt_$4970_$f = $t4._0;
+        const $v__$dt_$5003_$f = $t4._0;
         $t5 = true;
-        const $t6 = $v__$dt_$4970_$f;
+        const $t6 = $v__$dt_$5003_$f;
         let $t7 = false;
         if (!$t7 && ($t6.$ === 0)) {
-          const $v__$dt_$4971_$f = $t6.tCtrl;
-          const $v__$dt_$4972_$f = $t6.tKeys;
-          const $v__$dt_$4973_$f = $t6.tVals;
+          const $v__$dt_$5004_$f = $t6.tCtrl;
+          const $v__$dt_$5005_$f = $t6.tKeys;
+          const $v__$dt_$5006_$f = $t6.tVals;
           $t7 = true;
-          const $v_ctrl = $v__$dt_$4971_$f;
-          const $v_keys = $v__$dt_$4972_$f;
-          const $v_vals = $v__$dt_$4973_$f;
+          const $v_ctrl = $v__$dt_$5004_$f;
+          const $v_keys = $v__$dt_$5005_$f;
+          const $v_vals = $v__$dt_$5006_$f;
           const $v__$inl_$315_$h = $f_std$hash$hashString($v_key);
-          const $v__$co_$4252_$arg = BigInt.asIntN(64, BigInt.asIntN(64, $v__$inl_$315_$h & 1073741823n) + 2n);
-          const $v_slot = $f_std$map$probeSlot_String($v_ctrl, $v_keys, $v_key, $v__$co_$4252_$arg, false);
+          const $v__$co_$4282_$arg = BigInt.asIntN(64, BigInt.asIntN(64, $v__$inl_$315_$h & 1073741823n) + 2n);
+          const $v_slot = $f_std$map$probeSlot_String($v_ctrl, $v_keys, $v_key, $v__$co_$4282_$arg, false);
           if (($v_slot < 0n)) {
             return { $: 0 };
           } else {
-            const $v__$co_$4253_$anf = _sdr_arrayGet($v_vals, $v_slot);
-            return { $: 1, _0: $v__$co_$4253_$anf };
+            const $v__$co_$4283_$anf = _sdr_arrayGet($v_vals, $v_slot);
+            return { $: 1, _0: $v__$co_$4283_$anf };
           }
         }
         if (!$t7) throw new Error("Sidra non-exhaustive match failure");
@@ -22679,34 +22906,34 @@ function $f_std$map$mapGet_String_Int($v_m, $v_key) {
     if (($t3 === 0n)) {
       return { $: 0 };
     } else {
-      const $v__$dt_$4974_$s = $v_table.v;
-      const $t4 = $v__$dt_$4974_$s;
+      const $v__$dt_$5007_$s = $v_table.v;
+      const $t4 = $v__$dt_$5007_$s;
       let $t5 = false;
       if (!$t5 && ($t4.$ === 0)) {
         $t5 = true;
         return { $: 0 };
       }
       if (!$t5 && ($t4.$ === 1)) {
-        const $v__$dt_$4975_$f = $t4._0;
+        const $v__$dt_$5008_$f = $t4._0;
         $t5 = true;
-        const $t6 = $v__$dt_$4975_$f;
+        const $t6 = $v__$dt_$5008_$f;
         let $t7 = false;
         if (!$t7 && ($t6.$ === 0)) {
-          const $v__$dt_$4976_$f = $t6.tCtrl;
-          const $v__$dt_$4977_$f = $t6.tKeys;
-          const $v__$dt_$4978_$f = $t6.tVals;
+          const $v__$dt_$5009_$f = $t6.tCtrl;
+          const $v__$dt_$5010_$f = $t6.tKeys;
+          const $v__$dt_$5011_$f = $t6.tVals;
           $t7 = true;
-          const $v_ctrl = $v__$dt_$4976_$f;
-          const $v_keys = $v__$dt_$4977_$f;
-          const $v_vals = $v__$dt_$4978_$f;
+          const $v_ctrl = $v__$dt_$5009_$f;
+          const $v_keys = $v__$dt_$5010_$f;
+          const $v_vals = $v__$dt_$5011_$f;
           const $v__$inl_$317_$h = $f_std$hash$hashString($v_key);
-          const $v__$co_$4254_$arg = BigInt.asIntN(64, BigInt.asIntN(64, $v__$inl_$317_$h & 1073741823n) + 2n);
-          const $v_slot = $f_std$map$probeSlot_String($v_ctrl, $v_keys, $v_key, $v__$co_$4254_$arg, false);
+          const $v__$co_$4284_$arg = BigInt.asIntN(64, BigInt.asIntN(64, $v__$inl_$317_$h & 1073741823n) + 2n);
+          const $v_slot = $f_std$map$probeSlot_String($v_ctrl, $v_keys, $v_key, $v__$co_$4284_$arg, false);
           if (($v_slot < 0n)) {
             return { $: 0 };
           } else {
-            const $v__$co_$4255_$anf = _sdr_arrayGet($v_vals, $v_slot);
-            return { $: 1, _0: $v__$co_$4255_$anf };
+            const $v__$co_$4285_$anf = _sdr_arrayGet($v_vals, $v_slot);
+            return { $: 1, _0: $v__$co_$4285_$anf };
           }
         }
         if (!$t7) throw new Error("Sidra non-exhaustive match failure");
@@ -22730,34 +22957,34 @@ function $f_std$map$mapGet_String_String($v_m, $v_key) {
     if (($t3 === 0n)) {
       return { $: 0 };
     } else {
-      const $v__$dt_$4979_$s = $v_table.v;
-      const $t4 = $v__$dt_$4979_$s;
+      const $v__$dt_$5012_$s = $v_table.v;
+      const $t4 = $v__$dt_$5012_$s;
       let $t5 = false;
       if (!$t5 && ($t4.$ === 0)) {
         $t5 = true;
         return { $: 0 };
       }
       if (!$t5 && ($t4.$ === 1)) {
-        const $v__$dt_$4980_$f = $t4._0;
+        const $v__$dt_$5013_$f = $t4._0;
         $t5 = true;
-        const $t6 = $v__$dt_$4980_$f;
+        const $t6 = $v__$dt_$5013_$f;
         let $t7 = false;
         if (!$t7 && ($t6.$ === 0)) {
-          const $v__$dt_$4981_$f = $t6.tCtrl;
-          const $v__$dt_$4982_$f = $t6.tKeys;
-          const $v__$dt_$4983_$f = $t6.tVals;
+          const $v__$dt_$5014_$f = $t6.tCtrl;
+          const $v__$dt_$5015_$f = $t6.tKeys;
+          const $v__$dt_$5016_$f = $t6.tVals;
           $t7 = true;
-          const $v_ctrl = $v__$dt_$4981_$f;
-          const $v_keys = $v__$dt_$4982_$f;
-          const $v_vals = $v__$dt_$4983_$f;
+          const $v_ctrl = $v__$dt_$5014_$f;
+          const $v_keys = $v__$dt_$5015_$f;
+          const $v_vals = $v__$dt_$5016_$f;
           const $v__$inl_$319_$h = $f_std$hash$hashString($v_key);
-          const $v__$co_$4256_$arg = BigInt.asIntN(64, BigInt.asIntN(64, $v__$inl_$319_$h & 1073741823n) + 2n);
-          const $v_slot = $f_std$map$probeSlot_String($v_ctrl, $v_keys, $v_key, $v__$co_$4256_$arg, false);
+          const $v__$co_$4286_$arg = BigInt.asIntN(64, BigInt.asIntN(64, $v__$inl_$319_$h & 1073741823n) + 2n);
+          const $v_slot = $f_std$map$probeSlot_String($v_ctrl, $v_keys, $v_key, $v__$co_$4286_$arg, false);
           if (($v_slot < 0n)) {
             return { $: 0 };
           } else {
-            const $v__$co_$4257_$anf = _sdr_arrayGet($v_vals, $v_slot);
-            return { $: 1, _0: $v__$co_$4257_$anf };
+            const $v__$co_$4287_$anf = _sdr_arrayGet($v_vals, $v_slot);
+            return { $: 1, _0: $v__$co_$4287_$anf };
           }
         }
         if (!$t7) throw new Error("Sidra non-exhaustive match failure");
@@ -22782,14 +23009,14 @@ function $f_std$map$mapInsert_String__$F1_$_$Q19_68746d6c2e636f72652e4576656e744
     if (!$t4 && ($t3.$ === 0)) {
       $t4 = true;
       const $v_capacity = 8n;
-      const $v__$co_$4258_$anf = _sdr_arrayNew($v_capacity, 0);
-      const $v__$co_$4259_$anf = _sdr_arrayNew($v_capacity, _sdr_emptyStr);
-      const $v__$co_$4260_$anf = _sdr_arrayNew($v_capacity, undefined);
-      const $v_t = { $: 0, tCtrl: $v__$co_$4258_$anf, tKeys: $v__$co_$4259_$anf, tVals: $v__$co_$4260_$anf };
-      const $v__$co_$4264_$slot = BigInt.asIntN(64, BigInt.asIntN(64, $v_tag - 2n) & 7n);
-      _sdr_arraySet($v__$co_$4259_$anf, $v__$co_$4264_$slot, $v_key);
-      _sdr_arraySet($v__$co_$4260_$anf, $v__$co_$4264_$slot, $v_val);
-      _sdr_arraySet($v__$co_$4258_$anf, $v__$co_$4264_$slot, (Number(BigInt.asIntN(32, $v_tag)) | 0));
+      const $v__$co_$4288_$anf = _sdr_arrayNew($v_capacity, 0);
+      const $v__$co_$4289_$anf = _sdr_arrayNew($v_capacity, _sdr_emptyStr);
+      const $v__$co_$4290_$anf = _sdr_arrayNew($v_capacity, undefined);
+      const $v_t = { $: 0, tCtrl: $v__$co_$4288_$anf, tKeys: $v__$co_$4289_$anf, tVals: $v__$co_$4290_$anf };
+      const $v__$co_$4294_$slot = BigInt.asIntN(64, BigInt.asIntN(64, $v_tag - 2n) & 7n);
+      _sdr_arraySet($v__$co_$4289_$anf, $v__$co_$4294_$slot, $v_key);
+      _sdr_arraySet($v__$co_$4290_$anf, $v__$co_$4294_$slot, $v_val);
+      _sdr_arraySet($v__$co_$4288_$anf, $v__$co_$4294_$slot, (Number(BigInt.asIntN(32, $v_tag)) | 0));
       $v_table.v = { $: 1, _0: $v_t };
       let $t5;
       const $v__$inl_$323_$len = 1n;
@@ -22818,17 +23045,17 @@ function $f_std$map$mapInsert_String__$F1_$_$Q19_68746d6c2e636f72652e4576656e744
           const $v_len = BigInt.asIntN(64, $v_oldCounts & 4294967295n);
           const $v_used = BigInt.asIntN(64, BigInt.asUintN(64, $v_oldCounts) >> (32n & 63n));
           const $v_limit = BigInt.asIntN(64, $v_cap - BigInt.asIntN(64, BigInt.asUintN(64, $v_cap) >> (2n & 63n)));
-          const $v__$cse_$4765_$val = BigInt.asIntN(64, ~$v_slot);
-          const $v_fresh = (_sdr_arrayGet($v_ctrl, $v__$cse_$4765_$val) === 0);
+          const $v__$cse_$4795_$val = BigInt.asIntN(64, ~$v_slot);
+          const $v_fresh = (_sdr_arrayGet($v_ctrl, $v__$cse_$4795_$val) === 0);
           let $t9 = true;
           if (!((!$v_fresh))) {
             $t9 = ($v_used < $v_limit);
           }
           if ($t9) {
-            const $v__$co_$4265_$slot = $v__$cse_$4765_$val;
-            _sdr_arraySet($v_keys, $v__$co_$4265_$slot, $v_key);
-            _sdr_arraySet($v_vals, $v__$co_$4265_$slot, $v_val);
-            _sdr_arraySet($v_ctrl, $v__$co_$4265_$slot, (Number(BigInt.asIntN(32, $v_tag)) | 0));
+            const $v__$co_$4295_$slot = $v__$cse_$4795_$val;
+            _sdr_arraySet($v_keys, $v__$co_$4295_$slot, $v_key);
+            _sdr_arraySet($v_vals, $v__$co_$4295_$slot, $v_val);
+            _sdr_arraySet($v_ctrl, $v__$co_$4295_$slot, (Number(BigInt.asIntN(32, $v_tag)) | 0));
             let $t10;
             const $v__$inl_$328_$len = BigInt.asIntN(64, $v_len + 1n);
             let $t11;
@@ -22877,7 +23104,7 @@ function $f_std$map$mapInsert_String__$F1_$_$Q19_68746d6c2e636f72652e4576656e744
               $t17 = $v_$tmp5;
             }
             if (!$t19) throw new Error("Sidra non-exhaustive match failure");
-            const $v__$co_$4266_$ctrl = $t17;
+            const $v__$co_$4296_$ctrl = $t17;
             let $t20;
             const $t21 = $v_grown;
             let $t22 = false;
@@ -22887,7 +23114,7 @@ function $f_std$map$mapInsert_String__$F1_$_$Q19_68746d6c2e636f72652e4576656e744
               $t20 = $v_$tmp6;
             }
             if (!$t22) throw new Error("Sidra non-exhaustive match failure");
-            const $v__$co_$4267_$keys = $t20;
+            const $v__$co_$4297_$keys = $t20;
             let $t23;
             const $t24 = $v_grown;
             let $t25 = false;
@@ -22897,15 +23124,15 @@ function $f_std$map$mapInsert_String__$F1_$_$Q19_68746d6c2e636f72652e4576656e744
               $t23 = $v_$tmp7;
             }
             if (!$t25) throw new Error("Sidra non-exhaustive match failure");
-            const $v__$co_$4268_$vals = $t23;
-            _sdr_arraySet($v__$co_$4267_$keys, $v_dest, $v_key);
-            _sdr_arraySet($v__$co_$4268_$vals, $v_dest, $v_val);
-            _sdr_arraySet($v__$co_$4266_$ctrl, $v_dest, (Number(BigInt.asIntN(32, $v_tag)) | 0));
+            const $v__$co_$4298_$vals = $t23;
+            _sdr_arraySet($v__$co_$4297_$keys, $v_dest, $v_key);
+            _sdr_arraySet($v__$co_$4298_$vals, $v_dest, $v_val);
+            _sdr_arraySet($v__$co_$4296_$ctrl, $v_dest, (Number(BigInt.asIntN(32, $v_tag)) | 0));
             $v_table.v = { $: 1, _0: $v_grown };
-            const $v__$cse_$4769_$val = BigInt.asIntN(64, $v_len + 1n);
+            const $v__$cse_$4799_$val = BigInt.asIntN(64, $v_len + 1n);
             let $t26;
-            const $v__$inl_$332_$len = $v__$cse_$4769_$val;
-            const $v__$inl_$333_$used = $v__$cse_$4769_$val;
+            const $v__$inl_$332_$len = $v__$cse_$4799_$val;
+            const $v__$inl_$333_$used = $v__$cse_$4799_$val;
             $t26 = BigInt.asIntN(64, BigInt.asIntN(64, $v__$inl_$333_$used << (32n & 63n)) | $v__$inl_$332_$len);
             $v_counts.v = $t26;
             return undefined;
@@ -22933,14 +23160,14 @@ function $f_std$map$mapInsert_String__$T2_$_$Q19_68746d6c2e646f6d2e4c697374656e6
     if (!$t4 && ($t3.$ === 0)) {
       $t4 = true;
       const $v_capacity = 8n;
-      const $v__$co_$4269_$anf = _sdr_arrayNew($v_capacity, 0);
-      const $v__$co_$4270_$anf = _sdr_arrayNew($v_capacity, _sdr_emptyStr);
-      const $v__$co_$4271_$anf = _sdr_arrayNew($v_capacity, undefined);
-      const $v_t = { $: 0, tCtrl: $v__$co_$4269_$anf, tKeys: $v__$co_$4270_$anf, tVals: $v__$co_$4271_$anf };
-      const $v__$co_$4275_$slot = BigInt.asIntN(64, BigInt.asIntN(64, $v_tag - 2n) & 7n);
-      _sdr_arraySet($v__$co_$4270_$anf, $v__$co_$4275_$slot, $v_key);
-      _sdr_arraySet($v__$co_$4271_$anf, $v__$co_$4275_$slot, $v_val);
-      _sdr_arraySet($v__$co_$4269_$anf, $v__$co_$4275_$slot, (Number(BigInt.asIntN(32, $v_tag)) | 0));
+      const $v__$co_$4299_$anf = _sdr_arrayNew($v_capacity, 0);
+      const $v__$co_$4300_$anf = _sdr_arrayNew($v_capacity, _sdr_emptyStr);
+      const $v__$co_$4301_$anf = _sdr_arrayNew($v_capacity, undefined);
+      const $v_t = { $: 0, tCtrl: $v__$co_$4299_$anf, tKeys: $v__$co_$4300_$anf, tVals: $v__$co_$4301_$anf };
+      const $v__$co_$4305_$slot = BigInt.asIntN(64, BigInt.asIntN(64, $v_tag - 2n) & 7n);
+      _sdr_arraySet($v__$co_$4300_$anf, $v__$co_$4305_$slot, $v_key);
+      _sdr_arraySet($v__$co_$4301_$anf, $v__$co_$4305_$slot, $v_val);
+      _sdr_arraySet($v__$co_$4299_$anf, $v__$co_$4305_$slot, (Number(BigInt.asIntN(32, $v_tag)) | 0));
       $v_table.v = { $: 1, _0: $v_t };
       let $t5;
       const $v__$inl_$337_$len = 1n;
@@ -22969,17 +23196,17 @@ function $f_std$map$mapInsert_String__$T2_$_$Q19_68746d6c2e646f6d2e4c697374656e6
           const $v_len = BigInt.asIntN(64, $v_oldCounts & 4294967295n);
           const $v_used = BigInt.asIntN(64, BigInt.asUintN(64, $v_oldCounts) >> (32n & 63n));
           const $v_limit = BigInt.asIntN(64, $v_cap - BigInt.asIntN(64, BigInt.asUintN(64, $v_cap) >> (2n & 63n)));
-          const $v__$cse_$4771_$val = BigInt.asIntN(64, ~$v_slot);
-          const $v_fresh = (_sdr_arrayGet($v_ctrl, $v__$cse_$4771_$val) === 0);
+          const $v__$cse_$4801_$val = BigInt.asIntN(64, ~$v_slot);
+          const $v_fresh = (_sdr_arrayGet($v_ctrl, $v__$cse_$4801_$val) === 0);
           let $t9 = true;
           if (!((!$v_fresh))) {
             $t9 = ($v_used < $v_limit);
           }
           if ($t9) {
-            const $v__$co_$4276_$slot = $v__$cse_$4771_$val;
-            _sdr_arraySet($v_keys, $v__$co_$4276_$slot, $v_key);
-            _sdr_arraySet($v_vals, $v__$co_$4276_$slot, $v_val);
-            _sdr_arraySet($v_ctrl, $v__$co_$4276_$slot, (Number(BigInt.asIntN(32, $v_tag)) | 0));
+            const $v__$co_$4306_$slot = $v__$cse_$4801_$val;
+            _sdr_arraySet($v_keys, $v__$co_$4306_$slot, $v_key);
+            _sdr_arraySet($v_vals, $v__$co_$4306_$slot, $v_val);
+            _sdr_arraySet($v_ctrl, $v__$co_$4306_$slot, (Number(BigInt.asIntN(32, $v_tag)) | 0));
             let $t10;
             const $v__$inl_$342_$len = BigInt.asIntN(64, $v_len + 1n);
             let $t11;
@@ -23028,7 +23255,7 @@ function $f_std$map$mapInsert_String__$T2_$_$Q19_68746d6c2e646f6d2e4c697374656e6
               $t17 = $v_$tmp5;
             }
             if (!$t19) throw new Error("Sidra non-exhaustive match failure");
-            const $v__$co_$4277_$ctrl = $t17;
+            const $v__$co_$4307_$ctrl = $t17;
             let $t20;
             const $t21 = $v_grown;
             let $t22 = false;
@@ -23038,7 +23265,7 @@ function $f_std$map$mapInsert_String__$T2_$_$Q19_68746d6c2e646f6d2e4c697374656e6
               $t20 = $v_$tmp6;
             }
             if (!$t22) throw new Error("Sidra non-exhaustive match failure");
-            const $v__$co_$4278_$keys = $t20;
+            const $v__$co_$4308_$keys = $t20;
             let $t23;
             const $t24 = $v_grown;
             let $t25 = false;
@@ -23048,15 +23275,15 @@ function $f_std$map$mapInsert_String__$T2_$_$Q19_68746d6c2e646f6d2e4c697374656e6
               $t23 = $v_$tmp7;
             }
             if (!$t25) throw new Error("Sidra non-exhaustive match failure");
-            const $v__$co_$4279_$vals = $t23;
-            _sdr_arraySet($v__$co_$4278_$keys, $v_dest, $v_key);
-            _sdr_arraySet($v__$co_$4279_$vals, $v_dest, $v_val);
-            _sdr_arraySet($v__$co_$4277_$ctrl, $v_dest, (Number(BigInt.asIntN(32, $v_tag)) | 0));
+            const $v__$co_$4309_$vals = $t23;
+            _sdr_arraySet($v__$co_$4308_$keys, $v_dest, $v_key);
+            _sdr_arraySet($v__$co_$4309_$vals, $v_dest, $v_val);
+            _sdr_arraySet($v__$co_$4307_$ctrl, $v_dest, (Number(BigInt.asIntN(32, $v_tag)) | 0));
             $v_table.v = { $: 1, _0: $v_grown };
-            const $v__$cse_$4775_$val = BigInt.asIntN(64, $v_len + 1n);
+            const $v__$cse_$4805_$val = BigInt.asIntN(64, $v_len + 1n);
             let $t26;
-            const $v__$inl_$346_$len = $v__$cse_$4775_$val;
-            const $v__$inl_$347_$used = $v__$cse_$4775_$val;
+            const $v__$inl_$346_$len = $v__$cse_$4805_$val;
+            const $v__$inl_$347_$used = $v__$cse_$4805_$val;
             $t26 = BigInt.asIntN(64, BigInt.asIntN(64, $v__$inl_$347_$used << (32n & 63n)) | $v__$inl_$346_$len);
             $v_counts.v = $t26;
             return undefined;
@@ -23084,14 +23311,14 @@ function $f_std$map$mapInsert_String_Bool($v_m, $v_key, $v_val) {
     if (!$t4 && ($t3.$ === 0)) {
       $t4 = true;
       const $v_capacity = 8n;
-      const $v__$co_$4280_$anf = _sdr_arrayNew($v_capacity, 0);
-      const $v__$co_$4281_$anf = _sdr_arrayNew($v_capacity, _sdr_emptyStr);
-      const $v__$co_$4282_$anf = _sdr_arrayNew($v_capacity, false);
-      const $v_t = { $: 0, tCtrl: $v__$co_$4280_$anf, tKeys: $v__$co_$4281_$anf, tVals: $v__$co_$4282_$anf };
+      const $v__$co_$4310_$anf = _sdr_arrayNew($v_capacity, 0);
+      const $v__$co_$4311_$anf = _sdr_arrayNew($v_capacity, _sdr_emptyStr);
+      const $v__$co_$4312_$anf = _sdr_arrayNew($v_capacity, false);
+      const $v_t = { $: 0, tCtrl: $v__$co_$4310_$anf, tKeys: $v__$co_$4311_$anf, tVals: $v__$co_$4312_$anf };
       const $v__$inl_$354_$slot = BigInt.asIntN(64, BigInt.asIntN(64, $v_tag - 2n) & 7n);
-      _sdr_arraySet($v__$co_$4281_$anf, $v__$inl_$354_$slot, $v_key);
-      _sdr_arraySet($v__$co_$4282_$anf, $v__$inl_$354_$slot, $v_val);
-      _sdr_arraySet($v__$co_$4280_$anf, $v__$inl_$354_$slot, (Number(BigInt.asIntN(32, $v_tag)) | 0));
+      _sdr_arraySet($v__$co_$4311_$anf, $v__$inl_$354_$slot, $v_key);
+      _sdr_arraySet($v__$co_$4312_$anf, $v__$inl_$354_$slot, $v_val);
+      _sdr_arraySet($v__$co_$4310_$anf, $v__$inl_$354_$slot, (Number(BigInt.asIntN(32, $v_tag)) | 0));
       $v_table.v = { $: 1, _0: $v_t };
       let $t5;
       const $v__$inl_$358_$len = 1n;
@@ -23120,14 +23347,14 @@ function $f_std$map$mapInsert_String_Bool($v_m, $v_key, $v_val) {
           const $v_len = BigInt.asIntN(64, $v_oldCounts & 4294967295n);
           const $v_used = BigInt.asIntN(64, BigInt.asUintN(64, $v_oldCounts) >> (32n & 63n));
           const $v_limit = BigInt.asIntN(64, $v_cap - BigInt.asIntN(64, BigInt.asUintN(64, $v_cap) >> (2n & 63n)));
-          const $v__$cse_$4777_$val = BigInt.asIntN(64, ~$v_slot);
-          const $v_fresh = (_sdr_arrayGet($v_ctrl, $v__$cse_$4777_$val) === 0);
+          const $v__$cse_$4807_$val = BigInt.asIntN(64, ~$v_slot);
+          const $v_fresh = (_sdr_arrayGet($v_ctrl, $v__$cse_$4807_$val) === 0);
           let $t9 = true;
           if (!((!$v_fresh))) {
             $t9 = ($v_used < $v_limit);
           }
           if ($t9) {
-            const $v__$inl_$366_$slot = $v__$cse_$4777_$val;
+            const $v__$inl_$366_$slot = $v__$cse_$4807_$val;
             _sdr_arraySet($v_keys, $v__$inl_$366_$slot, $v_key);
             _sdr_arraySet($v_vals, $v__$inl_$366_$slot, $v_val);
             _sdr_arraySet($v_ctrl, $v__$inl_$366_$slot, (Number(BigInt.asIntN(32, $v_tag)) | 0));
@@ -23204,10 +23431,10 @@ function $f_std$map$mapInsert_String_Bool($v_m, $v_key, $v_val) {
             _sdr_arraySet($v__$inl_$376_$vals, $v_dest, $v_val);
             _sdr_arraySet($v__$inl_$374_$ctrl, $v_dest, (Number(BigInt.asIntN(32, $v_tag)) | 0));
             $v_table.v = { $: 1, _0: $v_grown };
-            const $v__$cse_$4781_$val = BigInt.asIntN(64, $v_len + 1n);
+            const $v__$cse_$4811_$val = BigInt.asIntN(64, $v_len + 1n);
             let $t26;
-            const $v__$inl_$381_$len = $v__$cse_$4781_$val;
-            const $v__$inl_$382_$used = $v__$cse_$4781_$val;
+            const $v__$inl_$381_$len = $v__$cse_$4811_$val;
+            const $v__$inl_$382_$used = $v__$cse_$4811_$val;
             $t26 = BigInt.asIntN(64, BigInt.asIntN(64, $v__$inl_$382_$used << (32n & 63n)) | $v__$inl_$381_$len);
             $v_counts.v = $t26;
             return undefined;
@@ -23235,14 +23462,14 @@ function $f_std$map$mapInsert_String_Int($v_m, $v_key, $v_val) {
     if (!$t4 && ($t3.$ === 0)) {
       $t4 = true;
       const $v_capacity = 8n;
-      const $v__$co_$4286_$anf = _sdr_arrayNew($v_capacity, 0);
-      const $v__$co_$4287_$anf = _sdr_arrayNew($v_capacity, _sdr_emptyStr);
-      const $v__$co_$4288_$anf = _sdr_arrayNew($v_capacity, 0n);
-      const $v_t = { $: 0, tCtrl: $v__$co_$4286_$anf, tKeys: $v__$co_$4287_$anf, tVals: $v__$co_$4288_$anf };
+      const $v__$co_$4316_$anf = _sdr_arrayNew($v_capacity, 0);
+      const $v__$co_$4317_$anf = _sdr_arrayNew($v_capacity, _sdr_emptyStr);
+      const $v__$co_$4318_$anf = _sdr_arrayNew($v_capacity, 0n);
+      const $v_t = { $: 0, tCtrl: $v__$co_$4316_$anf, tKeys: $v__$co_$4317_$anf, tVals: $v__$co_$4318_$anf };
       const $v__$inl_$389_$slot = BigInt.asIntN(64, BigInt.asIntN(64, $v_tag - 2n) & 7n);
-      _sdr_arraySet($v__$co_$4287_$anf, $v__$inl_$389_$slot, $v_key);
-      _sdr_arraySet($v__$co_$4288_$anf, $v__$inl_$389_$slot, $v_val);
-      _sdr_arraySet($v__$co_$4286_$anf, $v__$inl_$389_$slot, (Number(BigInt.asIntN(32, $v_tag)) | 0));
+      _sdr_arraySet($v__$co_$4317_$anf, $v__$inl_$389_$slot, $v_key);
+      _sdr_arraySet($v__$co_$4318_$anf, $v__$inl_$389_$slot, $v_val);
+      _sdr_arraySet($v__$co_$4316_$anf, $v__$inl_$389_$slot, (Number(BigInt.asIntN(32, $v_tag)) | 0));
       $v_table.v = { $: 1, _0: $v_t };
       let $t5;
       const $v__$inl_$393_$len = 1n;
@@ -23271,14 +23498,14 @@ function $f_std$map$mapInsert_String_Int($v_m, $v_key, $v_val) {
           const $v_len = BigInt.asIntN(64, $v_oldCounts & 4294967295n);
           const $v_used = BigInt.asIntN(64, BigInt.asUintN(64, $v_oldCounts) >> (32n & 63n));
           const $v_limit = BigInt.asIntN(64, $v_cap - BigInt.asIntN(64, BigInt.asUintN(64, $v_cap) >> (2n & 63n)));
-          const $v__$cse_$4783_$val = BigInt.asIntN(64, ~$v_slot);
-          const $v_fresh = (_sdr_arrayGet($v_ctrl, $v__$cse_$4783_$val) === 0);
+          const $v__$cse_$4813_$val = BigInt.asIntN(64, ~$v_slot);
+          const $v_fresh = (_sdr_arrayGet($v_ctrl, $v__$cse_$4813_$val) === 0);
           let $t9 = true;
           if (!((!$v_fresh))) {
             $t9 = ($v_used < $v_limit);
           }
           if ($t9) {
-            const $v__$inl_$401_$slot = $v__$cse_$4783_$val;
+            const $v__$inl_$401_$slot = $v__$cse_$4813_$val;
             _sdr_arraySet($v_keys, $v__$inl_$401_$slot, $v_key);
             _sdr_arraySet($v_vals, $v__$inl_$401_$slot, $v_val);
             _sdr_arraySet($v_ctrl, $v__$inl_$401_$slot, (Number(BigInt.asIntN(32, $v_tag)) | 0));
@@ -23355,10 +23582,10 @@ function $f_std$map$mapInsert_String_Int($v_m, $v_key, $v_val) {
             _sdr_arraySet($v__$inl_$411_$vals, $v_dest, $v_val);
             _sdr_arraySet($v__$inl_$409_$ctrl, $v_dest, (Number(BigInt.asIntN(32, $v_tag)) | 0));
             $v_table.v = { $: 1, _0: $v_grown };
-            const $v__$cse_$4787_$val = BigInt.asIntN(64, $v_len + 1n);
+            const $v__$cse_$4817_$val = BigInt.asIntN(64, $v_len + 1n);
             let $t26;
-            const $v__$inl_$416_$len = $v__$cse_$4787_$val;
-            const $v__$inl_$417_$used = $v__$cse_$4787_$val;
+            const $v__$inl_$416_$len = $v__$cse_$4817_$val;
+            const $v__$inl_$417_$used = $v__$cse_$4817_$val;
             $t26 = BigInt.asIntN(64, BigInt.asIntN(64, $v__$inl_$417_$used << (32n & 63n)) | $v__$inl_$416_$len);
             $v_counts.v = $t26;
             return undefined;
@@ -23386,14 +23613,14 @@ function $f_std$map$mapInsert_String_String($v_m, $v_key, $v_val) {
     if (!$t4 && ($t3.$ === 0)) {
       $t4 = true;
       const $v_capacity = 8n;
-      const $v__$co_$4292_$anf = _sdr_arrayNew($v_capacity, 0);
-      const $v__$co_$4293_$anf = _sdr_arrayNew($v_capacity, _sdr_emptyStr);
-      const $v__$co_$4294_$anf = _sdr_arrayNew($v_capacity, _sdr_emptyStr);
-      const $v_t = { $: 0, tCtrl: $v__$co_$4292_$anf, tKeys: $v__$co_$4293_$anf, tVals: $v__$co_$4294_$anf };
+      const $v__$co_$4322_$anf = _sdr_arrayNew($v_capacity, 0);
+      const $v__$co_$4323_$anf = _sdr_arrayNew($v_capacity, _sdr_emptyStr);
+      const $v__$co_$4324_$anf = _sdr_arrayNew($v_capacity, _sdr_emptyStr);
+      const $v_t = { $: 0, tCtrl: $v__$co_$4322_$anf, tKeys: $v__$co_$4323_$anf, tVals: $v__$co_$4324_$anf };
       const $v__$inl_$424_$slot = BigInt.asIntN(64, BigInt.asIntN(64, $v_tag - 2n) & 7n);
-      _sdr_arraySet($v__$co_$4293_$anf, $v__$inl_$424_$slot, $v_key);
-      _sdr_arraySet($v__$co_$4294_$anf, $v__$inl_$424_$slot, $v_val);
-      _sdr_arraySet($v__$co_$4292_$anf, $v__$inl_$424_$slot, (Number(BigInt.asIntN(32, $v_tag)) | 0));
+      _sdr_arraySet($v__$co_$4323_$anf, $v__$inl_$424_$slot, $v_key);
+      _sdr_arraySet($v__$co_$4324_$anf, $v__$inl_$424_$slot, $v_val);
+      _sdr_arraySet($v__$co_$4322_$anf, $v__$inl_$424_$slot, (Number(BigInt.asIntN(32, $v_tag)) | 0));
       $v_table.v = { $: 1, _0: $v_t };
       let $t5;
       const $v__$inl_$428_$len = 1n;
@@ -23422,14 +23649,14 @@ function $f_std$map$mapInsert_String_String($v_m, $v_key, $v_val) {
           const $v_len = BigInt.asIntN(64, $v_oldCounts & 4294967295n);
           const $v_used = BigInt.asIntN(64, BigInt.asUintN(64, $v_oldCounts) >> (32n & 63n));
           const $v_limit = BigInt.asIntN(64, $v_cap - BigInt.asIntN(64, BigInt.asUintN(64, $v_cap) >> (2n & 63n)));
-          const $v__$cse_$4789_$val = BigInt.asIntN(64, ~$v_slot);
-          const $v_fresh = (_sdr_arrayGet($v_ctrl, $v__$cse_$4789_$val) === 0);
+          const $v__$cse_$4819_$val = BigInt.asIntN(64, ~$v_slot);
+          const $v_fresh = (_sdr_arrayGet($v_ctrl, $v__$cse_$4819_$val) === 0);
           let $t9 = true;
           if (!((!$v_fresh))) {
             $t9 = ($v_used < $v_limit);
           }
           if ($t9) {
-            const $v__$inl_$436_$slot = $v__$cse_$4789_$val;
+            const $v__$inl_$436_$slot = $v__$cse_$4819_$val;
             _sdr_arraySet($v_keys, $v__$inl_$436_$slot, $v_key);
             _sdr_arraySet($v_vals, $v__$inl_$436_$slot, $v_val);
             _sdr_arraySet($v_ctrl, $v__$inl_$436_$slot, (Number(BigInt.asIntN(32, $v_tag)) | 0));
@@ -23506,10 +23733,10 @@ function $f_std$map$mapInsert_String_String($v_m, $v_key, $v_val) {
             _sdr_arraySet($v__$inl_$446_$vals, $v_dest, $v_val);
             _sdr_arraySet($v__$inl_$444_$ctrl, $v_dest, (Number(BigInt.asIntN(32, $v_tag)) | 0));
             $v_table.v = { $: 1, _0: $v_grown };
-            const $v__$cse_$4793_$val = BigInt.asIntN(64, $v_len + 1n);
+            const $v__$cse_$4823_$val = BigInt.asIntN(64, $v_len + 1n);
             let $t26;
-            const $v__$inl_$451_$len = $v__$cse_$4793_$val;
-            const $v__$inl_$452_$used = $v__$cse_$4793_$val;
+            const $v__$inl_$451_$len = $v__$cse_$4823_$val;
+            const $v__$inl_$452_$used = $v__$cse_$4823_$val;
             $t26 = BigInt.asIntN(64, BigInt.asIntN(64, $v__$inl_$452_$used << (32n & 63n)) | $v__$inl_$451_$len);
             $v_counts.v = $t26;
             return undefined;
@@ -23524,33 +23751,33 @@ function $f_std$map$mapInsert_String_String($v_m, $v_key, $v_val) {
 }
 
 function $f_std$map$mapNew_String__$F1_$_$Q19_68746d6c2e636f72652e4576656e7444617461_$_$R_$_$V_$_$E() {
-  const $v__$co_$4298_$anf = { v: { $: 0 } };
-  const $v__$co_$4299_$anf = { v: 0n };
-  return { $: 0, table: $v__$co_$4298_$anf, counts: $v__$co_$4299_$anf };
+  const $v__$co_$4328_$anf = { v: { $: 0 } };
+  const $v__$co_$4329_$anf = { v: 0n };
+  return { $: 0, table: $v__$co_$4328_$anf, counts: $v__$co_$4329_$anf };
 }
 
 function $f_std$map$mapNew_String__$T2_$_$Q19_68746d6c2e646f6d2e4c697374656e65724964_$_$S_$_$A_$Cell_$B_$_$F1_$_$Q19_68746d6c2e636f72652e4576656e7444617461_$_$R_$_$V_$_$E_$E_$E() {
-  const $v__$co_$4300_$anf = { v: { $: 0 } };
-  const $v__$co_$4301_$anf = { v: 0n };
-  return { $: 0, table: $v__$co_$4300_$anf, counts: $v__$co_$4301_$anf };
+  const $v__$co_$4330_$anf = { v: { $: 0 } };
+  const $v__$co_$4331_$anf = { v: 0n };
+  return { $: 0, table: $v__$co_$4330_$anf, counts: $v__$co_$4331_$anf };
 }
 
 function $f_std$map$mapNew_String_Bool() {
-  const $v__$co_$4302_$anf = { v: { $: 0 } };
-  const $v__$co_$4303_$anf = { v: 0n };
-  return { $: 0, table: $v__$co_$4302_$anf, counts: $v__$co_$4303_$anf };
+  const $v__$co_$4332_$anf = { v: { $: 0 } };
+  const $v__$co_$4333_$anf = { v: 0n };
+  return { $: 0, table: $v__$co_$4332_$anf, counts: $v__$co_$4333_$anf };
 }
 
 function $f_std$map$mapNew_String_Int() {
-  const $v__$co_$4304_$anf = { v: { $: 0 } };
-  const $v__$co_$4305_$anf = { v: 0n };
-  return { $: 0, table: $v__$co_$4304_$anf, counts: $v__$co_$4305_$anf };
+  const $v__$co_$4334_$anf = { v: { $: 0 } };
+  const $v__$co_$4335_$anf = { v: 0n };
+  return { $: 0, table: $v__$co_$4334_$anf, counts: $v__$co_$4335_$anf };
 }
 
 function $f_std$map$mapNew_String_String() {
-  const $v__$co_$4306_$anf = { v: { $: 0 } };
-  const $v__$co_$4307_$anf = { v: 0n };
-  return { $: 0, table: $v__$co_$4306_$anf, counts: $v__$co_$4307_$anf };
+  const $v__$co_$4336_$anf = { v: { $: 0 } };
+  const $v__$co_$4337_$anf = { v: 0n };
+  return { $: 0, table: $v__$co_$4336_$anf, counts: $v__$co_$4337_$anf };
 }
 
 function $f_std$map$mapProject_String__$F1_$_$Q19_68746d6c2e636f72652e4576656e7444617461_$_$R_$_$V_$_$E__$T2_$String_$S_$_$F1_$_$Q19_68746d6c2e636f72652e4576656e7444617461_$_$R_$_$V_$_$E_$E($v_m, $v_project) {
@@ -23568,30 +23795,30 @@ function $f_std$map$mapProject_String__$F1_$_$Q19_68746d6c2e636f72652e4576656e74
     } else {
       $t3 = $v_len;
     }
-    const $v__$co_$4308_$actual = $t3;
-    const $v__$co_$4309_$anf = { v: _sdr_arrayNew($v__$co_$4308_$actual, undefined) };
-    const $v__$co_$4310_$anf = { v: 0n };
-    const $v_out = { $: 0, arr: $v__$co_$4309_$anf, len: $v__$co_$4310_$anf };
+    const $v__$co_$4338_$actual = $t3;
+    const $v__$co_$4339_$anf = { v: _sdr_arrayNew($v__$co_$4338_$actual, undefined) };
+    const $v__$co_$4340_$anf = { v: 0n };
+    const $v_out = { $: 0, arr: $v__$co_$4339_$anf, len: $v__$co_$4340_$anf };
     if (($v_len > 0n)) {
-      const $v__$dt_$4984_$s = $v_table.v;
-      const $t4 = $v__$dt_$4984_$s;
+      const $v__$dt_$5017_$s = $v_table.v;
+      const $t4 = $v__$dt_$5017_$s;
       let $t5 = false;
       if (!$t5 && ($t4.$ === 0)) {
         $t5 = true;
       }
       if (!$t5 && ($t4.$ === 1)) {
-        const $v__$dt_$4985_$f = $t4._0;
+        const $v__$dt_$5018_$f = $t4._0;
         $t5 = true;
-        const $t6 = $v__$dt_$4985_$f;
+        const $t6 = $v__$dt_$5018_$f;
         let $t7 = false;
         if (!$t7 && ($t6.$ === 0)) {
-          const $v__$dt_$4986_$f = $t6.tCtrl;
-          const $v__$dt_$4987_$f = $t6.tKeys;
-          const $v__$dt_$4988_$f = $t6.tVals;
+          const $v__$dt_$5019_$f = $t6.tCtrl;
+          const $v__$dt_$5020_$f = $t6.tKeys;
+          const $v__$dt_$5021_$f = $t6.tVals;
           $t7 = true;
-          const $v_ctrl = $v__$dt_$4986_$f;
-          const $v_keys = $v__$dt_$4987_$f;
-          const $v_vals = $v__$dt_$4988_$f;
+          const $v_ctrl = $v__$dt_$5019_$f;
+          const $v_keys = $v__$dt_$5020_$f;
+          const $v_vals = $v__$dt_$5021_$f;
           const $v_capacity = BigInt($v_ctrl.length);
           const $v_i = { v: 0n };
           while (true) {
@@ -23629,30 +23856,30 @@ function $f_std$map$mapProject_String__$T2_$_$Q19_68746d6c2e646f6d2e4c697374656e
     } else {
       $t3 = $v_len;
     }
-    const $v__$co_$4311_$actual = $t3;
-    const $v__$co_$4312_$anf = { v: _sdr_arrayNew($v__$co_$4311_$actual, undefined) };
-    const $v__$co_$4313_$anf = { v: 0n };
-    const $v_out = { $: 0, arr: $v__$co_$4312_$anf, len: $v__$co_$4313_$anf };
+    const $v__$co_$4341_$actual = $t3;
+    const $v__$co_$4342_$anf = { v: _sdr_arrayNew($v__$co_$4341_$actual, undefined) };
+    const $v__$co_$4343_$anf = { v: 0n };
+    const $v_out = { $: 0, arr: $v__$co_$4342_$anf, len: $v__$co_$4343_$anf };
     if (($v_len > 0n)) {
-      const $v__$dt_$4989_$s = $v_table.v;
-      const $t4 = $v__$dt_$4989_$s;
+      const $v__$dt_$5022_$s = $v_table.v;
+      const $t4 = $v__$dt_$5022_$s;
       let $t5 = false;
       if (!$t5 && ($t4.$ === 0)) {
         $t5 = true;
       }
       if (!$t5 && ($t4.$ === 1)) {
-        const $v__$dt_$4990_$f = $t4._0;
+        const $v__$dt_$5023_$f = $t4._0;
         $t5 = true;
-        const $t6 = $v__$dt_$4990_$f;
+        const $t6 = $v__$dt_$5023_$f;
         let $t7 = false;
         if (!$t7 && ($t6.$ === 0)) {
-          const $v__$dt_$4991_$f = $t6.tCtrl;
-          const $v__$dt_$4992_$f = $t6.tKeys;
-          const $v__$dt_$4993_$f = $t6.tVals;
+          const $v__$dt_$5024_$f = $t6.tCtrl;
+          const $v__$dt_$5025_$f = $t6.tKeys;
+          const $v__$dt_$5026_$f = $t6.tVals;
           $t7 = true;
-          const $v_ctrl = $v__$dt_$4991_$f;
-          const $v_keys = $v__$dt_$4992_$f;
-          const $v_vals = $v__$dt_$4993_$f;
+          const $v_ctrl = $v__$dt_$5024_$f;
+          const $v_keys = $v__$dt_$5025_$f;
+          const $v_vals = $v__$dt_$5026_$f;
           const $v_capacity = BigInt($v_ctrl.length);
           const $v_i = { v: 0n };
           while (true) {
@@ -23690,30 +23917,30 @@ function $f_std$map$mapProject_String_Bool__$T2_$String_$S_$Bool_$E($v_m, $v_pro
     } else {
       $t3 = $v_len;
     }
-    const $v__$co_$4314_$actual = $t3;
-    const $v__$co_$4315_$anf = { v: _sdr_arrayNew($v__$co_$4314_$actual, undefined) };
-    const $v__$co_$4316_$anf = { v: 0n };
-    const $v_out = { $: 0, arr: $v__$co_$4315_$anf, len: $v__$co_$4316_$anf };
+    const $v__$co_$4344_$actual = $t3;
+    const $v__$co_$4345_$anf = { v: _sdr_arrayNew($v__$co_$4344_$actual, undefined) };
+    const $v__$co_$4346_$anf = { v: 0n };
+    const $v_out = { $: 0, arr: $v__$co_$4345_$anf, len: $v__$co_$4346_$anf };
     if (($v_len > 0n)) {
-      const $v__$dt_$4994_$s = $v_table.v;
-      const $t4 = $v__$dt_$4994_$s;
+      const $v__$dt_$5027_$s = $v_table.v;
+      const $t4 = $v__$dt_$5027_$s;
       let $t5 = false;
       if (!$t5 && ($t4.$ === 0)) {
         $t5 = true;
       }
       if (!$t5 && ($t4.$ === 1)) {
-        const $v__$dt_$4995_$f = $t4._0;
+        const $v__$dt_$5028_$f = $t4._0;
         $t5 = true;
-        const $t6 = $v__$dt_$4995_$f;
+        const $t6 = $v__$dt_$5028_$f;
         let $t7 = false;
         if (!$t7 && ($t6.$ === 0)) {
-          const $v__$dt_$4996_$f = $t6.tCtrl;
-          const $v__$dt_$4997_$f = $t6.tKeys;
-          const $v__$dt_$4998_$f = $t6.tVals;
+          const $v__$dt_$5029_$f = $t6.tCtrl;
+          const $v__$dt_$5030_$f = $t6.tKeys;
+          const $v__$dt_$5031_$f = $t6.tVals;
           $t7 = true;
-          const $v_ctrl = $v__$dt_$4996_$f;
-          const $v_keys = $v__$dt_$4997_$f;
-          const $v_vals = $v__$dt_$4998_$f;
+          const $v_ctrl = $v__$dt_$5029_$f;
+          const $v_keys = $v__$dt_$5030_$f;
+          const $v_vals = $v__$dt_$5031_$f;
           const $v_capacity = BigInt($v_ctrl.length);
           const $v_i = { v: 0n };
           while (true) {
@@ -23751,30 +23978,30 @@ function $f_std$map$mapProject_String_String__$T2_$String_$S_$String_$E($v_m, $v
     } else {
       $t3 = $v_len;
     }
-    const $v__$co_$4317_$actual = $t3;
-    const $v__$co_$4318_$anf = { v: _sdr_arrayNew($v__$co_$4317_$actual, undefined) };
-    const $v__$co_$4319_$anf = { v: 0n };
-    const $v_out = { $: 0, arr: $v__$co_$4318_$anf, len: $v__$co_$4319_$anf };
+    const $v__$co_$4347_$actual = $t3;
+    const $v__$co_$4348_$anf = { v: _sdr_arrayNew($v__$co_$4347_$actual, undefined) };
+    const $v__$co_$4349_$anf = { v: 0n };
+    const $v_out = { $: 0, arr: $v__$co_$4348_$anf, len: $v__$co_$4349_$anf };
     if (($v_len > 0n)) {
-      const $v__$dt_$4999_$s = $v_table.v;
-      const $t4 = $v__$dt_$4999_$s;
+      const $v__$dt_$5032_$s = $v_table.v;
+      const $t4 = $v__$dt_$5032_$s;
       let $t5 = false;
       if (!$t5 && ($t4.$ === 0)) {
         $t5 = true;
       }
       if (!$t5 && ($t4.$ === 1)) {
-        const $v__$dt_$5000_$f = $t4._0;
+        const $v__$dt_$5033_$f = $t4._0;
         $t5 = true;
-        const $t6 = $v__$dt_$5000_$f;
+        const $t6 = $v__$dt_$5033_$f;
         let $t7 = false;
         if (!$t7 && ($t6.$ === 0)) {
-          const $v__$dt_$5001_$f = $t6.tCtrl;
-          const $v__$dt_$5002_$f = $t6.tKeys;
-          const $v__$dt_$5003_$f = $t6.tVals;
+          const $v__$dt_$5034_$f = $t6.tCtrl;
+          const $v__$dt_$5035_$f = $t6.tKeys;
+          const $v__$dt_$5036_$f = $t6.tVals;
           $t7 = true;
-          const $v_ctrl = $v__$dt_$5001_$f;
-          const $v_keys = $v__$dt_$5002_$f;
-          const $v_vals = $v__$dt_$5003_$f;
+          const $v_ctrl = $v__$dt_$5034_$f;
+          const $v_keys = $v__$dt_$5035_$f;
+          const $v_vals = $v__$dt_$5036_$f;
           const $v_capacity = BigInt($v_ctrl.length);
           const $v_i = { v: 0n };
           while (true) {
@@ -23809,29 +24036,29 @@ function $f_std$map$mapRemove_String__$T2_$_$Q19_68746d6c2e646f6d2e4c697374656e6
     if (($v_len === 0n)) {
       return false;
     } else {
-      const $v__$dt_$5004_$s = $v_table.v;
-      const $t3 = $v__$dt_$5004_$s;
+      const $v__$dt_$5037_$s = $v_table.v;
+      const $t3 = $v__$dt_$5037_$s;
       let $t4 = false;
       if (!$t4 && ($t3.$ === 0)) {
         $t4 = true;
         return false;
       }
       if (!$t4 && ($t3.$ === 1)) {
-        const $v__$dt_$5005_$f = $t3._0;
+        const $v__$dt_$5038_$f = $t3._0;
         $t4 = true;
-        const $t5 = $v__$dt_$5005_$f;
+        const $t5 = $v__$dt_$5038_$f;
         let $t6 = false;
         if (!$t6 && ($t5.$ === 0)) {
-          const $v__$dt_$5006_$f = $t5.tCtrl;
-          const $v__$dt_$5007_$f = $t5.tKeys;
-          const $v__$dt_$5008_$f = $t5.tVals;
+          const $v__$dt_$5039_$f = $t5.tCtrl;
+          const $v__$dt_$5040_$f = $t5.tKeys;
+          const $v__$dt_$5041_$f = $t5.tVals;
           $t6 = true;
-          const $v_ctrl = $v__$dt_$5006_$f;
-          const $v_keys = $v__$dt_$5007_$f;
-          const $v_vals = $v__$dt_$5008_$f;
+          const $v_ctrl = $v__$dt_$5039_$f;
+          const $v_keys = $v__$dt_$5040_$f;
+          const $v_vals = $v__$dt_$5041_$f;
           const $v__$inl_$458_$h = $f_std$hash$hashString($v_key);
-          const $v__$co_$4320_$arg = BigInt.asIntN(64, BigInt.asIntN(64, $v__$inl_$458_$h & 1073741823n) + 2n);
-          const $v_slot = $f_std$map$probeSlot_String($v_ctrl, $v_keys, $v_key, $v__$co_$4320_$arg, false);
+          const $v__$co_$4350_$arg = BigInt.asIntN(64, BigInt.asIntN(64, $v__$inl_$458_$h & 1073741823n) + 2n);
+          const $v_slot = $f_std$map$probeSlot_String($v_ctrl, $v_keys, $v_key, $v__$co_$4350_$arg, false);
           if (($v_slot < 0n)) {
             return false;
           } else {
@@ -23866,29 +24093,29 @@ function $f_std$map$mapRemove_String_Bool($v_m, $v_key) {
     if (($v_len === 0n)) {
       return false;
     } else {
-      const $v__$dt_$5009_$s = $v_table.v;
-      const $t3 = $v__$dt_$5009_$s;
+      const $v__$dt_$5042_$s = $v_table.v;
+      const $t3 = $v__$dt_$5042_$s;
       let $t4 = false;
       if (!$t4 && ($t3.$ === 0)) {
         $t4 = true;
         return false;
       }
       if (!$t4 && ($t3.$ === 1)) {
-        const $v__$dt_$5010_$f = $t3._0;
+        const $v__$dt_$5043_$f = $t3._0;
         $t4 = true;
-        const $t5 = $v__$dt_$5010_$f;
+        const $t5 = $v__$dt_$5043_$f;
         let $t6 = false;
         if (!$t6 && ($t5.$ === 0)) {
-          const $v__$dt_$5011_$f = $t5.tCtrl;
-          const $v__$dt_$5012_$f = $t5.tKeys;
-          const $v__$dt_$5013_$f = $t5.tVals;
+          const $v__$dt_$5044_$f = $t5.tCtrl;
+          const $v__$dt_$5045_$f = $t5.tKeys;
+          const $v__$dt_$5046_$f = $t5.tVals;
           $t6 = true;
-          const $v_ctrl = $v__$dt_$5011_$f;
-          const $v_keys = $v__$dt_$5012_$f;
-          const $v_vals = $v__$dt_$5013_$f;
+          const $v_ctrl = $v__$dt_$5044_$f;
+          const $v_keys = $v__$dt_$5045_$f;
+          const $v_vals = $v__$dt_$5046_$f;
           const $v__$inl_$463_$h = $f_std$hash$hashString($v_key);
-          const $v__$co_$4321_$arg = BigInt.asIntN(64, BigInt.asIntN(64, $v__$inl_$463_$h & 1073741823n) + 2n);
-          const $v_slot = $f_std$map$probeSlot_String($v_ctrl, $v_keys, $v_key, $v__$co_$4321_$arg, false);
+          const $v__$co_$4351_$arg = BigInt.asIntN(64, BigInt.asIntN(64, $v__$inl_$463_$h & 1073741823n) + 2n);
+          const $v_slot = $f_std$map$probeSlot_String($v_ctrl, $v_keys, $v_key, $v__$co_$4351_$arg, false);
           if (($v_slot < 0n)) {
             return false;
           } else {
@@ -23923,29 +24150,29 @@ function $f_std$map$mapRemove_String_String($v_m, $v_key) {
     if (($v_len === 0n)) {
       return false;
     } else {
-      const $v__$dt_$5014_$s = $v_table.v;
-      const $t3 = $v__$dt_$5014_$s;
+      const $v__$dt_$5047_$s = $v_table.v;
+      const $t3 = $v__$dt_$5047_$s;
       let $t4 = false;
       if (!$t4 && ($t3.$ === 0)) {
         $t4 = true;
         return false;
       }
       if (!$t4 && ($t3.$ === 1)) {
-        const $v__$dt_$5015_$f = $t3._0;
+        const $v__$dt_$5048_$f = $t3._0;
         $t4 = true;
-        const $t5 = $v__$dt_$5015_$f;
+        const $t5 = $v__$dt_$5048_$f;
         let $t6 = false;
         if (!$t6 && ($t5.$ === 0)) {
-          const $v__$dt_$5016_$f = $t5.tCtrl;
-          const $v__$dt_$5017_$f = $t5.tKeys;
-          const $v__$dt_$5018_$f = $t5.tVals;
+          const $v__$dt_$5049_$f = $t5.tCtrl;
+          const $v__$dt_$5050_$f = $t5.tKeys;
+          const $v__$dt_$5051_$f = $t5.tVals;
           $t6 = true;
-          const $v_ctrl = $v__$dt_$5016_$f;
-          const $v_keys = $v__$dt_$5017_$f;
-          const $v_vals = $v__$dt_$5018_$f;
+          const $v_ctrl = $v__$dt_$5049_$f;
+          const $v_keys = $v__$dt_$5050_$f;
+          const $v_vals = $v__$dt_$5051_$f;
           const $v__$inl_$468_$h = $f_std$hash$hashString($v_key);
-          const $v__$co_$4322_$arg = BigInt.asIntN(64, BigInt.asIntN(64, $v__$inl_$468_$h & 1073741823n) + 2n);
-          const $v_slot = $f_std$map$probeSlot_String($v_ctrl, $v_keys, $v_key, $v__$co_$4322_$arg, false);
+          const $v__$co_$4352_$arg = BigInt.asIntN(64, BigInt.asIntN(64, $v__$inl_$468_$h & 1073741823n) + 2n);
+          const $v_slot = $f_std$map$probeSlot_String($v_ctrl, $v_keys, $v_key, $v__$co_$4352_$arg, false);
           if (($v_slot < 0n)) {
             return false;
           } else {
@@ -23969,38 +24196,38 @@ function $f_std$map$mapRemove_String_String($v_m, $v_key) {
 }
 
 function $f_std$map$newTable_String__$F1_$_$Q19_68746d6c2e636f72652e4576656e7444617461_$_$R_$_$V_$_$E($v_capacity) {
-  const $v__$co_$4323_$anf = _sdr_arrayNew($v_capacity, 0);
-  const $v__$co_$4324_$anf = _sdr_arrayNew($v_capacity, _sdr_emptyStr);
-  const $v__$co_$4325_$anf = _sdr_arrayNew($v_capacity, undefined);
-  return { $: 0, tCtrl: $v__$co_$4323_$anf, tKeys: $v__$co_$4324_$anf, tVals: $v__$co_$4325_$anf };
+  const $v__$co_$4353_$anf = _sdr_arrayNew($v_capacity, 0);
+  const $v__$co_$4354_$anf = _sdr_arrayNew($v_capacity, _sdr_emptyStr);
+  const $v__$co_$4355_$anf = _sdr_arrayNew($v_capacity, undefined);
+  return { $: 0, tCtrl: $v__$co_$4353_$anf, tKeys: $v__$co_$4354_$anf, tVals: $v__$co_$4355_$anf };
 }
 
 function $f_std$map$newTable_String__$T2_$_$Q19_68746d6c2e646f6d2e4c697374656e65724964_$_$S_$_$A_$Cell_$B_$_$F1_$_$Q19_68746d6c2e636f72652e4576656e7444617461_$_$R_$_$V_$_$E_$E_$E($v_capacity) {
-  const $v__$co_$4326_$anf = _sdr_arrayNew($v_capacity, 0);
-  const $v__$co_$4327_$anf = _sdr_arrayNew($v_capacity, _sdr_emptyStr);
-  const $v__$co_$4328_$anf = _sdr_arrayNew($v_capacity, undefined);
-  return { $: 0, tCtrl: $v__$co_$4326_$anf, tKeys: $v__$co_$4327_$anf, tVals: $v__$co_$4328_$anf };
+  const $v__$co_$4356_$anf = _sdr_arrayNew($v_capacity, 0);
+  const $v__$co_$4357_$anf = _sdr_arrayNew($v_capacity, _sdr_emptyStr);
+  const $v__$co_$4358_$anf = _sdr_arrayNew($v_capacity, undefined);
+  return { $: 0, tCtrl: $v__$co_$4356_$anf, tKeys: $v__$co_$4357_$anf, tVals: $v__$co_$4358_$anf };
 }
 
 function $f_std$map$newTable_String_Bool($v_capacity) {
-  const $v__$co_$4329_$anf = _sdr_arrayNew($v_capacity, 0);
-  const $v__$co_$4330_$anf = _sdr_arrayNew($v_capacity, _sdr_emptyStr);
-  const $v__$co_$4331_$anf = _sdr_arrayNew($v_capacity, false);
-  return { $: 0, tCtrl: $v__$co_$4329_$anf, tKeys: $v__$co_$4330_$anf, tVals: $v__$co_$4331_$anf };
+  const $v__$co_$4359_$anf = _sdr_arrayNew($v_capacity, 0);
+  const $v__$co_$4360_$anf = _sdr_arrayNew($v_capacity, _sdr_emptyStr);
+  const $v__$co_$4361_$anf = _sdr_arrayNew($v_capacity, false);
+  return { $: 0, tCtrl: $v__$co_$4359_$anf, tKeys: $v__$co_$4360_$anf, tVals: $v__$co_$4361_$anf };
 }
 
 function $f_std$map$newTable_String_Int($v_capacity) {
-  const $v__$co_$4332_$anf = _sdr_arrayNew($v_capacity, 0);
-  const $v__$co_$4333_$anf = _sdr_arrayNew($v_capacity, _sdr_emptyStr);
-  const $v__$co_$4334_$anf = _sdr_arrayNew($v_capacity, 0n);
-  return { $: 0, tCtrl: $v__$co_$4332_$anf, tKeys: $v__$co_$4333_$anf, tVals: $v__$co_$4334_$anf };
+  const $v__$co_$4362_$anf = _sdr_arrayNew($v_capacity, 0);
+  const $v__$co_$4363_$anf = _sdr_arrayNew($v_capacity, _sdr_emptyStr);
+  const $v__$co_$4364_$anf = _sdr_arrayNew($v_capacity, 0n);
+  return { $: 0, tCtrl: $v__$co_$4362_$anf, tKeys: $v__$co_$4363_$anf, tVals: $v__$co_$4364_$anf };
 }
 
 function $f_std$map$newTable_String_String($v_capacity) {
-  const $v__$co_$4335_$anf = _sdr_arrayNew($v_capacity, 0);
-  const $v__$co_$4336_$anf = _sdr_arrayNew($v_capacity, _sdr_emptyStr);
-  const $v__$co_$4337_$anf = _sdr_arrayNew($v_capacity, _sdr_emptyStr);
-  return { $: 0, tCtrl: $v__$co_$4335_$anf, tKeys: $v__$co_$4336_$anf, tVals: $v__$co_$4337_$anf };
+  const $v__$co_$4365_$anf = _sdr_arrayNew($v_capacity, 0);
+  const $v__$co_$4366_$anf = _sdr_arrayNew($v_capacity, _sdr_emptyStr);
+  const $v__$co_$4367_$anf = _sdr_arrayNew($v_capacity, _sdr_emptyStr);
+  return { $: 0, tCtrl: $v__$co_$4365_$anf, tKeys: $v__$co_$4366_$anf, tVals: $v__$co_$4367_$anf };
 }
 
 function $f_std$map$nextSlot($v_i, $v_cap) {
@@ -24014,13 +24241,13 @@ function $f_std$map$packCounts($v_len, $v_used) {
 
 function $f_std$map$probeSlot_String($v_ctrl, $v_keys, $v_key, $v_tag, $v_trackDeleted) {
   const $v_cap = BigInt($v_ctrl.length);
-  const $v__$cse_$4795_$val = BigInt.asIntN(64, $v_cap - 1n);
-  const $v_home = BigInt.asIntN(64, BigInt.asIntN(64, $v_tag - 2n) & $v__$cse_$4795_$val);
+  const $v__$cse_$4825_$val = BigInt.asIntN(64, $v_cap - 1n);
+  const $v_home = BigInt.asIntN(64, BigInt.asIntN(64, $v_tag - 2n) & $v__$cse_$4825_$val);
   const $v_tag32 = (Number(BigInt.asIntN(32, $v_tag)) | 0);
   const $v_i = { v: $v_home };
   const $v_firstDeleted = { v: (-1n) };
   const $v_state = { v: _sdr_arrayGet($v_ctrl, $v_home) };
-  const $v__$licm_$4794_$inv = $v__$cse_$4795_$val;
+  const $v__$licm_$4824_$inv = $v__$cse_$4825_$val;
   while (true) {
     let $t1 = false;
     if (($v_state.v !== 0)) {
@@ -24044,7 +24271,7 @@ function $f_std$map$probeSlot_String($v_ctrl, $v_keys, $v_key, $v_tag, $v_trackD
       $v_firstDeleted.v = $v_slot;
     } else {
     }
-    const $v_next = BigInt.asIntN(64, BigInt.asIntN(64, $v_slot + 1n) & $v__$licm_$4794_$inv);
+    const $v_next = BigInt.asIntN(64, BigInt.asIntN(64, $v_slot + 1n) & $v__$licm_$4824_$inv);
     $v_i.v = $v_next;
     $v_state.v = _sdr_arrayGet($v_ctrl, $v_next);
   }
@@ -24122,10 +24349,10 @@ function $f_std$map$rehash_String__$F1_$_$Q19_68746d6c2e636f72652e4576656e744461
       if (($v_tag32 >= 2)) {
         const $v_tag = BigInt($v_tag32 | 0);
         const $v_slot = $f_std$map$emptySlot($v_ctrl, $v_tag);
-        const $v__$co_$4338_$key = _sdr_arrayGet($v_oldKeys, $v_index);
-        const $v__$co_$4339_$val = _sdr_arrayGet($v_oldVals, $v_index);
-        _sdr_arraySet($v_keys, $v_slot, $v__$co_$4338_$key);
-        _sdr_arraySet($v_vals, $v_slot, $v__$co_$4339_$val);
+        const $v__$co_$4368_$key = _sdr_arrayGet($v_oldKeys, $v_index);
+        const $v__$co_$4369_$val = _sdr_arrayGet($v_oldVals, $v_index);
+        _sdr_arraySet($v_keys, $v_slot, $v__$co_$4368_$key);
+        _sdr_arraySet($v_vals, $v_slot, $v__$co_$4369_$val);
         _sdr_arraySet($v_ctrl, $v_slot, (Number(BigInt.asIntN(32, $v_tag)) | 0));
       } else {
       }
@@ -24156,10 +24383,10 @@ function $f_std$map$rehash_String__$T2_$_$Q19_68746d6c2e646f6d2e4c697374656e6572
       if (($v_tag32 >= 2)) {
         const $v_tag = BigInt($v_tag32 | 0);
         const $v_slot = $f_std$map$emptySlot($v_ctrl, $v_tag);
-        const $v__$co_$4340_$key = _sdr_arrayGet($v_oldKeys, $v_index);
-        const $v__$co_$4341_$val = _sdr_arrayGet($v_oldVals, $v_index);
-        _sdr_arraySet($v_keys, $v_slot, $v__$co_$4340_$key);
-        _sdr_arraySet($v_vals, $v_slot, $v__$co_$4341_$val);
+        const $v__$co_$4370_$key = _sdr_arrayGet($v_oldKeys, $v_index);
+        const $v__$co_$4371_$val = _sdr_arrayGet($v_oldVals, $v_index);
+        _sdr_arraySet($v_keys, $v_slot, $v__$co_$4370_$key);
+        _sdr_arraySet($v_vals, $v_slot, $v__$co_$4371_$val);
         _sdr_arraySet($v_ctrl, $v_slot, (Number(BigInt.asIntN(32, $v_tag)) | 0));
       } else {
       }
@@ -24301,27 +24528,27 @@ function $f_std$str$hexDigitByte($v_nib) {
 }
 
 function $f_std$str$i32ToStr($v_n) {
-  const $v__$co_$4342_$n = BigInt($v_n | 0);
-  if (($v__$co_$4342_$n === 0n)) {
+  const $v__$co_$4372_$n = BigInt($v_n | 0);
+  if (($v__$co_$4372_$n === 0n)) {
     return _sdr_s("0");
   } else {
-    const $v__$co_$4344_$cap = 32n;
-    const $v__$co_$4345_$anf = { v: _sdr_ptrAlloc(Number($v__$co_$4344_$cap)) };
-    const $v__$co_$4346_$anf = { v: 0n };
-    const $v__$co_$4347_$anf = { v: $v__$co_$4344_$cap };
-    const $v__$co_$4343_$b = { $: 0, raw: $v__$co_$4345_$anf, len: $v__$co_$4346_$anf, cap: $v__$co_$4347_$anf };
-    $f_std$bytes$bytesPushInt($v__$co_$4343_$b, $v__$co_$4342_$n);
-    const $t1 = $v__$co_$4345_$anf.v;
-    return _sdr_ptrSliceToString($t1, Number($v__$co_$4346_$anf.v));
+    const $v__$co_$4374_$cap = 32n;
+    const $v__$co_$4375_$anf = { v: _sdr_ptrAlloc(Number($v__$co_$4374_$cap)) };
+    const $v__$co_$4376_$anf = { v: 0n };
+    const $v__$co_$4377_$anf = { v: $v__$co_$4374_$cap };
+    const $v__$co_$4373_$b = { $: 0, raw: $v__$co_$4375_$anf, len: $v__$co_$4376_$anf, cap: $v__$co_$4377_$anf };
+    $f_std$bytes$bytesPushInt($v__$co_$4373_$b, $v__$co_$4372_$n);
+    const $t1 = $v__$co_$4375_$anf.v;
+    return _sdr_ptrSliceToString($t1, Number($v__$co_$4376_$anf.v));
   }
 }
 
 function $f_std$str$i64ToHex16($v_bits) {
-  const $v__$co_$4352_$cap = 32n;
-  const $v__$co_$4353_$anf = { v: _sdr_ptrAlloc(Number($v__$co_$4352_$cap)) };
-  const $v__$co_$4354_$anf = { v: 0n };
-  const $v__$co_$4355_$anf = { v: $v__$co_$4352_$cap };
-  const $v_b = { $: 0, raw: $v__$co_$4353_$anf, len: $v__$co_$4354_$anf, cap: $v__$co_$4355_$anf };
+  const $v__$co_$4382_$cap = 32n;
+  const $v__$co_$4383_$anf = { v: _sdr_ptrAlloc(Number($v__$co_$4382_$cap)) };
+  const $v__$co_$4384_$anf = { v: 0n };
+  const $v__$co_$4385_$anf = { v: $v__$co_$4382_$cap };
+  const $v_b = { $: 0, raw: $v__$co_$4383_$anf, len: $v__$co_$4384_$anf, cap: $v__$co_$4385_$anf };
   $f_std$bytes$bytesPushStr($v_b, _sdr_s("0x"));
   const $v_shift = { v: 60n };
   while (true) {
@@ -24337,22 +24564,22 @@ function $f_std$str$i64ToHex16($v_bits) {
     $f_std$bytes$bytesPushByte($v_b, $t1);
     $v_shift.v = BigInt.asIntN(64, $v_s - 4n);
   }
-  const $t2 = $v__$co_$4353_$anf.v;
-  return _sdr_ptrSliceToString($t2, Number($v__$co_$4354_$anf.v));
+  const $t2 = $v__$co_$4383_$anf.v;
+  return _sdr_ptrSliceToString($t2, Number($v__$co_$4384_$anf.v));
 }
 
 function $f_std$str$i64ToStr($v_n) {
   if (($v_n === 0n)) {
     return _sdr_s("0");
   } else {
-    const $v__$co_$4361_$cap = 32n;
-    const $v__$co_$4362_$anf = { v: _sdr_ptrAlloc(Number($v__$co_$4361_$cap)) };
-    const $v__$co_$4363_$anf = { v: 0n };
-    const $v__$co_$4364_$anf = { v: $v__$co_$4361_$cap };
-    const $v__$co_$4360_$b = { $: 0, raw: $v__$co_$4362_$anf, len: $v__$co_$4363_$anf, cap: $v__$co_$4364_$anf };
-    $f_std$bytes$bytesPushInt($v__$co_$4360_$b, $v_n);
-    const $t1 = $v__$co_$4362_$anf.v;
-    return _sdr_ptrSliceToString($t1, Number($v__$co_$4363_$anf.v));
+    const $v__$co_$4391_$cap = 32n;
+    const $v__$co_$4392_$anf = { v: _sdr_ptrAlloc(Number($v__$co_$4391_$cap)) };
+    const $v__$co_$4393_$anf = { v: 0n };
+    const $v__$co_$4394_$anf = { v: $v__$co_$4391_$cap };
+    const $v__$co_$4390_$b = { $: 0, raw: $v__$co_$4392_$anf, len: $v__$co_$4393_$anf, cap: $v__$co_$4394_$anf };
+    $f_std$bytes$bytesPushInt($v__$co_$4390_$b, $v_n);
+    const $t1 = $v__$co_$4392_$anf.v;
+    return _sdr_ptrSliceToString($t1, Number($v__$co_$4393_$anf.v));
   }
 }
 
@@ -24360,26 +24587,26 @@ function $f_std$str$intToStr($v_n) {
   if (($v_n === 0n)) {
     return _sdr_s("0");
   } else {
-    const $v__$co_$4369_$cap = 32n;
-    const $v__$co_$4370_$anf = { v: _sdr_ptrAlloc(Number($v__$co_$4369_$cap)) };
-    const $v__$co_$4371_$anf = { v: 0n };
-    const $v__$co_$4372_$anf = { v: $v__$co_$4369_$cap };
-    const $v_b = { $: 0, raw: $v__$co_$4370_$anf, len: $v__$co_$4371_$anf, cap: $v__$co_$4372_$anf };
+    const $v__$co_$4399_$cap = 32n;
+    const $v__$co_$4400_$anf = { v: _sdr_ptrAlloc(Number($v__$co_$4399_$cap)) };
+    const $v__$co_$4401_$anf = { v: 0n };
+    const $v__$co_$4402_$anf = { v: $v__$co_$4399_$cap };
+    const $v_b = { $: 0, raw: $v__$co_$4400_$anf, len: $v__$co_$4401_$anf, cap: $v__$co_$4402_$anf };
     $f_std$bytes$bytesPushInt($v_b, $v_n);
-    const $t1 = $v__$co_$4370_$anf.v;
-    return _sdr_ptrSliceToString($t1, Number($v__$co_$4371_$anf.v));
+    const $t1 = $v__$co_$4400_$anf.v;
+    return _sdr_ptrSliceToString($t1, Number($v__$co_$4401_$anf.v));
   }
 }
 
 function $f_std$str$isAlpha($v_c) {
-  const $v__$co_$4377_$b = BigInt($v_c & 255);
+  const $v__$co_$4407_$b = BigInt($v_c & 255);
   let $t1 = false;
-  if (($v__$co_$4377_$b >= 65n)) {
-    $t1 = ($v__$co_$4377_$b <= 90n);
+  if (($v__$co_$4407_$b >= 65n)) {
+    $t1 = ($v__$co_$4407_$b <= 90n);
   }
   if ($t1) return true;
-  if (!(($v__$co_$4377_$b >= 97n))) return false;
-  return ($v__$co_$4377_$b <= 122n);
+  if (!(($v__$co_$4407_$b >= 97n))) return false;
+  return ($v__$co_$4407_$b <= 122n);
 }
 
 function $f_std$str$isAlphaByte($v_b) {
@@ -24469,17 +24696,17 @@ function $f_std$str$isLowerByte($v_b) {
 }
 
 function $f_std$str$isSpace($v_c) {
-  const $v__$co_$4380_$b = BigInt($v_c & 255);
+  const $v__$co_$4410_$b = BigInt($v_c & 255);
   let $t2 = true;
-  if (!(($v__$co_$4380_$b === 32n))) {
-    $t2 = ($v__$co_$4380_$b === 9n);
+  if (!(($v__$co_$4410_$b === 32n))) {
+    $t2 = ($v__$co_$4410_$b === 9n);
   }
   let $t1 = true;
   if (!($t2)) {
-    $t1 = ($v__$co_$4380_$b === 10n);
+    $t1 = ($v__$co_$4410_$b === 10n);
   }
   if ($t1) return true;
-  return ($v__$co_$4380_$b === 13n);
+  return ($v__$co_$4410_$b === 13n);
 }
 
 function $f_std$str$isSpaceByte($v_b) {
@@ -24631,11 +24858,11 @@ function $f_std$str$parseFloat($v_raw) {
     }
     const $v_valid = $t10;
     if ($v_valid) {
-      const $v__$co_$4381_$anf = _sdr_strtod($v_s);
-      return { $: 0, _0: $v__$co_$4381_$anf };
+      const $v__$co_$4411_$anf = _sdr_strtod($v_s);
+      return { $: 0, _0: $v__$co_$4411_$anf };
     } else {
-      const $v__$co_$4382_$anf = _sdr_strConcat(_sdr_s("invalid float: "), $v_raw);
-      return { $: 1, _0: $v__$co_$4382_$anf };
+      const $v__$co_$4412_$anf = _sdr_strConcat(_sdr_s("invalid float: "), $v_raw);
+      return { $: 1, _0: $v__$co_$4412_$anf };
     }
   }
 }
@@ -24647,11 +24874,11 @@ function $f_std$str$parseInt($v_raw) {
     return { $: 1, _0: _sdr_s("empty integer string") };
   } else {
     const $v_first = _sdr_strByteAt($v_s, 0n);
-    const $v__$cse_$4796_$val = ($v_first === 45n);
-    const $v_neg = $v__$cse_$4796_$val;
+    const $v__$cse_$4826_$val = ($v_first === 45n);
+    const $v_neg = $v__$cse_$4826_$val;
     let $t1;
     let $t2 = true;
-    if (!($v__$cse_$4796_$val)) {
+    if (!($v__$cse_$4826_$val)) {
       $t2 = ($v_first === 43n);
     }
     if ($t2) {
@@ -24661,8 +24888,8 @@ function $f_std$str$parseInt($v_raw) {
     }
     const $v_start = $t1;
     if (($v_start >= $v_len)) {
-      const $v__$co_$4383_$anf = _sdr_strConcat(_sdr_s("invalid integer: "), $v_raw);
-      return { $: 1, _0: $v__$co_$4383_$anf };
+      const $v__$co_$4413_$anf = _sdr_strConcat(_sdr_s("invalid integer: "), $v_raw);
+      return { $: 1, _0: $v__$co_$4413_$anf };
     } else {
       const $v_acc = { v: 0n };
       const $v_i = { v: $v_start };
@@ -24723,15 +24950,15 @@ function $f_std$str$parseInt($v_raw) {
         }
       }
       if ($v_invalid.v) {
-        const $v__$co_$4384_$anf = _sdr_strConcat(_sdr_s("invalid integer: "), $v_raw);
-        return { $: 1, _0: $v__$co_$4384_$anf };
+        const $v__$co_$4414_$anf = _sdr_strConcat(_sdr_s("invalid integer: "), $v_raw);
+        return { $: 1, _0: $v__$co_$4414_$anf };
       } else {
         if ($v_overflow.v) {
-          const $v__$co_$4385_$anf = _sdr_strConcat(_sdr_s("integer overflow: "), $v_raw);
-          return { $: 1, _0: $v__$co_$4385_$anf };
+          const $v__$co_$4415_$anf = _sdr_strConcat(_sdr_s("integer overflow: "), $v_raw);
+          return { $: 1, _0: $v__$co_$4415_$anf };
         } else {
-          const $v__$co_$4386_$anf = $v_acc.v;
-          return { $: 0, _0: $v__$co_$4386_$anf };
+          const $v__$co_$4416_$anf = $v_acc.v;
+          return { $: 0, _0: $v__$co_$4416_$anf };
         }
       }
     }
@@ -24754,11 +24981,11 @@ function $f_std$str$parseInt32($v_raw) {
       $t3 = ($v_v > 2147483647n);
     }
     if ($t3) {
-      const $v__$co_$4387_$anf = _sdr_strConcat(_sdr_s("integer overflow: "), $v_raw);
-      return { $: 1, _0: $v__$co_$4387_$anf };
+      const $v__$co_$4417_$anf = _sdr_strConcat(_sdr_s("integer overflow: "), $v_raw);
+      return { $: 1, _0: $v__$co_$4417_$anf };
     } else {
-      const $v__$co_$4388_$anf = (Number(BigInt.asIntN(32, $v_v)) | 0);
-      return { $: 0, _0: $v__$co_$4388_$anf };
+      const $v__$co_$4418_$anf = (Number(BigInt.asIntN(32, $v_v)) | 0);
+      return { $: 0, _0: $v__$co_$4418_$anf };
     }
   }
   if (!$t2) throw new Error("Sidra non-exhaustive match failure");
@@ -24883,8 +25110,8 @@ function $f_std$str$strIndexOfByte($v_s, $v_targetByte, $v_startIdx) {
     }
   }
   if (($v_found.v >= 0n)) {
-    const $v__$co_$4389_$anf = $v_found.v;
-    return { $: 1, _0: $v__$co_$4389_$anf };
+    const $v__$co_$4419_$anf = $v_found.v;
+    return { $: 1, _0: $v__$co_$4419_$anf };
   } else {
     return { $: 0 };
   }
@@ -24895,11 +25122,11 @@ function $f_std$str$strIsEmpty($v_s) {
 }
 
 function $f_std$str$strJoin($v_parts, $v_sep) {
-  const $v__$co_$4390_$cap = 32n;
-  const $v__$co_$4391_$anf = { v: _sdr_ptrAlloc(Number($v__$co_$4390_$cap)) };
-  const $v__$co_$4392_$anf = { v: 0n };
-  const $v__$co_$4393_$anf = { v: $v__$co_$4390_$cap };
-  const $v_b = { $: 0, raw: $v__$co_$4391_$anf, len: $v__$co_$4392_$anf, cap: $v__$co_$4393_$anf };
+  const $v__$co_$4420_$cap = 32n;
+  const $v__$co_$4421_$anf = { v: _sdr_ptrAlloc(Number($v__$co_$4420_$cap)) };
+  const $v__$co_$4422_$anf = { v: 0n };
+  const $v__$co_$4423_$anf = { v: $v__$co_$4420_$cap };
+  const $v_b = { $: 0, raw: $v__$co_$4421_$anf, len: $v__$co_$4422_$anf, cap: $v__$co_$4423_$anf };
   const $v_cur = { v: $v_parts };
   const $v_first = { v: true };
   const $v_keepGoing = { v: true };
@@ -24925,8 +25152,8 @@ function $f_std$str$strJoin($v_parts, $v_sep) {
     }
     if (!$t2) throw new Error("Sidra non-exhaustive match failure");
   }
-  const $t3 = $v__$co_$4391_$anf.v;
-  return _sdr_ptrSliceToString($t3, Number($v__$co_$4392_$anf.v));
+  const $t3 = $v__$co_$4421_$anf.v;
+  return _sdr_ptrSliceToString($t3, Number($v__$co_$4422_$anf.v));
 }
 
 function $f_std$str$strSplitChar($v_s, $v_sep) {
@@ -24942,8 +25169,8 @@ function $f_std$str$strSplitChar($v_s, $v_sep) {
       const $v_st = $v_start.v;
       const $v_part = _sdr_strSlice($v_s, $v_st, $v_cur);
       let $t1;
-      const $v__$co_$4398_$anf = $v_acc.v;
-      $t1 = { $: 1, _0: $v_part, _1: $v__$co_$4398_$anf };
+      const $v__$co_$4428_$anf = $v_acc.v;
+      $t1 = { $: 1, _0: $v_part, _1: $v__$co_$4428_$anf };
       $v_acc.v = $t1;
       $v_start.v = BigInt.asIntN(64, $v_cur + 1n);
     } else {
@@ -24951,10 +25178,10 @@ function $f_std$str$strSplitChar($v_s, $v_sep) {
     $v_i.v = BigInt.asIntN(64, $v_cur + 1n);
   }
   const $v_tailPart = _sdr_strSlice($v_s, $v_start.v, $v_len);
-  const $v__$co_$4399_$anf = $v_acc.v;
-  const $v__$co_$4400_$arg = { $: 1, _0: $v_tailPart, _1: $v__$co_$4399_$anf };
-  const $v__$co_$4401_$arg = { $: 0 };
-  return $f_std$list$revLoop_String($v__$co_$4400_$arg, $v__$co_$4401_$arg);
+  const $v__$co_$4429_$anf = $v_acc.v;
+  const $v__$co_$4430_$arg = { $: 1, _0: $v_tailPart, _1: $v__$co_$4429_$anf };
+  const $v__$co_$4431_$arg = { $: 0 };
+  return $f_std$list$revLoop_String($v__$co_$4430_$arg, $v__$co_$4431_$arg);
 }
 
 function $f_std$str$strStartsWith($v_s, $v_prefix) {
@@ -24989,19 +25216,19 @@ function $f_std$str$strTrim($v_s) {
   while (true) {
     let $t1 = false;
     if (($v_lo.v < $v_len)) {
-      const $v__$co_$4402_$b = _sdr_strByteAt($v_s, $v_lo.v);
+      const $v__$co_$4432_$b = _sdr_strByteAt($v_s, $v_lo.v);
       let $t3 = true;
-      if (!(($v__$co_$4402_$b === 32n))) {
-        $t3 = ($v__$co_$4402_$b === 9n);
+      if (!(($v__$co_$4432_$b === 32n))) {
+        $t3 = ($v__$co_$4432_$b === 9n);
       }
       let $t2 = true;
       if (!($t3)) {
-        $t2 = ($v__$co_$4402_$b === 10n);
+        $t2 = ($v__$co_$4432_$b === 10n);
       }
       if ($t2) {
         $t1 = true;
       } else {
-        $t1 = ($v__$co_$4402_$b === 13n);
+        $t1 = ($v__$co_$4432_$b === 13n);
       }
     }
     if (!($t1)) break;
@@ -25012,19 +25239,19 @@ function $f_std$str$strTrim($v_s) {
     const $t5 = $v_hi.v;
     let $t4 = false;
     if (($t5 > $v_lo.v)) {
-      const $v__$co_$4403_$b = _sdr_strByteAt($v_s, BigInt.asIntN(64, $v_hi.v - 1n));
+      const $v__$co_$4433_$b = _sdr_strByteAt($v_s, BigInt.asIntN(64, $v_hi.v - 1n));
       let $t7 = true;
-      if (!(($v__$co_$4403_$b === 32n))) {
-        $t7 = ($v__$co_$4403_$b === 9n);
+      if (!(($v__$co_$4433_$b === 32n))) {
+        $t7 = ($v__$co_$4433_$b === 9n);
       }
       let $t6 = true;
       if (!($t7)) {
-        $t6 = ($v__$co_$4403_$b === 10n);
+        $t6 = ($v__$co_$4433_$b === 10n);
       }
       if ($t6) {
         $t4 = true;
       } else {
-        $t4 = ($v__$co_$4403_$b === 13n);
+        $t4 = ($v__$co_$4433_$b === 13n);
       }
     }
     if (!($t4)) break;
@@ -25070,8 +25297,8 @@ function $f_std$vec$vecGet__$Q18_68746d6c2e76646f6d2e466c61744e6f6465_$($v_v, $v
     if ($t3) {
       return { $: 0 };
     } else {
-      const $v__$co_$4404_$anf = _sdr_arrayGet($v_arrCell.v, $v_idx);
-      return { $: 1, _0: $v__$co_$4404_$anf };
+      const $v__$co_$4434_$anf = _sdr_arrayGet($v_arrCell.v, $v_idx);
+      return { $: 1, _0: $v__$co_$4434_$anf };
     }
   }
   if (!$t2) throw new Error("Sidra non-exhaustive match failure");
@@ -25092,8 +25319,8 @@ function $f_std$vec$vecGet__$Q21_68746d6c2e74656d706c6174652e5372634c696e65_$($v
     if ($t3) {
       return { $: 0 };
     } else {
-      const $v__$co_$4405_$anf = _sdr_arrayGet($v_arrCell.v, $v_idx);
-      return { $: 1, _0: $v__$co_$4405_$anf };
+      const $v__$co_$4435_$anf = _sdr_arrayGet($v_arrCell.v, $v_idx);
+      return { $: 1, _0: $v__$co_$4435_$anf };
     }
   }
   if (!$t2) throw new Error("Sidra non-exhaustive match failure");
@@ -25114,8 +25341,8 @@ function $f_std$vec$vecGet__$Q21_68746d6c2e76646f6d2e4d6f756e7465644e6f6465_$($v
     if ($t3) {
       return { $: 0 };
     } else {
-      const $v__$co_$4406_$anf = _sdr_arrayGet($v_arrCell.v, $v_idx);
-      return { $: 1, _0: $v__$co_$4406_$anf };
+      const $v__$co_$4436_$anf = _sdr_arrayGet($v_arrCell.v, $v_idx);
+      return { $: 1, _0: $v__$co_$4436_$anf };
     }
   }
   if (!$t2) throw new Error("Sidra non-exhaustive match failure");
@@ -25166,31 +25393,31 @@ function $f_std$vec$vecLen_String($v_v) {
 }
 
 function $f_std$vec$vecNew__$Q18_68746d6c2e76646f6d2e466c61744e6f6465_$() {
-  const $v__$co_$4407_$cap = 8n;
-  const $v__$co_$4409_$anf = { v: _sdr_arrayNew($v__$co_$4407_$cap, undefined) };
-  const $v__$co_$4410_$anf = { v: 0n };
-  return { $: 0, arr: $v__$co_$4409_$anf, len: $v__$co_$4410_$anf };
+  const $v__$co_$4437_$cap = 8n;
+  const $v__$co_$4439_$anf = { v: _sdr_arrayNew($v__$co_$4437_$cap, undefined) };
+  const $v__$co_$4440_$anf = { v: 0n };
+  return { $: 0, arr: $v__$co_$4439_$anf, len: $v__$co_$4440_$anf };
 }
 
 function $f_std$vec$vecNew__$Q21_68746d6c2e74656d706c6174652e5372634c696e65_$() {
-  const $v__$co_$4411_$cap = 8n;
-  const $v__$co_$4413_$anf = { v: _sdr_arrayNew($v__$co_$4411_$cap, undefined) };
-  const $v__$co_$4414_$anf = { v: 0n };
-  return { $: 0, arr: $v__$co_$4413_$anf, len: $v__$co_$4414_$anf };
+  const $v__$co_$4441_$cap = 8n;
+  const $v__$co_$4443_$anf = { v: _sdr_arrayNew($v__$co_$4441_$cap, undefined) };
+  const $v__$co_$4444_$anf = { v: 0n };
+  return { $: 0, arr: $v__$co_$4443_$anf, len: $v__$co_$4444_$anf };
 }
 
 function $f_std$vec$vecNew__$Q21_68746d6c2e76646f6d2e4d6f756e7465644e6f6465_$() {
-  const $v__$co_$4415_$cap = 8n;
-  const $v__$co_$4417_$anf = { v: _sdr_arrayNew($v__$co_$4415_$cap, undefined) };
-  const $v__$co_$4418_$anf = { v: 0n };
-  return { $: 0, arr: $v__$co_$4417_$anf, len: $v__$co_$4418_$anf };
+  const $v__$co_$4445_$cap = 8n;
+  const $v__$co_$4447_$anf = { v: _sdr_arrayNew($v__$co_$4445_$cap, undefined) };
+  const $v__$co_$4448_$anf = { v: 0n };
+  return { $: 0, arr: $v__$co_$4447_$anf, len: $v__$co_$4448_$anf };
 }
 
 function $f_std$vec$vecNew_String() {
-  const $v__$co_$4419_$cap = 8n;
-  const $v__$co_$4421_$anf = { v: _sdr_arrayNew($v__$co_$4419_$cap, _sdr_emptyStr) };
-  const $v__$co_$4422_$anf = { v: 0n };
-  return { $: 0, arr: $v__$co_$4421_$anf, len: $v__$co_$4422_$anf };
+  const $v__$co_$4449_$cap = 8n;
+  const $v__$co_$4451_$anf = { v: _sdr_arrayNew($v__$co_$4449_$cap, _sdr_emptyStr) };
+  const $v__$co_$4452_$anf = { v: 0n };
+  return { $: 0, arr: $v__$co_$4451_$anf, len: $v__$co_$4452_$anf };
 }
 
 function $f_std$vec$vecPush__$Q18_68746d6c2e76646f6d2e466c61744e6f6465_$($v_v, $v_item) {
@@ -25569,9 +25796,9 @@ function $f_std$vec$vecWithCap__$Q18_68746d6c2e76646f6d2e466c61744e6f6465_$($v_c
     $t1 = $v_cap;
   }
   const $v_actual = $t1;
-  const $v__$co_$4423_$anf = { v: _sdr_arrayNew($v_actual, undefined) };
-  const $v__$co_$4424_$anf = { v: 0n };
-  return { $: 0, arr: $v__$co_$4423_$anf, len: $v__$co_$4424_$anf };
+  const $v__$co_$4453_$anf = { v: _sdr_arrayNew($v_actual, undefined) };
+  const $v__$co_$4454_$anf = { v: 0n };
+  return { $: 0, arr: $v__$co_$4453_$anf, len: $v__$co_$4454_$anf };
 }
 
 function $f_std$vec$vecWithCap__$Q21_68746d6c2e74656d706c6174652e5372634c696e65_$($v_cap) {
@@ -25582,9 +25809,9 @@ function $f_std$vec$vecWithCap__$Q21_68746d6c2e74656d706c6174652e5372634c696e65_
     $t1 = $v_cap;
   }
   const $v_actual = $t1;
-  const $v__$co_$4425_$anf = { v: _sdr_arrayNew($v_actual, undefined) };
-  const $v__$co_$4426_$anf = { v: 0n };
-  return { $: 0, arr: $v__$co_$4425_$anf, len: $v__$co_$4426_$anf };
+  const $v__$co_$4455_$anf = { v: _sdr_arrayNew($v_actual, undefined) };
+  const $v__$co_$4456_$anf = { v: 0n };
+  return { $: 0, arr: $v__$co_$4455_$anf, len: $v__$co_$4456_$anf };
 }
 
 function $f_std$vec$vecWithCap__$Q21_68746d6c2e76646f6d2e4d6f756e7465644e6f6465_$($v_cap) {
@@ -25595,9 +25822,9 @@ function $f_std$vec$vecWithCap__$Q21_68746d6c2e76646f6d2e4d6f756e7465644e6f6465_
     $t1 = $v_cap;
   }
   const $v_actual = $t1;
-  const $v__$co_$4427_$anf = { v: _sdr_arrayNew($v_actual, undefined) };
-  const $v__$co_$4428_$anf = { v: 0n };
-  return { $: 0, arr: $v__$co_$4427_$anf, len: $v__$co_$4428_$anf };
+  const $v__$co_$4457_$anf = { v: _sdr_arrayNew($v_actual, undefined) };
+  const $v__$co_$4458_$anf = { v: 0n };
+  return { $: 0, arr: $v__$co_$4457_$anf, len: $v__$co_$4458_$anf };
 }
 
 function $f_std$vec$vecWithCap__$T2_$String_$S_$_$F1_$_$Q19_68746d6c2e636f72652e4576656e7444617461_$_$R_$_$V_$_$E_$E($v_cap) {
@@ -25608,9 +25835,9 @@ function $f_std$vec$vecWithCap__$T2_$String_$S_$_$F1_$_$Q19_68746d6c2e636f72652e
     $t1 = $v_cap;
   }
   const $v_actual = $t1;
-  const $v__$co_$4429_$anf = { v: _sdr_arrayNew($v_actual, undefined) };
-  const $v__$co_$4430_$anf = { v: 0n };
-  return { $: 0, arr: $v__$co_$4429_$anf, len: $v__$co_$4430_$anf };
+  const $v__$co_$4459_$anf = { v: _sdr_arrayNew($v_actual, undefined) };
+  const $v__$co_$4460_$anf = { v: 0n };
+  return { $: 0, arr: $v__$co_$4459_$anf, len: $v__$co_$4460_$anf };
 }
 
 function $f_std$vec$vecWithCap__$T2_$String_$S_$_$T2_$_$Q19_68746d6c2e646f6d2e4c697374656e65724964_$_$S_$_$A_$Cell_$B_$_$F1_$_$Q19_68746d6c2e636f72652e4576656e7444617461_$_$R_$_$V_$_$E_$E_$E_$E($v_cap) {
@@ -25621,9 +25848,9 @@ function $f_std$vec$vecWithCap__$T2_$String_$S_$_$T2_$_$Q19_68746d6c2e646f6d2e4c
     $t1 = $v_cap;
   }
   const $v_actual = $t1;
-  const $v__$co_$4431_$anf = { v: _sdr_arrayNew($v_actual, undefined) };
-  const $v__$co_$4432_$anf = { v: 0n };
-  return { $: 0, arr: $v__$co_$4431_$anf, len: $v__$co_$4432_$anf };
+  const $v__$co_$4461_$anf = { v: _sdr_arrayNew($v_actual, undefined) };
+  const $v__$co_$4462_$anf = { v: 0n };
+  return { $: 0, arr: $v__$co_$4461_$anf, len: $v__$co_$4462_$anf };
 }
 
 function $f_std$vec$vecWithCap__$T2_$String_$S_$Bool_$E($v_cap) {
@@ -25634,9 +25861,9 @@ function $f_std$vec$vecWithCap__$T2_$String_$S_$Bool_$E($v_cap) {
     $t1 = $v_cap;
   }
   const $v_actual = $t1;
-  const $v__$co_$4433_$anf = { v: _sdr_arrayNew($v_actual, undefined) };
-  const $v__$co_$4434_$anf = { v: 0n };
-  return { $: 0, arr: $v__$co_$4433_$anf, len: $v__$co_$4434_$anf };
+  const $v__$co_$4463_$anf = { v: _sdr_arrayNew($v_actual, undefined) };
+  const $v__$co_$4464_$anf = { v: 0n };
+  return { $: 0, arr: $v__$co_$4463_$anf, len: $v__$co_$4464_$anf };
 }
 
 function $f_std$vec$vecWithCap__$T2_$String_$S_$String_$E($v_cap) {
@@ -25647,9 +25874,9 @@ function $f_std$vec$vecWithCap__$T2_$String_$S_$String_$E($v_cap) {
     $t1 = $v_cap;
   }
   const $v_actual = $t1;
-  const $v__$co_$4435_$anf = { v: _sdr_arrayNew($v_actual, undefined) };
-  const $v__$co_$4436_$anf = { v: 0n };
-  return { $: 0, arr: $v__$co_$4435_$anf, len: $v__$co_$4436_$anf };
+  const $v__$co_$4465_$anf = { v: _sdr_arrayNew($v_actual, undefined) };
+  const $v__$co_$4466_$anf = { v: 0n };
+  return { $: 0, arr: $v__$co_$4465_$anf, len: $v__$co_$4466_$anf };
 }
 
 function $f_std$vec$vecWithCap_String($v_cap) {
@@ -25660,9 +25887,9 @@ function $f_std$vec$vecWithCap_String($v_cap) {
     $t1 = $v_cap;
   }
   const $v_actual = $t1;
-  const $v__$co_$4437_$anf = { v: _sdr_arrayNew($v_actual, _sdr_emptyStr) };
-  const $v__$co_$4438_$anf = { v: 0n };
-  return { $: 0, arr: $v__$co_$4437_$anf, len: $v__$co_$4438_$anf };
+  const $v__$co_$4467_$anf = { v: _sdr_arrayNew($v_actual, _sdr_emptyStr) };
+  const $v__$co_$4468_$anf = { v: 0n };
+  return { $: 0, arr: $v__$co_$4467_$anf, len: $v__$co_$4468_$anf };
 }
 
 function $f_html$eval$jpParseString$inner$closure$$try_join_111_$flat_$2348($v__$co_$2349_$jp) {
@@ -25771,7 +25998,7 @@ function $f_html$eval$jpParseString$inner$closure$$try_join_111_$flat_$2348($v__
       $v__$co_$2355_$$loop_brk_43.v = true;
     } else {
       if (($v__$co_$2361_$$lc_v_45 === 92n)) {
-        const $v__$cse_$4803_$val = BigInt.asIntN(64, $v__$co_$2359_$$lc_v_44 + 1n);
+        const $v__$cse_$4833_$val = BigInt.asIntN(64, $v__$co_$2359_$$lc_v_44 + 1n);
         let $t29;
         const $t30 = $v__$co_$2349_$jp;
         let $t31 = false;
@@ -25781,7 +26008,7 @@ function $f_html$eval$jpParseString$inner$closure$$try_join_111_$flat_$2348($v__
           $t29 = $v__$co_$2363_$$tmp31;
         }
         if (!$t31) throw new Error("Sidra non-exhaustive match failure");
-        if (($v__$cse_$4803_$val >= $t29)) {
+        if (($v__$cse_$4833_$val >= $t29)) {
           const $v__$co_$2391_$msg = _sdr_s("json: unterminated escape sequence");
           $v__$co_$2354_$$try_ret_1.v = { $: 1, _0: $v__$co_$2391_$msg };
         } else {
@@ -25808,7 +26035,7 @@ function $f_html$eval$jpParseString$inner$closure$$try_join_111_$flat_$2348($v__
             $t35 = $v__$co_$2365_$$tmp32;
           }
           if (!$t37) throw new Error("Sidra non-exhaustive match failure");
-          const $v__$co_$2366_$esc = _sdr_strByteAt($t35, $v__$cse_$4803_$val);
+          const $v__$co_$2366_$esc = _sdr_strByteAt($t35, $v__$cse_$4833_$val);
           let $t38;
           const $t39 = $v__$co_$2349_$jp;
           let $t40 = false;
@@ -26816,14 +27043,14 @@ function $f_html$template$parseSingleLineStmt$inner$closure$$try_join_1936_$flat
         }
       }
       if (!$t22) throw new Error("Sidra non-exhaustive match failure");
-      const $v__$dt_$5019_$s = $t14;
-      const $t24 = $v__$dt_$5019_$s;
+      const $v__$dt_$5052_$s = $t14;
+      const $t24 = $v__$dt_$5052_$s;
       let $t25 = false;
       if (!$t25 && ($t24.$ === 1)) {
-        const $v__$dt_$5020_$f = $t24._0;
+        const $v__$dt_$5053_$f = $t24._0;
         $t25 = true;
         let $t26;
-        const $v__$co_$3328_$$lc_p_83 = $v__$dt_$5020_$f;
+        const $v__$co_$3328_$$lc_p_83 = $v__$dt_$5053_$f;
         let $t27;
         const $t28 = $v__$co_$3328_$$lc_p_83;
         let $t29 = false;
@@ -26858,7 +27085,7 @@ function $f_html$template$parseSingleLineStmt$inner$closure$$try_join_1936_$flat
           $t26 = false;
         }
         if ($t26) {
-          const $v__$co_$3328_$$lc_p_83_37 = $v__$dt_$5020_$f;
+          const $v__$co_$3328_$$lc_p_83_37 = $v__$dt_$5053_$f;
           let $t38;
           const $t39 = $v__$co_$3318_$p;
           let $t40 = false;
@@ -26986,7 +27213,7 @@ function $f_html$template$parseSingleLineStmt$inner$closure$$try_join_1936_$flat
           }
         } else {
           let $t76;
-          const $v__$co_$3346_$$lc_p_84 = $v__$dt_$5020_$f;
+          const $v__$co_$3346_$$lc_p_84 = $v__$dt_$5053_$f;
           let $t77;
           const $t78 = $v__$co_$3346_$$lc_p_84;
           let $t79 = false;
@@ -27021,7 +27248,7 @@ function $f_html$template$parseSingleLineStmt$inner$closure$$try_join_1936_$flat
             $t76 = false;
           }
           if ($t76) {
-            const $v__$co_$3346_$$lc_p_84_87 = $v__$dt_$5020_$f;
+            const $v__$co_$3346_$$lc_p_84_87 = $v__$dt_$5053_$f;
             let $t88;
             const $t89 = $v__$co_$3318_$p;
             let $t90 = false;
@@ -27124,8 +27351,8 @@ function $f_html$template$parseSingleLineStmt$inner$closure$$try_join_4699_$flat
   const $v__$co_$3386_$armsRev = { v: { $: 0 } };
   const $v__$co_$3387_$$try_ret_24 = { v: { $: 0 } };
   const $v__$co_$3388_$$loop_brk_146 = { v: false };
-  const $v__$licm_$4820_$inv = BigInt.asIntN(64, $v__$co_$3385_$armIndent + 2n);
-  const $v__$licm_$4821_$inv = ($v__$co_$3385_$armIndent === 0n);
+  const $v__$licm_$4850_$inv = BigInt.asIntN(64, $v__$co_$3385_$armIndent + 2n);
+  const $v__$licm_$4851_$inv = ($v__$co_$3385_$armIndent === 0n);
   while (true) {
     let $t4 = false;
     if ((!$v__$co_$3388_$$loop_brk_146.v)) {
@@ -27189,14 +27416,14 @@ function $f_html$template$parseSingleLineStmt$inner$closure$$try_join_4699_$flat
       }
     }
     if (!$t16) throw new Error("Sidra non-exhaustive match failure");
-    const $v__$dt_$5021_$s = $t8;
-    const $t18 = $v__$dt_$5021_$s;
+    const $v__$dt_$5054_$s = $t8;
+    const $t18 = $v__$dt_$5054_$s;
     let $t19 = false;
     if (!$t19 && ($t18.$ === 1)) {
-      const $v__$dt_$5022_$f = $t18._0;
+      const $v__$dt_$5055_$f = $t18._0;
       $t19 = true;
       let $t20;
-      const $v__$co_$3389_$$lc_p_147 = $v__$dt_$5022_$f;
+      const $v__$co_$3389_$$lc_p_147 = $v__$dt_$5055_$f;
       let $t21;
       const $t22 = $v__$co_$3389_$$lc_p_147;
       let $t23 = false;
@@ -27208,7 +27435,7 @@ function $f_html$template$parseSingleLineStmt$inner$closure$$try_join_4699_$flat
       if (!$t23) throw new Error("Sidra non-exhaustive match failure");
       $t20 = ($t21 === $v__$co_$3385_$armIndent);
       if ($t20) {
-        const $v__$co_$3389_$$lc_p_147_24 = $v__$dt_$5022_$f;
+        const $v__$co_$3389_$$lc_p_147_24 = $v__$dt_$5055_$f;
         let $t25;
         const $t26 = $v__$co_$3382_$p;
         let $t27 = false;
@@ -27367,7 +27594,7 @@ function $f_html$template$parseSingleLineStmt$inner$closure$$try_join_4699_$flat
               }
               if (!$t76) throw new Error("Sidra non-exhaustive match failure");
               const $v__$co_$3448_$anf = $t74;
-              const $v__$co_$3449_$anf = $v__$licm_$4820_$inv;
+              const $v__$co_$3449_$anf = $v__$licm_$4850_$inv;
               const $v__$co_$3409_$inlineLn = { $: 0, slNum: $v__$co_$3448_$anf, slIndent: $v__$co_$3449_$anf, slRaw: $v__$co_$3407_$afterArr, slContent: $v__$co_$3407_$afterArr, slBlank: false };
               let $t77;
               let $t78;
@@ -27487,7 +27714,7 @@ function $f_html$template$parseSingleLineStmt$inner$closure$$try_join_4699_$flat
         if (!$t36) throw new Error("Sidra non-exhaustive match failure");
       } else {
         let $t99;
-        const $v__$co_$3427_$$lc_p_148 = $v__$dt_$5022_$f;
+        const $v__$co_$3427_$$lc_p_148 = $v__$dt_$5055_$f;
         let $t100;
         const $t101 = $v__$co_$3427_$$lc_p_148;
         let $t102 = false;
@@ -27499,7 +27726,7 @@ function $f_html$template$parseSingleLineStmt$inner$closure$$try_join_4699_$flat
         if (!$t102) throw new Error("Sidra non-exhaustive match failure");
         $t99 = ($t100 > $v__$co_$3385_$armIndent);
         if ($t99) {
-          const $v__$co_$3427_$$lc_p_148_103 = $v__$dt_$5022_$f;
+          const $v__$co_$3427_$$lc_p_148_103 = $v__$dt_$5055_$f;
           let $t104;
           const $t105 = $v__$co_$3382_$p;
           let $t106 = false;
@@ -27531,7 +27758,7 @@ function $f_html$template$parseSingleLineStmt$inner$closure$$try_join_4699_$flat
           if (!$t114) throw new Error("Sidra non-exhaustive match failure");
           const $t115 = BigInt.asIntN(64, $t112 + 1n);
           let $t116;
-          if ($v__$licm_$4821_$inv) {
+          if ($v__$licm_$4851_$inv) {
             $t116 = _sdr_s("0");
           } else {
             const $v__$co_$3455_$cap = 32n;
@@ -27617,14 +27844,14 @@ function $f_html$template$parseSingleLineStmt$inner$closure$$try_join_4699_$flat
 function $f_html$template$parseTemplateHeader$inner$closure$$try_join_17_$icls_$3493_$icls_$3512_$flat_$3518($v__$co_$3519_$file, $v__$co_$3520_$j, $v__$co_$3521_$lineNum, $v__$co_$3522_$n, $v__$co_$3523_$name, $v__$co_$3524_$paramStart, $v__$co_$3525_$rest) {
   const $v__$co_$3526_$params = $f_std$str$strTrim(_sdr_strSlice($v__$co_$3525_$rest, $v__$co_$3524_$paramStart, BigInt.asIntN(64, $v__$co_$3520_$j.v - 1n)));
   const $v__$co_$3527_$tail = $f_std$str$strTrim(_sdr_strSlice($v__$co_$3525_$rest, $v__$co_$3520_$j.v, $v__$co_$3522_$n));
-  const $v__$cse_$4824_$val = BigInt($v__$co_$3527_$tail.length);
-  if (($v__$cse_$4824_$val === 0n)) {
+  const $v__$cse_$4854_$val = BigInt($v__$co_$3527_$tail.length);
+  if (($v__$cse_$4854_$val === 0n)) {
     const $v__$co_$3529_$anf = { $: 0 };
     const $v__$co_$3530_$anf = [$v__$co_$3523_$name, $v__$co_$3526_$params, $v__$co_$3529_$anf];
     return { $: 0, _0: $v__$co_$3530_$anf };
   } else {
     if ($f_std$str$strStartsWith($v__$co_$3527_$tail, _sdr_s("@dispatch "))) {
-      const $v__$co_$3528_$msgTy = $f_std$str$strTrim(_sdr_strSlice($v__$co_$3527_$tail, 10n, $v__$cse_$4824_$val));
+      const $v__$co_$3528_$msgTy = $f_std$str$strTrim(_sdr_strSlice($v__$co_$3527_$tail, 10n, $v__$cse_$4854_$val));
       if ((BigInt($v__$co_$3528_$msgTy.length) === 0n)) {
         const $v__$co_$3531_$anf = $f_html$template$diagErr($v__$co_$3519_$file, $v__$co_$3521_$lineNum, BigInt.asIntN(64, $v__$co_$3520_$j.v + 1n), _sdr_s("expected message type after '@dispatch'"));
         return { $: 1, _0: $v__$co_$3531_$anf };
@@ -27713,25 +27940,25 @@ function $f_std$map$mapProject_String__$T2_$_$Q19_68746d6c2e646f6d2e4c697374656e
     const $v__$co_$3631_$anf = { v: 0n };
     const $v__$co_$3622_$out = { $: 0, arr: $v__$co_$3630_$anf, len: $v__$co_$3631_$anf };
     if (($v__$co_$3621_$len > 0n)) {
-      const $v__$dt_$5023_$s = $v__$co_$3618_$table.v;
-      const $t4 = $v__$dt_$5023_$s;
+      const $v__$dt_$5056_$s = $v__$co_$3618_$table.v;
+      const $t4 = $v__$dt_$5056_$s;
       let $t5 = false;
       if (!$t5 && ($t4.$ === 0)) {
         $t5 = true;
       }
       if (!$t5 && ($t4.$ === 1)) {
-        const $v__$dt_$5024_$f = $t4._0;
+        const $v__$dt_$5057_$f = $t4._0;
         $t5 = true;
-        const $t6 = $v__$dt_$5024_$f;
+        const $t6 = $v__$dt_$5057_$f;
         let $t7 = false;
         if (!$t7 && ($t6.$ === 0)) {
-          const $v__$dt_$5025_$f = $t6.tCtrl;
-          const $v__$dt_$5026_$f = $t6.tKeys;
-          const $v__$dt_$5027_$f = $t6.tVals;
+          const $v__$dt_$5058_$f = $t6.tCtrl;
+          const $v__$dt_$5059_$f = $t6.tKeys;
+          const $v__$dt_$5060_$f = $t6.tVals;
           $t7 = true;
-          const $v__$co_$3623_$ctrl = $v__$dt_$5025_$f;
-          const $v__$co_$3624_$keys = $v__$dt_$5026_$f;
-          const $v__$co_$3625_$vals = $v__$dt_$5027_$f;
+          const $v__$co_$3623_$ctrl = $v__$dt_$5058_$f;
+          const $v__$co_$3624_$keys = $v__$dt_$5059_$f;
+          const $v__$co_$3625_$vals = $v__$dt_$5060_$f;
           const $v__$co_$3626_$capacity = BigInt($v__$co_$3623_$ctrl.length);
           const $v__$co_$3627_$i = { v: 0n };
           while (true) {
@@ -27777,25 +28004,25 @@ function $f_std$map$mapProject_String_String__$T2_$String_$S_$String_$E_$spec_$3
     const $v__$co_$3703_$anf = { v: 0n };
     const $v__$co_$3694_$out = { $: 0, arr: $v__$co_$3702_$anf, len: $v__$co_$3703_$anf };
     if (($v__$co_$3693_$len > 0n)) {
-      const $v__$dt_$5028_$s = $v__$co_$3690_$table.v;
-      const $t4 = $v__$dt_$5028_$s;
+      const $v__$dt_$5061_$s = $v__$co_$3690_$table.v;
+      const $t4 = $v__$dt_$5061_$s;
       let $t5 = false;
       if (!$t5 && ($t4.$ === 0)) {
         $t5 = true;
       }
       if (!$t5 && ($t4.$ === 1)) {
-        const $v__$dt_$5029_$f = $t4._0;
+        const $v__$dt_$5062_$f = $t4._0;
         $t5 = true;
-        const $t6 = $v__$dt_$5029_$f;
+        const $t6 = $v__$dt_$5062_$f;
         let $t7 = false;
         if (!$t7 && ($t6.$ === 0)) {
-          const $v__$dt_$5030_$f = $t6.tCtrl;
-          const $v__$dt_$5031_$f = $t6.tKeys;
-          const $v__$dt_$5032_$f = $t6.tVals;
+          const $v__$dt_$5063_$f = $t6.tCtrl;
+          const $v__$dt_$5064_$f = $t6.tKeys;
+          const $v__$dt_$5065_$f = $t6.tVals;
           $t7 = true;
-          const $v__$co_$3695_$ctrl = $v__$dt_$5030_$f;
-          const $v__$co_$3696_$keys = $v__$dt_$5031_$f;
-          const $v__$co_$3697_$vals = $v__$dt_$5032_$f;
+          const $v__$co_$3695_$ctrl = $v__$dt_$5063_$f;
+          const $v__$co_$3696_$keys = $v__$dt_$5064_$f;
+          const $v__$co_$3697_$vals = $v__$dt_$5065_$f;
           const $v__$co_$3698_$capacity = BigInt($v__$co_$3695_$ctrl.length);
           const $v__$co_$3699_$i = { v: 0n };
           while (true) {
@@ -27841,25 +28068,25 @@ function $f_std$map$mapProject_String_Bool__$T2_$String_$S_$Bool_$E_$spec_$3712(
     const $v__$co_$3728_$anf = { v: 0n };
     const $v__$co_$3719_$out = { $: 0, arr: $v__$co_$3727_$anf, len: $v__$co_$3728_$anf };
     if (($v__$co_$3718_$len > 0n)) {
-      const $v__$dt_$5033_$s = $v__$co_$3715_$table.v;
-      const $t4 = $v__$dt_$5033_$s;
+      const $v__$dt_$5066_$s = $v__$co_$3715_$table.v;
+      const $t4 = $v__$dt_$5066_$s;
       let $t5 = false;
       if (!$t5 && ($t4.$ === 0)) {
         $t5 = true;
       }
       if (!$t5 && ($t4.$ === 1)) {
-        const $v__$dt_$5034_$f = $t4._0;
+        const $v__$dt_$5067_$f = $t4._0;
         $t5 = true;
-        const $t6 = $v__$dt_$5034_$f;
+        const $t6 = $v__$dt_$5067_$f;
         let $t7 = false;
         if (!$t7 && ($t6.$ === 0)) {
-          const $v__$dt_$5035_$f = $t6.tCtrl;
-          const $v__$dt_$5036_$f = $t6.tKeys;
-          const $v__$dt_$5037_$f = $t6.tVals;
+          const $v__$dt_$5068_$f = $t6.tCtrl;
+          const $v__$dt_$5069_$f = $t6.tKeys;
+          const $v__$dt_$5070_$f = $t6.tVals;
           $t7 = true;
-          const $v__$co_$3720_$ctrl = $v__$dt_$5035_$f;
-          const $v__$co_$3721_$keys = $v__$dt_$5036_$f;
-          const $v__$co_$3722_$vals = $v__$dt_$5037_$f;
+          const $v__$co_$3720_$ctrl = $v__$dt_$5068_$f;
+          const $v__$co_$3721_$keys = $v__$dt_$5069_$f;
+          const $v__$co_$3722_$vals = $v__$dt_$5070_$f;
           const $v__$co_$3723_$capacity = BigInt($v__$co_$3720_$ctrl.length);
           const $v__$co_$3724_$i = { v: 0n };
           while (true) {
@@ -27905,25 +28132,25 @@ function $f_std$map$mapProject_String__$F1_$_$Q19_68746d6c2e636f72652e4576656e74
     const $v__$co_$3755_$anf = { v: 0n };
     const $v__$co_$3746_$out = { $: 0, arr: $v__$co_$3754_$anf, len: $v__$co_$3755_$anf };
     if (($v__$co_$3745_$len > 0n)) {
-      const $v__$dt_$5038_$s = $v__$co_$3742_$table.v;
-      const $t4 = $v__$dt_$5038_$s;
+      const $v__$dt_$5071_$s = $v__$co_$3742_$table.v;
+      const $t4 = $v__$dt_$5071_$s;
       let $t5 = false;
       if (!$t5 && ($t4.$ === 0)) {
         $t5 = true;
       }
       if (!$t5 && ($t4.$ === 1)) {
-        const $v__$dt_$5039_$f = $t4._0;
+        const $v__$dt_$5072_$f = $t4._0;
         $t5 = true;
-        const $t6 = $v__$dt_$5039_$f;
+        const $t6 = $v__$dt_$5072_$f;
         let $t7 = false;
         if (!$t7 && ($t6.$ === 0)) {
-          const $v__$dt_$5040_$f = $t6.tCtrl;
-          const $v__$dt_$5041_$f = $t6.tKeys;
-          const $v__$dt_$5042_$f = $t6.tVals;
+          const $v__$dt_$5073_$f = $t6.tCtrl;
+          const $v__$dt_$5074_$f = $t6.tKeys;
+          const $v__$dt_$5075_$f = $t6.tVals;
           $t7 = true;
-          const $v__$co_$3747_$ctrl = $v__$dt_$5040_$f;
-          const $v__$co_$3748_$keys = $v__$dt_$5041_$f;
-          const $v__$co_$3749_$vals = $v__$dt_$5042_$f;
+          const $v__$co_$3747_$ctrl = $v__$dt_$5073_$f;
+          const $v__$co_$3748_$keys = $v__$dt_$5074_$f;
+          const $v__$co_$3749_$vals = $v__$dt_$5075_$f;
           const $v__$co_$3750_$capacity = BigInt($v__$co_$3747_$ctrl.length);
           const $v__$co_$3751_$i = { v: 0n };
           while (true) {
@@ -28393,57 +28620,133 @@ function $f_initHeroIsland$inner$closure$$tmp78_$cprop_$3861($env) {
   return undefined;
 }
 
-function $f_initSentenceStageIsland$inner$closure$$tmp5253_$icls_$3922($env) {
-  const $v__$co_$3907_$idx = $env[0];
-  const $v__$co_$3909_$myRun = $env[1];
-  const $v_playCell = $env[2];
-  const $v_runToken = $env[3];
-  const $v_totalSentences = $env[4];
-  if (($v_runToken.v === $v__$co_$3909_$myRun)) {
-    const $t1 = $v_playCell.v;
-    return ($t1)(_sdr_irem64(BigInt.asIntN(64, $v__$co_$3907_$idx + 1n), $v_totalSentences), true);
+function $f_initPlatformUiShowcases$inner$closure$openLb12_$flat_$3907($v__$co_$3908_$lbCap, $v__$co_$3909_$lbEl, $v__$co_$3910_$lbImg, $v__$co_$3911_$plat) {
+  const $t1 = $f_html$dom$byId(_sdr_strConcat(_sdr_s("platform-img-"), $v__$co_$3911_$plat));
+  let $t2 = false;
+  if (!$t2 && ($t1.$ === 1)) {
+    const $v__$co_$3912_$imgEl = $t1._0;
+    $t2 = true;
+    const $v__$co_$3913_$src = $f_html$dom$getAttr($v__$co_$3912_$imgEl, _sdr_s("src"));
+    const $v__$co_$3914_$alt = $f_html$dom$getAttr($v__$co_$3912_$imgEl, _sdr_s("alt"));
+    $f_html$dom$setAttr($v__$co_$3910_$lbImg, _sdr_s("src"), $v__$co_$3913_$src);
+    $f_html$dom$setAttr($v__$co_$3910_$lbImg, _sdr_s("alt"), $v__$co_$3914_$alt);
+    if (_sdr_strEq($v__$co_$3911_$plat, _sdr_s("ios"))) {
+      $f_html$dom$addClass($v__$co_$3910_$lbImg, _sdr_s("is-ios"));
+    } else {
+      $f_html$dom$removeClass($v__$co_$3910_$lbImg, _sdr_s("is-ios"));
+    }
+    const $t3 = $f_html$dom$byId(_sdr_strConcat(_sdr_s("platform-cap-"), $v__$co_$3911_$plat));
+    let $t4 = false;
+    if (!$t4 && ($t3.$ === 1)) {
+      const $v__$co_$3915_$capEl = $t3._0;
+      $t4 = true;
+      $f_html$dom$setText($v__$co_$3908_$lbCap, $f_html$dom$getText($v__$co_$3915_$capEl));
+    }
+    if (!$t4 && ($t3.$ === 0)) {
+      $t4 = true;
+      $f_html$dom$setText($v__$co_$3908_$lbCap, $v__$co_$3914_$alt);
+    }
+    if (!$t4) throw new Error("Sidra non-exhaustive match failure");
+    $f_html$dom$addClass($v__$co_$3909_$lbEl, _sdr_s("is-open"));
+    return $f_html$dom$setAttr($v__$co_$3909_$lbEl, _sdr_s("aria-hidden"), _sdr_s("false"));
+  }
+  if (!$t2 && ($t1.$ === 0)) {
+    $t2 = true;
+    return undefined;
+  }
+  if (!$t2) throw new Error("Sidra non-exhaustive match failure");
+}
+
+function $f_initPlatformUiShowcases$inner$closure$$tmp1314_$cprop_$3904($v__$co_$3906_$_, $env) {
+  const $v_lbCap = $env[0];
+  const $v_lbEl = $env[1];
+  const $v_lbImg = $env[2];
+  const $v_plat = $env[3];
+  return $f_initPlatformUiShowcases$inner$closure$openLb12_$flat_$3907($v_lbCap, $v_lbEl, $v_lbImg, $v_plat);
+}
+
+function $f_initPlatformUiShowcases$inner$closure$$tmp1920_$cprop_$3917($v__$co_$3919_$_, $env) {
+  const $v_lbEl = $env[0];
+  $f_html$dom$removeClass($v_lbEl, _sdr_s("is-open"));
+  return $f_html$dom$setAttr($v_lbEl, _sdr_s("aria-hidden"), _sdr_s("true"));
+}
+
+function $f_initPlatformUiShowcases$inner$closure$$tmp2223_$cprop_$3921($v__$co_$3923_$_, $env) {
+  const $v_lbEl = $env[0];
+  $f_html$dom$removeClass($v_lbEl, _sdr_s("is-open"));
+  return $f_html$dom$setAttr($v_lbEl, _sdr_s("aria-hidden"), _sdr_s("true"));
+}
+
+function $f_initPlatformUiShowcases$inner$closure$$tmp2526_$cprop_$3925($v__$co_$3927_$ev, $env) {
+  const $v_lbEl = $env[0];
+  let $t1;
+  const $t2 = $v__$co_$3927_$ev;
+  let $t3 = false;
+  if (!$t3 && ($t2.$ === 0)) {
+    const $v__$co_$3928_$$tmp27 = $t2.key;
+    $t3 = true;
+    $t1 = $v__$co_$3928_$$tmp27;
+  }
+  if (!$t3) throw new Error("Sidra non-exhaustive match failure");
+  if (_sdr_strEq($t1, _sdr_s("Escape"))) {
+    $f_html$dom$removeClass($v_lbEl, _sdr_s("is-open"));
+    return $f_html$dom$setAttr($v_lbEl, _sdr_s("aria-hidden"), _sdr_s("true"));
   } else {
     return undefined;
   }
 }
 
-function $f_initSentenceStageIsland$inner$closure$renderCompleted8_$flat_$3945($v__$co_$3946_$dispatchCell, $v__$co_$3947_$firstSpec, $v__$co_$3948_$sentences, $v__$co_$3949_$tabs, $v__$co_$3950_$viewCell, $v__$co_$3951_$idx) {
+function $f_initSentenceStageIsland$inner$closure$$tmp5253_$icls_$3952($env) {
+  const $v__$co_$3937_$idx = $env[0];
+  const $v__$co_$3939_$myRun = $env[1];
+  const $v_playCell = $env[2];
+  const $v_runToken = $env[3];
+  const $v_totalSentences = $env[4];
+  if (($v_runToken.v === $v__$co_$3939_$myRun)) {
+    const $t1 = $v_playCell.v;
+    return ($t1)(_sdr_irem64(BigInt.asIntN(64, $v__$co_$3937_$idx + 1n), $v_totalSentences), true);
+  } else {
+    return undefined;
+  }
+}
+
+function $f_initSentenceStageIsland$inner$closure$renderCompleted8_$flat_$3975($v__$co_$3976_$dispatchCell, $v__$co_$3977_$firstSpec, $v__$co_$3978_$sentences, $v__$co_$3979_$tabs, $v__$co_$3980_$viewCell, $v__$co_$3981_$idx) {
   let $t1;
-  const $t2 = $f_std$list$listNth__$Q19_6d6f64656c732e53656e74656e636553706563_$($v__$co_$3948_$sentences, $v__$co_$3951_$idx);
+  const $t2 = $f_std$list$listNth__$Q19_6d6f64656c732e53656e74656e636553706563_$($v__$co_$3978_$sentences, $v__$co_$3981_$idx);
   let $t3 = false;
   if (!$t3 && ($t2.$ === 1)) {
-    const $v__$co_$3952_$s = $t2._0;
+    const $v__$co_$3982_$s = $t2._0;
     $t3 = true;
-    $t1 = $v__$co_$3952_$s;
+    $t1 = $v__$co_$3982_$s;
   }
   if (!$t3 && ($t2.$ === 0)) {
     $t3 = true;
-    $t1 = $v__$co_$3947_$firstSpec;
+    $t1 = $v__$co_$3977_$firstSpec;
   }
   if (!$t3) throw new Error("Sidra non-exhaustive match failure");
-  const $v__$co_$3953_$spec = $t1;
-  const $t4 = $f_buildCompletedStageParts($v__$co_$3953_$spec);
+  const $v__$co_$3983_$spec = $t1;
+  const $t4 = $f_buildCompletedStageParts($v__$co_$3983_$spec);
   let $t5 = false;
   if (!$t5) {
-    const $v__$co_$3954_$chunks = $t4[0];
-    const $v__$co_$3955_$toks = $t4[1];
+    const $v__$co_$3984_$chunks = $t4[0];
+    const $v__$co_$3985_$toks = $t4[1];
     $t5 = true;
-    const $t6 = $v__$co_$3950_$viewCell.v;
+    const $t6 = $v__$co_$3980_$viewCell.v;
     let $t7 = false;
     if (!$t7 && ($t6.$ === 1)) {
-      const $v__$co_$3956_$mv = $t6._0;
+      const $v__$co_$3986_$mv = $t6._0;
       $t7 = true;
       let $t8;
-      const $t9 = $v__$co_$3953_$spec;
+      const $t9 = $v__$co_$3983_$spec;
       let $t10 = false;
       if (!$t10 && ($t9.$ === 0)) {
-        const $v__$co_$3957_$$tmp10 = $t9.ssAlt1;
+        const $v__$co_$3987_$$tmp10 = $t9.ssAlt1;
         $t10 = true;
-        $t8 = $v__$co_$3957_$$tmp10;
+        $t8 = $v__$co_$3987_$$tmp10;
       }
       if (!$t10) throw new Error("Sidra non-exhaustive match failure");
       const $t11 = $t8;
-      return $f_html$vdom$patchView($v__$co_$3956_$mv, $f_generated$islands_tpl$SentenceStageView($v__$co_$3949_$tabs, $v__$co_$3951_$idx, $v__$co_$3953_$spec, $v__$co_$3954_$chunks, $v__$co_$3955_$toks, $t11, $v__$co_$3946_$dispatchCell.v));
+      return $f_html$vdom$patchView($v__$co_$3986_$mv, $f_generated$islands_tpl$SentenceStageView($v__$co_$3979_$tabs, $v__$co_$3981_$idx, $v__$co_$3983_$spec, $v__$co_$3984_$chunks, $v__$co_$3985_$toks, $t11, $v__$co_$3976_$dispatchCell.v));
     }
     if (!$t7 && ($t6.$ === 0)) {
       $t7 = true;
@@ -28454,44 +28757,44 @@ function $f_initSentenceStageIsland$inner$closure$renderCompleted8_$flat_$3945($
   if (!$t5) throw new Error("Sidra non-exhaustive match failure");
 }
 
-function $f_initSentenceStageIsland$inner$closure$$tmp5960_$icls_$3939_$icls_$3979($env) {
-  const $v__$co_$3915_$cPos = $env[0];
+function $f_initSentenceStageIsland$inner$closure$$tmp5960_$icls_$3969_$icls_$4009($env) {
+  const $v__$co_$3945_$cPos = $env[0];
   const $v_dispatchCell = $env[1];
-  const $v__$co_$3907_$idx = $env[2];
-  const $v__$co_$3909_$myRun = $env[3];
+  const $v__$co_$3937_$idx = $env[2];
+  const $v__$co_$3939_$myRun = $env[3];
   const $v_runToken = $env[4];
-  const $v__$co_$3911_$spec = $env[5];
-  const $v__$co_$3917_$stepCell = $env[6];
-  const $v__$co_$3914_$tIdx = $env[7];
+  const $v__$co_$3941_$spec = $env[5];
+  const $v__$co_$3947_$stepCell = $env[6];
+  const $v__$co_$3944_$tIdx = $env[7];
   const $v_tabs = $env[8];
-  const $v__$co_$3961_$ti = $env[9];
+  const $v__$co_$3991_$ti = $env[9];
   const $v_timerCell = $env[10];
   const $v_viewCell = $env[11];
-  if (($v_runToken.v === $v__$co_$3909_$myRun)) {
-    const $v__$cse_$4827_$val = BigInt.asIntN(64, $v__$co_$3961_$ti + 1n);
-    $v__$co_$3914_$tIdx.v = $v__$cse_$4827_$val;
-    $v__$co_$3915_$cPos.v = 0n;
-    const $t1 = $f_buildProgressStageParts($v__$co_$3911_$spec, $v__$cse_$4827_$val, 0n);
+  if (($v_runToken.v === $v__$co_$3939_$myRun)) {
+    const $v__$cse_$4857_$val = BigInt.asIntN(64, $v__$co_$3991_$ti + 1n);
+    $v__$co_$3944_$tIdx.v = $v__$cse_$4857_$val;
+    $v__$co_$3945_$cPos.v = 0n;
+    const $t1 = $f_buildProgressStageParts($v__$co_$3941_$spec, $v__$cse_$4857_$val, 0n);
     let $t2 = false;
     if (!$t2) {
-      const $v__$co_$3980_$cks2 = $t1[0];
-      const $v__$co_$3981_$tks2 = $t1[1];
-      const $v__$co_$3982_$pri2 = $t1[2];
+      const $v__$co_$4010_$cks2 = $t1[0];
+      const $v__$co_$4011_$tks2 = $t1[1];
+      const $v__$co_$4012_$pri2 = $t1[2];
       $t2 = true;
       const $t3 = $v_viewCell.v;
       let $t4 = false;
       if (!$t4 && ($t3.$ === 1)) {
-        const $v__$co_$3983_$mv = $t3._0;
+        const $v__$co_$4013_$mv = $t3._0;
         $t4 = true;
-        $f_html$vdom$patchView($v__$co_$3983_$mv, $f_generated$islands_tpl$SentenceStageView($v_tabs, $v__$co_$3907_$idx, $v__$co_$3911_$spec, $v__$co_$3980_$cks2, $v__$co_$3981_$tks2, $v__$co_$3982_$pri2, $v_dispatchCell.v));
+        $f_html$vdom$patchView($v__$co_$4013_$mv, $f_generated$islands_tpl$SentenceStageView($v_tabs, $v__$co_$3937_$idx, $v__$co_$3941_$spec, $v__$co_$4010_$cks2, $v__$co_$4011_$tks2, $v__$co_$4012_$pri2, $v_dispatchCell.v));
       }
       if (!$t4 && ($t3.$ === 0)) {
         $t4 = true;
       }
       if (!$t4) throw new Error("Sidra non-exhaustive match failure");
       let $t5;
-      const $v__$co_$4450_$anf = $f_html$dom$setTimeout(120n, $v__$co_$3917_$stepCell.v);
-      $t5 = { $: 1, _0: $v__$co_$4450_$anf };
+      const $v__$co_$4480_$anf = $f_html$dom$setTimeout(120n, $v__$co_$3947_$stepCell.v);
+      $t5 = { $: 1, _0: $v__$co_$4480_$anf };
       $v_timerCell.v = $t5;
       return undefined;
     }
@@ -28501,34 +28804,34 @@ function $f_initSentenceStageIsland$inner$closure$$tmp5960_$icls_$3939_$icls_$39
   }
 }
 
-function $f_initSentenceStageIsland$inner$closure$doStep41_$icls_$3919_$cprop_$3959($env) {
-  const $v__$co_$3908_$autoAdvance = $env[0];
-  const $v__$co_$3915_$cPos = $env[1];
+function $f_initSentenceStageIsland$inner$closure$doStep41_$icls_$3949_$cprop_$3989($env) {
+  const $v__$co_$3938_$autoAdvance = $env[0];
+  const $v__$co_$3945_$cPos = $env[1];
   const $v_dispatchCell = $env[2];
-  const $v__$co_$3907_$idx = $env[3];
-  const $v__$co_$3909_$myRun = $env[4];
+  const $v__$co_$3937_$idx = $env[3];
+  const $v__$co_$3939_$myRun = $env[4];
   const $v_playCell = $env[5];
   const $v_firstSpec = $env[6];
   const $v_sentences = $env[7];
   const $v_tabs = $env[8];
   const $v_viewCell = $env[9];
   const $v_runToken = $env[10];
-  const $v__$co_$3911_$spec = $env[11];
-  const $v__$co_$3917_$stepCell = $env[12];
-  const $v__$co_$3914_$tIdx = $env[13];
+  const $v__$co_$3941_$spec = $env[11];
+  const $v__$co_$3947_$stepCell = $env[12];
+  const $v__$co_$3944_$tIdx = $env[13];
   const $v_timerCell = $env[14];
-  const $v__$co_$3913_$tokCount = $env[15];
+  const $v__$co_$3943_$tokCount = $env[15];
   const $v_totalSentences = $env[16];
-  if (($v_runToken.v === $v__$co_$3909_$myRun)) {
-    const $v__$co_$3961_$ti = $v__$co_$3914_$tIdx.v;
-    if (($v__$co_$3961_$ti >= $v__$co_$3913_$tokCount)) {
-      $f_initSentenceStageIsland$inner$closure$renderCompleted8_$flat_$3945($v_dispatchCell, $v_firstSpec, $v_sentences, $v_tabs, $v_viewCell, $v__$co_$3907_$idx);
-      if ($v__$co_$3908_$autoAdvance) {
+  if (($v_runToken.v === $v__$co_$3939_$myRun)) {
+    const $v__$co_$3991_$ti = $v__$co_$3944_$tIdx.v;
+    if (($v__$co_$3991_$ti >= $v__$co_$3943_$tokCount)) {
+      $f_initSentenceStageIsland$inner$closure$renderCompleted8_$flat_$3975($v_dispatchCell, $v_firstSpec, $v_sentences, $v_tabs, $v_viewCell, $v__$co_$3937_$idx);
+      if ($v__$co_$3938_$autoAdvance) {
         let $t1;
-        const $t2 = [$v__$co_$3907_$idx, $v__$co_$3909_$myRun, $v_playCell, $v_runToken, $v_totalSentences];
-        const $v__$co_$3962_$$tmp54 = (...$a) => $f_initSentenceStageIsland$inner$closure$$tmp5253_$icls_$3922(...$a, $t2);
-        const $v__$co_$3985_$anf = $f_html$dom$setTimeout(4200n, $v__$co_$3962_$$tmp54);
-        $t1 = { $: 1, _0: $v__$co_$3985_$anf };
+        const $t2 = [$v__$co_$3937_$idx, $v__$co_$3939_$myRun, $v_playCell, $v_runToken, $v_totalSentences];
+        const $v__$co_$3992_$$tmp54 = (...$a) => $f_initSentenceStageIsland$inner$closure$$tmp5253_$icls_$3952(...$a, $t2);
+        const $v__$co_$4015_$anf = $f_html$dom$setTimeout(4200n, $v__$co_$3992_$$tmp54);
+        $t1 = { $: 1, _0: $v__$co_$4015_$anf };
         $v_timerCell.v = $t1;
         return undefined;
       } else {
@@ -28536,100 +28839,100 @@ function $f_initSentenceStageIsland$inner$closure$doStep41_$icls_$3919_$cprop_$3
       }
     } else {
       let $t3;
-      const $t4 = $v__$co_$3911_$spec;
+      const $t4 = $v__$co_$3941_$spec;
       let $t5 = false;
       if (!$t5 && ($t4.$ === 0)) {
-        const $v__$co_$3963_$$tmp55 = $t4.ssTokens;
+        const $v__$co_$3993_$$tmp55 = $t4.ssTokens;
         $t5 = true;
-        $t3 = $v__$co_$3963_$$tmp55;
+        $t3 = $v__$co_$3993_$$tmp55;
       }
       if (!$t5) throw new Error("Sidra non-exhaustive match failure");
-      const $t6 = $f_std$list$listNth__$Q20_6d6f64656c732e53656e74656e6365546f6b656e_$($t3, $v__$co_$3961_$ti);
+      const $t6 = $f_std$list$listNth__$Q20_6d6f64656c732e53656e74656e6365546f6b656e_$($t3, $v__$co_$3991_$ti);
       let $t7 = false;
       if (!$t7 && ($t6.$ === 0)) {
         $t7 = true;
         return undefined;
       }
       if (!$t7 && ($t6.$ === 1)) {
-        const $v__$co_$3964_$tk = $t6._0;
+        const $v__$co_$3994_$tk = $t6._0;
         $t7 = true;
         let $t8;
-        const $t9 = $v__$co_$3964_$tk;
+        const $t9 = $v__$co_$3994_$tk;
         let $t10 = false;
         if (!$t10 && ($t9.$ === 0)) {
-          const $v__$co_$3965_$$tmp56 = $t9.stSpace;
+          const $v__$co_$3995_$$tmp56 = $t9.stSpace;
           $t10 = true;
-          $t8 = $v__$co_$3965_$$tmp56;
+          $t8 = $v__$co_$3995_$$tmp56;
         }
         if (!$t10) throw new Error("Sidra non-exhaustive match failure");
         if ($t8) {
-          const $v__$cse_$4828_$val = BigInt.asIntN(64, $v__$co_$3961_$ti + 1n);
-          $v__$co_$3914_$tIdx.v = $v__$cse_$4828_$val;
-          $v__$co_$3915_$cPos.v = 0n;
-          const $t11 = $f_buildProgressStageParts($v__$co_$3911_$spec, $v__$cse_$4828_$val, 0n);
+          const $v__$cse_$4858_$val = BigInt.asIntN(64, $v__$co_$3991_$ti + 1n);
+          $v__$co_$3944_$tIdx.v = $v__$cse_$4858_$val;
+          $v__$co_$3945_$cPos.v = 0n;
+          const $t11 = $f_buildProgressStageParts($v__$co_$3941_$spec, $v__$cse_$4858_$val, 0n);
           let $t12 = false;
           if (!$t12) {
-            const $v__$co_$3966_$cks = $t11[0];
-            const $v__$co_$3967_$tks = $t11[1];
-            const $v__$co_$3968_$pri = $t11[2];
+            const $v__$co_$3996_$cks = $t11[0];
+            const $v__$co_$3997_$tks = $t11[1];
+            const $v__$co_$3998_$pri = $t11[2];
             $t12 = true;
             const $t13 = $v_viewCell.v;
             let $t14 = false;
             if (!$t14 && ($t13.$ === 1)) {
-              const $v__$co_$3969_$mv = $t13._0;
+              const $v__$co_$3999_$mv = $t13._0;
               $t14 = true;
-              $f_html$vdom$patchView($v__$co_$3969_$mv, $f_generated$islands_tpl$SentenceStageView($v_tabs, $v__$co_$3907_$idx, $v__$co_$3911_$spec, $v__$co_$3966_$cks, $v__$co_$3967_$tks, $v__$co_$3968_$pri, $v_dispatchCell.v));
+              $f_html$vdom$patchView($v__$co_$3999_$mv, $f_generated$islands_tpl$SentenceStageView($v_tabs, $v__$co_$3937_$idx, $v__$co_$3941_$spec, $v__$co_$3996_$cks, $v__$co_$3997_$tks, $v__$co_$3998_$pri, $v_dispatchCell.v));
             }
             if (!$t14 && ($t13.$ === 0)) {
               $t14 = true;
             }
             if (!$t14) throw new Error("Sidra non-exhaustive match failure");
             let $t15;
-            const $v__$co_$3986_$anf = $f_html$dom$setTimeout(55n, $v__$co_$3917_$stepCell.v);
-            $t15 = { $: 1, _0: $v__$co_$3986_$anf };
+            const $v__$co_$4016_$anf = $f_html$dom$setTimeout(55n, $v__$co_$3947_$stepCell.v);
+            $t15 = { $: 1, _0: $v__$co_$4016_$anf };
             $v_timerCell.v = $t15;
             return undefined;
           }
           if (!$t12) throw new Error("Sidra non-exhaustive match failure");
         } else {
-          const $v__$co_$3970_$nextPos = BigInt.asIntN(64, $v__$co_$3915_$cPos.v + 1n);
-          $v__$co_$3915_$cPos.v = $v__$co_$3970_$nextPos;
-          const $t16 = $f_buildProgressStageParts($v__$co_$3911_$spec, $v__$co_$3961_$ti, $v__$co_$3970_$nextPos);
+          const $v__$co_$4000_$nextPos = BigInt.asIntN(64, $v__$co_$3945_$cPos.v + 1n);
+          $v__$co_$3945_$cPos.v = $v__$co_$4000_$nextPos;
+          const $t16 = $f_buildProgressStageParts($v__$co_$3941_$spec, $v__$co_$3991_$ti, $v__$co_$4000_$nextPos);
           let $t17 = false;
           if (!$t17) {
-            const $v__$co_$3971_$cks = $t16[0];
-            const $v__$co_$3972_$tks = $t16[1];
-            const $v__$co_$3973_$pri = $t16[2];
+            const $v__$co_$4001_$cks = $t16[0];
+            const $v__$co_$4002_$tks = $t16[1];
+            const $v__$co_$4003_$pri = $t16[2];
             $t17 = true;
             const $t18 = $v_viewCell.v;
             let $t19 = false;
             if (!$t19 && ($t18.$ === 1)) {
-              const $v__$co_$3974_$mv = $t18._0;
+              const $v__$co_$4004_$mv = $t18._0;
               $t19 = true;
-              $f_html$vdom$patchView($v__$co_$3974_$mv, $f_generated$islands_tpl$SentenceStageView($v_tabs, $v__$co_$3907_$idx, $v__$co_$3911_$spec, $v__$co_$3971_$cks, $v__$co_$3972_$tks, $v__$co_$3973_$pri, $v_dispatchCell.v));
+              $f_html$vdom$patchView($v__$co_$4004_$mv, $f_generated$islands_tpl$SentenceStageView($v_tabs, $v__$co_$3937_$idx, $v__$co_$3941_$spec, $v__$co_$4001_$cks, $v__$co_$4002_$tks, $v__$co_$4003_$pri, $v_dispatchCell.v));
             }
             if (!$t19 && ($t18.$ === 0)) {
               $t19 = true;
             }
             if (!$t19) throw new Error("Sidra non-exhaustive match failure");
             let $t20;
-            const $t21 = $v__$co_$3964_$tk;
+            const $t21 = $v__$co_$3994_$tk;
             let $t22 = false;
             if (!$t22 && ($t21.$ === 0)) {
-              const $v__$co_$3975_$$tmp57 = $t21.stCode;
+              const $v__$co_$4005_$$tmp57 = $t21.stCode;
               $t22 = true;
-              $t20 = $v__$co_$3975_$$tmp57;
+              $t20 = $v__$co_$4005_$$tmp57;
             }
             if (!$t22) throw new Error("Sidra non-exhaustive match failure");
-            if (($v__$co_$3970_$nextPos < BigInt($t20.length))) {
+            if (($v__$co_$4000_$nextPos < BigInt($t20.length))) {
               let $t23;
               let $t24;
-              const $t25 = $v__$co_$3964_$tk;
+              const $t25 = $v__$co_$3994_$tk;
               let $t26 = false;
               if (!$t26 && ($t25.$ === 0)) {
-                const $v__$co_$3976_$$tmp58 = $t25.stEn;
+                const $v__$co_$4006_$$tmp58 = $t25.stEn;
                 $t26 = true;
-                $t24 = $v__$co_$3976_$$tmp58;
+                $t24 = $v__$co_$4006_$$tmp58;
               }
               if (!$t26) throw new Error("Sidra non-exhaustive match failure");
               if ($t24) {
@@ -28637,18 +28940,18 @@ function $f_initSentenceStageIsland$inner$closure$doStep41_$icls_$3919_$cprop_$3
               } else {
                 $t23 = 85n;
               }
-              const $v__$co_$3977_$delay = $t23;
+              const $v__$co_$4007_$delay = $t23;
               let $t27;
-              const $v__$co_$3987_$anf = $f_html$dom$setTimeout($v__$co_$3977_$delay, $v__$co_$3917_$stepCell.v);
-              $t27 = { $: 1, _0: $v__$co_$3987_$anf };
+              const $v__$co_$4017_$anf = $f_html$dom$setTimeout($v__$co_$4007_$delay, $v__$co_$3947_$stepCell.v);
+              $t27 = { $: 1, _0: $v__$co_$4017_$anf };
               $v_timerCell.v = $t27;
               return undefined;
             } else {
               let $t28;
-              const $t29 = [$v__$co_$3915_$cPos, $v_dispatchCell, $v__$co_$3907_$idx, $v__$co_$3909_$myRun, $v_runToken, $v__$co_$3911_$spec, $v__$co_$3917_$stepCell, $v__$co_$3914_$tIdx, $v_tabs, $v__$co_$3961_$ti, $v_timerCell, $v_viewCell];
-              const $v__$co_$3978_$$tmp61 = (...$a) => $f_initSentenceStageIsland$inner$closure$$tmp5960_$icls_$3939_$icls_$3979(...$a, $t29);
-              const $v__$co_$3989_$anf = $f_html$dom$setTimeout(95n, $v__$co_$3978_$$tmp61);
-              $t28 = { $: 1, _0: $v__$co_$3989_$anf };
+              const $t29 = [$v__$co_$3945_$cPos, $v_dispatchCell, $v__$co_$3937_$idx, $v__$co_$3939_$myRun, $v_runToken, $v__$co_$3941_$spec, $v__$co_$3947_$stepCell, $v__$co_$3944_$tIdx, $v_tabs, $v__$co_$3991_$ti, $v_timerCell, $v_viewCell];
+              const $v__$co_$4008_$$tmp61 = (...$a) => $f_initSentenceStageIsland$inner$closure$$tmp5960_$icls_$3969_$icls_$4009(...$a, $t29);
+              const $v__$co_$4019_$anf = $f_html$dom$setTimeout(95n, $v__$co_$4008_$$tmp61);
+              $t28 = { $: 1, _0: $v__$co_$4019_$anf };
               $v_timerCell.v = $t28;
               return undefined;
             }
@@ -28663,59 +28966,59 @@ function $f_initSentenceStageIsland$inner$closure$doStep41_$icls_$3919_$cprop_$3
   }
 }
 
-function $f_initSentenceStageIsland$inner$closure$$tmp5253_$icls_$3922_$icls_$4010($env) {
-  const $v__$co_$3994_$idx = $env[0];
-  const $v__$co_$3995_$myRun = $env[1];
-  const $v__$co_$3996_$playCell = $env[2];
-  const $v__$co_$4001_$runToken = $env[3];
-  const $v__$co_$4007_$totalSentences = $env[4];
-  if (($v__$co_$4001_$runToken.v === $v__$co_$3995_$myRun)) {
-    const $t1 = $v__$co_$3996_$playCell.v;
-    return ($t1)(_sdr_irem64(BigInt.asIntN(64, $v__$co_$3994_$idx + 1n), $v__$co_$4007_$totalSentences), true);
+function $f_initSentenceStageIsland$inner$closure$$tmp5253_$icls_$3952_$icls_$4040($env) {
+  const $v__$co_$4024_$idx = $env[0];
+  const $v__$co_$4025_$myRun = $env[1];
+  const $v__$co_$4026_$playCell = $env[2];
+  const $v__$co_$4031_$runToken = $env[3];
+  const $v__$co_$4037_$totalSentences = $env[4];
+  if (($v__$co_$4031_$runToken.v === $v__$co_$4025_$myRun)) {
+    const $t1 = $v__$co_$4026_$playCell.v;
+    return ($t1)(_sdr_irem64(BigInt.asIntN(64, $v__$co_$4024_$idx + 1n), $v__$co_$4037_$totalSentences), true);
   } else {
     return undefined;
   }
 }
 
-function $f_initSentenceStageIsland$inner$closure$$tmp5960_$icls_$3939_$icls_$3979_$icls_$4030($env) {
-  const $v__$co_$3992_$cPos = $env[0];
-  const $v__$co_$3993_$dispatchCell = $env[1];
-  const $v__$co_$3994_$idx = $env[2];
-  const $v__$co_$3995_$myRun = $env[3];
-  const $v__$co_$4001_$runToken = $env[4];
-  const $v__$co_$4002_$spec = $env[5];
-  const $v__$co_$4003_$stepCell = $env[6];
-  const $v__$co_$4004_$tIdx = $env[7];
-  const $v__$co_$3999_$tabs = $env[8];
-  const $v__$co_$4008_$ti = $env[9];
-  const $v__$co_$4005_$timerCell = $env[10];
-  const $v__$co_$4000_$viewCell = $env[11];
-  if (($v__$co_$4001_$runToken.v === $v__$co_$3995_$myRun)) {
-    const $v__$cse_$4829_$val = BigInt.asIntN(64, $v__$co_$4008_$ti + 1n);
-    $v__$co_$4004_$tIdx.v = $v__$cse_$4829_$val;
-    $v__$co_$3992_$cPos.v = 0n;
-    const $t1 = $f_buildProgressStageParts($v__$co_$4002_$spec, $v__$cse_$4829_$val, 0n);
+function $f_initSentenceStageIsland$inner$closure$$tmp5960_$icls_$3969_$icls_$4009_$icls_$4060($env) {
+  const $v__$co_$4022_$cPos = $env[0];
+  const $v__$co_$4023_$dispatchCell = $env[1];
+  const $v__$co_$4024_$idx = $env[2];
+  const $v__$co_$4025_$myRun = $env[3];
+  const $v__$co_$4031_$runToken = $env[4];
+  const $v__$co_$4032_$spec = $env[5];
+  const $v__$co_$4033_$stepCell = $env[6];
+  const $v__$co_$4034_$tIdx = $env[7];
+  const $v__$co_$4029_$tabs = $env[8];
+  const $v__$co_$4038_$ti = $env[9];
+  const $v__$co_$4035_$timerCell = $env[10];
+  const $v__$co_$4030_$viewCell = $env[11];
+  if (($v__$co_$4031_$runToken.v === $v__$co_$4025_$myRun)) {
+    const $v__$cse_$4859_$val = BigInt.asIntN(64, $v__$co_$4038_$ti + 1n);
+    $v__$co_$4034_$tIdx.v = $v__$cse_$4859_$val;
+    $v__$co_$4022_$cPos.v = 0n;
+    const $t1 = $f_buildProgressStageParts($v__$co_$4032_$spec, $v__$cse_$4859_$val, 0n);
     let $t2 = false;
     if (!$t2) {
-      const $v__$co_$4031_$cks2 = $t1[0];
-      const $v__$co_$4032_$tks2 = $t1[1];
-      const $v__$co_$4033_$pri2 = $t1[2];
+      const $v__$co_$4061_$cks2 = $t1[0];
+      const $v__$co_$4062_$tks2 = $t1[1];
+      const $v__$co_$4063_$pri2 = $t1[2];
       $t2 = true;
-      const $t3 = $v__$co_$4000_$viewCell.v;
+      const $t3 = $v__$co_$4030_$viewCell.v;
       let $t4 = false;
       if (!$t4 && ($t3.$ === 1)) {
-        const $v__$co_$4034_$mv = $t3._0;
+        const $v__$co_$4064_$mv = $t3._0;
         $t4 = true;
-        $f_html$vdom$patchView($v__$co_$4034_$mv, $f_generated$islands_tpl$SentenceStageView($v__$co_$3999_$tabs, $v__$co_$3994_$idx, $v__$co_$4002_$spec, $v__$co_$4031_$cks2, $v__$co_$4032_$tks2, $v__$co_$4033_$pri2, $v__$co_$3993_$dispatchCell.v));
+        $f_html$vdom$patchView($v__$co_$4064_$mv, $f_generated$islands_tpl$SentenceStageView($v__$co_$4029_$tabs, $v__$co_$4024_$idx, $v__$co_$4032_$spec, $v__$co_$4061_$cks2, $v__$co_$4062_$tks2, $v__$co_$4063_$pri2, $v__$co_$4023_$dispatchCell.v));
       }
       if (!$t4 && ($t3.$ === 0)) {
         $t4 = true;
       }
       if (!$t4) throw new Error("Sidra non-exhaustive match failure");
       let $t5;
-      const $v__$co_$4451_$anf = $f_html$dom$setTimeout(120n, $v__$co_$4003_$stepCell.v);
-      $t5 = { $: 1, _0: $v__$co_$4451_$anf };
-      $v__$co_$4005_$timerCell.v = $t5;
+      const $v__$co_$4481_$anf = $f_html$dom$setTimeout(120n, $v__$co_$4033_$stepCell.v);
+      $t5 = { $: 1, _0: $v__$co_$4481_$anf };
+      $v__$co_$4035_$timerCell.v = $t5;
       return undefined;
     }
     if (!$t2) throw new Error("Sidra non-exhaustive match failure");
@@ -28724,118 +29027,118 @@ function $f_initSentenceStageIsland$inner$closure$$tmp5960_$icls_$3939_$icls_$39
   }
 }
 
-function $f_initSentenceStageIsland$inner$closure$doStep41_$icls_$3919_$cprop_$3959_$flat_$3990($v__$co_$3991_$autoAdvance, $v__$co_$3992_$cPos, $v__$co_$3993_$dispatchCell, $v__$co_$3994_$idx, $v__$co_$3995_$myRun, $v__$co_$3996_$playCell, $v__$co_$3997_$firstSpec, $v__$co_$3998_$sentences, $v__$co_$3999_$tabs, $v__$co_$4000_$viewCell, $v__$co_$4001_$runToken, $v__$co_$4002_$spec, $v__$co_$4003_$stepCell, $v__$co_$4004_$tIdx, $v__$co_$4005_$timerCell, $v__$co_$4006_$tokCount, $v__$co_$4007_$totalSentences) {
-  if (($v__$co_$4001_$runToken.v === $v__$co_$3995_$myRun)) {
-    const $v__$co_$4008_$ti = $v__$co_$4004_$tIdx.v;
-    if (($v__$co_$4008_$ti >= $v__$co_$4006_$tokCount)) {
-      $f_initSentenceStageIsland$inner$closure$renderCompleted8_$flat_$3945($v__$co_$3993_$dispatchCell, $v__$co_$3997_$firstSpec, $v__$co_$3998_$sentences, $v__$co_$3999_$tabs, $v__$co_$4000_$viewCell, $v__$co_$3994_$idx);
-      if ($v__$co_$3991_$autoAdvance) {
+function $f_initSentenceStageIsland$inner$closure$doStep41_$icls_$3949_$cprop_$3989_$flat_$4020($v__$co_$4021_$autoAdvance, $v__$co_$4022_$cPos, $v__$co_$4023_$dispatchCell, $v__$co_$4024_$idx, $v__$co_$4025_$myRun, $v__$co_$4026_$playCell, $v__$co_$4027_$firstSpec, $v__$co_$4028_$sentences, $v__$co_$4029_$tabs, $v__$co_$4030_$viewCell, $v__$co_$4031_$runToken, $v__$co_$4032_$spec, $v__$co_$4033_$stepCell, $v__$co_$4034_$tIdx, $v__$co_$4035_$timerCell, $v__$co_$4036_$tokCount, $v__$co_$4037_$totalSentences) {
+  if (($v__$co_$4031_$runToken.v === $v__$co_$4025_$myRun)) {
+    const $v__$co_$4038_$ti = $v__$co_$4034_$tIdx.v;
+    if (($v__$co_$4038_$ti >= $v__$co_$4036_$tokCount)) {
+      $f_initSentenceStageIsland$inner$closure$renderCompleted8_$flat_$3975($v__$co_$4023_$dispatchCell, $v__$co_$4027_$firstSpec, $v__$co_$4028_$sentences, $v__$co_$4029_$tabs, $v__$co_$4030_$viewCell, $v__$co_$4024_$idx);
+      if ($v__$co_$4021_$autoAdvance) {
         let $t1;
-        const $t2 = [$v__$co_$3994_$idx, $v__$co_$3995_$myRun, $v__$co_$3996_$playCell, $v__$co_$4001_$runToken, $v__$co_$4007_$totalSentences];
-        const $v__$co_$4009_$$tmp54 = (...$a) => $f_initSentenceStageIsland$inner$closure$$tmp5253_$icls_$3922_$icls_$4010(...$a, $t2);
-        const $v__$co_$4011_$anf = $f_html$dom$setTimeout(4200n, $v__$co_$4009_$$tmp54);
-        $t1 = { $: 1, _0: $v__$co_$4011_$anf };
-        $v__$co_$4005_$timerCell.v = $t1;
+        const $t2 = [$v__$co_$4024_$idx, $v__$co_$4025_$myRun, $v__$co_$4026_$playCell, $v__$co_$4031_$runToken, $v__$co_$4037_$totalSentences];
+        const $v__$co_$4039_$$tmp54 = (...$a) => $f_initSentenceStageIsland$inner$closure$$tmp5253_$icls_$3952_$icls_$4040(...$a, $t2);
+        const $v__$co_$4041_$anf = $f_html$dom$setTimeout(4200n, $v__$co_$4039_$$tmp54);
+        $t1 = { $: 1, _0: $v__$co_$4041_$anf };
+        $v__$co_$4035_$timerCell.v = $t1;
         return undefined;
       } else {
         return undefined;
       }
     } else {
       let $t3;
-      const $t4 = $v__$co_$4002_$spec;
+      const $t4 = $v__$co_$4032_$spec;
       let $t5 = false;
       if (!$t5 && ($t4.$ === 0)) {
-        const $v__$co_$4012_$$tmp55 = $t4.ssTokens;
+        const $v__$co_$4042_$$tmp55 = $t4.ssTokens;
         $t5 = true;
-        $t3 = $v__$co_$4012_$$tmp55;
+        $t3 = $v__$co_$4042_$$tmp55;
       }
       if (!$t5) throw new Error("Sidra non-exhaustive match failure");
-      const $t6 = $f_std$list$listNth__$Q20_6d6f64656c732e53656e74656e6365546f6b656e_$($t3, $v__$co_$4008_$ti);
+      const $t6 = $f_std$list$listNth__$Q20_6d6f64656c732e53656e74656e6365546f6b656e_$($t3, $v__$co_$4038_$ti);
       let $t7 = false;
       if (!$t7 && ($t6.$ === 0)) {
         $t7 = true;
         return undefined;
       }
       if (!$t7 && ($t6.$ === 1)) {
-        const $v__$co_$4013_$tk = $t6._0;
+        const $v__$co_$4043_$tk = $t6._0;
         $t7 = true;
         let $t8;
-        const $t9 = $v__$co_$4013_$tk;
+        const $t9 = $v__$co_$4043_$tk;
         let $t10 = false;
         if (!$t10 && ($t9.$ === 0)) {
-          const $v__$co_$4014_$$tmp56 = $t9.stSpace;
+          const $v__$co_$4044_$$tmp56 = $t9.stSpace;
           $t10 = true;
-          $t8 = $v__$co_$4014_$$tmp56;
+          $t8 = $v__$co_$4044_$$tmp56;
         }
         if (!$t10) throw new Error("Sidra non-exhaustive match failure");
         if ($t8) {
-          const $v__$cse_$4830_$val = BigInt.asIntN(64, $v__$co_$4008_$ti + 1n);
-          $v__$co_$4004_$tIdx.v = $v__$cse_$4830_$val;
-          $v__$co_$3992_$cPos.v = 0n;
-          const $t11 = $f_buildProgressStageParts($v__$co_$4002_$spec, $v__$cse_$4830_$val, 0n);
+          const $v__$cse_$4860_$val = BigInt.asIntN(64, $v__$co_$4038_$ti + 1n);
+          $v__$co_$4034_$tIdx.v = $v__$cse_$4860_$val;
+          $v__$co_$4022_$cPos.v = 0n;
+          const $t11 = $f_buildProgressStageParts($v__$co_$4032_$spec, $v__$cse_$4860_$val, 0n);
           let $t12 = false;
           if (!$t12) {
-            const $v__$co_$4015_$cks = $t11[0];
-            const $v__$co_$4016_$tks = $t11[1];
-            const $v__$co_$4017_$pri = $t11[2];
+            const $v__$co_$4045_$cks = $t11[0];
+            const $v__$co_$4046_$tks = $t11[1];
+            const $v__$co_$4047_$pri = $t11[2];
             $t12 = true;
-            const $t13 = $v__$co_$4000_$viewCell.v;
+            const $t13 = $v__$co_$4030_$viewCell.v;
             let $t14 = false;
             if (!$t14 && ($t13.$ === 1)) {
-              const $v__$co_$4018_$mv = $t13._0;
+              const $v__$co_$4048_$mv = $t13._0;
               $t14 = true;
-              $f_html$vdom$patchView($v__$co_$4018_$mv, $f_generated$islands_tpl$SentenceStageView($v__$co_$3999_$tabs, $v__$co_$3994_$idx, $v__$co_$4002_$spec, $v__$co_$4015_$cks, $v__$co_$4016_$tks, $v__$co_$4017_$pri, $v__$co_$3993_$dispatchCell.v));
+              $f_html$vdom$patchView($v__$co_$4048_$mv, $f_generated$islands_tpl$SentenceStageView($v__$co_$4029_$tabs, $v__$co_$4024_$idx, $v__$co_$4032_$spec, $v__$co_$4045_$cks, $v__$co_$4046_$tks, $v__$co_$4047_$pri, $v__$co_$4023_$dispatchCell.v));
             }
             if (!$t14 && ($t13.$ === 0)) {
               $t14 = true;
             }
             if (!$t14) throw new Error("Sidra non-exhaustive match failure");
             let $t15;
-            const $v__$co_$4019_$anf = $f_html$dom$setTimeout(55n, $v__$co_$4003_$stepCell.v);
-            $t15 = { $: 1, _0: $v__$co_$4019_$anf };
-            $v__$co_$4005_$timerCell.v = $t15;
+            const $v__$co_$4049_$anf = $f_html$dom$setTimeout(55n, $v__$co_$4033_$stepCell.v);
+            $t15 = { $: 1, _0: $v__$co_$4049_$anf };
+            $v__$co_$4035_$timerCell.v = $t15;
             return undefined;
           }
           if (!$t12) throw new Error("Sidra non-exhaustive match failure");
         } else {
-          const $v__$co_$4020_$nextPos = BigInt.asIntN(64, $v__$co_$3992_$cPos.v + 1n);
-          $v__$co_$3992_$cPos.v = $v__$co_$4020_$nextPos;
-          const $t16 = $f_buildProgressStageParts($v__$co_$4002_$spec, $v__$co_$4008_$ti, $v__$co_$4020_$nextPos);
+          const $v__$co_$4050_$nextPos = BigInt.asIntN(64, $v__$co_$4022_$cPos.v + 1n);
+          $v__$co_$4022_$cPos.v = $v__$co_$4050_$nextPos;
+          const $t16 = $f_buildProgressStageParts($v__$co_$4032_$spec, $v__$co_$4038_$ti, $v__$co_$4050_$nextPos);
           let $t17 = false;
           if (!$t17) {
-            const $v__$co_$4021_$cks = $t16[0];
-            const $v__$co_$4022_$tks = $t16[1];
-            const $v__$co_$4023_$pri = $t16[2];
+            const $v__$co_$4051_$cks = $t16[0];
+            const $v__$co_$4052_$tks = $t16[1];
+            const $v__$co_$4053_$pri = $t16[2];
             $t17 = true;
-            const $t18 = $v__$co_$4000_$viewCell.v;
+            const $t18 = $v__$co_$4030_$viewCell.v;
             let $t19 = false;
             if (!$t19 && ($t18.$ === 1)) {
-              const $v__$co_$4024_$mv = $t18._0;
+              const $v__$co_$4054_$mv = $t18._0;
               $t19 = true;
-              $f_html$vdom$patchView($v__$co_$4024_$mv, $f_generated$islands_tpl$SentenceStageView($v__$co_$3999_$tabs, $v__$co_$3994_$idx, $v__$co_$4002_$spec, $v__$co_$4021_$cks, $v__$co_$4022_$tks, $v__$co_$4023_$pri, $v__$co_$3993_$dispatchCell.v));
+              $f_html$vdom$patchView($v__$co_$4054_$mv, $f_generated$islands_tpl$SentenceStageView($v__$co_$4029_$tabs, $v__$co_$4024_$idx, $v__$co_$4032_$spec, $v__$co_$4051_$cks, $v__$co_$4052_$tks, $v__$co_$4053_$pri, $v__$co_$4023_$dispatchCell.v));
             }
             if (!$t19 && ($t18.$ === 0)) {
               $t19 = true;
             }
             if (!$t19) throw new Error("Sidra non-exhaustive match failure");
             let $t20;
-            const $t21 = $v__$co_$4013_$tk;
+            const $t21 = $v__$co_$4043_$tk;
             let $t22 = false;
             if (!$t22 && ($t21.$ === 0)) {
-              const $v__$co_$4025_$$tmp57 = $t21.stCode;
+              const $v__$co_$4055_$$tmp57 = $t21.stCode;
               $t22 = true;
-              $t20 = $v__$co_$4025_$$tmp57;
+              $t20 = $v__$co_$4055_$$tmp57;
             }
             if (!$t22) throw new Error("Sidra non-exhaustive match failure");
-            if (($v__$co_$4020_$nextPos < BigInt($t20.length))) {
+            if (($v__$co_$4050_$nextPos < BigInt($t20.length))) {
               let $t23;
               let $t24;
-              const $t25 = $v__$co_$4013_$tk;
+              const $t25 = $v__$co_$4043_$tk;
               let $t26 = false;
               if (!$t26 && ($t25.$ === 0)) {
-                const $v__$co_$4026_$$tmp58 = $t25.stEn;
+                const $v__$co_$4056_$$tmp58 = $t25.stEn;
                 $t26 = true;
-                $t24 = $v__$co_$4026_$$tmp58;
+                $t24 = $v__$co_$4056_$$tmp58;
               }
               if (!$t26) throw new Error("Sidra non-exhaustive match failure");
               if ($t24) {
@@ -28843,19 +29146,19 @@ function $f_initSentenceStageIsland$inner$closure$doStep41_$icls_$3919_$cprop_$3
               } else {
                 $t23 = 85n;
               }
-              const $v__$co_$4027_$delay = $t23;
+              const $v__$co_$4057_$delay = $t23;
               let $t27;
-              const $v__$co_$4028_$anf = $f_html$dom$setTimeout($v__$co_$4027_$delay, $v__$co_$4003_$stepCell.v);
-              $t27 = { $: 1, _0: $v__$co_$4028_$anf };
-              $v__$co_$4005_$timerCell.v = $t27;
+              const $v__$co_$4058_$anf = $f_html$dom$setTimeout($v__$co_$4057_$delay, $v__$co_$4033_$stepCell.v);
+              $t27 = { $: 1, _0: $v__$co_$4058_$anf };
+              $v__$co_$4035_$timerCell.v = $t27;
               return undefined;
             } else {
               let $t28;
-              const $t29 = [$v__$co_$3992_$cPos, $v__$co_$3993_$dispatchCell, $v__$co_$3994_$idx, $v__$co_$3995_$myRun, $v__$co_$4001_$runToken, $v__$co_$4002_$spec, $v__$co_$4003_$stepCell, $v__$co_$4004_$tIdx, $v__$co_$3999_$tabs, $v__$co_$4008_$ti, $v__$co_$4005_$timerCell, $v__$co_$4000_$viewCell];
-              const $v__$co_$4029_$$tmp61 = (...$a) => $f_initSentenceStageIsland$inner$closure$$tmp5960_$icls_$3939_$icls_$3979_$icls_$4030(...$a, $t29);
-              const $v__$co_$4035_$anf = $f_html$dom$setTimeout(95n, $v__$co_$4029_$$tmp61);
-              $t28 = { $: 1, _0: $v__$co_$4035_$anf };
-              $v__$co_$4005_$timerCell.v = $t28;
+              const $t29 = [$v__$co_$4022_$cPos, $v__$co_$4023_$dispatchCell, $v__$co_$4024_$idx, $v__$co_$4025_$myRun, $v__$co_$4031_$runToken, $v__$co_$4032_$spec, $v__$co_$4033_$stepCell, $v__$co_$4034_$tIdx, $v__$co_$4029_$tabs, $v__$co_$4038_$ti, $v__$co_$4035_$timerCell, $v__$co_$4030_$viewCell];
+              const $v__$co_$4059_$$tmp61 = (...$a) => $f_initSentenceStageIsland$inner$closure$$tmp5960_$icls_$3969_$icls_$4009_$icls_$4060(...$a, $t29);
+              const $v__$co_$4065_$anf = $f_html$dom$setTimeout(95n, $v__$co_$4059_$$tmp61);
+              $t28 = { $: 1, _0: $v__$co_$4065_$anf };
+              $v__$co_$4035_$timerCell.v = $t28;
               return undefined;
             }
           }
@@ -28869,7 +29172,7 @@ function $f_initSentenceStageIsland$inner$closure$doStep41_$icls_$3919_$cprop_$3
   }
 }
 
-function $f_initSentenceStageIsland$inner$closure$playSentence11_$cprop_$3904($v__$co_$3907_$idx, $v__$co_$3908_$autoAdvance, $env) {
+function $f_initSentenceStageIsland$inner$closure$playSentence11_$cprop_$3934($v__$co_$3937_$idx, $v__$co_$3938_$autoAdvance, $env) {
   const $v_timerCell = $env[0];
   const $v_dispatchCell = $env[1];
   const $v_firstSpec = $env[2];
@@ -28883,111 +29186,111 @@ function $f_initSentenceStageIsland$inner$closure$playSentence11_$cprop_$3904($v
   const $t1 = $v_timerCell.v;
   let $t2 = false;
   if (!$t2 && ($t1.$ === 1)) {
-    const $v__$co_$3944_$tid = $t1._0;
+    const $v__$co_$3974_$tid = $t1._0;
     $t2 = true;
-    $f_html$dom$clearTimeout($v__$co_$3944_$tid);
+    $f_html$dom$clearTimeout($v__$co_$3974_$tid);
     $v_timerCell.v = { $: 0 };
   }
   if (!$t2 && ($t1.$ === 0)) {
     $t2 = true;
   }
   if (!$t2) throw new Error("Sidra non-exhaustive match failure");
-  const $v__$co_$3909_$myRun = BigInt.asIntN(64, $v_runToken.v + 1n);
-  $v_runToken.v = $v__$co_$3909_$myRun;
+  const $v__$co_$3939_$myRun = BigInt.asIntN(64, $v_runToken.v + 1n);
+  $v_runToken.v = $v__$co_$3939_$myRun;
   if ($v_reduced) {
-    return $f_initSentenceStageIsland$inner$closure$renderCompleted8_$flat_$3945($v_dispatchCell, $v_firstSpec, $v_sentences, $v_tabs, $v_viewCell, $v__$co_$3907_$idx);
+    return $f_initSentenceStageIsland$inner$closure$renderCompleted8_$flat_$3975($v_dispatchCell, $v_firstSpec, $v_sentences, $v_tabs, $v_viewCell, $v__$co_$3937_$idx);
   } else {
     let $t3;
-    const $t4 = $f_std$list$listNth__$Q19_6d6f64656c732e53656e74656e636553706563_$($v_sentences, $v__$co_$3907_$idx);
+    const $t4 = $f_std$list$listNth__$Q19_6d6f64656c732e53656e74656e636553706563_$($v_sentences, $v__$co_$3937_$idx);
     let $t5 = false;
     if (!$t5 && ($t4.$ === 1)) {
-      const $v__$co_$3910_$s = $t4._0;
+      const $v__$co_$3940_$s = $t4._0;
       $t5 = true;
-      $t3 = $v__$co_$3910_$s;
+      $t3 = $v__$co_$3940_$s;
     }
     if (!$t5 && ($t4.$ === 0)) {
       $t5 = true;
       $t3 = $v_firstSpec;
     }
     if (!$t5) throw new Error("Sidra non-exhaustive match failure");
-    const $v__$co_$3911_$spec = $t3;
+    const $v__$co_$3941_$spec = $t3;
     let $t6;
-    const $t7 = $v__$co_$3911_$spec;
+    const $t7 = $v__$co_$3941_$spec;
     let $t8 = false;
     if (!$t8 && ($t7.$ === 0)) {
-      const $v__$co_$3912_$$tmp37 = $t7.ssTokens;
+      const $v__$co_$3942_$$tmp37 = $t7.ssTokens;
       $t8 = true;
-      $t6 = $v__$co_$3912_$$tmp37;
+      $t6 = $v__$co_$3942_$$tmp37;
     }
     if (!$t8) throw new Error("Sidra non-exhaustive match failure");
-    const $v__$co_$3958_$xs = $t6;
-    const $v__$co_$3913_$tokCount = $f_std$list$lenLoop__$Q20_6d6f64656c732e53656e74656e6365546f6b656e_$($v__$co_$3958_$xs, 0n);
-    const $v__$co_$3914_$tIdx = { v: 0n };
-    const $v__$co_$3915_$cPos = { v: 0n };
+    const $v__$co_$3988_$xs = $t6;
+    const $v__$co_$3943_$tokCount = $f_std$list$lenLoop__$Q20_6d6f64656c732e53656e74656e6365546f6b656e_$($v__$co_$3988_$xs, 0n);
+    const $v__$co_$3944_$tIdx = { v: 0n };
+    const $v__$co_$3945_$cPos = { v: 0n };
     let $t9;
-    const $v__$co_$3916_$$tmp40 = $f_initSentenceStageIsland$inner$closure$$tmp3839;
-    $t9 = $v__$co_$3916_$$tmp40;
-    const $v__$co_$3917_$stepCell = { v: $t9 };
-    const $t10 = [$v__$co_$3908_$autoAdvance, $v__$co_$3915_$cPos, $v_dispatchCell, $v__$co_$3907_$idx, $v__$co_$3909_$myRun, $v_playCell, $v_firstSpec, $v_sentences, $v_tabs, $v_viewCell, $v_runToken, $v__$co_$3911_$spec, $v__$co_$3917_$stepCell, $v__$co_$3914_$tIdx, $v_timerCell, $v__$co_$3913_$tokCount, $v_totalSentences];
-    const $v__$co_$3918_$doStep = (...$a) => $f_initSentenceStageIsland$inner$closure$doStep41_$icls_$3919_$cprop_$3959(...$a, $t10);
-    $v__$co_$3917_$stepCell.v = $v__$co_$3918_$doStep;
-    return $f_initSentenceStageIsland$inner$closure$doStep41_$icls_$3919_$cprop_$3959_$flat_$3990($v__$co_$3908_$autoAdvance, $v__$co_$3915_$cPos, $v_dispatchCell, $v__$co_$3907_$idx, $v__$co_$3909_$myRun, $v_playCell, $v_firstSpec, $v_sentences, $v_tabs, $v_viewCell, $v_runToken, $v__$co_$3911_$spec, $v__$co_$3917_$stepCell, $v__$co_$3914_$tIdx, $v_timerCell, $v__$co_$3913_$tokCount, $v_totalSentences);
+    const $v__$co_$3946_$$tmp40 = $f_initSentenceStageIsland$inner$closure$$tmp3839;
+    $t9 = $v__$co_$3946_$$tmp40;
+    const $v__$co_$3947_$stepCell = { v: $t9 };
+    const $t10 = [$v__$co_$3938_$autoAdvance, $v__$co_$3945_$cPos, $v_dispatchCell, $v__$co_$3937_$idx, $v__$co_$3939_$myRun, $v_playCell, $v_firstSpec, $v_sentences, $v_tabs, $v_viewCell, $v_runToken, $v__$co_$3941_$spec, $v__$co_$3947_$stepCell, $v__$co_$3944_$tIdx, $v_timerCell, $v__$co_$3943_$tokCount, $v_totalSentences];
+    const $v__$co_$3948_$doStep = (...$a) => $f_initSentenceStageIsland$inner$closure$doStep41_$icls_$3949_$cprop_$3989(...$a, $t10);
+    $v__$co_$3947_$stepCell.v = $v__$co_$3948_$doStep;
+    return $f_initSentenceStageIsland$inner$closure$doStep41_$icls_$3949_$cprop_$3989_$flat_$4020($v__$co_$3938_$autoAdvance, $v__$co_$3945_$cPos, $v_dispatchCell, $v__$co_$3937_$idx, $v__$co_$3939_$myRun, $v_playCell, $v_firstSpec, $v_sentences, $v_tabs, $v_viewCell, $v_runToken, $v__$co_$3941_$spec, $v__$co_$3947_$stepCell, $v__$co_$3944_$tIdx, $v_timerCell, $v__$co_$3943_$tokCount, $v_totalSentences);
   }
 }
 
-function $f_initSentenceStageIsland$inner$closure$$tmp5253_$icls_$3922_$icls_$4068($env) {
-  const $v__$co_$4051_$idx = $env[0];
-  const $v__$co_$4054_$myRun = $env[1];
-  const $v__$co_$4044_$playCell = $env[2];
-  const $v__$co_$4049_$runToken = $env[3];
-  const $v__$co_$4050_$totalSentences = $env[4];
-  if (($v__$co_$4049_$runToken.v === $v__$co_$4054_$myRun)) {
-    const $t1 = $v__$co_$4044_$playCell.v;
-    return ($t1)(_sdr_irem64(BigInt.asIntN(64, $v__$co_$4051_$idx + 1n), $v__$co_$4050_$totalSentences), true);
+function $f_initSentenceStageIsland$inner$closure$$tmp5253_$icls_$3952_$icls_$4098($env) {
+  const $v__$co_$4081_$idx = $env[0];
+  const $v__$co_$4084_$myRun = $env[1];
+  const $v__$co_$4074_$playCell = $env[2];
+  const $v__$co_$4079_$runToken = $env[3];
+  const $v__$co_$4080_$totalSentences = $env[4];
+  if (($v__$co_$4079_$runToken.v === $v__$co_$4084_$myRun)) {
+    const $t1 = $v__$co_$4074_$playCell.v;
+    return ($t1)(_sdr_irem64(BigInt.asIntN(64, $v__$co_$4081_$idx + 1n), $v__$co_$4080_$totalSentences), true);
   } else {
     return undefined;
   }
 }
 
-function $f_initSentenceStageIsland$inner$closure$$tmp5960_$icls_$3939_$icls_$3979_$icls_$4088($env) {
-  const $v__$co_$4061_$cPos = $env[0];
-  const $v__$co_$4042_$dispatchCell = $env[1];
-  const $v__$co_$4051_$idx = $env[2];
-  const $v__$co_$4054_$myRun = $env[3];
-  const $v__$co_$4049_$runToken = $env[4];
-  const $v__$co_$4056_$spec = $env[5];
-  const $v__$co_$4063_$stepCell = $env[6];
-  const $v__$co_$4060_$tIdx = $env[7];
-  const $v__$co_$4047_$tabs = $env[8];
-  const $v__$co_$4066_$ti = $env[9];
-  const $v__$co_$4041_$timerCell = $env[10];
-  const $v__$co_$4048_$viewCell = $env[11];
-  if (($v__$co_$4049_$runToken.v === $v__$co_$4054_$myRun)) {
-    const $v__$cse_$4831_$val = BigInt.asIntN(64, $v__$co_$4066_$ti + 1n);
-    $v__$co_$4060_$tIdx.v = $v__$cse_$4831_$val;
-    $v__$co_$4061_$cPos.v = 0n;
-    const $t1 = $f_buildProgressStageParts($v__$co_$4056_$spec, $v__$cse_$4831_$val, 0n);
+function $f_initSentenceStageIsland$inner$closure$$tmp5960_$icls_$3969_$icls_$4009_$icls_$4118($env) {
+  const $v__$co_$4091_$cPos = $env[0];
+  const $v__$co_$4072_$dispatchCell = $env[1];
+  const $v__$co_$4081_$idx = $env[2];
+  const $v__$co_$4084_$myRun = $env[3];
+  const $v__$co_$4079_$runToken = $env[4];
+  const $v__$co_$4086_$spec = $env[5];
+  const $v__$co_$4093_$stepCell = $env[6];
+  const $v__$co_$4090_$tIdx = $env[7];
+  const $v__$co_$4077_$tabs = $env[8];
+  const $v__$co_$4096_$ti = $env[9];
+  const $v__$co_$4071_$timerCell = $env[10];
+  const $v__$co_$4078_$viewCell = $env[11];
+  if (($v__$co_$4079_$runToken.v === $v__$co_$4084_$myRun)) {
+    const $v__$cse_$4861_$val = BigInt.asIntN(64, $v__$co_$4096_$ti + 1n);
+    $v__$co_$4090_$tIdx.v = $v__$cse_$4861_$val;
+    $v__$co_$4091_$cPos.v = 0n;
+    const $t1 = $f_buildProgressStageParts($v__$co_$4086_$spec, $v__$cse_$4861_$val, 0n);
     let $t2 = false;
     if (!$t2) {
-      const $v__$co_$4089_$cks2 = $t1[0];
-      const $v__$co_$4090_$tks2 = $t1[1];
-      const $v__$co_$4091_$pri2 = $t1[2];
+      const $v__$co_$4119_$cks2 = $t1[0];
+      const $v__$co_$4120_$tks2 = $t1[1];
+      const $v__$co_$4121_$pri2 = $t1[2];
       $t2 = true;
-      const $t3 = $v__$co_$4048_$viewCell.v;
+      const $t3 = $v__$co_$4078_$viewCell.v;
       let $t4 = false;
       if (!$t4 && ($t3.$ === 1)) {
-        const $v__$co_$4092_$mv = $t3._0;
+        const $v__$co_$4122_$mv = $t3._0;
         $t4 = true;
-        $f_html$vdom$patchView($v__$co_$4092_$mv, $f_generated$islands_tpl$SentenceStageView($v__$co_$4047_$tabs, $v__$co_$4051_$idx, $v__$co_$4056_$spec, $v__$co_$4089_$cks2, $v__$co_$4090_$tks2, $v__$co_$4091_$pri2, $v__$co_$4042_$dispatchCell.v));
+        $f_html$vdom$patchView($v__$co_$4122_$mv, $f_generated$islands_tpl$SentenceStageView($v__$co_$4077_$tabs, $v__$co_$4081_$idx, $v__$co_$4086_$spec, $v__$co_$4119_$cks2, $v__$co_$4120_$tks2, $v__$co_$4121_$pri2, $v__$co_$4072_$dispatchCell.v));
       }
       if (!$t4 && ($t3.$ === 0)) {
         $t4 = true;
       }
       if (!$t4) throw new Error("Sidra non-exhaustive match failure");
       let $t5;
-      const $v__$co_$4452_$anf = $f_html$dom$setTimeout(120n, $v__$co_$4063_$stepCell.v);
-      $t5 = { $: 1, _0: $v__$co_$4452_$anf };
-      $v__$co_$4041_$timerCell.v = $t5;
+      const $v__$co_$4482_$anf = $f_html$dom$setTimeout(120n, $v__$co_$4093_$stepCell.v);
+      $t5 = { $: 1, _0: $v__$co_$4482_$anf };
+      $v__$co_$4071_$timerCell.v = $t5;
       return undefined;
     }
     if (!$t2) throw new Error("Sidra non-exhaustive match failure");
@@ -28996,135 +29299,135 @@ function $f_initSentenceStageIsland$inner$closure$$tmp5960_$icls_$3939_$icls_$39
   }
 }
 
-function $f_initSentenceStageIsland$inner$closure$doStep41_$icls_$3919_$cprop_$3959_$icls_$4065($env) {
-  const $v__$co_$4052_$autoAdvance = $env[0];
-  const $v__$co_$4061_$cPos = $env[1];
-  const $v__$co_$4042_$dispatchCell = $env[2];
-  const $v__$co_$4051_$idx = $env[3];
-  const $v__$co_$4054_$myRun = $env[4];
-  const $v__$co_$4044_$playCell = $env[5];
-  const $v__$co_$4043_$firstSpec = $env[6];
-  const $v__$co_$4046_$sentences = $env[7];
-  const $v__$co_$4047_$tabs = $env[8];
-  const $v__$co_$4048_$viewCell = $env[9];
-  const $v__$co_$4049_$runToken = $env[10];
-  const $v__$co_$4056_$spec = $env[11];
-  const $v__$co_$4063_$stepCell = $env[12];
-  const $v__$co_$4060_$tIdx = $env[13];
-  const $v__$co_$4041_$timerCell = $env[14];
-  const $v__$co_$4059_$tokCount = $env[15];
-  const $v__$co_$4050_$totalSentences = $env[16];
-  if (($v__$co_$4049_$runToken.v === $v__$co_$4054_$myRun)) {
-    const $v__$co_$4066_$ti = $v__$co_$4060_$tIdx.v;
-    if (($v__$co_$4066_$ti >= $v__$co_$4059_$tokCount)) {
-      $f_initSentenceStageIsland$inner$closure$renderCompleted8_$flat_$3945($v__$co_$4042_$dispatchCell, $v__$co_$4043_$firstSpec, $v__$co_$4046_$sentences, $v__$co_$4047_$tabs, $v__$co_$4048_$viewCell, $v__$co_$4051_$idx);
-      if ($v__$co_$4052_$autoAdvance) {
+function $f_initSentenceStageIsland$inner$closure$doStep41_$icls_$3949_$cprop_$3989_$icls_$4095($env) {
+  const $v__$co_$4082_$autoAdvance = $env[0];
+  const $v__$co_$4091_$cPos = $env[1];
+  const $v__$co_$4072_$dispatchCell = $env[2];
+  const $v__$co_$4081_$idx = $env[3];
+  const $v__$co_$4084_$myRun = $env[4];
+  const $v__$co_$4074_$playCell = $env[5];
+  const $v__$co_$4073_$firstSpec = $env[6];
+  const $v__$co_$4076_$sentences = $env[7];
+  const $v__$co_$4077_$tabs = $env[8];
+  const $v__$co_$4078_$viewCell = $env[9];
+  const $v__$co_$4079_$runToken = $env[10];
+  const $v__$co_$4086_$spec = $env[11];
+  const $v__$co_$4093_$stepCell = $env[12];
+  const $v__$co_$4090_$tIdx = $env[13];
+  const $v__$co_$4071_$timerCell = $env[14];
+  const $v__$co_$4089_$tokCount = $env[15];
+  const $v__$co_$4080_$totalSentences = $env[16];
+  if (($v__$co_$4079_$runToken.v === $v__$co_$4084_$myRun)) {
+    const $v__$co_$4096_$ti = $v__$co_$4090_$tIdx.v;
+    if (($v__$co_$4096_$ti >= $v__$co_$4089_$tokCount)) {
+      $f_initSentenceStageIsland$inner$closure$renderCompleted8_$flat_$3975($v__$co_$4072_$dispatchCell, $v__$co_$4073_$firstSpec, $v__$co_$4076_$sentences, $v__$co_$4077_$tabs, $v__$co_$4078_$viewCell, $v__$co_$4081_$idx);
+      if ($v__$co_$4082_$autoAdvance) {
         let $t1;
-        const $t2 = [$v__$co_$4051_$idx, $v__$co_$4054_$myRun, $v__$co_$4044_$playCell, $v__$co_$4049_$runToken, $v__$co_$4050_$totalSentences];
-        const $v__$co_$4067_$$tmp54 = (...$a) => $f_initSentenceStageIsland$inner$closure$$tmp5253_$icls_$3922_$icls_$4068(...$a, $t2);
-        const $v__$co_$4069_$anf = $f_html$dom$setTimeout(4200n, $v__$co_$4067_$$tmp54);
-        $t1 = { $: 1, _0: $v__$co_$4069_$anf };
-        $v__$co_$4041_$timerCell.v = $t1;
+        const $t2 = [$v__$co_$4081_$idx, $v__$co_$4084_$myRun, $v__$co_$4074_$playCell, $v__$co_$4079_$runToken, $v__$co_$4080_$totalSentences];
+        const $v__$co_$4097_$$tmp54 = (...$a) => $f_initSentenceStageIsland$inner$closure$$tmp5253_$icls_$3952_$icls_$4098(...$a, $t2);
+        const $v__$co_$4099_$anf = $f_html$dom$setTimeout(4200n, $v__$co_$4097_$$tmp54);
+        $t1 = { $: 1, _0: $v__$co_$4099_$anf };
+        $v__$co_$4071_$timerCell.v = $t1;
         return undefined;
       } else {
         return undefined;
       }
     } else {
       let $t3;
-      const $t4 = $v__$co_$4056_$spec;
+      const $t4 = $v__$co_$4086_$spec;
       let $t5 = false;
       if (!$t5 && ($t4.$ === 0)) {
-        const $v__$co_$4070_$$tmp55 = $t4.ssTokens;
+        const $v__$co_$4100_$$tmp55 = $t4.ssTokens;
         $t5 = true;
-        $t3 = $v__$co_$4070_$$tmp55;
+        $t3 = $v__$co_$4100_$$tmp55;
       }
       if (!$t5) throw new Error("Sidra non-exhaustive match failure");
-      const $t6 = $f_std$list$listNth__$Q20_6d6f64656c732e53656e74656e6365546f6b656e_$($t3, $v__$co_$4066_$ti);
+      const $t6 = $f_std$list$listNth__$Q20_6d6f64656c732e53656e74656e6365546f6b656e_$($t3, $v__$co_$4096_$ti);
       let $t7 = false;
       if (!$t7 && ($t6.$ === 0)) {
         $t7 = true;
         return undefined;
       }
       if (!$t7 && ($t6.$ === 1)) {
-        const $v__$co_$4071_$tk = $t6._0;
+        const $v__$co_$4101_$tk = $t6._0;
         $t7 = true;
         let $t8;
-        const $t9 = $v__$co_$4071_$tk;
+        const $t9 = $v__$co_$4101_$tk;
         let $t10 = false;
         if (!$t10 && ($t9.$ === 0)) {
-          const $v__$co_$4072_$$tmp56 = $t9.stSpace;
+          const $v__$co_$4102_$$tmp56 = $t9.stSpace;
           $t10 = true;
-          $t8 = $v__$co_$4072_$$tmp56;
+          $t8 = $v__$co_$4102_$$tmp56;
         }
         if (!$t10) throw new Error("Sidra non-exhaustive match failure");
         if ($t8) {
-          const $v__$cse_$4832_$val = BigInt.asIntN(64, $v__$co_$4066_$ti + 1n);
-          $v__$co_$4060_$tIdx.v = $v__$cse_$4832_$val;
-          $v__$co_$4061_$cPos.v = 0n;
-          const $t11 = $f_buildProgressStageParts($v__$co_$4056_$spec, $v__$cse_$4832_$val, 0n);
+          const $v__$cse_$4862_$val = BigInt.asIntN(64, $v__$co_$4096_$ti + 1n);
+          $v__$co_$4090_$tIdx.v = $v__$cse_$4862_$val;
+          $v__$co_$4091_$cPos.v = 0n;
+          const $t11 = $f_buildProgressStageParts($v__$co_$4086_$spec, $v__$cse_$4862_$val, 0n);
           let $t12 = false;
           if (!$t12) {
-            const $v__$co_$4073_$cks = $t11[0];
-            const $v__$co_$4074_$tks = $t11[1];
-            const $v__$co_$4075_$pri = $t11[2];
+            const $v__$co_$4103_$cks = $t11[0];
+            const $v__$co_$4104_$tks = $t11[1];
+            const $v__$co_$4105_$pri = $t11[2];
             $t12 = true;
-            const $t13 = $v__$co_$4048_$viewCell.v;
+            const $t13 = $v__$co_$4078_$viewCell.v;
             let $t14 = false;
             if (!$t14 && ($t13.$ === 1)) {
-              const $v__$co_$4076_$mv = $t13._0;
+              const $v__$co_$4106_$mv = $t13._0;
               $t14 = true;
-              $f_html$vdom$patchView($v__$co_$4076_$mv, $f_generated$islands_tpl$SentenceStageView($v__$co_$4047_$tabs, $v__$co_$4051_$idx, $v__$co_$4056_$spec, $v__$co_$4073_$cks, $v__$co_$4074_$tks, $v__$co_$4075_$pri, $v__$co_$4042_$dispatchCell.v));
+              $f_html$vdom$patchView($v__$co_$4106_$mv, $f_generated$islands_tpl$SentenceStageView($v__$co_$4077_$tabs, $v__$co_$4081_$idx, $v__$co_$4086_$spec, $v__$co_$4103_$cks, $v__$co_$4104_$tks, $v__$co_$4105_$pri, $v__$co_$4072_$dispatchCell.v));
             }
             if (!$t14 && ($t13.$ === 0)) {
               $t14 = true;
             }
             if (!$t14) throw new Error("Sidra non-exhaustive match failure");
             let $t15;
-            const $v__$co_$4077_$anf = $f_html$dom$setTimeout(55n, $v__$co_$4063_$stepCell.v);
-            $t15 = { $: 1, _0: $v__$co_$4077_$anf };
-            $v__$co_$4041_$timerCell.v = $t15;
+            const $v__$co_$4107_$anf = $f_html$dom$setTimeout(55n, $v__$co_$4093_$stepCell.v);
+            $t15 = { $: 1, _0: $v__$co_$4107_$anf };
+            $v__$co_$4071_$timerCell.v = $t15;
             return undefined;
           }
           if (!$t12) throw new Error("Sidra non-exhaustive match failure");
         } else {
-          const $v__$co_$4078_$nextPos = BigInt.asIntN(64, $v__$co_$4061_$cPos.v + 1n);
-          $v__$co_$4061_$cPos.v = $v__$co_$4078_$nextPos;
-          const $t16 = $f_buildProgressStageParts($v__$co_$4056_$spec, $v__$co_$4066_$ti, $v__$co_$4078_$nextPos);
+          const $v__$co_$4108_$nextPos = BigInt.asIntN(64, $v__$co_$4091_$cPos.v + 1n);
+          $v__$co_$4091_$cPos.v = $v__$co_$4108_$nextPos;
+          const $t16 = $f_buildProgressStageParts($v__$co_$4086_$spec, $v__$co_$4096_$ti, $v__$co_$4108_$nextPos);
           let $t17 = false;
           if (!$t17) {
-            const $v__$co_$4079_$cks = $t16[0];
-            const $v__$co_$4080_$tks = $t16[1];
-            const $v__$co_$4081_$pri = $t16[2];
+            const $v__$co_$4109_$cks = $t16[0];
+            const $v__$co_$4110_$tks = $t16[1];
+            const $v__$co_$4111_$pri = $t16[2];
             $t17 = true;
-            const $t18 = $v__$co_$4048_$viewCell.v;
+            const $t18 = $v__$co_$4078_$viewCell.v;
             let $t19 = false;
             if (!$t19 && ($t18.$ === 1)) {
-              const $v__$co_$4082_$mv = $t18._0;
+              const $v__$co_$4112_$mv = $t18._0;
               $t19 = true;
-              $f_html$vdom$patchView($v__$co_$4082_$mv, $f_generated$islands_tpl$SentenceStageView($v__$co_$4047_$tabs, $v__$co_$4051_$idx, $v__$co_$4056_$spec, $v__$co_$4079_$cks, $v__$co_$4080_$tks, $v__$co_$4081_$pri, $v__$co_$4042_$dispatchCell.v));
+              $f_html$vdom$patchView($v__$co_$4112_$mv, $f_generated$islands_tpl$SentenceStageView($v__$co_$4077_$tabs, $v__$co_$4081_$idx, $v__$co_$4086_$spec, $v__$co_$4109_$cks, $v__$co_$4110_$tks, $v__$co_$4111_$pri, $v__$co_$4072_$dispatchCell.v));
             }
             if (!$t19 && ($t18.$ === 0)) {
               $t19 = true;
             }
             if (!$t19) throw new Error("Sidra non-exhaustive match failure");
             let $t20;
-            const $t21 = $v__$co_$4071_$tk;
+            const $t21 = $v__$co_$4101_$tk;
             let $t22 = false;
             if (!$t22 && ($t21.$ === 0)) {
-              const $v__$co_$4083_$$tmp57 = $t21.stCode;
+              const $v__$co_$4113_$$tmp57 = $t21.stCode;
               $t22 = true;
-              $t20 = $v__$co_$4083_$$tmp57;
+              $t20 = $v__$co_$4113_$$tmp57;
             }
             if (!$t22) throw new Error("Sidra non-exhaustive match failure");
-            if (($v__$co_$4078_$nextPos < BigInt($t20.length))) {
+            if (($v__$co_$4108_$nextPos < BigInt($t20.length))) {
               let $t23;
               let $t24;
-              const $t25 = $v__$co_$4071_$tk;
+              const $t25 = $v__$co_$4101_$tk;
               let $t26 = false;
               if (!$t26 && ($t25.$ === 0)) {
-                const $v__$co_$4084_$$tmp58 = $t25.stEn;
+                const $v__$co_$4114_$$tmp58 = $t25.stEn;
                 $t26 = true;
-                $t24 = $v__$co_$4084_$$tmp58;
+                $t24 = $v__$co_$4114_$$tmp58;
               }
               if (!$t26) throw new Error("Sidra non-exhaustive match failure");
               if ($t24) {
@@ -29132,19 +29435,19 @@ function $f_initSentenceStageIsland$inner$closure$doStep41_$icls_$3919_$cprop_$3
               } else {
                 $t23 = 85n;
               }
-              const $v__$co_$4085_$delay = $t23;
+              const $v__$co_$4115_$delay = $t23;
               let $t27;
-              const $v__$co_$4086_$anf = $f_html$dom$setTimeout($v__$co_$4085_$delay, $v__$co_$4063_$stepCell.v);
-              $t27 = { $: 1, _0: $v__$co_$4086_$anf };
-              $v__$co_$4041_$timerCell.v = $t27;
+              const $v__$co_$4116_$anf = $f_html$dom$setTimeout($v__$co_$4115_$delay, $v__$co_$4093_$stepCell.v);
+              $t27 = { $: 1, _0: $v__$co_$4116_$anf };
+              $v__$co_$4071_$timerCell.v = $t27;
               return undefined;
             } else {
               let $t28;
-              const $t29 = [$v__$co_$4061_$cPos, $v__$co_$4042_$dispatchCell, $v__$co_$4051_$idx, $v__$co_$4054_$myRun, $v__$co_$4049_$runToken, $v__$co_$4056_$spec, $v__$co_$4063_$stepCell, $v__$co_$4060_$tIdx, $v__$co_$4047_$tabs, $v__$co_$4066_$ti, $v__$co_$4041_$timerCell, $v__$co_$4048_$viewCell];
-              const $v__$co_$4087_$$tmp61 = (...$a) => $f_initSentenceStageIsland$inner$closure$$tmp5960_$icls_$3939_$icls_$3979_$icls_$4088(...$a, $t29);
-              const $v__$co_$4093_$anf = $f_html$dom$setTimeout(95n, $v__$co_$4087_$$tmp61);
-              $t28 = { $: 1, _0: $v__$co_$4093_$anf };
-              $v__$co_$4041_$timerCell.v = $t28;
+              const $t29 = [$v__$co_$4091_$cPos, $v__$co_$4072_$dispatchCell, $v__$co_$4081_$idx, $v__$co_$4084_$myRun, $v__$co_$4079_$runToken, $v__$co_$4086_$spec, $v__$co_$4093_$stepCell, $v__$co_$4090_$tIdx, $v__$co_$4077_$tabs, $v__$co_$4096_$ti, $v__$co_$4071_$timerCell, $v__$co_$4078_$viewCell];
+              const $v__$co_$4117_$$tmp61 = (...$a) => $f_initSentenceStageIsland$inner$closure$$tmp5960_$icls_$3969_$icls_$4009_$icls_$4118(...$a, $t29);
+              const $v__$co_$4123_$anf = $f_html$dom$setTimeout(95n, $v__$co_$4117_$$tmp61);
+              $t28 = { $: 1, _0: $v__$co_$4123_$anf };
+              $v__$co_$4071_$timerCell.v = $t28;
               return undefined;
             }
           }
@@ -29158,63 +29461,63 @@ function $f_initSentenceStageIsland$inner$closure$doStep41_$icls_$3919_$cprop_$3
   }
 }
 
-function $f_initSentenceStageIsland$inner$closure$playSentence11_$cprop_$3904_$flat_$4040($v__$co_$4041_$timerCell, $v__$co_$4042_$dispatchCell, $v__$co_$4043_$firstSpec, $v__$co_$4044_$playCell, $v__$co_$4045_$reduced, $v__$co_$4046_$sentences, $v__$co_$4047_$tabs, $v__$co_$4048_$viewCell, $v__$co_$4049_$runToken, $v__$co_$4050_$totalSentences, $v__$co_$4051_$idx, $v__$co_$4052_$autoAdvance) {
-  const $t1 = $v__$co_$4041_$timerCell.v;
+function $f_initSentenceStageIsland$inner$closure$playSentence11_$cprop_$3934_$flat_$4070($v__$co_$4071_$timerCell, $v__$co_$4072_$dispatchCell, $v__$co_$4073_$firstSpec, $v__$co_$4074_$playCell, $v__$co_$4075_$reduced, $v__$co_$4076_$sentences, $v__$co_$4077_$tabs, $v__$co_$4078_$viewCell, $v__$co_$4079_$runToken, $v__$co_$4080_$totalSentences, $v__$co_$4081_$idx, $v__$co_$4082_$autoAdvance) {
+  const $t1 = $v__$co_$4071_$timerCell.v;
   let $t2 = false;
   if (!$t2 && ($t1.$ === 1)) {
-    const $v__$co_$4053_$tid = $t1._0;
+    const $v__$co_$4083_$tid = $t1._0;
     $t2 = true;
-    $f_html$dom$clearTimeout($v__$co_$4053_$tid);
-    $v__$co_$4041_$timerCell.v = { $: 0 };
+    $f_html$dom$clearTimeout($v__$co_$4083_$tid);
+    $v__$co_$4071_$timerCell.v = { $: 0 };
   }
   if (!$t2 && ($t1.$ === 0)) {
     $t2 = true;
   }
   if (!$t2) throw new Error("Sidra non-exhaustive match failure");
-  const $v__$co_$4054_$myRun = BigInt.asIntN(64, $v__$co_$4049_$runToken.v + 1n);
-  $v__$co_$4049_$runToken.v = $v__$co_$4054_$myRun;
-  if ($v__$co_$4045_$reduced) {
-    return $f_initSentenceStageIsland$inner$closure$renderCompleted8_$flat_$3945($v__$co_$4042_$dispatchCell, $v__$co_$4043_$firstSpec, $v__$co_$4046_$sentences, $v__$co_$4047_$tabs, $v__$co_$4048_$viewCell, $v__$co_$4051_$idx);
+  const $v__$co_$4084_$myRun = BigInt.asIntN(64, $v__$co_$4079_$runToken.v + 1n);
+  $v__$co_$4079_$runToken.v = $v__$co_$4084_$myRun;
+  if ($v__$co_$4075_$reduced) {
+    return $f_initSentenceStageIsland$inner$closure$renderCompleted8_$flat_$3975($v__$co_$4072_$dispatchCell, $v__$co_$4073_$firstSpec, $v__$co_$4076_$sentences, $v__$co_$4077_$tabs, $v__$co_$4078_$viewCell, $v__$co_$4081_$idx);
   } else {
     let $t3;
-    const $t4 = $f_std$list$listNth__$Q19_6d6f64656c732e53656e74656e636553706563_$($v__$co_$4046_$sentences, $v__$co_$4051_$idx);
+    const $t4 = $f_std$list$listNth__$Q19_6d6f64656c732e53656e74656e636553706563_$($v__$co_$4076_$sentences, $v__$co_$4081_$idx);
     let $t5 = false;
     if (!$t5 && ($t4.$ === 1)) {
-      const $v__$co_$4055_$s = $t4._0;
+      const $v__$co_$4085_$s = $t4._0;
       $t5 = true;
-      $t3 = $v__$co_$4055_$s;
+      $t3 = $v__$co_$4085_$s;
     }
     if (!$t5 && ($t4.$ === 0)) {
       $t5 = true;
-      $t3 = $v__$co_$4043_$firstSpec;
+      $t3 = $v__$co_$4073_$firstSpec;
     }
     if (!$t5) throw new Error("Sidra non-exhaustive match failure");
-    const $v__$co_$4056_$spec = $t3;
+    const $v__$co_$4086_$spec = $t3;
     let $t6;
-    const $t7 = $v__$co_$4056_$spec;
+    const $t7 = $v__$co_$4086_$spec;
     let $t8 = false;
     if (!$t8 && ($t7.$ === 0)) {
-      const $v__$co_$4057_$$tmp37 = $t7.ssTokens;
+      const $v__$co_$4087_$$tmp37 = $t7.ssTokens;
       $t8 = true;
-      $t6 = $v__$co_$4057_$$tmp37;
+      $t6 = $v__$co_$4087_$$tmp37;
     }
     if (!$t8) throw new Error("Sidra non-exhaustive match failure");
-    const $v__$co_$4058_$xs = $t6;
-    const $v__$co_$4059_$tokCount = $f_std$list$lenLoop__$Q20_6d6f64656c732e53656e74656e6365546f6b656e_$($v__$co_$4058_$xs, 0n);
-    const $v__$co_$4060_$tIdx = { v: 0n };
-    const $v__$co_$4061_$cPos = { v: 0n };
+    const $v__$co_$4088_$xs = $t6;
+    const $v__$co_$4089_$tokCount = $f_std$list$lenLoop__$Q20_6d6f64656c732e53656e74656e6365546f6b656e_$($v__$co_$4088_$xs, 0n);
+    const $v__$co_$4090_$tIdx = { v: 0n };
+    const $v__$co_$4091_$cPos = { v: 0n };
     let $t9;
-    const $v__$co_$4062_$$tmp40 = $f_initSentenceStageIsland$inner$closure$$tmp3839;
-    $t9 = $v__$co_$4062_$$tmp40;
-    const $v__$co_$4063_$stepCell = { v: $t9 };
-    const $t10 = [$v__$co_$4052_$autoAdvance, $v__$co_$4061_$cPos, $v__$co_$4042_$dispatchCell, $v__$co_$4051_$idx, $v__$co_$4054_$myRun, $v__$co_$4044_$playCell, $v__$co_$4043_$firstSpec, $v__$co_$4046_$sentences, $v__$co_$4047_$tabs, $v__$co_$4048_$viewCell, $v__$co_$4049_$runToken, $v__$co_$4056_$spec, $v__$co_$4063_$stepCell, $v__$co_$4060_$tIdx, $v__$co_$4041_$timerCell, $v__$co_$4059_$tokCount, $v__$co_$4050_$totalSentences];
-    const $v__$co_$4064_$doStep = (...$a) => $f_initSentenceStageIsland$inner$closure$doStep41_$icls_$3919_$cprop_$3959_$icls_$4065(...$a, $t10);
-    $v__$co_$4063_$stepCell.v = $v__$co_$4064_$doStep;
-    return $f_initSentenceStageIsland$inner$closure$doStep41_$icls_$3919_$cprop_$3959_$flat_$3990($v__$co_$4052_$autoAdvance, $v__$co_$4061_$cPos, $v__$co_$4042_$dispatchCell, $v__$co_$4051_$idx, $v__$co_$4054_$myRun, $v__$co_$4044_$playCell, $v__$co_$4043_$firstSpec, $v__$co_$4046_$sentences, $v__$co_$4047_$tabs, $v__$co_$4048_$viewCell, $v__$co_$4049_$runToken, $v__$co_$4056_$spec, $v__$co_$4063_$stepCell, $v__$co_$4060_$tIdx, $v__$co_$4041_$timerCell, $v__$co_$4059_$tokCount, $v__$co_$4050_$totalSentences);
+    const $v__$co_$4092_$$tmp40 = $f_initSentenceStageIsland$inner$closure$$tmp3839;
+    $t9 = $v__$co_$4092_$$tmp40;
+    const $v__$co_$4093_$stepCell = { v: $t9 };
+    const $t10 = [$v__$co_$4082_$autoAdvance, $v__$co_$4091_$cPos, $v__$co_$4072_$dispatchCell, $v__$co_$4081_$idx, $v__$co_$4084_$myRun, $v__$co_$4074_$playCell, $v__$co_$4073_$firstSpec, $v__$co_$4076_$sentences, $v__$co_$4077_$tabs, $v__$co_$4078_$viewCell, $v__$co_$4079_$runToken, $v__$co_$4086_$spec, $v__$co_$4093_$stepCell, $v__$co_$4090_$tIdx, $v__$co_$4071_$timerCell, $v__$co_$4089_$tokCount, $v__$co_$4080_$totalSentences];
+    const $v__$co_$4094_$doStep = (...$a) => $f_initSentenceStageIsland$inner$closure$doStep41_$icls_$3949_$cprop_$3989_$icls_$4095(...$a, $t10);
+    $v__$co_$4093_$stepCell.v = $v__$co_$4094_$doStep;
+    return $f_initSentenceStageIsland$inner$closure$doStep41_$icls_$3949_$cprop_$3989_$flat_$4020($v__$co_$4082_$autoAdvance, $v__$co_$4091_$cPos, $v__$co_$4072_$dispatchCell, $v__$co_$4081_$idx, $v__$co_$4084_$myRun, $v__$co_$4074_$playCell, $v__$co_$4073_$firstSpec, $v__$co_$4076_$sentences, $v__$co_$4077_$tabs, $v__$co_$4078_$viewCell, $v__$co_$4079_$runToken, $v__$co_$4086_$spec, $v__$co_$4093_$stepCell, $v__$co_$4090_$tIdx, $v__$co_$4071_$timerCell, $v__$co_$4089_$tokCount, $v__$co_$4080_$totalSentences);
   }
 }
 
-function $f_initSentenceStageIsland$inner$closure$handleMsg62_$cprop_$4036($v__$co_$4038_$msg, $env) {
+function $f_initSentenceStageIsland$inner$closure$handleMsg62_$cprop_$4066($v__$co_$4068_$msg, $env) {
   const $v_timerCell = $env[0];
   const $v_dispatchCell = $env[1];
   const $v_firstSpec = $env[2];
@@ -29225,17 +29528,17 @@ function $f_initSentenceStageIsland$inner$closure$handleMsg62_$cprop_$4036($v__$
   const $v_viewCell = $env[7];
   const $v_runToken = $env[8];
   const $v_totalSentences = $env[9];
-  const $t1 = $v__$co_$4038_$msg;
+  const $t1 = $v__$co_$4068_$msg;
   let $t2 = false;
   if (!$t2 && ($t1.$ === 0)) {
-    const $v__$co_$4039_$idx = $t1._0;
+    const $v__$co_$4069_$idx = $t1._0;
     $t2 = true;
-    return $f_initSentenceStageIsland$inner$closure$playSentence11_$cprop_$3904_$flat_$4040($v_timerCell, $v_dispatchCell, $v_firstSpec, $v_playCell, $v_reduced, $v_sentences, $v_tabs, $v_viewCell, $v_runToken, $v_totalSentences, $v__$co_$4039_$idx, true);
+    return $f_initSentenceStageIsland$inner$closure$playSentence11_$cprop_$3934_$flat_$4070($v_timerCell, $v_dispatchCell, $v_firstSpec, $v_playCell, $v_reduced, $v_sentences, $v_tabs, $v_viewCell, $v_runToken, $v_totalSentences, $v__$co_$4069_$idx, true);
   }
   if (!$t2) throw new Error("Sidra non-exhaustive match failure");
 }
 
-function $f_initSentenceStageIsland$inner$closure$$tmp6667_$icls_$4098_$cprop_$4099($env) {
+function $f_initSentenceStageIsland$inner$closure$$tmp6667_$icls_$4128_$cprop_$4129($env) {
   const $v_timerCell = $env[0];
   const $v_dispatchCell = $env[1];
   const $v_firstSpec = $env[2];
@@ -29246,10 +29549,10 @@ function $f_initSentenceStageIsland$inner$closure$$tmp6667_$icls_$4098_$cprop_$4
   const $v_viewCell = $env[7];
   const $v_runToken = $env[8];
   const $v_totalSentences = $env[9];
-  return $f_initSentenceStageIsland$inner$closure$playSentence11_$cprop_$3904_$flat_$4040($v_timerCell, $v_dispatchCell, $v_firstSpec, $v_playCell, $v_reduced, $v_sentences, $v_tabs, $v_viewCell, $v_runToken, $v_totalSentences, 0n, true);
+  return $f_initSentenceStageIsland$inner$closure$playSentence11_$cprop_$3934_$flat_$4070($v_timerCell, $v_dispatchCell, $v_firstSpec, $v_playCell, $v_reduced, $v_sentences, $v_tabs, $v_viewCell, $v_runToken, $v_totalSentences, 0n, true);
 }
 
-function $f_initSentenceStageIsland$inner$closure$$tmp6465_$cprop_$4095($env) {
+function $f_initSentenceStageIsland$inner$closure$$tmp6465_$cprop_$4125($env) {
   const $v_timerCell = $env[0];
   const $v_dispatchCell = $env[1];
   const $v_firstSpec = $env[2];
@@ -29265,9 +29568,9 @@ function $f_initSentenceStageIsland$inner$closure$$tmp6465_$cprop_$4095($env) {
     $v_started.v = true;
     let $t1;
     const $t2 = [$v_timerCell, $v_dispatchCell, $v_firstSpec, $v_playCell, $v_reduced, $v_sentences, $v_tabs, $v_viewCell, $v_runToken, $v_totalSentences];
-    const $v__$co_$4097_$$tmp68 = (...$a) => $f_initSentenceStageIsland$inner$closure$$tmp6667_$icls_$4098_$cprop_$4099(...$a, $t2);
-    const $v__$co_$4102_$anf = $f_html$dom$setTimeout(1400n, $v__$co_$4097_$$tmp68);
-    $t1 = { $: 1, _0: $v__$co_$4102_$anf };
+    const $v__$co_$4127_$$tmp68 = (...$a) => $f_initSentenceStageIsland$inner$closure$$tmp6667_$icls_$4128_$cprop_$4129(...$a, $t2);
+    const $v__$co_$4132_$anf = $f_html$dom$setTimeout(1400n, $v__$co_$4127_$$tmp68);
+    $t1 = { $: 1, _0: $v__$co_$4132_$anf };
     $v_timerCell.v = $t1;
     return undefined;
   } else {
