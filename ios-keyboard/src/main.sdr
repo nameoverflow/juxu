@@ -36,7 +36,7 @@ use marked_text.{
     markedSessionRecordFocusLoss, markedSessionRecordKeyboardDisappear,
     markedSessionSweepOrphanedMarkedText, markedSessionRestoreCaretAfterOrphanedSweepIfNeeded,
     markedSessionReconcileExternalContext, markedSessionCancelMarkedCode,
-    markedSessionInsertTextWithAutoSpace, markedSessionInsertPassthrough,
+    markedSessionInsertTextWithAutoSpace, markedSessionInsertPassthroughWithOpts,
     markedSessionCommitPendingFirst, markedSessionApplyEngineState,
     markedSessionPerformIdleBackspace,
 }
@@ -290,7 +290,7 @@ def insertSymbolRaw(st: KeyboardVCState, sym: String, allowNumericPunct: Bool): 
     } else punctuationTrackerReset(st.vcPairingTracker);
     if (!cellGet(skipTriggered)) {
         if (isAutoSpaceRightTrigger(resolvedSym, autoSpaceOptionsFromConfig(cellGet(st.vcBridge.jsConfig)))) insertTextWithAutoSpace(st, resolvedSym, false, None)
-        else scheduleTurnBoundaryFlushIfNeeded(st, markedSessionInsertPassthrough(st.vcInlineSession, resolvedSym, vcProxySink(st)));
+        else scheduleTurnBoundaryFlushIfNeeded(st, markedSessionInsertPassthroughWithOpts(st.vcInlineSession, resolvedSym, currentAutoSpaceOpts(st), true, vcProxySink(st)));
         match cellGet(pairCloserOpt) {
             Some(closer) -> {
                 textProxyInsertText(proxy, closer); textProxyAdjustPosition(proxy, -1);
@@ -439,7 +439,7 @@ def handleIdleOrComposeKey(st: KeyboardVCState, idleStr: String, keyCode: Int, s
     markUserTypedForClipboard(st);
     if (!hasPreedit(st)) {
         noteKeyboardProxyMutation(st);
-        scheduleTurnBoundaryFlushIfNeeded(st, markedSessionInsertPassthrough(st.vcInlineSession, idleStr, vcProxySink(st)));
+        scheduleTurnBoundaryFlushIfNeeded(st, markedSessionInsertPassthroughWithOpts(st.vcInlineSession, idleStr, currentAutoSpaceOpts(st), true, vcProxySink(st)));
         syncContextFromProxyIfIdle(st); syncEngineToUI(st)
     } else applyEngineState(st, bridgeHandleKey(st.vcBridge, keyCode, scalar, false, nowMs()))
 }
@@ -504,7 +504,7 @@ def acceptIdleWord(st: KeyboardVCState, word: String): Void = {
 def acceptQuickReply(st: KeyboardVCState, text: String): Void =
     if (strLen(text) > 0) {
         noteKeyboardProxyMutation(st);
-        scheduleTurnBoundaryFlushIfNeeded(st, markedSessionInsertPassthrough(st.vcInlineSession, text, vcProxySink(st)));
+        scheduleTurnBoundaryFlushIfNeeded(st, markedSessionInsertPassthroughWithOpts(st.vcInlineSession, text, currentAutoSpaceOpts(st), false, vcProxySink(st)));
         resetPairingAndQuote(st);
         bridgeSetContext(st.vcBridge, tailScalars(text, 32));
         syncEngineToUI(st)

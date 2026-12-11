@@ -10,12 +10,12 @@
 ///   `cmdNonLatinW`, `cmdShiftW`, `cmdOptW`, `cmdCtrlW`, `plainW`, `cmdA`, `cmdWKeyUp`) + live `CloseSpy` window close test!
 
 use std.option.{Option, Some, None}
-use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush}
+use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGetOr}
 use sys.proc.{exit}
 use objc.{
     objcClass, objcSel, objcAllocateClass, objcAddMethod, objcRegisterClass, objcMethodEncoding,
     objcReleaseRaw, withAutoreleasePool,
-    msgSend0, msgSend1I64, msgSendI64_0, msgSendVoid0, msgSendVoid1Ptr, msgSendVoid1Bool,
+    msgSend0, msgSend1Ptr, msgSend1I64, msgSendI64_0, msgSendVoid0, msgSendVoid1Ptr, msgSendVoid1Bool,
 }
 use juxu_core.{Candidate, MkCandidate, Wubi98}
 use juxu_shared.{
@@ -26,12 +26,17 @@ use juxu_shared.{
     bridgeNew, bridgeApplyAndSaveConfig, bridgeSaveQuickReplies, bridgeHandleKey, bridgeSetContext,
     CGPoint, CGRect, NSRange, cgPoint, cgSize, cgRect, nsRange, nsNotFound,
     ptrNull, ptrIsNull, objcRegisterClassWith, nsStr, nsStrPtrToString, strUtf16Len, objcAllocInit,
+    utf8ToScalars, scalarsToUtf8,
     msgSendVoid1Rect, msgSendBool1Ptr, msgSendBool2Ptr, msgSend2Ptr,
 }
-use input_controller.{freshReplacementRange, inputControllerSetSession, registerInputControllerClass, testControllerFlagsChangedDedup}
+use input_controller.{
+    freshReplacementRange, resolveCommitReplacementRange,
+    inputControllerSetSession, inputControllerSetSecureInputOverride,
+    registerInputControllerClass, testControllerFlagsChangedDedup,
+}
 use macos_ffi.{
     msgSendKeyEvent, isCloseWindowShortcut,
-    IMKClientHandle, NSViewHandle, NSWindowHandle, nwhNull, nwhClose, nwhCreateSettingsWindow,
+    IMKClientHandle, NSEventInfo, imkTestDispatchEvent, NSViewHandle, NSWindowHandle, nwhNull, nwhClose, nwhCreateSettingsWindow,
     HostedMacViewCallbacks, defaultHostedMacViewCallbacks, nvhCreateHostedView, nvhSetFrame,
     nvhCreatePushButton, nvhCreateTextField, nfhNull,
     MacMenuItemSpec, MacMenuAction, buildMacMenu,
@@ -757,13 +762,278 @@ def testQuickRepliesTabGateAndPlanAStateMachine(): Void = {
     objcReleaseRaw(qrSettingsRoot.raw)
 }
 
+def gRichStorage: Cell String = cell ""
+def gRichSelLoc: Cell Int64 = cell 0
+def gRichSelLen: Cell Int64 = cell 0
+def gRichMarkedLoc: Cell Int64 = cell nsNotFound()
+def gRichMarkedLen: Cell Int64 = cell 0
+def gRichAllowSubstring: Cell Bool = cell true
+
+def richExtractString(textObj: Ptr): String =
+    if (ptrIsNull(textObj)) ""
+    else {
+        let sPtr =
+            if (msgSendBool1Ptr(textObj, objcSel("respondsToSelector:"), objcSel("string")))
+                msgSend0(textObj, objcSel("string"))
+            else textObj;
+        nsStrPtrToString(sPtr)
+    }
+
+def richUtf16ScalarIdx(scs: Vec Int, targetU16: Int64): Int = {
+    let n = vecLen(scs);
+    let u16 = cell 0;
+    let idx = cell 0;
+    let stop = cell false;
+    while (@idx < n && !(@stop)) {
+        if (@u16 >= targetU16) stop <- true
+        else {
+            let cp = vecGetOr(scs, @idx, 0);
+            let w = if (cp >= 0x10000) 2 else 1;
+            if (@u16 + w > targetU16) stop <- true
+            else {
+                u16 <- @u16 + w;
+                idx <- @idx + 1
+            }
+        }
+    };
+    @idx
+}
+
+def richUtf16Sub(s: String, loc: Int64, len: Int64): String = {
+    let scs = utf8ToScalars(s);
+    let sIdx = richUtf16ScalarIdx(scs, loc);
+    let eIdx = richUtf16ScalarIdx(scs, loc + len);
+    scalarsToUtf8(scs, sIdx, eIdx)
+}
+
+def richUtf16Replace(s: String, loc: Int64, len: Int64, repl: String): String = {
+    let scs = utf8ToScalars(s);
+    let n = vecLen(scs);
+    let sIdx = richUtf16ScalarIdx(scs, loc);
+    let eIdx = richUtf16ScalarIdx(scs, loc + len);
+    scalarsToUtf8(scs, 0, sIdx) + repl + scalarsToUtf8(scs, eIdx, n)
+}
+
+def richClientLength(_self: Ptr, _cmd: Ptr): Int64 =
+    strUtf16Len(@gRichStorage)
+
+def richClientSelectedRange(_self: Ptr, _cmd: Ptr): NSRange =
+    nsRange(@gRichSelLoc, @gRichSelLen)
+
+def richClientSetSelectedRange(_self: Ptr, _cmd: Ptr, r: NSRange): Void = {
+    gRichSelLoc <- r.location;
+    gRichSelLen <- r.length
+}
+
+def richClientMarkedRange(_self: Ptr, _cmd: Ptr): NSRange =
+    nsRange(@gRichMarkedLoc, @gRichMarkedLen)
+
+def richClientAttributedSubstring(_self: Ptr, _cmd: Ptr, rng: NSRange): Ptr =
+    if (!(@gRichAllowSubstring) || rng.location == nsNotFound() || rng.location < 0 || rng.length <= 0) ptrNull()
+    else {
+        let total = strUtf16Len(@gRichStorage);
+        if (rng.location + rng.length > total) ptrNull()
+        else {
+            let sub = richUtf16Sub(@gRichStorage, rng.location, rng.length);
+            let alloc = msgSend0(objcClass("NSAttributedString"), objcSel("alloc"));
+            let obj = msgSend1Ptr(alloc, objcSel("initWithString:"), nsStr(sub));
+            msgSend0(obj, objcSel("autorelease"))
+        }
+    }
+
+def richClientAttributesForIndex(_self: Ptr, _cmd: Ptr, _idx: Int64, _rectOut: Ptr): Ptr =
+    ptrNull()
+
+def richClientSetMarkedText(
+    _self: Ptr, _cmd: Ptr, textObj: Ptr, selRange: NSRange, replRange: NSRange
+): Void = {
+    let txt = richExtractString(textObj);
+    let mLen = strUtf16Len(txt);
+    let (rLoc, rLen) =
+        if (replRange.location != nsNotFound()) (replRange.location, replRange.length)
+        else if (@gRichMarkedLoc != nsNotFound()) (@gRichMarkedLoc, @gRichMarkedLen)
+        else (@gRichSelLoc, @gRichSelLen);
+    gRichStorage <- richUtf16Replace(@gRichStorage, rLoc, rLen, txt);
+    if (mLen > 0) {
+        gRichMarkedLoc <- rLoc;
+        gRichMarkedLen <- mLen
+    } else {
+        gRichMarkedLoc <- nsNotFound();
+        gRichMarkedLen <- 0
+    };
+    gRichSelLoc <- rLoc + selRange.location;
+    gRichSelLen <- selRange.length
+}
+
+def richClientInsertText(_self: Ptr, _cmd: Ptr, textObj: Ptr, replRange: NSRange): Void = {
+    let txt = richExtractString(textObj);
+    let iLen = strUtf16Len(txt);
+    let (rLoc, rLen) =
+        if (replRange.location != nsNotFound()) (replRange.location, replRange.length)
+        else if (@gRichMarkedLoc != nsNotFound()) (@gRichMarkedLoc, @gRichMarkedLen)
+        else (@gRichSelLoc, @gRichSelLen);
+    gRichStorage <- richUtf16Replace(@gRichStorage, rLoc, rLen, txt);
+    gRichMarkedLoc <- nsNotFound();
+    gRichMarkedLen <- 0;
+    gRichSelLoc <- rLoc + iLen;
+    gRichSelLen <- 0
+}
+
+extern init(112) def registerRichMockIMKClientClass(): Void =
+    objcRegisterClassWith("NSObject", "JuxuRichMockIMKClient", (cls) -> {
+        let _ = objcAddMethod(cls, "length", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(richClientLength)), objcMethodEncoding(richClientLength));
+        let _ = objcAddMethod(cls, "selectedRange", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(richClientSelectedRange)), objcMethodEncoding(richClientSelectedRange));
+        let _ = objcAddMethod(cls, "setSelectedRange:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(richClientSetSelectedRange)), objcMethodEncoding(richClientSetSelectedRange));
+        let _ = objcAddMethod(cls, "markedRange", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(richClientMarkedRange)), objcMethodEncoding(richClientMarkedRange));
+        let _ = objcAddMethod(cls, "attributedSubstringFromRange:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(richClientAttributedSubstring)), objcMethodEncoding(richClientAttributedSubstring));
+        let _ = objcAddMethod(cls, "attributesForCharacterIndex:lineHeightRectangle:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(richClientAttributesForIndex)), objcMethodEncoding(richClientAttributesForIndex));
+        let _ = objcAddMethod(cls, "setMarkedText:selectionRange:replacementRange:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(richClientSetMarkedText)), objcMethodEncoding(richClientSetMarkedText));
+        let _ = objcAddMethod(cls, "insertText:replacementRange:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(richClientInsertText)), objcMethodEncoding(richClientInsertText));
+        ()
+    })
+
+def richReset(text: String, caretU16: Int64): Void = {
+    gRichStorage <- text;
+    gRichSelLoc <- caretU16;
+    gRichSelLen <- 0;
+    gRichMarkedLoc <- nsNotFound();
+    gRichMarkedLen <- 0;
+    gRichAllowSubstring <- true
+}
+
+def richHostBackspace(): Void =
+    if (@gRichSelLen > 0) {
+        gRichStorage <- richUtf16Replace(@gRichStorage, @gRichSelLoc, @gRichSelLen, "");
+        gRichSelLen <- 0
+    } else if (@gRichSelLoc > 0) {
+        let scs = utf8ToScalars(@gRichStorage);
+        let idx = richUtf16ScalarIdx(scs, @gRichSelLoc);
+        if (idx > 0) {
+            let prevCp = vecGetOr(scs, idx - 1, 0);
+            let w = if (prevCp >= 0x10000) 2 else 1;
+            let start = @gRichSelLoc - w;
+            gRichStorage <- richUtf16Replace(@gRichStorage, start, w, "");
+            gRichSelLoc <- start
+        }
+    }
+
+def testAutoSpaceBoundaryReanchorOnMacIMK(): Void = {
+    registerInputControllerClass();
+    inputControllerSetSecureInputOverride(Some(false));
+    let bridge = bridgeNew(Some("../resources/dicts"), true);
+    inputControllerSetSession(bridge);
+    let client = objcAllocInit("JuxuRichMockIMKClient");
+    let clientH = IMKClientHandle { raw: client };
+    let controller = testMsgSendInit3Ptr(
+        msgSend0(objcClass("JuxuInputController"), objcSel("alloc")),
+        objcSel("initWithServer:delegate:client:"),
+        ptrNull(), ptrNull(), ptrNull()
+    );
+    assertTrue(!ptrIsNull(controller), "JuxuInputController created for rich mock IMK client");
+
+    // 1. Direct UTF-16 replacementRange calculation (with/without markedText + surrogate pair emoji)
+    richReset("中文 abc", 3);
+    let (rr1, dl1, dt1) = resolveCommitReplacementRange(clientH, nsRange(nsNotFound(), 0), true, false);
+    assertTrue(rr1 == nsRange(2, 1) && dl1 && !dt1, "no markedText deleteLeading -> {2, 1}");
+
+    richReset("😀中文 ceuiabc", 9);
+    gRichMarkedLoc <- 5;
+    gRichMarkedLen <- 4;
+    let (rr2, dl2, dt2) = resolveCommitReplacementRange(clientH, nsRange(nsNotFound(), 0), true, false);
+    assertTrue(rr2 == nsRange(4, 5) && dl2 && !dt2, "emoji + markedText deleteLeading -> {4, 5}");
+
+    richReset("😀abc ceui 中文", 9);
+    gRichMarkedLoc <- 5;
+    gRichMarkedLen <- 4;
+    let (rr3, dl3, dt3) = resolveCommitReplacementRange(clientH, nsRange(nsNotFound(), 0), false, true);
+    assertTrue(rr3 == nsRange(5, 5) && !dl3 && dt3, "emoji + markedText deleteTrailing -> {5, 5}");
+
+    let sendKey = (ch: String, kc: Int) -> {
+        let ev = NSEventInfo {
+            evType: 10, evKeyCode: kc, evMods: 0,
+            evChars: ch, evCharsIgnoringMods: ch,
+            evIsRepeat: false, evTimestamp: 0.0, evWinNum: 0,
+            evLoc: cgPoint(0.0, 0.0),
+        };
+        imkTestDispatchEvent(controller, ev, clientH)
+    };
+
+    // 2. `abc| 中文` + Wubi `wq` + Space (`你`) -> `abc 你|中文`
+    richReset("abc 中文", 3);
+    assertTrue(sendKey("w", 13), "abc| 中文 type w");
+    assertTrue(sendKey("q", 12), "abc| 中文 type q");
+    assertTrue(sendKey(" ", 0x31), "abc| 中文 commit 你");
+    assertTrue(@gRichStorage == "abc 你中文" && @gRichSelLoc == 5, "abc| 中文 + 你 -> abc 你|中文, got: " + @gRichStorage);
+
+    // 3. `中文 |abc` + Wubi `wq` + Space (`你`) -> `中文你| abc`, then `trwu` (`我们`) -> `中文你我们| abc`
+    richReset("中文 abc", 3);
+    assertTrue(sendKey("w", 13), "中文 |abc type w");
+    assertTrue(sendKey("q", 12), "中文 |abc type q");
+    assertTrue(sendKey(" ", 0x31), "中文 |abc commit 你");
+    assertTrue(@gRichStorage == "中文你 abc" && @gRichSelLoc == 3, "中文 |abc + 你 -> 中文你| abc, got: " + @gRichStorage);
+    assertTrue(sendKey("t", 17), "follow-up t");
+    assertTrue(sendKey("r", 15), "follow-up r");
+    assertTrue(sendKey("w", 13), "follow-up w");
+    assertTrue(sendKey("u", 32), "follow-up u auto-commit 我们");
+    assertTrue(@gRichStorage == "中文你我们 abc" && @gRichSelLoc == 5, "中文你| abc + 我们 -> 中文你我们| abc, got: " + @gRichStorage);
+
+    // 4. Fullwidth Chinese comma `,` -> `，` collapses existing boundary spaces on both sides
+    richReset("abc 中文", 3);
+    assertTrue(sendKey(",", 0x2B), "abc| 中文 + ,");
+    assertTrue(@gRichStorage == "abc，中文" && @gRichSelLoc == 4, "abc| 中文 + ， -> abc，|中文, got: " + @gRichStorage);
+
+    richReset("中文 abc", 3);
+    assertTrue(sendKey(",", 0x2B), "中文 |abc + ,");
+    assertTrue(@gRichStorage == "中文，abc" && @gRichSelLoc == 3, "中文 |abc + ， -> 中文，|abc, got: " + @gRichStorage);
+
+    // 5. Manual Backspace at `abc |中文` suppresses leading auto-space -> `abc你|中文`
+    richReset("abc 中文", 4);
+    assertTrue(!sendKey("", 0x33), "backspace passthrough at abc |中文");
+    richHostBackspace();
+    assertTrue(@gRichStorage == "abc中文" && @gRichSelLoc == 3, "host deleted space -> abc|中文");
+    assertTrue(sendKey("w", 13), "post-bs w");
+    assertTrue(sendKey("q", 12), "post-bs q");
+    assertTrue(sendKey(" ", 0x31), "post-bs commit 你");
+    assertTrue(@gRichStorage == "abc你中文" && @gRichSelLoc == 4, "abc |中文 -> BS -> 你 -> abc你|中文, got: " + @gRichStorage);
+
+    // 6. Manual Backspace at `中文 |abc` suppresses trailing auto-space -> `中文你|abc` -> `中文你我们|abc`
+    richReset("中文 abc", 3);
+    assertTrue(!sendKey("", 0x33), "backspace passthrough at 中文 |abc");
+    richHostBackspace();
+    assertTrue(@gRichStorage == "中文abc" && @gRichSelLoc == 2, "host deleted space -> 中文|abc");
+    assertTrue(sendKey("w", 13), "post-bs2 w");
+    assertTrue(sendKey("q", 12), "post-bs2 q");
+    assertTrue(sendKey(" ", 0x31), "post-bs2 commit 你");
+    assertTrue(@gRichStorage == "中文你abc" && @gRichSelLoc == 3, "中文 |abc -> BS -> 你 -> 中文你|abc, got: " + @gRichStorage);
+    assertTrue(sendKey("t", 17) && sendKey("r", 15) && sendKey("w", 13) && sendKey("u", 32), "post-bs2 我们");
+    assertTrue(@gRichStorage == "中文你我们abc" && @gRichSelLoc == 5, "中文你|abc + 我们 stays suppressed, got: " + @gRichStorage);
+
+    // 7. Stubbed client (attributedSubstringFromRange: == nil) never blindly deletes existing text
+    richReset("中文 abc", 3);
+    gRichAllowSubstring <- false;
+    assertTrue(sendKey("w", 13) && sendKey("q", 12) && sendKey(" ", 0x31), "stubbed client commit 你");
+    assertTrue(@gRichStorage == "中文 你abc", "stubbed client never blindly deletes left space: " + @gRichStorage);
+
+    // 8. Secure input disables auto-space and boundary cleanup
+    inputControllerSetSecureInputOverride(Some(true));
+    richReset("abc 中文", 3);
+    assertTrue(sendKey("w", 13) && sendKey("q", 12) && sendKey(" ", 0x31), "secure input commit 你");
+    assertTrue(@gRichStorage == "abc你 中文", "secure input disables auto-space: " + @gRichStorage);
+    inputControllerSetSecureInputOverride(None);
+
+    msgSendVoid1Ptr(controller, objcSel("deactivateServer:"), ptrNull());
+    objcReleaseRaw(controller);
+    objcReleaseRaw(client)
+}
+
 def main(): Void = withAutoreleasePool(() -> {
     testShiftTapDetectorAll10Cases();
     testCandidateViewAndPanelPositioning();
     testSettingsWindowCloseShortcutAll9Cases();
     testSelectionReplacementOnMockIMKClient();
+    testAutoSpaceBoundaryReanchorOnMacIMK();
     testHostedViewTrackingAreaLifecycle();
     testControlTargetDelegateZeroLeak();
     testQuickRepliesTabGateAndPlanAStateMachine();
-    printLn("macos_test: ALL SHIFT-TAP, CANDIDATE-VIEW, SETTINGS-WINDOW, SELECTION & QUICK-REPLIES TESTS PASSED!")
+    printLn("macos_test: ALL SHIFT-TAP, CANDIDATE-VIEW, SETTINGS-WINDOW, SELECTION, AUTOSPACE & QUICK-REPLIES TESTS PASSED!")
 })

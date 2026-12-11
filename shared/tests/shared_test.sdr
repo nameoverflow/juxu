@@ -11,9 +11,13 @@ use juxu_shared.{
     bridgeCommitPending, bridgeResetQuoteState, bridgeSetContext, bridgePredictNextWords,
     bridgeAcceptPrediction, bridgeApplyAndSaveConfig, activeInlinePreedit, macOSPreedit,
     AutoSpaceOptions, formatAutoSpaceFull, smartNumericPunctuation,
-    AutoSpaceCommitPlan, PassthroughPlain, PassthroughSkipTrailingSpace, PassthroughDeleteTrailingSpace,
+    AutoSpaceHostCapabilities, autoSpaceHostCapabilitiesFull,
+    AutoSpaceCommitPlan, PassthroughPlain, PassthroughSkipTrailingSpace,
+    PassthroughDeleteTrailingSpace, PassthroughDeleteLeadingSpace,
     autoSpaceTrackerNew, autoSpaceTrackerPrepareCommit, autoSpaceTrackerPrepareCommitWithAfter,
+    autoSpaceTrackerPrepareCommitWithPlan,
     autoSpaceTrackerRecordPassthrough, autoSpaceTrackerRecordPassthroughWithAfter,
+    autoSpaceTrackerRecordPassthroughWithPlan,
     autoSpaceTrackerWillDeleteBackward, autoSpaceTrackerWillDeleteBackwardWithAfter,
     autoSpaceTrackerReconcileExternal, autoSpaceTrackerEffectiveBefore,
     PunctuationAction, Plain, InsertPair, SkipClose,
@@ -123,13 +127,13 @@ def main(): Void = {
     let biMac = autoSpaceTrackerNew();
     let pWord = autoSpaceTrackerPrepareCommitWithAfter(biMac, "hello", Some("你好"), Some("世界"), true, None, true, true, allOn);
     assertTrue(
-        pWord == AutoSpaceCommitPlan { ascpText: " hello", ascpInsertTrailingSpace: true, ascpDeleteExistingTrailingSpace: false },
+        pWord == AutoSpaceCommitPlan { ascpText: " hello", ascpInsertTrailingSpace: true, ascpDeleteExistingTrailingSpace: false, ascpDeleteExistingLeadingSpace: false },
         "mac cjk|cjk + hello -> leading + trailing space"
     );
     // Continuing with Chinese after "你好 hello| 世界" cleans up the pending trailing space
     let pZhNext = autoSpaceTrackerPrepareCommitWithAfter(biMac, "测试", Some("你好 hello"), Some(" 世界"), true, None, true, true, allOn);
     assertTrue(
-        pZhNext == AutoSpaceCommitPlan { ascpText: " 测试", ascpInsertTrailingSpace: false, ascpDeleteExistingTrailingSpace: true },
+        pZhNext == AutoSpaceCommitPlan { ascpText: " 测试", ascpInsertTrailingSpace: false, ascpDeleteExistingTrailingSpace: true, ascpDeleteExistingLeadingSpace: false },
         "mac cjk+en| cjk + cjk -> deletes old trailing space"
     );
 
@@ -137,12 +141,12 @@ def main(): Void = {
     let biIos = autoSpaceTrackerNew();
     let pA = autoSpaceTrackerPrepareCommitWithAfter(biIos, "a", Some("你好"), Some("世界"), false, None, false, true, allOn);
     assertTrue(
-        pA == AutoSpaceCommitPlan { ascpText: " a", ascpInsertTrailingSpace: true, ascpDeleteExistingTrailingSpace: false },
+        pA == AutoSpaceCommitPlan { ascpText: " a", ascpInsertTrailingSpace: true, ascpDeleteExistingTrailingSpace: false, ascpDeleteExistingLeadingSpace: false },
         "ios cjk|cjk + a -> leading + trailing"
     );
     let pB = autoSpaceTrackerPrepareCommitWithAfter(biIos, "b", Some("你好"), Some("世界"), false, None, false, true, allOn);
     assertTrue(
-        pB == AutoSpaceCommitPlan { ascpText: "b", ascpInsertTrailingSpace: false, ascpDeleteExistingTrailingSpace: false },
+        pB == AutoSpaceCommitPlan { ascpText: "b", ascpInsertTrailingSpace: false, ascpDeleteExistingTrailingSpace: false, ascpDeleteExistingLeadingSpace: false },
         "ios stale XPC + b -> no duplicate trailing space"
     );
     // Backspace 'b' keeps trailing space because 'a' still precedes '世界'
@@ -159,7 +163,7 @@ def main(): Void = {
     );
     let pC = autoSpaceTrackerPrepareCommitWithAfter(biSp, "c", Some("你好 ab "), Some("世界"), true, None, false, true, allOn);
     assertTrue(
-        pC == AutoSpaceCommitPlan { ascpText: "c", ascpInsertTrailingSpace: true, ascpDeleteExistingTrailingSpace: false },
+        pC == AutoSpaceCommitPlan { ascpText: "c", ascpInsertTrailingSpace: true, ascpDeleteExistingTrailingSpace: false, ascpDeleteExistingLeadingSpace: false },
         "typing c after skipped space re-arms trailing space"
     );
     assertTrue(
@@ -175,7 +179,7 @@ def main(): Void = {
     let biEn = autoSpaceTrackerNew();
     let pZhMid = autoSpaceTrackerPrepareCommitWithAfter(biEn, "中文", Some("hello"), Some("world"), true, None, true, true, allOn);
     assertTrue(
-        pZhMid == AutoSpaceCommitPlan { ascpText: " 中文", ascpInsertTrailingSpace: true, ascpDeleteExistingTrailingSpace: false },
+        pZhMid == AutoSpaceCommitPlan { ascpText: " 中文", ascpInsertTrailingSpace: true, ascpDeleteExistingTrailingSpace: false, ascpDeleteExistingLeadingSpace: false },
         "en|en + cjk -> leading + trailing space"
     );
 
@@ -186,6 +190,223 @@ def main(): Void = {
     let biDigOff = autoSpaceTrackerNew();
     let pDigOff = autoSpaceTrackerPrepareCommitWithAfter(biDigOff, "1", Some("第"), Some("名"), true, None, false, true, noDigits);
     assertTrue(pDigOff.ascpText == "1" && !pDigOff.ascpInsertTrailingSpace, "digit between cjk with asoSpaceDigits=false");
+
+    // 4d. Existing boundary single-space re-anchoring, punctuation cleanup, and bidirectional manual-delete suppression
+    // Right existing boundary single space: `abc| 中文`
+    let r1 = autoSpaceTrackerPrepareCommitWithAfter(autoSpaceTrackerNew(), "测试", Some("abc"), Some(" 中文"), true, None, true, true, allOn);
+    assertTrue(
+        r1 == AutoSpaceCommitPlan { ascpText: " 测试", ascpInsertTrailingSpace: false, ascpDeleteExistingTrailingSpace: true, ascpDeleteExistingLeadingSpace: false },
+        "abc| 中文 + 测试 -> abc 测试|中文"
+    );
+    let r1b = autoSpaceTrackerPrepareCommitWithAfter(autoSpaceTrackerNew(), "测试", Some("abc "), Some("中文"), true, None, true, true, allOn);
+    assertTrue(
+        r1b == AutoSpaceCommitPlan { ascpText: "测试", ascpInsertTrailingSpace: false, ascpDeleteExistingTrailingSpace: false, ascpDeleteExistingLeadingSpace: false },
+        "abc |中文 + 测试 -> abc 测试|中文 (matches abc| 中文)"
+    );
+    let r2 = autoSpaceTrackerPrepareCommitWithAfter(autoSpaceTrackerNew(), "x测试", Some("abc"), Some(" 中文"), true, None, true, true, allOn);
+    assertTrue(
+        r2 == AutoSpaceCommitPlan { ascpText: "x 测试", ascpInsertTrailingSpace: false, ascpDeleteExistingTrailingSpace: true, ascpDeleteExistingLeadingSpace: false },
+        "abc| 中文 + x测试 -> abcx 测试|中文"
+    );
+    let r3 = autoSpaceTrackerPrepareCommitWithAfter(autoSpaceTrackerNew(), "def", Some("abc"), Some(" 中文"), true, None, true, true, allOn);
+    assertTrue(
+        r3 == AutoSpaceCommitPlan { ascpText: "def", ascpInsertTrailingSpace: false, ascpDeleteExistingTrailingSpace: false, ascpDeleteExistingLeadingSpace: false },
+        "abc| 中文 + def -> abcdef| 中文"
+    );
+    let r4 = autoSpaceTrackerPrepareCommitWithAfter(autoSpaceTrackerNew(), "测试x", Some("abc"), Some(" 中文"), true, None, true, true, allOn);
+    assertTrue(
+        r4 == AutoSpaceCommitPlan { ascpText: " 测试 x", ascpInsertTrailingSpace: false, ascpDeleteExistingTrailingSpace: false, ascpDeleteExistingLeadingSpace: false },
+        "abc| 中文 + 测试x -> abc 测试 x| 中文"
+    );
+    let rDigitOn = autoSpaceTrackerPrepareCommitWithAfter(autoSpaceTrackerNew(), "测试", Some("123"), Some(" 中文"), true, None, true, true, allOn);
+    assertTrue(
+        rDigitOn == AutoSpaceCommitPlan { ascpText: " 测试", ascpInsertTrailingSpace: false, ascpDeleteExistingTrailingSpace: true, ascpDeleteExistingLeadingSpace: false },
+        "123| 中文 + 测试 (digits on) -> 123 测试|中文"
+    );
+    let rDigitOff = autoSpaceTrackerPrepareCommitWithAfter(autoSpaceTrackerNew(), "测试", Some("123"), Some(" 中文"), true, None, true, true, noDigits);
+    assertTrue(
+        rDigitOff == AutoSpaceCommitPlan { ascpText: "测试", ascpInsertTrailingSpace: false, ascpDeleteExistingTrailingSpace: false, ascpDeleteExistingLeadingSpace: false },
+        "123| 中文 + 测试 (digits off) -> preserves existing space"
+    );
+    let rCpp = autoSpaceTrackerPrepareCommitWithAfter(autoSpaceTrackerNew(), "测试", Some("C++"), Some(" 中文"), true, None, true, true, allOn);
+    assertTrue(
+        rCpp == AutoSpaceCommitPlan { ascpText: " 测试", ascpInsertTrailingSpace: false, ascpDeleteExistingTrailingSpace: true, ascpDeleteExistingLeadingSpace: false },
+        "C++| 中文 + 测试 -> C++ 测试|中文"
+    );
+    let rPctOn = autoSpaceTrackerPrepareCommitWithAfter(autoSpaceTrackerNew(), "测试", Some("50%"), Some(" 中文"), true, None, true, true, allOn);
+    assertTrue(
+        rPctOn == AutoSpaceCommitPlan { ascpText: " 测试", ascpInsertTrailingSpace: false, ascpDeleteExistingTrailingSpace: true, ascpDeleteExistingLeadingSpace: false },
+        "50%| 中文 + 测试 (digits on) -> 50% 测试|中文"
+    );
+    let rPctOff = autoSpaceTrackerPrepareCommitWithAfter(autoSpaceTrackerNew(), "测试", Some("50%"), Some(" 中文"), true, None, true, true, noDigits);
+    assertTrue(
+        rPctOff == AutoSpaceCommitPlan { ascpText: "测试", ascpInsertTrailingSpace: false, ascpDeleteExistingTrailingSpace: false, ascpDeleteExistingLeadingSpace: false },
+        "50%| 中文 + 测试 (digits off) -> preserves existing space"
+    );
+    let rEnKeep = autoSpaceTrackerPrepareCommitWithAfter(autoSpaceTrackerNew(), "foo", Some("中文"), Some(" abc"), true, None, true, true, allOn);
+    assertTrue(
+        rEnKeep == AutoSpaceCommitPlan { ascpText: " foo", ascpInsertTrailingSpace: false, ascpDeleteExistingTrailingSpace: false, ascpDeleteExistingLeadingSpace: false },
+        "中文| abc + foo -> 中文 foo| abc (preserves English inter-word space)"
+    );
+    let rZhBeforeEn = autoSpaceTrackerPrepareCommitWithAfter(autoSpaceTrackerNew(), "测试", Some("中文"), Some(" abc"), true, None, true, true, allOn);
+    assertTrue(
+        rZhBeforeEn == AutoSpaceCommitPlan { ascpText: "测试", ascpInsertTrailingSpace: false, ascpDeleteExistingTrailingSpace: false, ascpDeleteExistingLeadingSpace: false },
+        "中文| abc + 测试 -> 中文测试| abc"
+    );
+
+    // Left existing boundary single space: `中文 |abc`
+    let lMac = autoSpaceTrackerNew();
+    let l1 = autoSpaceTrackerPrepareCommitWithAfter(lMac, "测试", Some("中文 "), Some("abc"), true, None, true, true, allOn);
+    assertTrue(
+        l1 == AutoSpaceCommitPlan { ascpText: "测试", ascpInsertTrailingSpace: true, ascpDeleteExistingTrailingSpace: false, ascpDeleteExistingLeadingSpace: true },
+        "中文 |abc + 测试 -> 中文测试| abc"
+    );
+    let l1Next = autoSpaceTrackerPrepareCommitWithAfter(lMac, "一下", Some("中文测试"), Some(" abc"), true, None, true, true, allOn);
+    assertTrue(
+        l1Next == AutoSpaceCommitPlan { ascpText: "一下", ascpInsertTrailingSpace: false, ascpDeleteExistingTrailingSpace: false, ascpDeleteExistingLeadingSpace: false },
+        "中文测试| abc + 一下 -> 中文测试一下| abc"
+    );
+    // Stale iOS XPC for `中文 |abc` + `测试` + `一下`
+    let lIos = autoSpaceTrackerNew();
+    let lIos1 = autoSpaceTrackerPrepareCommitWithAfter(lIos, "测试", Some("中文 "), Some("abc"), false, None, true, true, allOn);
+    assertTrue(
+        lIos1 == AutoSpaceCommitPlan { ascpText: "测试", ascpInsertTrailingSpace: true, ascpDeleteExistingTrailingSpace: false, ascpDeleteExistingLeadingSpace: true },
+        "ios 中文 |abc + 测试 -> 中文测试| abc"
+    );
+    let lIos2 = autoSpaceTrackerPrepareCommitWithAfter(lIos, "一下", Some("中文 "), Some("abc"), false, None, true, true, allOn);
+    assertTrue(
+        lIos2 == AutoSpaceCommitPlan { ascpText: "一下", ascpInsertTrailingSpace: false, ascpDeleteExistingTrailingSpace: false, ascpDeleteExistingLeadingSpace: false },
+        "ios stale XPC + 一下 -> 中文测试一下| abc"
+    );
+    let lMix1 = autoSpaceTrackerPrepareCommitWithAfter(autoSpaceTrackerNew(), "测试x", Some("中文 "), Some("abc"), true, None, true, true, allOn);
+    assertTrue(
+        lMix1 == AutoSpaceCommitPlan { ascpText: "测试 x", ascpInsertTrailingSpace: false, ascpDeleteExistingTrailingSpace: false, ascpDeleteExistingLeadingSpace: true },
+        "中文 |abc + 测试x -> 中文测试 x|abc"
+    );
+    let lEn = autoSpaceTrackerPrepareCommitWithAfter(autoSpaceTrackerNew(), "def", Some("中文 "), Some("abc"), true, None, true, true, allOn);
+    assertTrue(
+        lEn == AutoSpaceCommitPlan { ascpText: "def", ascpInsertTrailingSpace: false, ascpDeleteExistingTrailingSpace: false, ascpDeleteExistingLeadingSpace: false },
+        "中文 |abc + def -> 中文 def|abc"
+    );
+    let lMix2 = autoSpaceTrackerPrepareCommitWithAfter(autoSpaceTrackerNew(), "x测试", Some("中文 "), Some("abc"), true, None, true, true, allOn);
+    assertTrue(
+        lMix2 == AutoSpaceCommitPlan { ascpText: "x 测试", ascpInsertTrailingSpace: true, ascpDeleteExistingTrailingSpace: false, ascpDeleteExistingLeadingSpace: false },
+        "中文 |abc + x测试 -> 中文 x 测试| abc"
+    );
+    let lDigOn = autoSpaceTrackerPrepareCommitWithAfter(autoSpaceTrackerNew(), "测试", Some("中文 "), Some("123"), true, None, true, true, allOn);
+    assertTrue(
+        lDigOn == AutoSpaceCommitPlan { ascpText: "测试", ascpInsertTrailingSpace: true, ascpDeleteExistingTrailingSpace: false, ascpDeleteExistingLeadingSpace: true },
+        "中文 |123 + 测试 (digits on) -> 中文测试| 123"
+    );
+    let lDigOff = autoSpaceTrackerPrepareCommitWithAfter(autoSpaceTrackerNew(), "测试", Some("中文 "), Some("123"), true, None, true, true, noDigits);
+    assertTrue(
+        lDigOff == AutoSpaceCommitPlan { ascpText: "测试", ascpInsertTrailingSpace: false, ascpDeleteExistingTrailingSpace: false, ascpDeleteExistingLeadingSpace: false },
+        "中文 |123 + 测试 (digits off) -> preserves existing space"
+    );
+    let lV2Off = autoSpaceTrackerPrepareCommitWithAfter(autoSpaceTrackerNew(), "测试", Some("中文 "), Some("v2"), true, None, true, true, noDigits);
+    assertTrue(
+        lV2Off == AutoSpaceCommitPlan { ascpText: "测试", ascpInsertTrailingSpace: true, ascpDeleteExistingTrailingSpace: false, ascpDeleteExistingLeadingSpace: true },
+        "中文 |v2 + 测试 (digits off) -> 中文测试| v2"
+    );
+    let lEnAfterEn = autoSpaceTrackerPrepareCommitWithAfter(autoSpaceTrackerNew(), "def", Some("abc "), Some("中文"), true, None, true, true, allOn);
+    assertTrue(
+        lEnAfterEn == AutoSpaceCommitPlan { ascpText: "def", ascpInsertTrailingSpace: true, ascpDeleteExistingTrailingSpace: false, ascpDeleteExistingLeadingSpace: false },
+        "abc |中文 + def -> abc def| 中文 (preserves English inter-word space)"
+    );
+
+    // Capability safety: never delete left space for re-anchoring if host cannot insert trailing space
+    let capsNoInsertTrail = AutoSpaceHostCapabilities {
+        ashcAllowInsertTrailingSpace: false,
+        ashcAllowDeleteTrailingSpace: true,
+        ashcAllowDeleteLeadingSpace: true,
+    };
+    let lSafe = autoSpaceTrackerPrepareCommitWithPlan(
+        autoSpaceTrackerNew(), "测试", Some("中文 "), Some("abc"), true, None, true, capsNoInsertTrail, allOn
+    );
+    assertTrue(
+        lSafe == AutoSpaceCommitPlan { ascpText: "测试", ascpInsertTrailingSpace: false, ascpDeleteExistingTrailingSpace: false, ascpDeleteExistingLeadingSpace: false },
+        "safety: no left space deletion when trailing re-anchor cannot be inserted"
+    );
+    let rSafe = autoSpaceTrackerPrepareCommitWithPlan(
+        autoSpaceTrackerNew(), "测试", Some("abc"), Some(" 中文"), true, None, true,
+        AutoSpaceHostCapabilities { ashcAllowInsertTrailingSpace: false, ashcAllowDeleteTrailingSpace: false, ashcAllowDeleteLeadingSpace: false },
+        allOn
+    );
+    assertTrue(
+        rSafe == AutoSpaceCommitPlan { ascpText: " 测试", ascpInsertTrailingSpace: false, ascpDeleteExistingTrailingSpace: false, ascpDeleteExistingLeadingSpace: false },
+        "safety: no right space deletion when capability disabled"
+    );
+
+    // Double spaces & pure English spaces must never be altered
+    let dblR = autoSpaceTrackerPrepareCommitWithAfter(autoSpaceTrackerNew(), "测试", Some("abc"), Some("  中文"), true, None, true, true, allOn);
+    assertTrue(!dblR.ascpDeleteExistingTrailingSpace && dblR.ascpText == " 测试", "abc|  中文 double space untouched");
+    let dblL = autoSpaceTrackerPrepareCommitWithAfter(autoSpaceTrackerNew(), "测试", Some("中文  "), Some("abc"), true, None, true, true, allOn);
+    assertTrue(!dblL.ascpDeleteExistingLeadingSpace && dblL.ascpInsertTrailingSpace, "中文  |abc double space untouched");
+    let enSpR = autoSpaceTrackerPrepareCommitWithAfter(autoSpaceTrackerNew(), "测试", Some("foo"), Some(" bar"), true, None, true, true, allOn);
+    assertTrue(!enSpR.ascpDeleteExistingTrailingSpace && enSpR.ascpText == " 测试", "foo| bar untouched");
+    let enSpL = autoSpaceTrackerPrepareCommitWithAfter(autoSpaceTrackerNew(), "测试", Some("foo "), Some("bar"), true, None, true, true, allOn);
+    assertTrue(!enSpL.ascpDeleteExistingLeadingSpace && enSpL.ascpInsertTrailingSpace, "foo |bar untouched");
+
+    // Fullwidth CJK punctuation vs ASCII punctuation at existing boundaries (both commit & passthrough)
+    let pCommitR = autoSpaceTrackerPrepareCommitWithAfter(autoSpaceTrackerNew(), "，", Some("abc"), Some(" 中文"), true, None, true, true, allOn);
+    assertTrue(pCommitR.ascpDeleteExistingTrailingSpace && !pCommitR.ascpDeleteExistingLeadingSpace, "commit abc| 中文 + ， collapses right space");
+    let pCommitL = autoSpaceTrackerPrepareCommitWithAfter(autoSpaceTrackerNew(), "，", Some("中文 "), Some("abc"), true, None, true, true, allOn);
+    assertTrue(pCommitL.ascpDeleteExistingLeadingSpace && !pCommitL.ascpInsertTrailingSpace, "commit 中文 |abc + ， collapses left space");
+    let pPassR = autoSpaceTrackerRecordPassthroughWithPlan(
+        autoSpaceTrackerNew(), "，", Some("abc"), Some(" 中文"), true, None, autoSpaceHostCapabilitiesFull(), allOn
+    );
+    assertTrue(pPassR == PassthroughDeleteTrailingSpace, "passthrough abc| 中文 + ， deletes right space");
+    let pPassL = autoSpaceTrackerRecordPassthroughWithPlan(
+        autoSpaceTrackerNew(), "，", Some("中文 "), Some("abc"), true, None, autoSpaceHostCapabilitiesFull(), allOn
+    );
+    assertTrue(pPassL == PassthroughDeleteLeadingSpace, "passthrough 中文 |abc + ， deletes left space");
+    let pPassEnR = autoSpaceTrackerRecordPassthroughWithPlan(
+        autoSpaceTrackerNew(), "，", Some("foo"), Some(" bar"), true, None, autoSpaceHostCapabilitiesFull(), allOn
+    );
+    assertTrue(pPassEnR == PassthroughPlain, "passthrough foo| bar + ， preserves English space");
+    let pPassEnL = autoSpaceTrackerRecordPassthroughWithPlan(
+        autoSpaceTrackerNew(), "，", Some("foo "), Some("bar"), true, None, autoSpaceHostCapabilitiesFull(), allOn
+    );
+    assertTrue(pPassEnL == PassthroughPlain, "passthrough foo |bar + ， preserves English space");
+    let pPassAscii = autoSpaceTrackerRecordPassthroughWithPlan(
+        autoSpaceTrackerNew(), ",", Some("abc"), Some(" 中文"), true, None, autoSpaceHostCapabilitiesFull(), allOn
+    );
+    assertTrue(pPassAscii == PassthroughPlain, "passthrough abc| 中文 + ASCII comma preserves space");
+
+    // Bidirectional manual space deletion suppression
+    // 1. `abc |中文` -> Backspace -> `abc|中文` -> `测试` -> `abc测试|中文` (leading suppressed)
+    let supLeadT = autoSpaceTrackerNew();
+    assertTrue(!autoSpaceTrackerWillDeleteBackwardWithAfter(supLeadT, Some("abc "), Some("中文"), true, allOn), "bs existing abc |中文");
+    let supLeadPlan = autoSpaceTrackerPrepareCommitWithAfter(supLeadT, "测试", Some("abc"), Some("中文"), true, None, true, true, allOn);
+    assertTrue(
+        supLeadPlan == AutoSpaceCommitPlan { ascpText: "测试", ascpInsertTrailingSpace: false, ascpDeleteExistingTrailingSpace: false, ascpDeleteExistingLeadingSpace: false },
+        "abc |中文 -> BS -> 测试 suppresses leading auto-space"
+    );
+
+    // 2. `中文 |abc` -> Backspace -> `中文|abc` -> `测试` -> `中文测试|abc` -> `一下` -> `中文测试一下|abc` (trailing suppressed)
+    let supTrailT = autoSpaceTrackerNew();
+    assertTrue(!autoSpaceTrackerWillDeleteBackwardWithAfter(supTrailT, Some("中文 "), Some("abc"), true, allOn), "bs existing 中文 |abc");
+    let supTrailPlan1 = autoSpaceTrackerPrepareCommitWithAfter(supTrailT, "测试", Some("中文"), Some("abc"), true, None, true, true, allOn);
+    assertTrue(
+        supTrailPlan1 == AutoSpaceCommitPlan { ascpText: "测试", ascpInsertTrailingSpace: false, ascpDeleteExistingTrailingSpace: false, ascpDeleteExistingLeadingSpace: false },
+        "中文 |abc -> BS -> 测试 suppresses trailing auto-space"
+    );
+    let supTrailPlan2 = autoSpaceTrackerPrepareCommitWithAfter(supTrailT, "一下", Some("中文测试"), Some("abc"), true, None, true, true, allOn);
+    assertTrue(
+        supTrailPlan2 == AutoSpaceCommitPlan { ascpText: "一下", ascpInsertTrailingSpace: false, ascpDeleteExistingTrailingSpace: false, ascpDeleteExistingLeadingSpace: false },
+        "中文 |abc -> BS -> 测试 -> 一下 keeps suppressing trailing auto-space"
+    );
+    // External cursor move restores normal auto-space
+    autoSpaceTrackerReconcileExternal(supTrailT, Some("别处"));
+    let supRestored = autoSpaceTrackerPrepareCommitWithAfter(supTrailT, "测试", Some("别处"), Some("xyz"), true, None, true, true, allOn);
+    assertTrue(supRestored.ascpInsertTrailingSpace, "external move restores trailing auto-space");
+
+    // Stale iOS XPC after deleting existing right space: `abc| 中文` + `测试` then `+ x`
+    let staleAfterT = autoSpaceTrackerNew();
+    let sa1 = autoSpaceTrackerPrepareCommitWithAfter(staleAfterT, "测试", Some("abc"), Some(" 中文"), false, None, true, true, allOn);
+    assertTrue(sa1.ascpText == " 测试" && sa1.ascpDeleteExistingTrailingSpace, "ios stale after step 1");
+    let sa2 = autoSpaceTrackerPrepareCommitWithAfter(staleAfterT, "x", Some("abc"), Some(" 中文"), false, None, false, true, allOn);
+    assertTrue(sa2.ascpText == " x" && sa2.ascpInsertTrailingSpace && !sa2.ascpDeleteExistingTrailingSpace, "ios stale after step 2 strips already-deleted right space");
 
     // 5. Full JuxuBridge / JuxuSession against real dicts
     let b = bridgeNew(Some("../resources/dicts"), true);

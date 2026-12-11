@@ -363,15 +363,76 @@ def isCjkOrFullwidthPunctScalar(cp: Int): Bool =
     || (cp >= 0xFF01 && cp <= 0xFF65)
     || cp == 0x2014 || cp == 0x2018 || cp == 0x2019 || cp == 0x201C || cp == 0x201D || cp == 0x2026
 
+def rightExistingBoundaryRest(left: String, effAfter: String, opts: AutoSpaceOptions): Option String =
+    if (!opts.asoEnabled || !strStartsWith(effAfter, " ") || strLen(effAfter) <= 1) None
+    else {
+        let rest = strSlice(effAfter, 1, strLen(effAfter));
+        if (shouldInsertLeadingSpace(left, rest, opts)) Some(rest) else None
+    }
+
+def leftExistingBoundaryBase(before: String, effAfter: String, opts: AutoSpaceOptions): Option String =
+    if (!opts.asoEnabled || !strEndsWith(before, " ") || strLen(before) <= 1 || strLen(effAfter) == 0) None
+    else {
+        let base = strSlice(before, 0, strLen(before) - 1);
+        if (shouldInsertLeadingSpace(base, effAfter, opts)) Some(base) else None
+    }
+
+def shouldCollapseLeftBoundarySpace(beforeBase: String, text: String, opts: AutoSpaceOptions): Bool =
+    if (strLen(beforeBase) == 0 || strLen(text) == 0) false
+    else if (shouldInsertLeadingSpace(beforeBase, text, opts)) false
+    else {
+        let (leftCp, _) = utf8LastScalar(beforeBase);
+        let (rightCp, _) = utf8FirstScalar(text);
+        let lc = classifyScalar(leftCp);
+        let rc = classifyScalar(rightCp);
+        (lc == CCjk && rc == CCjk) || isCjkOrFullwidthPunctScalar(rightCp)
+    }
+
+def shouldCollapseRightBoundarySpace(afterCommitBefore: String, afterRest: String, opts: AutoSpaceOptions): Bool =
+    if (strLen(afterCommitBefore) == 0 || strLen(afterRest) == 0) false
+    else if (shouldInsertLeadingSpace(afterCommitBefore, afterRest, opts)) false
+    else {
+        let (leftCp, _) = utf8LastScalar(afterCommitBefore);
+        let (rightCp, _) = utf8FirstScalar(afterRest);
+        let lc = classifyScalar(leftCp);
+        let rc = classifyScalar(rightCp);
+        (lc == CCjk && rc == CCjk)
+            || isCjkOrFullwidthPunctScalar(leftCp)
+            || (lc == CAsciiDigit && rc == CCjk)
+    }
+
 // ============================================================================
 // AutoSpaceContextTracker
 // ============================================================================
+
+pub data AutoSpaceHostCapabilities : Eq {
+    AutoSpaceHostCapabilities {
+        ashcAllowInsertTrailingSpace: Bool,
+        ashcAllowDeleteTrailingSpace: Bool,
+        ashcAllowDeleteLeadingSpace: Bool,
+    },
+}
+
+pub def autoSpaceHostCapabilitiesNone(): AutoSpaceHostCapabilities =
+    AutoSpaceHostCapabilities {
+        ashcAllowInsertTrailingSpace: false,
+        ashcAllowDeleteTrailingSpace: false,
+        ashcAllowDeleteLeadingSpace: false,
+    }
+
+pub def autoSpaceHostCapabilitiesFull(): AutoSpaceHostCapabilities =
+    AutoSpaceHostCapabilities {
+        ashcAllowInsertTrailingSpace: true,
+        ashcAllowDeleteTrailingSpace: true,
+        ashcAllowDeleteLeadingSpace: true,
+    }
 
 pub data AutoSpaceCommitPlan : Eq {
     AutoSpaceCommitPlan {
         ascpText: String,
         ascpInsertTrailingSpace: Bool,
         ascpDeleteExistingTrailingSpace: Bool,
+        ascpDeleteExistingLeadingSpace: Bool,
     },
 }
 
@@ -379,6 +440,7 @@ pub data AutoSpacePassthroughAction : Eq {
     PassthroughPlain,
     PassthroughSkipTrailingSpace,
     PassthroughDeleteTrailingSpace,
+    PassthroughDeleteLeadingSpace,
 }
 
 pub data AutoSpaceContextTracker {
@@ -390,60 +452,70 @@ pub data AutoSpaceContextTracker {
     pendingAutoSpaceActive: Cell Bool,
     commitsSinceAutoSpace: Cell Int,
     suppressedAnchorTail: Cell (Option String),
+    suppressedTrailingAfterTail: Cell (Option String),
     trailingAutoSpaceActive: Cell Bool,
     trailingAutoSpaceAfterTail: Cell String,
+    optimisticDeletedAfterTail: Cell (Option String),
 }
 
 pub def autoSpaceTrackerNew(): AutoSpaceContextTracker =
     AutoSpaceContextTracker {
-        shadowBefore: cellNew(""),
-        lastObservedHostBefore: cellNew(None),
-        optimisticInserted: cellNew(""),
-        optimisticDeleteCount: cellNew(0),
-        lastAutoSpaceAnchorTail: cellNew(None),
-        pendingAutoSpaceActive: cellNew(false),
-        commitsSinceAutoSpace: cellNew(0),
-        suppressedAnchorTail: cellNew(None),
-        trailingAutoSpaceActive: cellNew(false),
-        trailingAutoSpaceAfterTail: cellNew(""),
+        shadowBefore: cell "",
+        lastObservedHostBefore: cell None,
+        optimisticInserted: cell "",
+        optimisticDeleteCount: cell 0,
+        lastAutoSpaceAnchorTail: cell None,
+        pendingAutoSpaceActive: cell false,
+        commitsSinceAutoSpace: cell 0,
+        suppressedAnchorTail: cell None,
+        suppressedTrailingAfterTail: cell None,
+        trailingAutoSpaceActive: cell false,
+        trailingAutoSpaceAfterTail: cell "",
+        optimisticDeletedAfterTail: cell None,
     }
 
 def clearPendingAutoSpace(t: AutoSpaceContextTracker): Void = {
-    cellSet(t.lastAutoSpaceAnchorTail, None);
-    cellSet(t.pendingAutoSpaceActive, false);
-    cellSet(t.commitsSinceAutoSpace, 0)
+    t.lastAutoSpaceAnchorTail <- None;
+    t.pendingAutoSpaceActive <- false;
+    t.commitsSinceAutoSpace <- 0
 }
 
 def clearTrailingAutoSpace(t: AutoSpaceContextTracker): Void = {
-    cellSet(t.trailingAutoSpaceActive, false);
-    cellSet(t.trailingAutoSpaceAfterTail, "")
+    t.trailingAutoSpaceActive <- false;
+    t.trailingAutoSpaceAfterTail <- ""
+}
+
+def clearAllSuppression(t: AutoSpaceContextTracker): Void = {
+    t.suppressedAnchorTail <- None;
+    t.suppressedTrailingAfterTail <- None
 }
 
 pub def autoSpaceTrackerInvalidate(t: AutoSpaceContextTracker): Void = {
-    cellSet(t.shadowBefore, "");
-    cellSet(t.lastObservedHostBefore, None);
-    cellSet(t.optimisticInserted, "");
-    cellSet(t.optimisticDeleteCount, 0);
+    t.shadowBefore <- "";
+    t.lastObservedHostBefore <- None;
+    t.optimisticInserted <- "";
+    t.optimisticDeleteCount <- 0;
     clearPendingAutoSpace(t);
     clearTrailingAutoSpace(t);
-    cellSet(t.suppressedAnchorTail, None)
+    clearAllSuppression(t);
+    t.optimisticDeletedAfterTail <- None
 }
 
 pub def autoSpaceTrackerCurrentShadowBefore(t: AutoSpaceContextTracker): String =
-    cellGet(t.shadowBefore)
+    @(t.shadowBefore)
 
 def applyOptimisticDelta(t: AutoSpaceContextTracker, base: String): String = {
-    let delCnt = cellGet(t.optimisticDeleteCount);
+    let delCnt = @(t.optimisticDeleteCount);
     let trimmed = if (delCnt > 0) dropLastScalars(base, delCnt) else base;
-    let ins = cellGet(t.optimisticInserted);
+    let ins = @(t.optimisticInserted);
     if (strLen(ins) > 0) trimmed + ins else trimmed
 }
 
 def resetOptimisticToHost(t: AutoSpaceContextTracker, host: String): String = {
-    cellSet(t.lastObservedHostBefore, Some(host));
-    cellSet(t.optimisticInserted, "");
-    cellSet(t.optimisticDeleteCount, 0);
-    cellSet(t.shadowBefore, tailScalars(host, 64));
+    t.lastObservedHostBefore <- Some(host);
+    t.optimisticInserted <- "";
+    t.optimisticDeleteCount <- 0;
+    t.shadowBefore <- tailScalars(host, 64);
     host
 }
 
@@ -456,22 +528,23 @@ def reconcileOptimisticHost(
     let expected = applyOptimisticDelta(t, prevHost);
     if (currentHost == expected) resetOptimisticToHost(t, currentHost)
     else {
-        let optIns = cellGet(t.optimisticInserted);
-        let optDel = cellGet(t.optimisticDeleteCount);
+        let optIns = @(t.optimisticInserted);
+        let optDel = @(t.optimisticDeleteCount);
         if (optDel == 0 && strStartsWith(currentHost, prevHost)) {
             let caughtUp = strSlice(currentHost, strLen(prevHost), strLen(currentHost));
             if (strLen(caughtUp) > 0 && strStartsWith(optIns, caughtUp)) {
-                cellSet(t.optimisticInserted, strSlice(optIns, strLen(caughtUp), strLen(optIns)));
-                cellSet(t.lastObservedHostBefore, Some(currentHost));
+                t.optimisticInserted <- strSlice(optIns, strLen(caughtUp), strLen(optIns));
+                t.lastObservedHostBefore <- Some(currentHost);
                 let merged = applyOptimisticDelta(t, currentHost);
-                cellSet(t.shadowBefore, tailScalars(merged, 64));
+                t.shadowBefore <- tailScalars(merged, 64);
                 merged
             } else resetOptimisticToHost(t, currentHost)
         } else {
             if (clearOnExternalMove && strLen(optIns) == 0 && optDel == 0 && currentHost != prevHost) {
                 clearPendingAutoSpace(t);
                 clearTrailingAutoSpace(t);
-                cellSet(t.suppressedAnchorTail, None)
+                clearAllSuppression(t);
+                t.optimisticDeletedAfterTail <- None
             };
             resetOptimisticToHost(t, currentHost)
         }
@@ -479,23 +552,23 @@ def reconcileOptimisticHost(
 }
 
 def decayPendingAutoSpace(t: AutoSpaceContextTracker, text: String): Void =
-    if (cellGet(t.pendingAutoSpaceActive)) {
+    if (@(t.pendingAutoSpaceActive)) {
         let (firstCp, _) = utf8FirstScalar(text);
         if (isUnicodeWhitespaceScalar(firstCp)) clearPendingAutoSpace(t)
         else {
-            let nextCnt = cellGet(t.commitsSinceAutoSpace) + 1;
-            cellSet(t.commitsSinceAutoSpace, nextCnt);
+            let nextCnt = @(t.commitsSinceAutoSpace) + 1;
+            t.commitsSinceAutoSpace <- nextCnt;
             if (nextCnt > 2) {
-                cellSet(t.pendingAutoSpaceActive, false);
-                cellSet(t.lastAutoSpaceAnchorTail, None)
+                t.pendingAutoSpaceActive <- false;
+                t.lastAutoSpaceAnchorTail <- None
             }
         }
     }
 
 def ensureLastObservedHost(t: AutoSpaceContextTracker, hostBeforeOpt: Option String): Void =
-    match cellGet(t.lastObservedHostBefore) {
+    match @(t.lastObservedHostBefore) {
         Some(_) -> (),
-        None -> cellSet(t.lastObservedHostBefore, Some(match hostBeforeOpt { Some(h) -> h, None -> "" })),
+        None -> t.lastObservedHostBefore <- Some(match hostBeforeOpt { Some(h) -> h, None -> "" }),
     }
 
 def recordAppend(
@@ -505,10 +578,31 @@ def recordAppend(
     hostBeforeOpt: Option String,
     hostBeforeIsAuthoritative: Bool
 ): Void = {
-    cellSet(t.shadowBefore, tailScalars(before + appended, 64));
+    t.shadowBefore <- tailScalars(before + appended, 64);
     if (!hostBeforeIsAuthoritative) {
         ensureLastObservedHost(t, hostBeforeOpt);
-        cellSet(t.optimisticInserted, cellGet(t.optimisticInserted) + appended)
+        t.optimisticInserted <- @(t.optimisticInserted) + appended
+    }
+}
+
+def recordDeleteOneAndAppend(
+    t: AutoSpaceContextTracker,
+    baseBefore: String,
+    appended: String,
+    hostBeforeOpt: Option String,
+    hostBeforeIsAuthoritative: Bool
+): Void = {
+    t.shadowBefore <- tailScalars(baseBefore + appended, 64);
+    if (!hostBeforeIsAuthoritative) {
+        ensureLastObservedHost(t, hostBeforeOpt);
+        let optIns = @(t.optimisticInserted);
+        let trimmedIns =
+            if (strLen(optIns) > 0) dropLastScalars(optIns, 1)
+            else {
+                t.optimisticDeleteCount <- @(t.optimisticDeleteCount) + 1;
+                ""
+            };
+        t.optimisticInserted <- trimmedIns + appended
     }
 }
 
@@ -519,12 +613,12 @@ pub def autoSpaceTrackerEffectiveBefore(
 ): String =
     if (hostBeforeIsAuthoritative) {
         match hostBeforeOpt {
-            Some(host) -> { cellSet(t.shadowBefore, tailScalars(host, 64)); host },
-            None -> cellGet(t.shadowBefore),
+            Some(host) -> { t.shadowBefore <- tailScalars(host, 64); host },
+            None -> @(t.shadowBefore),
         }
     } else {
         let currentHost = match hostBeforeOpt { Some(h) -> h, None -> "" };
-        match cellGet(t.lastObservedHostBefore) {
+        match @(t.lastObservedHostBefore) {
             Some(prevHost) ->
                 if (currentHost == prevHost) applyOptimisticDelta(t, currentHost)
                 else reconcileOptimisticHost(t, prevHost, currentHost, false),
@@ -538,9 +632,8 @@ def resolveEffectiveAfter(
     hostBeforeIsAuthoritative: Bool
 ): (String, Bool) = {
     let rawAfter = match hostAfterOpt { Some(a) -> a, None -> "" };
-    if (!cellGet(t.trailingAutoSpaceActive)) (rawAfter, false)
-    else {
-        let expTail = cellGet(t.trailingAutoSpaceAfterTail);
+    if (@(t.trailingAutoSpaceActive)) {
+        let expTail = @(t.trailingAutoSpaceAfterTail);
         let rawMatchesSpaceTail =
             strStartsWith(rawAfter, " ")
             && (strLen(expTail) == 0 || strStartsWith(strSlice(rawAfter, 1, strLen(rawAfter)), expTail));
@@ -550,8 +643,166 @@ def resolveEffectiveAfter(
             clearTrailingAutoSpace(t);
             (rawAfter, false)
         }
+    } else if (!hostBeforeIsAuthoritative) {
+        match @(t.optimisticDeletedAfterTail) {
+            Some(delTail) ->
+                if (strLen(delTail) > 0 && strStartsWith(rawAfter, " ")
+                    && strStartsWith(strSlice(rawAfter, 1, strLen(rawAfter)), delTail)) {
+                    (strSlice(rawAfter, 1, strLen(rawAfter)), false)
+                } else {
+                    t.optimisticDeletedAfterTail <- None;
+                    (rawAfter, false)
+                },
+            None -> (rawAfter, false),
+        }
+    } else (rawAfter, false)
+}
+
+def reconcileSuppressionWithAfter(
+    t: AutoSpaceContextTracker,
+    hostAfterOpt: Option String,
+    effAfter: String
+): Void = {
+    let hasAfterContext = match hostAfterOpt { Some(_) -> true, None -> strLen(effAfter) > 0 };
+    match @(t.suppressedTrailingAfterTail) {
+        Some(supAfter) if (hasAfterContext && (strLen(supAfter) == 0 || !strStartsWith(effAfter, supAfter))) ->
+            clearAllSuppression(t),
+        _ -> (),
     }
 }
+
+pub def autoSpaceTrackerPrepareCommitWithPlan(
+    t: AutoSpaceContextTracker,
+    text: String,
+    hostBeforeOpt: Option String,
+    hostAfterOpt: Option String,
+    hostBeforeIsAuthoritative: Bool,
+    overrideBeforeOpt: Option String,
+    splitInternal: Bool,
+    caps: AutoSpaceHostCapabilities,
+    opts: AutoSpaceOptions
+): AutoSpaceCommitPlan =
+    if (strLen(text) == 0) AutoSpaceCommitPlan {
+        ascpText: text,
+        ascpInsertTrailingSpace: false,
+        ascpDeleteExistingTrailingSpace: false,
+        ascpDeleteExistingLeadingSpace: false,
+    } else {
+        let before = match overrideBeforeOpt {
+            Some(ov) -> ov,
+            None -> autoSpaceTrackerEffectiveBefore(t, hostBeforeOpt, hostBeforeIsAuthoritative),
+        };
+        let (effAfter, hasPendingTrailing) = resolveEffectiveAfter(t, hostAfterOpt, hostBeforeIsAuthoritative);
+        reconcileSuppressionWithAfter(t, hostAfterOpt, effAfter);
+        let suppressLeading = match @(t.suppressedAnchorTail) {
+            Some(sup) -> strLen(sup) > 0 && strEndsWith(before, sup),
+            None -> false,
+        };
+        let suppressTrailing = match @(t.suppressedTrailingAfterTail) {
+            Some(supAfter) -> strLen(supAfter) > 0 && strStartsWith(effAfter, supAfter),
+            None -> false,
+        };
+
+        let leftCollapseBaseOpt =
+            if (!hasPendingTrailing && caps.ashcAllowDeleteLeadingSpace) {
+                match leftExistingBoundaryBase(before, effAfter, opts) {
+                    Some(base) if (shouldCollapseLeftBoundarySpace(base, text, opts)) -> Some(base),
+                    _ -> None,
+                }
+            } else None;
+
+        let (effectiveBefore, formatted, anchorOpt, deleteExistingLeading) =
+            match leftCollapseBaseOpt {
+                Some(base) -> {
+                    let (candFmt, candAnchor) = formatAutoSpaceFull(base, text, splitInternal, false, opts);
+                    let candAfterBefore = base + candFmt;
+                    let reanchorNeedsTrailing =
+                        opts.asoEnabled && strLen(effAfter) > 0 && !suppressTrailing
+                        && shouldInsertLeadingSpace(candAfterBefore, effAfter, opts);
+                    if (!reanchorNeedsTrailing || caps.ashcAllowInsertTrailingSpace) {
+                        (base, candFmt, candAnchor, true)
+                    } else {
+                        let (fallbackFmt, fallbackAnchor) = formatAutoSpaceFull(before, text, splitInternal, suppressLeading, opts);
+                        (before, fallbackFmt, fallbackAnchor, false)
+                    }
+                },
+                None -> {
+                    let (plainFmt, plainAnchor) = formatAutoSpaceFull(before, text, splitInternal, suppressLeading, opts);
+                    (before, plainFmt, plainAnchor, false)
+                },
+            };
+
+        t.suppressedAnchorTail <- None;
+        match anchorOpt {
+            Some(anchor) -> {
+                t.lastAutoSpaceAnchorTail <- Some(tailScalars(anchor, 16));
+                t.pendingAutoSpaceActive <- true;
+                t.commitsSinceAutoSpace <- 1
+            },
+            None -> decayPendingAutoSpace(t, text),
+        };
+        if (deleteExistingLeading) {
+            recordDeleteOneAndAppend(t, effectiveBefore, formatted, hostBeforeOpt, hostBeforeIsAuthoritative)
+        } else {
+            recordAppend(t, effectiveBefore, formatted, hostBeforeOpt, hostBeforeIsAuthoritative)
+        };
+
+        let afterCommitBefore = effectiveBefore + formatted;
+        if (hasPendingTrailing) {
+            let afterWithoutSpace = strSlice(effAfter, 1, strLen(effAfter));
+            let stillNeedsTrailing =
+                opts.asoEnabled && strLen(afterWithoutSpace) > 0
+                && shouldInsertLeadingSpace(afterCommitBefore, afterWithoutSpace, opts);
+            if (stillNeedsTrailing || !caps.ashcAllowDeleteTrailingSpace) {
+                AutoSpaceCommitPlan {
+                    ascpText: formatted,
+                    ascpInsertTrailingSpace: false,
+                    ascpDeleteExistingTrailingSpace: false,
+                    ascpDeleteExistingLeadingSpace: false,
+                }
+            } else {
+                clearTrailingAutoSpace(t);
+                if (!hostBeforeIsAuthoritative && strLen(afterWithoutSpace) > 0) {
+                    t.optimisticDeletedAfterTail <- Some(headScalars(afterWithoutSpace, 16))
+                };
+                AutoSpaceCommitPlan {
+                    ascpText: formatted,
+                    ascpInsertTrailingSpace: false,
+                    ascpDeleteExistingTrailingSpace: true,
+                    ascpDeleteExistingLeadingSpace: false,
+                }
+            }
+        } else {
+            let deleteExistingTrailing =
+                if (!deleteExistingLeading && caps.ashcAllowDeleteTrailingSpace) {
+                    match rightExistingBoundaryRest(before, effAfter, opts) {
+                        Some(afterRest) ->
+                            if (shouldCollapseRightBoundarySpace(afterCommitBefore, afterRest, opts)) {
+                                if (!hostBeforeIsAuthoritative && strLen(afterRest) > 0) {
+                                    t.optimisticDeletedAfterTail <- Some(headScalars(afterRest, 16))
+                                };
+                                true
+                            } else false,
+                        None -> false,
+                    }
+                } else false;
+            let needTrailing =
+                !deleteExistingTrailing && caps.ashcAllowInsertTrailingSpace && opts.asoEnabled
+                && strLen(effAfter) > 0 && !suppressTrailing
+                && shouldInsertLeadingSpace(afterCommitBefore, effAfter, opts);
+            if (needTrailing) {
+                t.trailingAutoSpaceActive <- true;
+                t.trailingAutoSpaceAfterTail <- headScalars(effAfter, 16);
+                t.optimisticDeletedAfterTail <- None
+            };
+            AutoSpaceCommitPlan {
+                ascpText: formatted,
+                ascpInsertTrailingSpace: needTrailing,
+                ascpDeleteExistingTrailingSpace: deleteExistingTrailing,
+                ascpDeleteExistingLeadingSpace: deleteExistingLeading,
+            }
+        }
+    }
 
 pub def autoSpaceTrackerPrepareCommitWithAfter(
     t: AutoSpaceContextTracker,
@@ -564,58 +815,15 @@ pub def autoSpaceTrackerPrepareCommitWithAfter(
     allowTrailingSpace: Bool,
     opts: AutoSpaceOptions
 ): AutoSpaceCommitPlan =
-    if (strLen(text) == 0) AutoSpaceCommitPlan {
-        ascpText: text, ascpInsertTrailingSpace: false, ascpDeleteExistingTrailingSpace: false,
-    } else {
-        let before = match overrideBeforeOpt {
-            Some(ov) -> ov,
-            None -> autoSpaceTrackerEffectiveBefore(t, hostBeforeOpt, hostBeforeIsAuthoritative),
-        };
-        let (effAfter, hasPendingTrailing) = resolveEffectiveAfter(t, hostAfterOpt, hostBeforeIsAuthoritative);
-        let suppressLeading = match cellGet(t.suppressedAnchorTail) {
-            Some(sup) -> strLen(sup) > 0 && strEndsWith(before, sup),
-            None -> false,
-        };
-        let (formatted, anchorOpt) = formatAutoSpaceFull(before, text, splitInternal, suppressLeading, opts);
-        cellSet(t.suppressedAnchorTail, None);
-        match anchorOpt {
-            Some(anchor) -> {
-                cellSet(t.lastAutoSpaceAnchorTail, Some(tailScalars(anchor, 16)));
-                cellSet(t.pendingAutoSpaceActive, true);
-                cellSet(t.commitsSinceAutoSpace, 1)
-            },
-            None -> decayPendingAutoSpace(t, text),
-        };
-        recordAppend(t, before, formatted, hostBeforeOpt, hostBeforeIsAuthoritative);
-        let afterCommitBefore = before + formatted;
-        if (hasPendingTrailing) {
-            let afterWithoutSpace = strSlice(effAfter, 1, strLen(effAfter));
-            let stillNeedsTrailing =
-                opts.asoEnabled && strLen(afterWithoutSpace) > 0
-                && shouldInsertLeadingSpace(afterCommitBefore, afterWithoutSpace, opts);
-            if (stillNeedsTrailing || !allowTrailingSpace) {
-                AutoSpaceCommitPlan {
-                    ascpText: formatted, ascpInsertTrailingSpace: false, ascpDeleteExistingTrailingSpace: false,
-                }
-            } else {
-                clearTrailingAutoSpace(t);
-                AutoSpaceCommitPlan {
-                    ascpText: formatted, ascpInsertTrailingSpace: false, ascpDeleteExistingTrailingSpace: true,
-                }
-            }
-        } else {
-            let needTrailing =
-                allowTrailingSpace && opts.asoEnabled && strLen(effAfter) > 0
-                && shouldInsertLeadingSpace(afterCommitBefore, effAfter, opts);
-            if (needTrailing) {
-                cellSet(t.trailingAutoSpaceActive, true);
-                cellSet(t.trailingAutoSpaceAfterTail, headScalars(effAfter, 16))
-            };
-            AutoSpaceCommitPlan {
-                ascpText: formatted, ascpInsertTrailingSpace: needTrailing, ascpDeleteExistingTrailingSpace: false,
-            }
-        }
-    }
+    autoSpaceTrackerPrepareCommitWithPlan(
+        t, text, hostBeforeOpt, hostAfterOpt, hostBeforeIsAuthoritative, overrideBeforeOpt, splitInternal,
+        AutoSpaceHostCapabilities {
+            ashcAllowInsertTrailingSpace: allowTrailingSpace,
+            ashcAllowDeleteTrailingSpace: allowTrailingSpace,
+            ashcAllowDeleteLeadingSpace: allowTrailingSpace,
+        },
+        opts
+    )
 
 pub def autoSpaceTrackerPrepareCommit(
     t: AutoSpaceContextTracker,
@@ -630,6 +838,73 @@ pub def autoSpaceTrackerPrepareCommit(
         t, text, hostBeforeOpt, None, hostBeforeIsAuthoritative, overrideBeforeOpt, splitInternal, false, opts
     ).ascpText
 
+pub def autoSpaceTrackerRecordPassthroughWithPlan(
+    t: AutoSpaceContextTracker,
+    text: String,
+    hostBeforeOpt: Option String,
+    hostAfterOpt: Option String,
+    hostBeforeIsAuthoritative: Bool,
+    overrideBeforeOpt: Option String,
+    caps: AutoSpaceHostCapabilities,
+    opts: AutoSpaceOptions
+): AutoSpacePassthroughAction =
+    if (strLen(text) == 0) PassthroughPlain
+    else {
+        let before = match overrideBeforeOpt {
+            Some(ov) -> ov,
+            None -> autoSpaceTrackerEffectiveBefore(t, hostBeforeOpt, hostBeforeIsAuthoritative),
+        };
+        let (effAfter, hasPendingTrailing) = resolveEffectiveAfter(t, hostAfterOpt, hostBeforeIsAuthoritative);
+        reconcileSuppressionWithAfter(t, hostAfterOpt, effAfter);
+        let (firstCp, _) = utf8FirstScalar(text);
+        if (isUnicodeWhitespaceScalar(firstCp)) clearAllSuppression(t)
+        else t.suppressedAnchorTail <- None;
+        decayPendingAutoSpace(t, text);
+
+        if (hasPendingTrailing) {
+            recordAppend(t, before, text, hostBeforeOpt, hostBeforeIsAuthoritative);
+            if (text == " ") {
+                clearTrailingAutoSpace(t);
+                PassthroughSkipTrailingSpace
+            } else if ((firstCp == 10 || firstCp == 13 || firstCp == 9 || isCjkOrFullwidthPunctScalar(firstCp))
+                && caps.ashcAllowDeleteTrailingSpace) {
+                let afterWithoutSpace = strSlice(effAfter, 1, strLen(effAfter));
+                clearTrailingAutoSpace(t);
+                if (!hostBeforeIsAuthoritative && strLen(afterWithoutSpace) > 0) {
+                    t.optimisticDeletedAfterTail <- Some(headScalars(afterWithoutSpace, 16))
+                };
+                PassthroughDeleteTrailingSpace
+            } else PassthroughPlain
+        } else if (isCjkOrFullwidthPunctScalar(firstCp)) {
+            let leftBaseOpt =
+                if (caps.ashcAllowDeleteLeadingSpace) leftExistingBoundaryBase(before, effAfter, opts)
+                else None;
+            match leftBaseOpt {
+                Some(base) -> {
+                    recordDeleteOneAndAppend(t, base, text, hostBeforeOpt, hostBeforeIsAuthoritative);
+                    PassthroughDeleteLeadingSpace
+                },
+                None -> {
+                    recordAppend(t, before, text, hostBeforeOpt, hostBeforeIsAuthoritative);
+                    if (caps.ashcAllowDeleteTrailingSpace) {
+                        match rightExistingBoundaryRest(before, effAfter, opts) {
+                            Some(afterRest) -> {
+                                if (!hostBeforeIsAuthoritative && strLen(afterRest) > 0) {
+                                    t.optimisticDeletedAfterTail <- Some(headScalars(afterRest, 16))
+                                };
+                                PassthroughDeleteTrailingSpace
+                            },
+                            None -> PassthroughPlain,
+                        }
+                    } else PassthroughPlain
+                },
+            }
+        } else {
+            recordAppend(t, before, text, hostBeforeOpt, hostBeforeIsAuthoritative);
+            PassthroughPlain
+        }
+    }
+
 pub def autoSpaceTrackerRecordPassthroughWithAfter(
     t: AutoSpaceContextTracker,
     text: String,
@@ -638,28 +913,15 @@ pub def autoSpaceTrackerRecordPassthroughWithAfter(
     hostBeforeIsAuthoritative: Bool,
     overrideBeforeOpt: Option String
 ): AutoSpacePassthroughAction =
-    if (strLen(text) == 0) PassthroughPlain
-    else {
-        let before = match overrideBeforeOpt {
-            Some(ov) -> ov,
-            None -> autoSpaceTrackerEffectiveBefore(t, hostBeforeOpt, hostBeforeIsAuthoritative),
-        };
-        let (_, hasPendingTrailing) = resolveEffectiveAfter(t, hostAfterOpt, hostBeforeIsAuthoritative);
-        cellSet(t.suppressedAnchorTail, None);
-        decayPendingAutoSpace(t, text);
-        recordAppend(t, before, text, hostBeforeOpt, hostBeforeIsAuthoritative);
-        if (!hasPendingTrailing) PassthroughPlain
-        else if (text == " ") {
-            clearTrailingAutoSpace(t);
-            PassthroughSkipTrailingSpace
-        } else {
-            let (firstCp, _) = utf8FirstScalar(text);
-            if (firstCp == 10 || firstCp == 13 || firstCp == 9 || isCjkOrFullwidthPunctScalar(firstCp)) {
-                clearTrailingAutoSpace(t);
-                PassthroughDeleteTrailingSpace
-            } else PassthroughPlain
-        }
-    }
+    autoSpaceTrackerRecordPassthroughWithPlan(
+        t, text, hostBeforeOpt, hostAfterOpt, hostBeforeIsAuthoritative, overrideBeforeOpt,
+        AutoSpaceHostCapabilities {
+            ashcAllowInsertTrailingSpace: false,
+            ashcAllowDeleteTrailingSpace: true,
+            ashcAllowDeleteLeadingSpace: true,
+        },
+        defaultAutoSpaceOptions()
+    )
 
 pub def autoSpaceTrackerRecordPassthrough(
     t: AutoSpaceContextTracker,
@@ -684,29 +946,44 @@ pub def autoSpaceTrackerWillDeleteBackwardWithAfter(
     let before = autoSpaceTrackerEffectiveBefore(t, hostBeforeOpt, hostBeforeIsAuthoritative);
     let (effAfter, hasPendingTrailing) = resolveEffectiveAfter(t, hostAfterOpt, hostBeforeIsAuthoritative);
     if (strLen(before) == 0) {
-        cellSet(t.suppressedAnchorTail, None);
-        cellSet(t.pendingAutoSpaceActive, false);
+        clearAllSuppression(t);
+        t.pendingAutoSpaceActive <- false;
         clearTrailingAutoSpace(t);
         false
     } else {
         let (lastCp, _) = utf8LastScalar(before);
         let remaining = dropLastScalars(before, 1);
-        let shouldSuppress =
-            lastCp == 32 && cellGet(t.pendingAutoSpaceActive) && cellGet(t.commitsSinceAutoSpace) <= 2
-            && match cellGet(t.lastAutoSpaceAnchorTail) {
+        let deletedPendingAutoSpace =
+            lastCp == 32 && @(t.pendingAutoSpaceActive) && @(t.commitsSinceAutoSpace) <= 2
+            && match @(t.lastAutoSpaceAnchorTail) {
                 Some(anchor) -> strLen(anchor) > 0 && strEndsWith(remaining, anchor),
                 None -> false,
             };
-        if (shouldSuppress) {
-            cellSet(t.suppressedAnchorTail, cellGet(t.lastAutoSpaceAnchorTail));
+        let deletedExistingBoundarySpace =
+            lastCp == 32 && opts.asoEnabled && strLen(remaining) > 0 && strLen(effAfter) > 0
+            && shouldInsertLeadingSpace(remaining, effAfter, opts);
+        if (deletedPendingAutoSpace || deletedExistingBoundarySpace) {
+            let anchorTail =
+                if (deletedPendingAutoSpace) @(t.lastAutoSpaceAnchorTail)
+                else Some(tailScalars(remaining, 16));
+            t.suppressedAnchorTail <- anchorTail;
+            if (deletedExistingBoundarySpace) {
+                t.suppressedTrailingAfterTail <- Some(headScalars(effAfter, 16))
+            };
             clearPendingAutoSpace(t)
-        } else cellSet(t.suppressedAnchorTail, None);
-        cellSet(t.shadowBefore, tailScalars(remaining, 64));
+        } else {
+            t.suppressedAnchorTail <- None;
+            match @(t.suppressedTrailingAfterTail) {
+                Some(supAfter) if (strLen(remaining) > 0 && strLen(supAfter) > 0 && strStartsWith(effAfter, supAfter)) -> (),
+                _ -> t.suppressedTrailingAfterTail <- None,
+            }
+        };
+        t.shadowBefore <- tailScalars(remaining, 64);
         if (!hostBeforeIsAuthoritative) {
             ensureLastObservedHost(t, hostBeforeOpt);
-            let optIns = cellGet(t.optimisticInserted);
-            if (strLen(optIns) > 0) cellSet(t.optimisticInserted, dropLastScalars(optIns, 1))
-            else cellSet(t.optimisticDeleteCount, cellGet(t.optimisticDeleteCount) + 1)
+            let optIns = @(t.optimisticInserted);
+            if (strLen(optIns) > 0) t.optimisticInserted <- dropLastScalars(optIns, 1)
+            else t.optimisticDeleteCount <- @(t.optimisticDeleteCount) + 1
         };
         if (hasPendingTrailing) {
             let afterWithoutSpace = strSlice(effAfter, 1, strLen(effAfter));
@@ -716,6 +993,9 @@ pub def autoSpaceTrackerWillDeleteBackwardWithAfter(
             if (stillNeedsTrailing) false
             else {
                 clearTrailingAutoSpace(t);
+                if (!hostBeforeIsAuthoritative && strLen(afterWithoutSpace) > 0) {
+                    t.optimisticDeletedAfterTail <- Some(headScalars(afterWithoutSpace, 16))
+                };
                 true
             }
         } else false
@@ -735,13 +1015,13 @@ pub def autoSpaceTrackerWillDeleteBackward(
 
 pub def autoSpaceTrackerReconcileExternal(t: AutoSpaceContextTracker, hostBeforeOpt: Option String): Void = {
     let current = match hostBeforeOpt { Some(h) -> h, None -> "" };
-    match cellGet(t.lastObservedHostBefore) {
+    match @(t.lastObservedHostBefore) {
         None -> {
-            cellSet(t.lastObservedHostBefore, Some(current));
-            cellSet(t.shadowBefore, tailScalars(current, 64))
+            t.lastObservedHostBefore <- Some(current);
+            t.shadowBefore <- tailScalars(current, 64)
         },
         Some(prevHost) -> {
-            let hasPending = strLen(cellGet(t.optimisticInserted)) > 0 || cellGet(t.optimisticDeleteCount) > 0;
+            let hasPending = strLen(@(t.optimisticInserted)) > 0 || @(t.optimisticDeleteCount) > 0;
             if (!(hasPending && current == prevHost)) {
                 let _ = reconcileOptimisticHost(t, prevHost, current, true);
                 ()

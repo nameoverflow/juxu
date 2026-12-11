@@ -83,6 +83,7 @@ use marked_text.{
     markedSessionSweepOrphanedMarkedText, markedSessionRestoreCaretAfterOrphanedSweepIfNeeded,
     markedSessionReconcileExternalContext, markedSessionFlushTurnBoundary,
     markedSessionInsertTextWithAutoSpace, markedSessionInsertPassthrough,
+    markedSessionInsertPassthroughWithOpts,
     markedSessionCommitPendingFirst, markedSessionApplyEngineState,
     markedSessionPerformIdleBackspace,
 }
@@ -1790,5 +1791,168 @@ def main(): Void = {
     tiDrainTurn(selAsTi, selAsSess);
     check(@(selAsHost.hmStorage) == "你好 abc 世" && outNorm.iboDeletedText == "界" && outNorm.iboNotifyPostCommit, "26c single-char backspace still deletes 1 char");
 
-    printLn("✓ All 26 iOS Keyboard Sidra parity test suites passed!")
+    // 27. Existing boundary single-space re-anchoring & bidirectional manual-delete suppression on iOS
+    //     (tested on BOTH YYTextView & StandardUITextView through real XPC TIKeyboardOutputMock)
+    let reMode = cell 0;
+    while (@reMode < 2) {
+        let isYY = @reMode == 0;
+
+        // 27a. `abc| 中文` + inline preedit commit `测试` -> `abc 测试|中文`
+        let hR = hostMockNew(isYY, "abc 中文", Some(3));
+        let tiR = tiOutputMockNew(hostMockSink(hR));
+        let pR = tiOutputSink(tiR);
+        let sR = markedSessionNew();
+        let _ = markedSessionApplyEngineState(sR, "", "ceui", onOpts, pR);
+        tiDrainTurn(tiR, sR);
+        let _ = markedSessionApplyEngineState(sR, "测试", "", onOpts, pR);
+        tiDrainTurn(tiR, sR);
+        check(@(hR.hmStorage) == "abc 测试中文" && @(hR.hmSelLoc) == 6 && !(@(hR.hmHasMarked)), "27a abc| 中文 + 测试 -> abc 测试|中文: " + @(hR.hmStorage));
+
+        // 27b. `abc |中文` + inline preedit commit `测试` -> `abc 测试|中文` (identical result)
+        let hR2 = hostMockNew(isYY, "abc 中文", Some(4));
+        let tiR2 = tiOutputMockNew(hostMockSink(hR2));
+        let pR2 = tiOutputSink(tiR2);
+        let sR2 = markedSessionNew();
+        let _ = markedSessionApplyEngineState(sR2, "", "ceui", onOpts, pR2);
+        tiDrainTurn(tiR2, sR2);
+        let _ = markedSessionApplyEngineState(sR2, "测试", "", onOpts, pR2);
+        tiDrainTurn(tiR2, sR2);
+        check(@(hR2.hmStorage) == "abc 测试中文" && @(hR2.hmSelLoc) == 6 && !(@(hR2.hmHasMarked)), "27b abc |中文 + 测试 -> abc 测试|中文: " + @(hR2.hmStorage));
+
+        // 27c. `中文 |abc` + inline preedit commit `测试` -> `中文测试| abc`, then `一下` -> `中文测试一下| abc`
+        let hL = hostMockNew(isYY, "中文 abc", Some(3));
+        let tiL = tiOutputMockNew(hostMockSink(hL));
+        let pL = tiOutputSink(tiL);
+        let sL = markedSessionNew();
+        let _ = markedSessionApplyEngineState(sL, "", "ceui", onOpts, pL);
+        tiDrainTurn(tiL, sL);
+        let _ = markedSessionApplyEngineState(sL, "测试", "", onOpts, pL);
+        tiDrainTurn(tiL, sL);
+        check(@(hL.hmStorage) == "中文测试 abc" && @(hL.hmSelLoc) == 4 && !(@(hL.hmHasMarked)), "27c 中文 |abc + 测试 -> 中文测试| abc: " + @(hL.hmStorage));
+        let _ = markedSessionApplyEngineState(sL, "", "yx", onOpts, pL);
+        tiDrainTurn(tiL, sL);
+        let _ = markedSessionApplyEngineState(sL, "一下", "", onOpts, pL);
+        tiDrainTurn(tiL, sL);
+        check(@(hL.hmStorage) == "中文测试一下 abc" && @(hL.hmSelLoc) == 6 && !(@(hL.hmHasMarked)), "27c 中文测试| abc + 一下 -> 中文测试一下| abc: " + @(hL.hmStorage));
+
+        // 27d. `中文 |abc` + direct commit (no preedit) `测试` -> `中文测试| abc`, and mixed `测试x` -> `中文测试 x|abc`
+        let hLd = hostMockNew(isYY, "中文 abc", Some(3));
+        let tiLd = tiOutputMockNew(hostMockSink(hLd));
+        let pLd = tiOutputSink(tiLd);
+        let sLd = markedSessionNew();
+        let _ = markedSessionInsertTextWithAutoSpace(sLd, "测试", true, None, onOpts, pLd);
+        tiDrainTurn(tiLd, sLd);
+        check(@(hLd.hmStorage) == "中文测试 abc" && @(hLd.hmSelLoc) == 4, "27d direct 中文 |abc + 测试: " + @(hLd.hmStorage));
+
+        let hLm = hostMockNew(isYY, "中文 abc", Some(3));
+        let tiLm = tiOutputMockNew(hostMockSink(hLm));
+        let pLm = tiOutputSink(tiLm);
+        let sLm = markedSessionNew();
+        let _ = markedSessionApplyEngineState(sLm, "", "ceui", onOpts, pLm);
+        tiDrainTurn(tiLm, sLm);
+        let _ = markedSessionApplyEngineState(sLm, "测试x", "", onOpts, pLm);
+        tiDrainTurn(tiLm, sLm);
+        check(@(hLm.hmStorage) == "中文测试 xabc" && @(hLm.hmSelLoc) == 6, "27d mixed 中文 |abc + 测试x -> 中文测试 x|abc: " + @(hLm.hmStorage));
+
+        // 27e. `中文 |abc` + English `def` -> `中文 def|abc` (left space preserved)
+        let hLe = hostMockNew(isYY, "中文 abc", Some(3));
+        let tiLe = tiOutputMockNew(hostMockSink(hLe));
+        let pLe = tiOutputSink(tiLe);
+        let sLe = markedSessionNew();
+        let _ = markedSessionInsertTextWithAutoSpace(sLe, "def", false, None, onOpts, pLe);
+        tiDrainTurn(tiLe, sLe);
+        check(@(hLe.hmStorage) == "中文 defabc" && @(hLe.hmSelLoc) == 6, "27e 中文 |abc + def -> 中文 def|abc: " + @(hLe.hmStorage));
+
+        // 27f. Fullwidth CJK punctuation passthrough at existing boundaries vs English space & double space
+        let hPr = hostMockNew(isYY, "abc 中文", Some(3));
+        let tiPr = tiOutputMockNew(hostMockSink(hPr));
+        let pPr = tiOutputSink(tiPr);
+        let sPr = markedSessionNew();
+        let _ = markedSessionInsertPassthroughWithOpts(sPr, "，", onOpts, true, pPr);
+        tiDrainTurn(tiPr, sPr);
+        check(@(hPr.hmStorage) == "abc，中文" && @(hPr.hmSelLoc) == 4, "27f abc| 中文 + ， -> abc，|中文: " + @(hPr.hmStorage));
+
+        let hPl = hostMockNew(isYY, "中文 abc", Some(3));
+        let tiPl = tiOutputMockNew(hostMockSink(hPl));
+        let pPl = tiOutputSink(tiPl);
+        let sPl = markedSessionNew();
+        let _ = markedSessionInsertPassthroughWithOpts(sPl, "，", onOpts, true, pPl);
+        tiDrainTurn(tiPl, sPl);
+        check(@(hPl.hmStorage) == "中文，abc" && @(hPl.hmSelLoc) == 3, "27f 中文 |abc + ， -> 中文，|abc: " + @(hPl.hmStorage));
+
+        let hPen = hostMockNew(isYY, "foo bar", Some(3));
+        let tiPen = tiOutputMockNew(hostMockSink(hPen));
+        let pPen = tiOutputSink(tiPen);
+        let sPen = markedSessionNew();
+        let _ = markedSessionInsertPassthroughWithOpts(sPen, "，", onOpts, true, pPen);
+        tiDrainTurn(tiPen, sPen);
+        check(@(hPen.hmStorage) == "foo， bar" && @(hPen.hmSelLoc) == 4, "27f foo| bar + ， preserves space: " + @(hPen.hmStorage));
+
+        let hDbl = hostMockNew(isYY, "abc  中文", Some(3));
+        let tiDbl = tiOutputMockNew(hostMockSink(hDbl));
+        let pDbl = tiOutputSink(tiDbl);
+        let sDbl = markedSessionNew();
+        let _ = markedSessionApplyEngineState(sDbl, "", "ceui", onOpts, pDbl);
+        tiDrainTurn(tiDbl, sDbl);
+        let _ = markedSessionApplyEngineState(sDbl, "测试", "", onOpts, pDbl);
+        tiDrainTurn(tiDbl, sDbl);
+        check(@(hDbl.hmStorage) == "abc 测试  中文" && @(hDbl.hmSelLoc) == 6, "27f abc|  中文 preserves double space: " + @(hDbl.hmStorage));
+
+        // 27g. Bidirectional manual Backspace suppression + external move recovery
+        let hSupL = hostMockNew(isYY, "abc 中文", Some(4));
+        let tiSupL = tiOutputMockNew(hostMockSink(hSupL));
+        let pSupL = tiOutputSink(tiSupL);
+        let sSupL = markedSessionNew();
+        let _ = markedSessionPerformIdleBackspace(sSupL, punctuationTrackerNew(), false, false, onOpts, pSupL);
+        tiDrainTurn(tiSupL, sSupL);
+        check(@(hSupL.hmStorage) == "abc中文" && @(hSupL.hmSelLoc) == 3, "27g BS abc |中文 -> abc|中文");
+        markedSessionReconcileExternalContext(sSupL, pSupL.sinkGetBefore());
+        let _ = markedSessionApplyEngineState(sSupL, "", "ceui", onOpts, pSupL);
+        tiDrainTurn(tiSupL, sSupL);
+        let _ = markedSessionApplyEngineState(sSupL, "测试", "", onOpts, pSupL);
+        tiDrainTurn(tiSupL, sSupL);
+        check(@(hSupL.hmStorage) == "abc测试中文" && @(hSupL.hmSelLoc) == 5, "27g abc |中文 -> BS -> 测试 suppresses leading space: " + @(hSupL.hmStorage));
+
+        let hSupR = hostMockNew(isYY, "中文 abc", Some(3));
+        let tiSupR = tiOutputMockNew(hostMockSink(hSupR));
+        let pSupR = tiOutputSink(tiSupR);
+        let sSupR = markedSessionNew();
+        let _ = markedSessionPerformIdleBackspace(sSupR, punctuationTrackerNew(), false, false, onOpts, pSupR);
+        tiDrainTurn(tiSupR, sSupR);
+        check(@(hSupR.hmStorage) == "中文abc" && @(hSupR.hmSelLoc) == 2, "27g BS 中文 |abc -> 中文|abc");
+        markedSessionReconcileExternalContext(sSupR, pSupR.sinkGetBefore());
+        let _ = markedSessionApplyEngineState(sSupR, "", "ceui", onOpts, pSupR);
+        tiDrainTurn(tiSupR, sSupR);
+        let _ = markedSessionApplyEngineState(sSupR, "测试", "", onOpts, pSupR);
+        tiDrainTurn(tiSupR, sSupR);
+        check(@(hSupR.hmStorage) == "中文测试abc" && @(hSupR.hmSelLoc) == 4, "27g 中文 |abc -> BS -> 测试 suppresses trailing space: " + @(hSupR.hmStorage));
+        let _ = markedSessionApplyEngineState(sSupR, "", "yx", onOpts, pSupR);
+        tiDrainTurn(tiSupR, sSupR);
+        let _ = markedSessionApplyEngineState(sSupR, "一下", "", onOpts, pSupR);
+        tiDrainTurn(tiSupR, sSupR);
+        check(@(hSupR.hmStorage) == "中文测试一下abc" && @(hSupR.hmSelLoc) == 6, "27g 中文测试|abc + 一下 keeps suppressing trailing space: " + @(hSupR.hmStorage));
+
+        // External cursor move restores normal auto-spacing
+        let hRec = hostMockNew(isYY, "别的xyz", Some(2));
+        let tiRec = tiOutputMockNew(hostMockSink(hRec));
+        let pRec = tiOutputSink(tiRec);
+        markedSessionReconcileExternalContext(sSupR, pRec.sinkGetBefore());
+        let _ = markedSessionInsertTextWithAutoSpace(sSupR, "测试", true, None, onOpts, pRec);
+        tiDrainTurn(tiRec, sSupR);
+        check(@(hRec.hmStorage) == "别的测试 xyz" && @(hRec.hmSelLoc) == 4, "27g external move restores auto-space: " + @(hRec.hmStorage));
+
+        // 27h. Non-empty selection must NEVER trigger leading space cleanup
+        let hSel = hostMockNew(isYY, "中文 abcdef", Some(3));
+        hSel.hmSelLen <- 3; // selects "abc"
+        let tiSel = tiOutputMockNew(hostMockSink(hSel));
+        let pSel = tiOutputSink(tiSel);
+        let sSel = markedSessionNew();
+        let _ = markedSessionInsertTextWithAutoSpace(sSel, "测试", true, None, onOpts, pSel);
+        tiDrainTurn(tiSel, sSel);
+        check(@(hSel.hmStorage) == "中文 测试def", "27h active selection does not delete left space: " + @(hSel.hmStorage));
+
+        reMode <- @reMode + 1
+    };
+
+    printLn("✓ All 27 iOS Keyboard Sidra parity test suites passed!")
 }

@@ -21,10 +21,12 @@ use juxu_shared.{
     PunctuationPairingTracker, punctuationTrackerNew, punctuationTrackerReset,
     punctuationTrackerHandleSymbol, punctuationTrackerConsumeBackspacePair,
     autoSpaceOptionsFromConfig, isAutoSpaceRightTrigger, smartNumericPunctuation,
-    AutoSpaceCommitPlan, PassthroughPlain, PassthroughSkipTrailingSpace, PassthroughDeleteTrailingSpace,
+    AutoSpaceHostCapabilities, autoSpaceHostCapabilitiesNone,
+    AutoSpaceCommitPlan,
+    PassthroughPlain, PassthroughSkipTrailingSpace, PassthroughDeleteTrailingSpace, PassthroughDeleteLeadingSpace,
     AutoSpaceContextTracker, autoSpaceTrackerNew, autoSpaceTrackerInvalidate,
     autoSpaceTrackerCurrentShadowBefore, autoSpaceTrackerEffectiveBefore,
-    autoSpaceTrackerPrepareCommitWithAfter, autoSpaceTrackerRecordPassthroughWithAfter,
+    autoSpaceTrackerPrepareCommitWithPlan, autoSpaceTrackerRecordPassthroughWithPlan,
     autoSpaceTrackerWillDeleteBackwardWithAfter,
     CGRect, NSRange, cgRect, nsRange, nsNotFound,
     strUtf16Len, systemUptimeSeconds,
@@ -86,11 +88,16 @@ data ControllerState {
 }
 
 def gOverrideSession: Cell (Option JuxuSession) = cellNew(None)
+def gOverrideSecureInput: Cell (Option Bool) = cell None
 def gNextControllerId: Cell Int64 = cellNew(intToI64(0))
 def gActiveController: Cell (Option (Int64, ControllerState)) = cellNew(None)
 def gFlagsMonitorInstalled: Cell Bool = cellNew(false)
 
 pub def inputControllerSetSession(s: JuxuSession): Void = cellSet(gOverrideSession, Some(s))
+pub def inputControllerSetSecureInputOverride(v: Option Bool): Void = gOverrideSecureInput <- v
+
+def secureInputActive(): Bool =
+    match @gOverrideSecureInput { Some(b) -> b, None -> isSecureEventInputEnabled() }
 
 def activeSession(): JuxuSession =
     match cellGet(gOverrideSession) { Some(s) -> s, None -> bridgeShared() }
@@ -266,7 +273,7 @@ def readHostContextAfter(client: IMKClientHandle): String =
 def syncEngineContextFromClient(cs: ControllerState, s: JuxuSession, client: IMKClientHandle): Void = {
     cellSet(cs.csNeedsEngineContextSync, false);
     if (strLen(cellGet(s.jsState).asPreedit) == 0) {
-        if (isSecureEventInputEnabled() || imkIsNull(client)) bridgeSetContext(s, "")
+        if (secureInputActive() || imkIsNull(client)) bridgeSetContext(s, "")
         else {
             let marked = imkMarkedRange(client);
             if (!(marked.location != nsNotFound() && marked.length > intToI64(0))) {
@@ -303,7 +310,7 @@ def syncEngineContextBeforeFreshCompositionIfNeeded(cs: ControllerState, s: Juxu
             bridgeSetContext(s, "");
             cellSet(cs.csNeedsEngineContextSync, false)
         };
-        if (isSecureEventInputEnabled() || imkIsNull(client)) clearIfNeeded()
+        if (secureInputActive() || imkIsNull(client)) clearIfNeeded()
         else {
             let marked = imkMarkedRange(client);
             if (!(marked.location != nsNotFound() && marked.length > intToI64(0))) {
@@ -366,28 +373,103 @@ def deleteForwardCharInClient(client: IMKClientHandle): Void =
         if (sel.location != nsNotFound()) imkInsertText(client, "", nsRange(sel.location, intToI64(1)))
     }
 
+def clientHasNonEmptySelection(client: IMKClientHandle): Bool =
+    if (imkIsNull(client)) false
+    else {
+        let marked = imkMarkedRange(client);
+        if (marked.location != nsNotFound() && marked.length > 0) false
+        else {
+            let sel = imkSelectedRange(client);
+            sel.location != nsNotFound() && sel.length > 0
+        }
+    }
+
+pub def resolveCommitReplacementRange(
+    client: IMKClientHandle,
+    baseReplRange: NSRange,
+    deleteLeading: Bool,
+    deleteTrailing: Bool
+): (NSRange, Bool, Bool) =
+    if ((!deleteLeading && !deleteTrailing) || imkIsNull(client)) (baseReplRange, false, false)
+    else {
+        let marked = imkMarkedRange(client);
+        let sel = imkSelectedRange(client);
+        let (anchorLoc, anchorLen) =
+            if (baseReplRange.location != nsNotFound()) (baseReplRange.location, baseReplRange.length)
+            else if (marked.location != nsNotFound() && marked.length > 0) (marked.location, marked.length)
+            else if (sel.location != nsNotFound()) (sel.location, sel.length)
+            else (nsNotFound(), 0);
+        if (anchorLoc == nsNotFound() || anchorLoc < 0) (baseReplRange, false, false)
+        else {
+            let docLen = imkLength(client);
+            let inBounds = docLen == nsNotFound() || (anchorLoc + anchorLen <= docLen);
+            if (!inBounds) (baseReplRange, false, false)
+            else {
+                let canDelLead = deleteLeading && anchorLoc >= 1;
+                let canDelTrail = deleteTrailing && (docLen == nsNotFound() || anchorLoc + anchorLen + 1 <= docLen);
+                let startLoc = if (canDelLead) anchorLoc - 1 else anchorLoc;
+                let spanLen = anchorLen + (if (canDelLead) 1 else 0) + (if (canDelTrail) 1 else 0);
+                if (canDelLead || canDelTrail) (nsRange(startLoc, spanLen), canDelLead, canDelTrail)
+                else (baseReplRange, false, false)
+            }
+        }
+    }
+
+def isSomeStr(opt: Option String): Bool =
+    match opt { Some(_) -> true, None -> false }
+
+def hostCapsForClient(
+    client: IMKClientHandle,
+    allowInsertTrailing: Bool,
+    hostBeforeOpt: Option String,
+    hostAfterOpt: Option String
+): AutoSpaceHostCapabilities =
+    if (imkIsNull(client) || clientHasNonEmptySelection(client)) autoSpaceHostCapabilitiesNone()
+    else {
+        let hasBefore = isSomeStr(hostBeforeOpt);
+        let hasAfter = isSomeStr(hostAfterOpt);
+        AutoSpaceHostCapabilities {
+            ashcAllowInsertTrailingSpace: allowInsertTrailing && canAdjustClientCursor(client),
+            ashcAllowDeleteTrailingSpace: hasAfter || canAdjustClientCursor(client),
+            ashcAllowDeleteLeadingSpace: hasBefore && hasAfter,
+        }
+    }
+
 def formatPlanForCommit(
     cs: ControllerState, s: JuxuSession, text: String, splitInternal: Bool, allowTrailing: Bool, client: IMKClientHandle
 ): AutoSpaceCommitPlan =
-    if (isSecureEventInputEnabled()) AutoSpaceCommitPlan {
-        ascpText: text, ascpInsertTrailingSpace: false, ascpDeleteExistingTrailingSpace: false,
-    } else autoSpaceTrackerPrepareCommitWithAfter(
-        cs.csAutoSpaceTracker, text, readHostContextBefore(cs, s, client), readHostContextAfterOpt(client),
-        true, None, splitInternal, allowTrailing && canAdjustClientCursor(client),
-        autoSpaceOptionsFromConfig(cellGet(s.jsConfig))
-    )
-
-def insertCommitPlanToClient(cs: ControllerState, client: IMKClientHandle, plan: AutoSpaceCommitPlan, replRange: NSRange): Void =
-    if (plan.ascpInsertTrailingSpace) {
-        insertTextToClient(client, plan.ascpText + " ", replRange);
-        if (plan.ascpDeleteExistingTrailingSpace) deleteForwardCharInClient(client);
-        moveClientCursorRelative(client, intToI64(-1));
-        advanceExpectedAnchor(cs, strUtf16Len(plan.ascpText))
+    if (secureInputActive()) AutoSpaceCommitPlan {
+        ascpText: text,
+        ascpInsertTrailingSpace: false,
+        ascpDeleteExistingTrailingSpace: false,
+        ascpDeleteExistingLeadingSpace: false,
     } else {
-        insertTextToClient(client, plan.ascpText, replRange);
-        if (plan.ascpDeleteExistingTrailingSpace) deleteForwardCharInClient(client);
-        advanceExpectedAnchor(cs, strUtf16Len(plan.ascpText))
+        let hostBeforeOpt = readHostContextBefore(cs, s, client);
+        let hostAfterOpt = readHostContextAfterOpt(client);
+        let caps = hostCapsForClient(client, allowTrailing, hostBeforeOpt, hostAfterOpt);
+        autoSpaceTrackerPrepareCommitWithPlan(
+            cs.csAutoSpaceTracker, text, hostBeforeOpt, hostAfterOpt,
+            true, None, splitInternal, caps,
+            autoSpaceOptionsFromConfig(@(s.jsConfig))
+        )
     }
+
+def insertCommitPlanToClient(cs: ControllerState, client: IMKClientHandle, plan: AutoSpaceCommitPlan, replRange: NSRange): Void = {
+    let (effRange, didAbsorbLeading, didAbsorbTrailing) = resolveCommitReplacementRange(
+        client, replRange, plan.ascpDeleteExistingLeadingSpace, plan.ascpDeleteExistingTrailingSpace
+    );
+    let anchorDelta = strUtf16Len(plan.ascpText) - (if (didAbsorbLeading) 1 else 0);
+    if (plan.ascpInsertTrailingSpace) {
+        insertTextToClient(client, plan.ascpText + " ", effRange);
+        if (plan.ascpDeleteExistingTrailingSpace && !didAbsorbTrailing) deleteForwardCharInClient(client);
+        moveClientCursorRelative(client, -1);
+        advanceExpectedAnchor(cs, anchorDelta)
+    } else {
+        insertTextToClient(client, plan.ascpText, effRange);
+        if (plan.ascpDeleteExistingTrailingSpace && !didAbsorbTrailing) deleteForwardCharInClient(client);
+        advanceExpectedAnchor(cs, anchorDelta)
+    }
+}
 
 def canAdjustClientCursor(client: IMKClientHandle): Bool =
     imkSupportsSelectedRange(client) || cgPreflightPostEventAccess()
@@ -425,10 +507,13 @@ def commitWithOptionalPairing(cs: ControllerState, s: JuxuSession, out: JuxuActi
             },
             InsertPair(close) -> {
                 let plan = formatPlanForCommit(cs, s, out.asCommitText, true, true, client);
-                insertTextToClient(client, plan.ascpText + close, replRange);
-                if (plan.ascpDeleteExistingTrailingSpace) deleteForwardCharInClient(client);
-                moveClientCursorRelative(client, intToI64(0) - strUtf16Len(close));
-                advanceExpectedAnchor(cs, strUtf16Len(plan.ascpText));
+                let (effRange, didAbsorbLeading, didAbsorbTrailing) = resolveCommitReplacementRange(
+                    client, replRange, plan.ascpDeleteExistingLeadingSpace, plan.ascpDeleteExistingTrailingSpace
+                );
+                insertTextToClient(client, plan.ascpText + close, effRange);
+                if (plan.ascpDeleteExistingTrailingSpace && !didAbsorbTrailing) deleteForwardCharInClient(client);
+                moveClientCursorRelative(client, 0 - strUtf16Len(close));
+                advanceExpectedAnchor(cs, strUtf16Len(plan.ascpText) - (if (didAbsorbLeading) 1 else 0));
                 autoSpaceTrackerInvalidate(cs.csAutoSpaceTracker);
                 true
             },
@@ -504,8 +589,9 @@ def commitQuickReplyText(cs: ControllerState, s: JuxuSession, text: String, clie
         let hostAfterOpt = readHostContextAfterOpt(targetClient);
         let replRange = freshReplacementRange(targetClient);
         insertTextToClient(targetClient, text, replRange);
-        let _ = autoSpaceTrackerRecordPassthroughWithAfter(
-            cs.csAutoSpaceTracker, text, hostBeforeOpt, hostAfterOpt, true, None
+        let _ = autoSpaceTrackerRecordPassthroughWithPlan(
+            cs.csAutoSpaceTracker, text, hostBeforeOpt, hostAfterOpt, true, None,
+            autoSpaceHostCapabilitiesNone(), autoSpaceOptionsFromConfig(@(s.jsConfig))
         );
         advanceExpectedAnchor(cs, strUtf16Len(text));
         punctuationTrackerReset(cs.csPairingTracker);
@@ -537,8 +623,16 @@ def commitVoiceText(cs: ControllerState, s: JuxuSession, text: String, replaceSe
 }
 
 def recordSimplePassthrough(cs: ControllerState, s: JuxuSession, client: IMKClientHandle, ch: String): Bool = {
-    let act = autoSpaceTrackerRecordPassthroughWithAfter(
-        cs.csAutoSpaceTracker, ch, readHostContextBefore(cs, s, client), readHostContextAfterOpt(client), true, None
+    let hostBeforeOpt = readHostContextBefore(cs, s, client);
+    let hostAfterOpt = readHostContextAfterOpt(client);
+    let caps = AutoSpaceHostCapabilities {
+        ashcAllowInsertTrailingSpace: false,
+        ashcAllowDeleteTrailingSpace: !clientHasNonEmptySelection(client) && canAdjustClientCursor(client),
+        ashcAllowDeleteLeadingSpace: false,
+    };
+    let act = autoSpaceTrackerRecordPassthroughWithPlan(
+        cs.csAutoSpaceTracker, ch, hostBeforeOpt, hostAfterOpt, true, None,
+        caps, autoSpaceOptionsFromConfig(@(s.jsConfig))
     );
     cellSet(cs.csNeedsEngineContextSync, true);
     match act {
@@ -601,24 +695,60 @@ def handlePassthroughAutoSpace(
     } else {
         let hostBeforeOpt = readHostContextBefore(cs, s, client);
         let hostAfterOpt = readHostContextAfterOpt(client);
-        let opts = autoSpaceOptionsFromConfig(cellGet(s.jsConfig));
-        cellSet(cs.csNeedsEngineContextSync, true);
-        if (!isSecureEventInputEnabled() && isAutoSpaceRightTrigger(chars, opts)) {
-            let plan = autoSpaceTrackerPrepareCommitWithAfter(
+        let opts = autoSpaceOptionsFromConfig(@(s.jsConfig));
+        let caps = hostCapsForClient(client, true, hostBeforeOpt, hostAfterOpt);
+        cs.csNeedsEngineContextSync <- true;
+        if (!secureInputActive() && isAutoSpaceRightTrigger(chars, opts)) {
+            let plan = autoSpaceTrackerPrepareCommitWithPlan(
                 cs.csAutoSpaceTracker, chars, hostBeforeOpt, hostAfterOpt,
-                true, None, false, canAdjustClientCursor(client), opts
+                true, None, false, caps, opts
             );
-            if (plan.ascpText != chars || plan.ascpInsertTrailingSpace || plan.ascpDeleteExistingTrailingSpace) {
+            if (plan.ascpText != chars || plan.ascpInsertTrailingSpace
+                || plan.ascpDeleteExistingTrailingSpace || plan.ascpDeleteExistingLeadingSpace) {
                 insertCommitPlanToClient(cs, client, plan, freshReplacementRange(client));
                 true
             } else { advanceExpectedAnchor(cs, strUtf16Len(chars)); false }
         } else {
-            let act = autoSpaceTrackerRecordPassthroughWithAfter(
-                cs.csAutoSpaceTracker, chars, hostBeforeOpt, hostAfterOpt, true, None
+            let passthroughCaps = AutoSpaceHostCapabilities {
+                ashcAllowInsertTrailingSpace: false,
+                ashcAllowDeleteTrailingSpace: caps.ashcAllowDeleteTrailingSpace,
+                ashcAllowDeleteLeadingSpace: caps.ashcAllowDeleteLeadingSpace,
+            };
+            let act = autoSpaceTrackerRecordPassthroughWithPlan(
+                cs.csAutoSpaceTracker, chars, hostBeforeOpt, hostAfterOpt, true, None,
+                if (secureInputActive()) autoSpaceHostCapabilitiesNone() else passthroughCaps,
+                opts
             );
-            if (act == PassthroughDeleteTrailingSpace && canAdjustClientCursor(client)) deleteForwardCharInClient(client);
-            advanceExpectedAnchor(cs, strUtf16Len(chars));
-            false
+            match act {
+                PassthroughDeleteLeadingSpace -> {
+                    let (effRange, didAbsorbLeading, _) = resolveCommitReplacementRange(
+                        client, freshReplacementRange(client), true, false
+                    );
+                    if (didAbsorbLeading) {
+                        insertTextToClient(client, chars, effRange);
+                        advanceExpectedAnchor(cs, strUtf16Len(chars) - 1);
+                        true
+                    } else { advanceExpectedAnchor(cs, strUtf16Len(chars)); false }
+                },
+                PassthroughDeleteTrailingSpace -> {
+                    let (effRange, _, didAbsorbTrailing) = resolveCommitReplacementRange(
+                        client, freshReplacementRange(client), false, true
+                    );
+                    if (didAbsorbTrailing) {
+                        insertTextToClient(client, chars, effRange);
+                        advanceExpectedAnchor(cs, strUtf16Len(chars));
+                        true
+                    } else {
+                        if (canAdjustClientCursor(client)) deleteForwardCharInClient(client);
+                        advanceExpectedAnchor(cs, strUtf16Len(chars));
+                        false
+                    }
+                },
+                _ -> {
+                    advanceExpectedAnchor(cs, strUtf16Len(chars));
+                    false
+                },
+            }
         }
     }
 
@@ -745,7 +875,7 @@ def imkHandleEvent(cs: ControllerState, ev: NSEventInfo, sender: IMKClientHandle
             invalidateContextAndQuoteState(cs, s)
         };
         cellSet(cs.csActiveClient, clientObj);
-        cellSet(s.suppressEvalLogging, isSecureEventInputEnabled());
+        cellSet(s.suppressEvalLogging, secureInputActive());
 
         let winLvlRaw = match imkWindowLevel(clientObj) { Some(lvl) -> lvl, None -> intToI64(-1) };
         let consumedByVoice = voiceHandleImkEvent(
@@ -782,7 +912,7 @@ def imkHandleEvent(cs: ControllerState, ev: NSEventInfo, sender: IMKClientHandle
                     qrgHasCtrl: hasCtrl,
                     qrgHasShift: hasShift,
                     qrgPreedit: cellGet(s.jsState).asPreedit,
-                    qrgIsSecureInput: isSecureEventInputEnabled(),
+                    qrgIsSecureInput: secureInputActive(),
                     qrgSelectionLength: selLen,
                     qrgHostBeforeOpt: hostBeforeOpt,
                     qrgShadowBefore: autoSpaceTrackerCurrentShadowBefore(cs.csAutoSpaceTracker),
