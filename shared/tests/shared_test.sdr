@@ -13,7 +13,7 @@ use juxu_shared.{
     textEndsWithCjkContext, activeInlinePreedit, macOSPreedit,
     AutoSpaceOptions, formatAutoSpaceFull, smartNumericPunctuation,
     AutoSpaceHostCapabilities, autoSpaceHostCapabilitiesFull,
-    AutoSpaceCommitPlan, PassthroughPlain, PassthroughSkipTrailingSpace,
+    AutoSpaceCommitPlan, PassthroughPlain, PassthroughSkipTrailingSpace, PassthroughSpaceAlreadyAccepted,
     PassthroughDeleteTrailingSpace, PassthroughDeleteLeadingSpace,
     autoSpaceTrackerNew, autoSpaceTrackerPrepareCommit, autoSpaceTrackerPrepareCommitWithAfter,
     autoSpaceTrackerPrepareCommitWithPlan,
@@ -154,6 +154,25 @@ def main(): Void = {
     assertTrue(!autoSpaceTrackerWillDeleteBackwardWithAfter(biIos, Some("你好"), Some("世界"), false, allOn), "bs b keeps trailing space");
     // Backspace 'a' removes trailing space because '你好 ' precedes '世界'
     assertTrue(autoSpaceTrackerWillDeleteBackwardWithAfter(biIos, Some("你好"), Some("世界"), false, allOn), "bs a deletes trailing space");
+
+    // Identical right context can mean a rejected insertion, a collapsed
+    // selection, or a move elsewhere. Only a confirmed separator can be skipped.
+    for authoritative in [false, true] {
+        for (left, expected) in [("abc ", PassthroughSpaceAlreadyAccepted), ("abc", PassthroughPlain), ("xyz ", PassthroughPlain)] {
+            let t = autoSpaceTrackerNew();
+            let _ = autoSpaceTrackerPrepareCommitWithAfter(t, "abc", Some(""), Some("汉字"), authoritative, None, false, true, allOn);
+            let action = autoSpaceTrackerRecordPassthroughWithAfter(t, " ", Some(left), Some("汉字"), authoritative, None);
+            assertTrue(action == expected && !@t.trailingAutoSpaceActive, "resolve trailing space at " + left + "|汉字")
+        }
+    };
+    let collapsed = autoSpaceTrackerNew();
+    let _ = autoSpaceTrackerPrepareCommitWithAfter(collapsed, "abc", Some(""), Some("汉字"), false, None, false, true, allOn);
+    assertTrue(autoSpaceTrackerRecordPassthroughWithAfter(collapsed, "，", Some("abc "), Some("汉字"), false, None)
+        == PassthroughDeleteLeadingSpace, "punctuation must never delete 汉 after the caret passes the space");
+    let noSpace = autoSpaceTrackerNew();
+    let _ = autoSpaceTrackerPrepareCommitWithAfter(noSpace, "a", Some(""), Some("汉字"), false, None, false, true, allOn);
+    assertTrue(!autoSpaceTrackerWillDeleteBackwardWithAfter(noSpace, Some("a"), Some("汉字"), false, allOn),
+        "Backspace must not delete 汉 when the separator is absent");
 
     // Space skips existing trailing space; Chinese comma deletes existing trailing space
     let biSp = autoSpaceTrackerNew();

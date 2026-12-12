@@ -1711,6 +1711,66 @@ def main(): Void = {
         cellSet(biMode, cellGet(biMode) + 1)
     };
 
+    // An editor may collapse the marked selection at the end on unmark, or
+    // ignore the direct insert's -1 adjustment. Both report "abc |汉字".
+    for mode in ["marked", "direct", "letters"] {
+        let host = hostMockNew(false, "汉字", Some(0));
+        let normal = hostMockSink(host);
+        let collapsed = IOSMarkedTextSink {
+            ..normal,
+            sinkUnmarkText: () -> {
+                host.hmSelLoc <- @host.hmMarkedLoc + @host.hmMarkedLen;
+                normal.sinkUnmarkText()
+            },
+            sinkAdjustTextPosition: (delta: Int) -> if (delta > 0) normal.sinkAdjustTextPosition(delta),
+        };
+        let ti = tiOutputMockNew(collapsed);
+        let proxy = tiOutputSink(ti);
+        let sess = markedSessionNew();
+        if (mode == "marked") {
+            let _ = markedSessionApplyEngineState(sess, "", "abc", onOpts, proxy);
+            tiDrainTurn(ti, sess);
+            let _ = markedSessionApplyEngineState(sess, "abc", "", onOpts, proxy);
+            ()
+        } else if (mode == "letters") {
+            for letter in ["a", "b", "c"] {
+                let _ = markedSessionInsertTextWithAutoSpace(sess, letter, false, None, onOpts, proxy);
+                tiDrainTurn(ti, sess)
+            }
+        } else {
+            let _ = markedSessionInsertTextWithAutoSpace(sess, "abc", false, None, onOpts, proxy);
+            ()
+        };
+        tiDrainTurn(ti, sess);
+        if (mode != "direct") markedSessionReconcileExternalContext(sess, proxy.sinkGetBefore());
+        check(@host.hmStorage == "abc 汉字" && @host.hmSelLoc == 4, mode + " collapsed after auto-space: " + @host.hmStorage);
+        let _ = markedSessionInsertPassthrough(sess, " ", proxy);
+        tiDrainTurn(ti, sess);
+        check(@host.hmStorage == "abc 汉字" && @host.hmSelLoc == 4,
+            "Space must leave abc |汉字, got " + @host.hmStorage + " caret=" + intToStr(@host.hmSelLoc));
+        let _ = markedSessionInsertPassthrough(sess, " ", proxy);
+        tiDrainTurn(ti, sess);
+        check(@host.hmStorage == "abc  汉字" && @host.hmSelLoc == 5, "Second Space is explicit")
+    };
+
+    // The proxy still shows the pre-insert document when Space is tapped.
+    // Never advance until the next XPC turn confirms what is under the caret.
+    for respectsMove in [false, true] {
+        let host = hostMockNew(false, "汉字", Some(0));
+        let normal = hostMockSink(host);
+        let proxy = IOSMarkedTextSink {
+            ..normal,
+            sinkAdjustTextPosition: (delta: Int) -> if (respectsMove || delta > 0) normal.sinkAdjustTextPosition(delta),
+        };
+        let sess = markedSessionNew();
+        let _ = markedSessionInsertTextWithAutoSpace(sess, "abc", false, None, onOpts, proxy);
+        let stale = IOSMarkedTextSink { ..proxy, sinkGetBefore: () -> None, sinkGetAfter: () -> Some("汉字") };
+        let flush = markedSessionInsertPassthrough(sess, " ", stale);
+        if (flush) markedSessionFlushTurnBoundary(sess, proxy);
+        check(@host.hmStorage == "abc 汉字" && @host.hmSelLoc == 4,
+            "Stale XPC Space must leave abc |汉字, caret=" + intToStr(@host.hmSelLoc))
+    };
+
     // 25. iOS Idle Candidate Ribbon Priority (Contextual Predictions vs Quick Replies) & Atomic Commit
     let preds: Vec String = vecWithCap(2);
     vecPush(preds, "你好");

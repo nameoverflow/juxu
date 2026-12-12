@@ -439,6 +439,8 @@ pub data AutoSpaceCommitPlan : Eq {
 pub data AutoSpacePassthroughAction : Eq {
     PassthroughPlain,
     PassthroughSkipTrailingSpace,
+    PassthroughSpaceAlreadyAccepted,
+    PassthroughVerifyTrailingSpace(String, String),
     PassthroughDeleteTrailingSpace,
     PassthroughDeleteLeadingSpace,
 }
@@ -454,6 +456,7 @@ pub data AutoSpaceContextTracker {
     suppressedAnchorTail: Cell (Option String),
     suppressedTrailingAfterTail: Cell (Option String),
     trailingAutoSpaceActive: Cell Bool,
+    trailingAutoSpaceBeforeTail: Cell String,
     trailingAutoSpaceAfterTail: Cell String,
     optimisticDeletedAfterTail: Cell (Option String),
 }
@@ -470,6 +473,7 @@ pub def autoSpaceTrackerNew(): AutoSpaceContextTracker =
         suppressedAnchorTail: cell None,
         suppressedTrailingAfterTail: cell None,
         trailingAutoSpaceActive: cell false,
+        trailingAutoSpaceBeforeTail: cell "",
         trailingAutoSpaceAfterTail: cell "",
         optimisticDeletedAfterTail: cell None,
     }
@@ -482,6 +486,7 @@ def clearPendingAutoSpace(t: AutoSpaceContextTracker): Void = {
 
 def clearTrailingAutoSpace(t: AutoSpaceContextTracker): Void = {
     t.trailingAutoSpaceActive <- false;
+    t.trailingAutoSpaceBeforeTail <- "";
     t.trailingAutoSpaceAfterTail <- ""
 }
 
@@ -571,6 +576,11 @@ def ensureLastObservedHost(t: AutoSpaceContextTracker, hostBeforeOpt: Option Str
         None -> t.lastObservedHostBefore <- Some(match hostBeforeOpt { Some(h) -> h, None -> "" }),
     }
 
+def recordEditedBefore(t: AutoSpaceContextTracker, before: String): Void = {
+    t.shadowBefore <- tailScalars(before, 64);
+    if (@t.trailingAutoSpaceActive) t.trailingAutoSpaceBeforeTail <- tailScalars(before, 16)
+}
+
 def recordAppend(
     t: AutoSpaceContextTracker,
     before: String,
@@ -578,7 +588,7 @@ def recordAppend(
     hostBeforeOpt: Option String,
     hostBeforeIsAuthoritative: Bool
 ): Void = {
-    t.shadowBefore <- tailScalars(before + appended, 64);
+    recordEditedBefore(t, before + appended);
     if (!hostBeforeIsAuthoritative) {
         ensureLastObservedHost(t, hostBeforeOpt);
         t.optimisticInserted <- @(t.optimisticInserted) + appended
@@ -592,7 +602,7 @@ def recordDeleteOneAndAppend(
     hostBeforeOpt: Option String,
     hostBeforeIsAuthoritative: Bool
 ): Void = {
-    t.shadowBefore <- tailScalars(baseBefore + appended, 64);
+    recordEditedBefore(t, baseBefore + appended);
     if (!hostBeforeIsAuthoritative) {
         ensureLastObservedHost(t, hostBeforeOpt);
         let optIns = @(t.optimisticInserted);
@@ -626,36 +636,51 @@ pub def autoSpaceTrackerEffectiveBefore(
         }
     }
 
+data TrailingSpacePosition : Eq { NoTrailingSpace, SpaceOnRight, SpaceOnLeft }
+
 def resolveEffectiveAfter(
     t: AutoSpaceContextTracker,
+    before: String,
     hostAfterOpt: Option String,
     hostBeforeIsAuthoritative: Bool
-): (String, Bool) = {
+): (String, TrailingSpacePosition) = {
     let rawAfter = match hostAfterOpt { Some(a) -> a, None -> "" };
-    if (@(t.trailingAutoSpaceActive)) {
-        let expTail = @(t.trailingAutoSpaceAfterTail);
-        let rawMatchesSpaceTail =
-            strStartsWith(rawAfter, " ")
-            && (strLen(expTail) == 0 || strStartsWith(strSlice(rawAfter, 1, strLen(rawAfter)), expTail));
-        if (rawMatchesSpaceTail) (rawAfter, true)
-        else if (!hostBeforeIsAuthoritative && strLen(expTail) > 0 && strStartsWith(rawAfter, expTail)) (" " + rawAfter, true)
-        else {
+    if (@t.trailingAutoSpaceActive) {
+        // The original suffix is visible both in an old XPC snapshot and when
+        // the host has already advanced past the separator. Match both sides
+        // before treating any character as a space we own.
+        let left = @t.trailingAutoSpaceBeforeTail;
+        let right = @t.trailingAutoSpaceAfterTail;
+        let atAnchor = strEndsWith(before, left);
+        let originalSuffix = strStartsWith(rawAfter, right);
+        // The inserted space can displace the last character from a
+        // fixed-size context window (notably the 16 UTF-16 units on macOS).
+        let spaced = " " + right;
+        if (atAnchor && (strStartsWith(rawAfter, spaced)
+            || (strLen(rawAfter) > 1 && strStartsWith(spaced, rawAfter)))) (rawAfter, SpaceOnRight)
+        else if (originalSuffix && strEndsWith(before, left + " ")) {
             clearTrailingAutoSpace(t);
-            (rawAfter, false)
+            (rawAfter, SpaceOnLeft)
+        } else if (!hostBeforeIsAuthoritative && atAnchor && originalSuffix
+            && (strLen(@t.optimisticInserted) > 0 || @t.optimisticDeleteCount > 0)) {
+            (" " + rawAfter, SpaceOnRight)
+        } else {
+            clearTrailingAutoSpace(t);
+            (rawAfter, NoTrailingSpace)
         }
     } else if (!hostBeforeIsAuthoritative) {
         match @(t.optimisticDeletedAfterTail) {
             Some(delTail) ->
                 if (strLen(delTail) > 0 && strStartsWith(rawAfter, " ")
                     && strStartsWith(strSlice(rawAfter, 1, strLen(rawAfter)), delTail)) {
-                    (strSlice(rawAfter, 1, strLen(rawAfter)), false)
+                    (strSlice(rawAfter, 1, strLen(rawAfter)), NoTrailingSpace)
                 } else {
                     t.optimisticDeletedAfterTail <- None;
-                    (rawAfter, false)
+                    (rawAfter, NoTrailingSpace)
                 },
-            None -> (rawAfter, false),
+            None -> (rawAfter, NoTrailingSpace),
         }
-    } else (rawAfter, false)
+    } else (rawAfter, NoTrailingSpace)
 }
 
 def reconcileSuppressionWithAfter(
@@ -692,7 +717,7 @@ pub def autoSpaceTrackerPrepareCommitWithPlan(
             Some(ov) -> ov,
             None -> autoSpaceTrackerEffectiveBefore(t, hostBeforeOpt, hostBeforeIsAuthoritative),
         };
-        let (effAfter, hasPendingTrailing) = resolveEffectiveAfter(t, hostAfterOpt, hostBeforeIsAuthoritative);
+        let (effAfter, position) = resolveEffectiveAfter(t, before, hostAfterOpt, hostBeforeIsAuthoritative);
         reconcileSuppressionWithAfter(t, hostAfterOpt, effAfter);
         let suppressLeading = match @(t.suppressedAnchorTail) {
             Some(sup) -> strLen(sup) > 0 && strEndsWith(before, sup),
@@ -704,9 +729,13 @@ pub def autoSpaceTrackerPrepareCommitWithPlan(
         };
 
         let leftCollapseBaseOpt =
-            if (!hasPendingTrailing && caps.ashcAllowDeleteLeadingSpace) {
+            if (position != SpaceOnRight && caps.ashcAllowDeleteLeadingSpace) {
                 match leftExistingBoundaryBase(before, effAfter, opts) {
-                    Some(base) if (shouldCollapseLeftBoundarySpace(base, text, opts)) -> Some(base),
+                    // A host that ignored the caret adjustment put our own
+                    // separator on the left. Move it along as the word grows.
+                    Some(base) if (shouldCollapseLeftBoundarySpace(base, text, opts)
+                        || (position == SpaceOnLeft && isAutoSpaceRightTrigger(text, opts)
+                            && !shouldInsertLeadingSpace(base, text, opts))) -> Some(base),
                     _ -> None,
                 }
             } else None;
@@ -748,7 +777,7 @@ pub def autoSpaceTrackerPrepareCommitWithPlan(
         };
 
         let afterCommitBefore = effectiveBefore + formatted;
-        if (hasPendingTrailing) {
+        if (position == SpaceOnRight) {
             let afterWithoutSpace = strSlice(effAfter, 1, strLen(effAfter));
             let stillNeedsTrailing =
                 opts.asoEnabled && strLen(afterWithoutSpace) > 0
@@ -792,6 +821,7 @@ pub def autoSpaceTrackerPrepareCommitWithPlan(
                 && shouldInsertLeadingSpace(afterCommitBefore, effAfter, opts);
             if (needTrailing) {
                 t.trailingAutoSpaceActive <- true;
+                t.trailingAutoSpaceBeforeTail <- tailScalars(afterCommitBefore, 16);
                 t.trailingAutoSpaceAfterTail <- headScalars(effAfter, 16);
                 t.optimisticDeletedAfterTail <- None
             };
@@ -854,18 +884,26 @@ pub def autoSpaceTrackerRecordPassthroughWithPlan(
             Some(ov) -> ov,
             None -> autoSpaceTrackerEffectiveBefore(t, hostBeforeOpt, hostBeforeIsAuthoritative),
         };
-        let (effAfter, hasPendingTrailing) = resolveEffectiveAfter(t, hostAfterOpt, hostBeforeIsAuthoritative);
+        let (effAfter, position) = resolveEffectiveAfter(t, before, hostAfterOpt, hostBeforeIsAuthoritative);
         reconcileSuppressionWithAfter(t, hostAfterOpt, effAfter);
         let (firstCp, _) = utf8FirstScalar(text);
         if (isUnicodeWhitespaceScalar(firstCp)) clearAllSuppression(t)
         else t.suppressedAnchorTail <- None;
         decayPendingAutoSpace(t, text);
 
-        if (hasPendingTrailing) {
+        if (position == SpaceOnLeft && text == " ") PassthroughSpaceAlreadyAccepted
+        else if (position == SpaceOnRight) {
+            let left = @t.trailingAutoSpaceBeforeTail;
+            let right = @t.trailingAutoSpaceAfterTail;
             recordAppend(t, before, text, hostBeforeOpt, hostBeforeIsAuthoritative);
             if (text == " ") {
                 clearTrailingAutoSpace(t);
-                PassthroughSkipTrailingSpace
+                // An optimistic space is enough for formatting. A physical
+                // cursor step needs confirmation from the document.
+                match hostAfterOpt {
+                    Some(after) if (strStartsWith(after, " ")) -> PassthroughSkipTrailingSpace,
+                    _ -> PassthroughVerifyTrailingSpace(left, right),
+                }
             } else if ((firstCp == 10 || firstCp == 13 || firstCp == 9 || isCjkOrFullwidthPunctScalar(firstCp))
                 && caps.ashcAllowDeleteTrailingSpace) {
                 let afterWithoutSpace = strSlice(effAfter, 1, strLen(effAfter));
@@ -944,7 +982,7 @@ pub def autoSpaceTrackerWillDeleteBackwardWithAfter(
     opts: AutoSpaceOptions
 ): Bool = {
     let before = autoSpaceTrackerEffectiveBefore(t, hostBeforeOpt, hostBeforeIsAuthoritative);
-    let (effAfter, hasPendingTrailing) = resolveEffectiveAfter(t, hostAfterOpt, hostBeforeIsAuthoritative);
+    let (effAfter, position) = resolveEffectiveAfter(t, before, hostAfterOpt, hostBeforeIsAuthoritative);
     if (strLen(before) == 0) {
         clearAllSuppression(t);
         t.pendingAutoSpaceActive <- false;
@@ -978,14 +1016,14 @@ pub def autoSpaceTrackerWillDeleteBackwardWithAfter(
                 _ -> t.suppressedTrailingAfterTail <- None,
             }
         };
-        t.shadowBefore <- tailScalars(remaining, 64);
+        recordEditedBefore(t, remaining);
         if (!hostBeforeIsAuthoritative) {
             ensureLastObservedHost(t, hostBeforeOpt);
             let optIns = @(t.optimisticInserted);
             if (strLen(optIns) > 0) t.optimisticInserted <- dropLastScalars(optIns, 1)
             else t.optimisticDeleteCount <- @(t.optimisticDeleteCount) + 1
         };
-        if (hasPendingTrailing) {
+        if (position == SpaceOnRight) {
             let afterWithoutSpace = strSlice(effAfter, 1, strLen(effAfter));
             let stillNeedsTrailing =
                 opts.asoEnabled && strLen(remaining) > 0 && strLen(afterWithoutSpace) > 0

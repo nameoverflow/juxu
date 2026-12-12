@@ -23,7 +23,8 @@ use juxu_shared.{
     autoSpaceOptionsFromConfig, isAutoSpaceRightTrigger, smartNumericPunctuation,
     AutoSpaceHostCapabilities, autoSpaceHostCapabilitiesNone,
     AutoSpaceCommitPlan,
-    PassthroughPlain, PassthroughSkipTrailingSpace, PassthroughDeleteTrailingSpace, PassthroughDeleteLeadingSpace,
+    PassthroughPlain, PassthroughSkipTrailingSpace, PassthroughSpaceAlreadyAccepted,
+    PassthroughDeleteTrailingSpace, PassthroughDeleteLeadingSpace,
     AutoSpaceContextTracker, autoSpaceTrackerNew, autoSpaceTrackerInvalidate,
     autoSpaceTrackerCurrentShadowBefore, autoSpaceTrackerEffectiveBefore,
     autoSpaceTrackerPrepareCommitWithPlan, autoSpaceTrackerRecordPassthroughWithPlan,
@@ -636,6 +637,7 @@ def recordSimplePassthrough(cs: ControllerState, s: JuxuSession, client: IMKClie
     );
     cellSet(cs.csNeedsEngineContextSync, true);
     match act {
+        PassthroughSpaceAlreadyAccepted -> true,
         PassthroughSkipTrailingSpace if (canAdjustClientCursor(client)) -> {
             moveClientCursorRelative(client, intToI64(1));
             advanceExpectedAnchor(cs, intToI64(1));
