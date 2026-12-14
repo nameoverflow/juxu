@@ -365,6 +365,7 @@ common_dt = {
     "DTXcode": dt_xcode,
     "DTXcodeBuild": dt_xcode_build,
     "MinimumOSVersion": "16.0",
+    "UIRequiredDeviceCapabilities": ["arm64"],
     "CFBundleShortVersionString": short_ver,
     "CFBundleVersion": build_ver,
     "JuxuSettingsGroup": settings_group,
@@ -480,6 +481,7 @@ for label, path, bid in [("Host App", app_path, app_bid), ("Keyboard Ext", ext_p
     assert info.get("CFBundleIdentifier") == bid, f"{label}: CFBundleIdentifier mismatch"
     assert info.get("JuxuSettingsGroup") == settings_group, f"{label}: JuxuSettingsGroup mismatch"
     assert info.get("MinimumOSVersion") == "16.0", f"{label}: MinimumOSVersion missing"
+    assert "arm64" in (info.get("UIRequiredDeviceCapabilities") or []), f"{label}: UIRequiredDeviceCapabilities must include 'arm64'"
     assert info.get("CFBundleSupportedPlatforms") == ["iPhoneOS"], f"{label}: CFBundleSupportedPlatforms mismatch"
     versions.append((info.get("CFBundleShortVersionString"), info.get("CFBundleVersion")))
     if label == "Host App":
