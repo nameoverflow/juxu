@@ -32,13 +32,18 @@ use hit_testing.{compensatedLetterPoint}
 use marked_text.{
     proxyDocumentIdentifier, markedSessionNew,
     markedSessionMarkedCode, markedSessionHasOrphanedMarked, markedSessionNeedsAppearanceSweep,
-    markedSessionCompositionBaseContext, markedSessionReset, markedSessionResetForAppearance,
+    markedSessionReset, markedSessionResetForAppearance, markedSessionRebaseEmptyComposition,
     markedSessionRecordFocusLoss, markedSessionRecordKeyboardDisappear,
     markedSessionSweepOrphanedMarkedText, markedSessionRestoreCaretAfterOrphanedSweepIfNeeded,
     markedSessionReconcileExternalContext, markedSessionCancelMarkedCode,
     markedSessionInsertTextWithAutoSpace, markedSessionInsertPassthroughWithOpts,
     markedSessionCommitPendingFirst, markedSessionApplyEngineState,
     markedSessionPerformIdleBackspace,
+    ProxyObservation, ExternalCallbackAction,
+    ExtKeepComposition, ExtKeepAndRebaseEmpty, ExtAbandonRecordOrphan, ExtAbandonNoOrphan, ExtAbandonClearHost,
+    compositionGuardNew, compositionGuardElapsedSinceEdit,
+    compositionGuardClearComposingDoc, compositionGuardSyncComposingDoc,
+    compositionGuardUpdateLastDoc, compositionGuardReconcileExternal,
 }
 use gestures_editing.{
     isSingleNewlineString, LineClearExpected, lineClearPlan, lineClearExpectedNew, lineClearExpectedIsSatisfied,
@@ -73,7 +78,7 @@ use ios_ui_kit.{
     ivcView, ivcAdvanceToNextInputMode, ivcHandleInputModeList,
     ivcDisableContainerTouchDelays, ivcOpenHostSettingsURL, ivcRegisterTraitObserverScoped,
     objcScopeNew, objcScopeAttach, objcScopeDispose, objcScopeOnDispose,
-    textProxyContextBefore, textProxyContextAfter, textProxySelectedText, textProxyInsertText,
+    textProxyContextBefore, textProxyContextAfter, textProxySelectedText, textProxyHasText, textProxyInsertText,
     textProxyDeleteBackward, textProxyAdjustPosition, textProxyIsOneTimeCode, textProxyIsSensitiveEval,
     pbChangeCount, pbHasStrings, pbReadString,
     vhAllocInitFrame, scopedMountSubview, scopedMountOwnedView, scopedPinConstraintsCleanup,
@@ -103,21 +108,29 @@ def cancelMarkedCode(st: KeyboardVCState): Void = markedSessionCancelMarkedCode(
 def proxyBeforeString(p: TextProxyHandle): String = match textProxyContextBefore(p) { Some(b) -> b, None -> "" }
 def proxyAfterString(p: TextProxyHandle): String = match textProxyContextAfter(p) { Some(a) -> a, None -> "" }
 def proxySelectedString(p: TextProxyHandle): String = match textProxySelectedText(p) { Some(s) -> s, None -> "" }
+def observeProxy(p: TextProxyHandle): ProxyObservation = ProxyObservation {
+    poDocId: proxyDocumentIdentifier(p),
+    poBefore: proxyBeforeString(p),
+    poAfter: proxyAfterString(p),
+    poSelected: proxySelectedString(p),
+    poHasText: textProxyHasText(p),
+}
 def resetPairingAndQuote(st: KeyboardVCState): Void = { punctuationTrackerReset(st.vcPairingTracker); bridgeResetQuoteState(st.vcBridge) }
 
 // ============================================================================
 // Orphaned MarkedText Sweep & Focus Transitions
 // ============================================================================
 
-def abandonCompositionForExternalFocusOrEdit(st: KeyboardVCState, clearHostMarked: Bool, isDisappearing: Bool): Void = {
+def abandonCompositionForExternalFocusOrEdit(st: KeyboardVCState, clearHostMarked: Bool, isDisappearing: Bool, recordOrphan: Bool): Void = {
     let _ = bumpGen(st.vcNilDocSweepGen);
     if (isDisappearing) { let _ = bumpGen(st.vcAppearanceSweepGen); cellSet(st.vcAppearanceSweepArmed, false) };
     if (clearHostMarked) {
         if (strLen(markedSessionMarkedCode(st.vcInlineSession)) > 0) noteKeyboardProxyMutation(st);
         cancelMarkedCode(st); markedSessionReset(st.vcInlineSession)
     } else if (isDisappearing) markedSessionRecordKeyboardDisappear(st.vcInlineSession)
-    else { let _ = markedSessionRecordFocusLoss(st.vcInlineSession); () };
-    cellSet(st.vcComposingDocId, None);
+    else if (recordOrphan) { let _ = markedSessionRecordFocusLoss(st.vcInlineSession); () }
+    else markedSessionReset(st.vcInlineSession);
+    compositionGuardClearComposingDoc(st.vcCompGuard);
     resetPairingAndQuote(st);
     if (hasPreedit(st)) bridgeAbandonComposition(st.vcBridge, nowMs());
     if (!vhIsHidden(st.vcExpandedGrid.egView)) setExpandedGridVisible(st, false);
@@ -125,6 +138,15 @@ def abandonCompositionForExternalFocusOrEdit(st: KeyboardVCState, clearHostMarke
     alternatesHide(st.vcAlternatesView);
     stopBackspaceRepeat(st)
 }
+
+def applyExternalCallbackAction(st: KeyboardVCState, act: ExternalCallbackAction): Bool =
+    match act {
+        ExtKeepComposition -> false,
+        ExtKeepAndRebaseEmpty -> { markedSessionRebaseEmptyComposition(st.vcInlineSession); false },
+        ExtAbandonRecordOrphan -> { abandonCompositionForExternalFocusOrEdit(st, false, false, true); true },
+        ExtAbandonNoOrphan -> { abandonCompositionForExternalFocusOrEdit(st, false, false, false); true },
+        ExtAbandonClearHost -> { abandonCompositionForExternalFocusOrEdit(st, true, false, false); true },
+    }
 
 def sweepOrphanedMarkedTextNow(st: KeyboardVCState): Void =
     if (markedSessionHasOrphanedMarked(st.vcInlineSession)) {
@@ -241,8 +263,7 @@ def scheduleIdleGcTrimIfNeeded(st: KeyboardVCState): Void =
 
 def applyEngineState(st: KeyboardVCState, out: JuxuActionState): Void = {
     noteKeyboardProxyMutation(st);
-    if (strLen(out.asPreedit) == 0) cellSet(st.vcComposingDocId, None)
-    else match proxyDocumentIdentifier(vcProxy(st)) { Some(docId) -> cellSet(st.vcComposingDocId, Some(docId)), None -> () };
+    compositionGuardSyncComposingDoc(st.vcCompGuard, strLen(out.asPreedit) > 0, proxyDocumentIdentifier(vcProxy(st)));
     let (didCommit, needsFlush) = markedSessionApplyEngineState(
         st.vcInlineSession, out.asCommitText, activeInlinePreedit(out), currentAutoSpaceOpts(st), vcProxySink(st));
     scheduleTurnBoundaryFlushIfNeeded(st, needsFlush);
@@ -255,7 +276,7 @@ def applyEngineState(st: KeyboardVCState, out: JuxuActionState): Void = {
 def commitPendingFirstIfComposing(st: KeyboardVCState): Void =
     if (hasPreedit(st)) {
         noteKeyboardProxyMutation(st);
-        cellSet(st.vcComposingDocId, None);
+        compositionGuardClearComposingDoc(st.vcCompGuard);
         let out = bridgeCommitPending(st.vcBridge, nowMs());
         scheduleTurnBoundaryFlushIfNeeded(st, markedSessionCommitPendingFirst(st.vcInlineSession, out.asCommitText, currentAutoSpaceOpts(st), vcProxySink(st)));
         if (strLen(out.asCommitText) > 0) { bridgeFlushUserDataAsync(st.vcBridge); scheduleIdleGcTrimIfNeeded(st) };
@@ -269,14 +290,17 @@ def insertSymbolRaw(st: KeyboardVCState, sym: String, allowNumericPunct: Bool): 
     noteKeyboardProxyMutation(st);
     commitPendingFirstIfComposing(st);
     let proxy = vcProxy(st);
+    let hasSel = strLen(proxySelectedString(proxy)) > 0;
     let resolvedSym =
         if (allowNumericPunct && isPunctuationPairingActive(st)) {
-            let effBefore = autoSpaceTrackerEffectiveBefore(st.vcInlineSession.msAutoSpaceTracker, textProxyContextBefore(proxy), false);
+            let effBefore =
+                if (hasSel) proxyBeforeString(proxy)
+                else autoSpaceTrackerEffectiveBefore(st.vcInlineSession.msAutoSpaceTracker, textProxyContextBefore(proxy), false);
             smartNumericPunctuation(effBefore, sym)
         } else sym;
     let skipTriggered = cellNew(false);
     let pairCloserOpt: Cell (Option String) = cellNew(None);
-    if (isPunctuationPairingActive(st)) {
+    if (isPunctuationPairingActive(st) && !hasSel) {
         match punctuationTrackerHandleSymbol(st.vcPairingTracker, resolvedSym, proxyAfterString(proxy)) {
             SkipClose -> {
                 textProxyAdjustPosition(proxy, 1);
@@ -521,6 +545,7 @@ def onBackspaceSwipeCommit(st: KeyboardVCState, action: () -> Void): Void = {
 
 def wireKeyCanvasCallbacks(st: KeyboardVCState): Void = {
     let kc = st.vcKeyCanvas;
+    kc.kcOnEnsureLayout <- Some(() -> refreshKeyboardLayout(st));
     cellSet(kc.kcOnKeyTouchDown, Some((spec: IOSKeySpec) -> {
         let _ = bumpGen(st.vcClearLineGen);
         feedbackFireKeyDown(st.vcFeedback);
@@ -706,7 +731,7 @@ def createVCState(vc: InputVCHandle): KeyboardVCState = {
         vcSaveUserDataGen: cellNew(intToI64(0)), vcBackspaceRepeatGen: cellNew(intToI64(0)), vcBackspaceHoldStart: cellNew(0.0),
         vcLastVisualSig: cellNew(None), vcPlaneBeforePress: cellNew(PlaneLetters),
         vcInlineSession: markedSessionNew(), vcPairingTracker: punctuationTrackerNew(), vcTurnFlushScheduled: cellNew(false),
-        vcComposingDocId: cellNew(None), vcLastKnownDocId: cellNew(None), vcLastKeyboardEditUptime: cellNew(0.0),
+        vcCompGuard: compositionGuardNew(),
         vcNilDocSweepGen: cellNew(intToI64(0)), vcAppearanceSweepGen: cellNew(intToI64(0)), vcAppearanceSweepArmed: cellNew(false),
         vcIsPresentingOrVisible: cellNew(false),
         vcClipboardStore: clipboardStoreDefault(), vcClipboardGate: clipboardGateNew(),
@@ -779,12 +804,15 @@ def makeKeyboardVCCallbacks(vc: InputVCHandle): KeyboardVCCallbacks = {
         },
         kvcOnViewWillAppear: (_a) -> {
             cellSet(st.vcIsPresentingOrVisible, true); feedbackPrepare(st.vcFeedback, vcHasFullAccess(st));
+            keyCanvasResetAllTouches(st.vcKeyCanvas);
+            ivcDisableContainerTouchDelays(vc);
             let proxy = vcProxy(st);
             cellSet(st.vcBridge.suppressEvalLogging, textProxyIsSensitiveEval(proxy));
             if (hasPreedit(st) && strLen(markedSessionMarkedCode(st.vcInlineSession)) == 0) bridgeAbandonComposition(st.vcBridge, nowMs());
             bridgeReloadConfigAndUserOnAppear(st.vcBridge, () -> syncEngineToUI(st));
             resetPairingAndQuote(st);
-            cellSet(st.vcLastKnownDocId, proxyDocumentIdentifier(proxy));
+            let _ = compositionGuardUpdateLastDoc(st.vcCompGuard, proxyDocumentIdentifier(proxy));
+            compositionGuardClearComposingDoc(st.vcCompGuard);
             cellSet(st.vcLastClipboardPrefersOTP, textProxyIsOneTimeCode(proxy));
             markedSessionResetForAppearance(st.vcInlineSession);
             scheduleAppearanceOrphanedSweepIfNeeded(st);
@@ -795,8 +823,8 @@ def makeKeyboardVCCallbacks(vc: InputVCHandle): KeyboardVCCallbacks = {
             cellSet(st.vcHasAppeared, true); cellSet(st.vcIsPresentingOrVisible, true);
             feedbackPrepare(st.vcFeedback, vcHasFullAccess(st));
             applyDesiredTrayDimensions(st); refreshKeyboardLayout(st); ivcDisableContainerTouchDelays(vc);
-            if (markedSessionNeedsAppearanceSweep(st.vcInlineSession) && !cellGet(st.vcAppearanceSweepArmed)) sweepOrphanedMarkedTextNow(st)
-            else scheduleNilDocOrphanedSweepIfNeeded(st);
+            if (markedSessionNeedsAppearanceSweep(st.vcInlineSession) && !cellGet(st.vcAppearanceSweepArmed) && !isComposing(st)) sweepOrphanedMarkedTextNow(st)
+            else if (!isComposing(st)) scheduleNilDocOrphanedSweepIfNeeded(st);
             dispatchMainAsync(() -> { if (cellGet(st.vcHasAppeared)) refreshClipboardSuggestionAsync(st) })
         },
         kvcOnBeforeUpdateViewConstraints: () -> applyDesiredTrayDimensions(st),
@@ -805,57 +833,46 @@ def makeKeyboardVCCallbacks(vc: InputVCHandle): KeyboardVCCallbacks = {
             cellSet(st.vcBackspaceTapDeferred, false); cellSet(st.vcHasAppeared, false); cellSet(st.vcIsPresentingOrVisible, false);
             keyCanvasResetAllTouches(st.vcKeyCanvas);
             let _ = bumpGen(st.vcSaveUserDataGen);
-            abandonCompositionForExternalFocusOrEdit(st, false, true);
+            abandonCompositionForExternalFocusOrEdit(st, false, true, false);
             bridgeHandleMemoryWarning(st.vcBridge); bridgeFlushPendingPersistence(st.vcBridge);
             feedbackSuspend(st.vcFeedback); gcTrim()
         },
-        kvcOnViewDidLayoutSubviews: () -> { applyDesiredTrayDimensions(st); refreshKeyboardLayout(st) },
+        kvcOnViewDidLayoutSubviews: () -> { applyDesiredTrayDimensions(st); refreshKeyboardLayout(st); ivcDisableContainerTouchDelays(vc) },
         kvcOnTraitCollectionDidChange: () -> syncProxyTraits(st),
-        kvcOnTextWillChange: () -> if (systemUptimeSeconds() - cellGet(st.vcLastKeyboardEditUptime) > 0.08) resetPairingAndQuote(st),
+        kvcOnTextWillChange: () -> if (compositionGuardElapsedSinceEdit(st.vcCompGuard, systemUptimeSeconds()) > 0.08) resetPairingAndQuote(st),
         kvcOnSelectionDidChange: () -> {
-            let elapsed = systemUptimeSeconds() - cellGet(st.vcLastKeyboardEditUptime);
+            let now = systemUptimeSeconds();
+            let elapsed = compositionGuardElapsedSinceEdit(st.vcCompGuard, now);
             let proxy = vcProxy(st);
             if (!isComposing(st)) {
                 punctuationTrackerPrune(st.vcPairingTracker, proxyAfterString(proxy));
                 if (elapsed > 0.08) resetPairingAndQuote(st);
                 markedSessionReconcileExternalContext(st.vcInlineSession, textProxyContextBefore(proxy));
                 syncContextFromProxyIfIdle(st); syncEngineToUI(st)
-            } else if (elapsed > 0.08) {
-                abandonCompositionForExternalFocusOrEdit(st, true, false);
-                syncContextFromProxyIfIdle(st); syncEngineToUI(st)
+            } else {
+                let act = compositionGuardReconcileExternal(st.vcCompGuard, st.vcInlineSession, observeProxy(proxy), now);
+                if (applyExternalCallbackAction(st, act)) {
+                    syncContextFromProxyIfIdle(st); syncEngineToUI(st)
+                }
             }
         },
         kvcOnTextDidChange: () -> {
+            let now = systemUptimeSeconds();
             let proxy = vcProxy(st);
-            let docIdOpt = proxyDocumentIdentifier(proxy);
-            let docChanged = !optEq(docIdOpt, cellGet(st.vcLastKnownDocId));
+            let obs = observeProxy(proxy);
+            let docChanged = compositionGuardUpdateLastDoc(st.vcCompGuard, obs.poDocId);
             if (docChanged) {
-                cellSet(st.vcLastKnownDocId, docIdOpt); resetPairingAndQuote(st);
-                match docIdOpt { Some(_) -> clipboardGateResetForAppearance(st.vcClipboardGate), None -> () }
+                resetPairingAndQuote(st);
+                match obs.poDocId { Some(_) -> clipboardGateResetForAppearance(st.vcClipboardGate), None -> () }
             };
             if (isComposing(st)) {
-                match docIdOpt {
-                    None -> { abandonCompositionForExternalFocusOrEdit(st, false, false); syncEngineToUI(st) },
-                    Some(docId) -> match cellGet(st.vcComposingDocId) {
-                        Some(compDoc) if (docId != compDoc) -> { abandonCompositionForExternalFocusOrEdit(st, false, false); syncEngineToUI(st) },
-                        _ -> {
-                            match cellGet(st.vcComposingDocId) { None -> cellSet(st.vcComposingDocId, Some(docId)), Some(_) -> () };
-                            if (systemUptimeSeconds() - cellGet(st.vcLastKeyboardEditUptime) > 0.12) {
-                                match markedSessionCompositionBaseContext(st.vcInlineSession) {
-                                    Some(base) -> {
-                                        let cur = proxyBeforeString(proxy);
-                                        if ((strLen(base) > 0 && strLen(cur) == 0) || (strLen(cur) > 0 && !strEndsWith(base, cur) && !strEndsWith(cur, base))) {
-                                            abandonCompositionForExternalFocusOrEdit(st, true, false); syncEngineToUI(st)
-                                        }
-                                    },
-                                    None -> (),
-                                }
-                            }
-                        },
-                    },
-                }
+                let act = compositionGuardReconcileExternal(st.vcCompGuard, st.vcInlineSession, obs, now);
+                if (applyExternalCallbackAction(st, act)) syncEngineToUI(st)
             };
-            match docIdOpt { Some(_) -> { let _ = bumpGen(st.vcNilDocSweepGen); () }, None -> scheduleNilDocOrphanedSweepIfNeeded(st) };
+            match obs.poDocId {
+                Some(_) -> { let _ = bumpGen(st.vcNilDocSweepGen); () },
+                None -> if (!isComposing(st)) scheduleNilDocOrphanedSweepIfNeeded(st),
+            };
             cellSet(st.vcBridge.suppressEvalLogging, textProxyIsSensitiveEval(proxy));
             markedSessionReconcileExternalContext(st.vcInlineSession, textProxyContextBefore(proxy));
             syncContextFromProxyIfIdle(st);

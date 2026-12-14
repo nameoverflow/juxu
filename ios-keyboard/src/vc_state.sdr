@@ -15,7 +15,10 @@ use layout_engine.{
     IOSKeyPlane, IOSShiftState, IOSReturnKeyRole, mapUIReturnKeyType,
     rectEq, IOSKeyboardLayoutEngine, targetTrayHeight, targetRibbonHeight, computeLayout,
 }
-use marked_text.{IOSMarkedTextSink, makeProxyDocumentSink, IOSInlineMarkedTextSession, markedSessionFlushTurnBoundary}
+use marked_text.{
+    IOSMarkedTextSink, makeProxyDocumentSink, IOSInlineMarkedTextSession, markedSessionFlushTurnBoundary,
+    IOSCompositionGuard, compositionGuardNoteEdit,
+}
 use gestures_editing.{IOSLineClearUndo}
 use clipboard_suggestion.{IOSClipboardSuggestion, IOSClipboardSuggestionStore, IOSClipboardVisibilityGate, clipboardGateIsSuppressed}
 use feedback.{IOSKeyboardFeedbackController}
@@ -51,7 +54,7 @@ pub data KeyboardVCState {
     vcSaveUserDataGen: Cell Int64, vcBackspaceRepeatGen: Cell Int64, vcBackspaceHoldStart: Cell Float,
     vcLastVisualSig: Cell (Option VisualLayoutSignature), vcPlaneBeforePress: Cell IOSKeyPlane,
     vcInlineSession: IOSInlineMarkedTextSession, vcPairingTracker: PunctuationPairingTracker, vcTurnFlushScheduled: Cell Bool,
-    vcComposingDocId: Cell (Option String), vcLastKnownDocId: Cell (Option String), vcLastKeyboardEditUptime: Cell Float,
+    vcCompGuard: IOSCompositionGuard,
     vcNilDocSweepGen: Cell Int64, vcAppearanceSweepGen: Cell Int64, vcAppearanceSweepArmed: Cell Bool,
     vcIsPresentingOrVisible: Cell Bool,
     vcClipboardStore: IOSClipboardSuggestionStore, vcClipboardGate: IOSClipboardVisibilityGate, vcClipboardQueue: SerialQueue,
@@ -69,7 +72,7 @@ pub def vcHasFullAccess(st: KeyboardVCState): Bool = ivcHasFullAccess(st.vcSelf)
 pub def vcNeedsInputModeSwitchKey(st: KeyboardVCState): Bool = ivcNeedsInputModeSwitchKey(st.vcSelf)
 pub def vcProxySink(st: KeyboardVCState): IOSMarkedTextSink = makeProxyDocumentSink(vcProxy(st))
 pub def vcIsDark(st: KeyboardVCState): Bool = ivcIsDarkAppearance(st.vcSelf, vcProxy(st))
-pub def noteKeyboardProxyMutation(st: KeyboardVCState): Void = cellSet(st.vcLastKeyboardEditUptime, systemUptimeSeconds())
+pub def noteKeyboardProxyMutation(st: KeyboardVCState): Void = compositionGuardNoteEdit(st.vcCompGuard, systemUptimeSeconds())
 pub def stopBackspaceRepeat(st: KeyboardVCState): Void = cellSet(st.vcBackspaceRepeatGen, cellGet(st.vcBackspaceRepeatGen) + intToI64(1))
 
 pub def currentAutoSpaceOpts(st: KeyboardVCState): AutoSpaceOptions =

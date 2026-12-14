@@ -472,6 +472,7 @@ pub data IOSKeyCanvasView {
     kcOnAlternatesMove: Cell (Option ((CGPoint) -> Void)),
     kcOnAlternatesEnd: Cell (Option ((Bool) -> Void)),
     kcOnGlobeTouchEvent: Cell (Option ((ViewHandle, UIEventHandle) -> Void)),
+    kcOnEnsureLayout: Cell (Option (() -> Void)),
     kcCanUndoLineClear: Cell Bool,
     kcBackspaceSwipeClearEnabled: Cell Bool,
     kcKeyboardHoldCursorEnabled: Cell Bool,
@@ -1034,6 +1035,10 @@ def kcTouchesBegan(kc: IOSKeyCanvasView, samples: Vec TouchSample, event: UIEven
 
                     // 2. Hit-test new touch against freshly updated snapshot & dynamic validNextMask
                     let point = sample.tsLocation;
+                    match cellGet(kc.kcSnapshot) {
+                        None -> match cellGet(kc.kcOnEnsureLayout) { Some(cb) -> cb(), None -> () },
+                        Some(_) -> (),
+                    };
                     match cellGet(kc.kcSnapshot) {
                         None -> (),
                         Some(snap) -> match canvasHitTestDynamic(kc, point, snap) {
@@ -1648,6 +1653,7 @@ pub def keyCanvasViewNew(): IOSKeyCanvasView = {
         kcOnAlternatesMove: cellNew(None),
         kcOnAlternatesEnd: cellNew(None),
         kcOnGlobeTouchEvent: cellNew(None),
+        kcOnEnsureLayout: cell None,
         kcCanUndoLineClear: cellNew(false),
         kcBackspaceSwipeClearEnabled: cellNew(false),
         kcKeyboardHoldCursorEnabled: cellNew(false),
@@ -1898,6 +1904,7 @@ pub def keyCanvasTeardown(kc: IOSKeyCanvasView): Void = {
     cellSet(kc.kcOnAlternatesMove, None);
     cellSet(kc.kcOnAlternatesEnd, None);
     cellSet(kc.kcOnGlobeTouchEvent, None);
+    kc.kcOnEnsureLayout <- None;
     vhDetachCallbacks(kc.kcView);
     vhRemoveAllConstraints(kc.kcView);
     ownedViewDisposeIfUnmounted(kc.kcOwner)

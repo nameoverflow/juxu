@@ -20,13 +20,14 @@ use juxu_shared.{
 }
 use gestures_editing.{acceleratedDeleteCount}
 use ios_ui_kit.{
-    TextProxyHandle, textProxyContextBefore, textProxyContextAfter, textProxySelectedText,
+    TextProxyHandle, textProxyContextBefore, textProxyContextAfter, textProxySelectedText, textProxyHasText,
     textProxySetMarkedText, textProxyUnmarkText, textProxyInsertText,
     textProxyDeleteBackward, textProxyAdjustPosition, textProxyDocumentId,
 }
 
 pub data IOSMarkedTextSink {
     sinkGetBefore: () -> Option String, sinkGetAfter: () -> Option String, sinkGetSelected: () -> Option String,
+    sinkGetHasText: () -> Bool,
     sinkSetMarkedText: (String, NSRange) -> Void, sinkUnmarkText: () -> Void,
     sinkInsertText: (String) -> Void, sinkDeleteBackward: () -> Void, sinkAdjustTextPosition: (Int) -> Void,
 }
@@ -35,6 +36,7 @@ pub def makeProxyDocumentSink(proxy: TextProxyHandle): IOSMarkedTextSink = IOSMa
     sinkGetBefore: () -> textProxyContextBefore(proxy),
     sinkGetAfter: () -> textProxyContextAfter(proxy),
     sinkGetSelected: () -> textProxySelectedText(proxy),
+    sinkGetHasText: () -> textProxyHasText(proxy),
     sinkSetMarkedText: (t, r) -> textProxySetMarkedText(proxy, t, r),
     sinkUnmarkText: () -> textProxyUnmarkText(proxy),
     sinkInsertText: (t) -> textProxyInsertText(proxy, t),
@@ -58,6 +60,9 @@ pub data IOSInlineMarkedTextSession {
     msDeferredSpace: Cell (Option (String, String)),
     msDeferredInlinePreedit: Cell (Option String), msAutoSpaceTracker: AutoSpaceContextTracker,
     msCompositionBaseContext: Cell (Option String),
+    msCompositionBaseAfter: Cell (Option String),
+    msCompositionHostObservedText: Cell Bool,
+    msCompositionHostIncludesMarked: Cell Bool,
 }
 
 pub def markedSessionNew(): IOSInlineMarkedTextSession = IOSInlineMarkedTextSession {
@@ -65,6 +70,9 @@ pub def markedSessionNew(): IOSInlineMarkedTextSession = IOSInlineMarkedTextSess
     msTurnHasTrailingSpace: cellNew(false),
     msDeferredSpace: cell None,
     msDeferredInlinePreedit: cellNew(None), msAutoSpaceTracker: autoSpaceTrackerNew(), msCompositionBaseContext: cellNew(None),
+    msCompositionBaseAfter: cell None,
+    msCompositionHostObservedText: cell false,
+    msCompositionHostIncludesMarked: cell false,
 }
 
 pub def markedSessionMarkedCode(s: IOSInlineMarkedTextSession): String =
@@ -78,14 +86,27 @@ pub def markedSessionReset(s: IOSInlineMarkedTextSession): Void = {
     s.msDeferredSpace <- None;
     cellSet(s.msHostMarkedCode, ""); cellSet(s.msTurnUnmarkedCommit, None); cellSet(s.msTurnHasTrailingSpace, false);
     cellSet(s.msDeferredInlinePreedit, None);
-    autoSpaceTrackerInvalidate(s.msAutoSpaceTracker); cellSet(s.msCompositionBaseContext, None)
+    autoSpaceTrackerInvalidate(s.msAutoSpaceTracker); cellSet(s.msCompositionBaseContext, None);
+    s.msCompositionBaseAfter <- None;
+    s.msCompositionHostObservedText <- false;
+    s.msCompositionHostIncludesMarked <- false
 }
 
 pub def markedSessionResetForAppearance(s: IOSInlineMarkedTextSession): Void = {
     s.msDeferredSpace <- None;
     cellSet(s.msHostMarkedCode, "");
     if (optEq(cellGet(s.msTurnUnmarkedCommit), None)) cellSet(s.msDeferredInlinePreedit, None);
-    autoSpaceTrackerInvalidate(s.msAutoSpaceTracker); cellSet(s.msCompositionBaseContext, None)
+    autoSpaceTrackerInvalidate(s.msAutoSpaceTracker); cellSet(s.msCompositionBaseContext, None);
+    s.msCompositionBaseAfter <- None;
+    s.msCompositionHostObservedText <- false;
+    s.msCompositionHostIncludesMarked <- false
+}
+
+pub def markedSessionRebaseEmptyComposition(s: IOSInlineMarkedTextSession): Void = {
+    s.msCompositionBaseContext <- Some("");
+    s.msCompositionBaseAfter <- Some("");
+    s.msCompositionHostObservedText <- true;
+    autoSpaceTrackerInvalidate(s.msAutoSpaceTracker)
 }
 
 def recordOrphanIfMarked(s: IOSInlineMarkedTextSession): Bool = {
@@ -127,11 +148,18 @@ def deleteForwardSpace(sink: IOSMarkedTextSink): Void = {
 pub def markedSessionSweepOrphanedMarkedText(s: IOSInlineMarkedTextSession, sink: IOSMarkedTextSink): (Bool, String) =
     if (!cellGet(gSharedHasOrphanedMarked) || !isIdleTurn(s)) (false, "")
     else {
-        let tail = cellGet(gSharedOrphanedExpectedBeforeTail);
-        resetSharedOrphanedState();
         let selectedTxt = match sink.sinkGetSelected() { Some(t) -> t, None -> "" };
-        if (strLen(selectedTxt) == 0) { cellSet(s.msTurnUnmarkedCommit, Some("")); setAndUnmark(sink, ""); (true, tail) }
-        else { sink.sinkUnmarkText(); (false, "") }
+        let beforeTxt = match sink.sinkGetBefore() { Some(b) -> b, None -> "" };
+        let afterTxt = match sink.sinkGetAfter() { Some(a) -> a, None -> "" };
+        if (!sink.sinkGetHasText() && strLen(selectedTxt) == 0 && strLen(beforeTxt) == 0 && strLen(afterTxt) == 0) {
+            gSharedNeedsAppearanceSweep <- false;
+            (false, "")
+        } else {
+            let tail = cellGet(gSharedOrphanedExpectedBeforeTail);
+            resetSharedOrphanedState();
+            if (strLen(selectedTxt) == 0) { cellSet(s.msTurnUnmarkedCommit, Some("")); setAndUnmark(sink, ""); (true, tail) }
+            else { sink.sinkUnmarkText(); (false, "") }
+        }
     }
 
 def findFirstSubstringEndByte(haystack: String, needle: String): Option Int = {
@@ -185,7 +213,14 @@ pub def markedSessionFlushTurnBoundary(s: IOSInlineMarkedTextSession, sink: IOSM
     match cellGet(s.msDeferredInlinePreedit) {
         Some(pending) -> {
             cellSet(s.msDeferredInlinePreedit, None);
-            if (strLen(pending) > 0) { sink.sinkSetMarkedText(pending, nsRange(strUtf16Len(pending), intToI64(0))); cellSet(s.msHostMarkedCode, pending) }
+            if (strLen(pending) > 0) {
+                if (strLen(@(s.msHostMarkedCode)) == 0 && hasActiveNonEmptySelection(s, sink)) {
+                    autoSpaceTrackerInvalidate(s.msAutoSpaceTracker);
+                    sink.sinkInsertText("")
+                };
+                sink.sinkSetMarkedText(pending, nsRange(strUtf16Len(pending), intToI64(0)));
+                cellSet(s.msHostMarkedCode, pending)
+            }
         },
         None -> (),
     }
@@ -194,7 +229,10 @@ pub def markedSessionFlushTurnBoundary(s: IOSInlineMarkedTextSession, sink: IOSM
 pub def markedSessionCancelMarkedCode(s: IOSInlineMarkedTextSession, sink: IOSMarkedTextSink): Void = {
     cellSet(s.msDeferredInlinePreedit, None);
     if (optEq(cellGet(s.msTurnUnmarkedCommit), None) && strLen(cellGet(s.msHostMarkedCode)) > 0) { setAndUnmark(sink, ""); cellSet(s.msHostMarkedCode, "") };
-    cellSet(s.msCompositionBaseContext, None)
+    cellSet(s.msCompositionBaseContext, None);
+    s.msCompositionBaseAfter <- None;
+    s.msCompositionHostObservedText <- false;
+    s.msCompositionHostIncludesMarked <- false
 }
 
 def hasActiveNonEmptySelection(s: IOSInlineMarkedTextSession, sink: IOSMarkedTextSink): Bool =
@@ -216,6 +254,7 @@ def prepareFormattedCommit(
     let hostBeforeOpt = sink.sinkGetBefore();
     let hostAfterOpt = sink.sinkGetAfter();
     let hasSel = hasActiveNonEmptySelection(s, sink);
+    if (hasSel) autoSpaceTrackerInvalidate(s.msAutoSpaceTracker);
     let hasBefore = isSomeStr(overrideBeforeOpt) || isSomeStr(hostBeforeOpt);
     let hasAfter = isSomeStr(hostAfterOpt);
     let caps =
@@ -319,7 +358,9 @@ def sameTurnShadowOpt(s: IOSInlineMarkedTextSession): Option String =
 pub def markedSessionInsertTextWithAutoSpace(s: IOSInlineMarkedTextSession, text: String, splitInternal: Bool, overrideBeforeOpt: Option String, opts: AutoSpaceOptions, sink: IOSMarkedTextSink): Bool =
     if (strLen(text) == 0) false
     else {
-        let ov = match overrideBeforeOpt { Some(x) -> Some(x), None -> sameTurnShadowOpt(s) };
+        gSharedNeedsAppearanceSweep <- false;
+        let hasSel = hasActiveNonEmptySelection(s, sink);
+        let ov = match overrideBeforeOpt { Some(x) -> Some(x), None -> if (hasSel) None else sameTurnShadowOpt(s) };
         let plan = prepareFormattedCommit(s, text, splitInternal, true, ov, opts, sink);
         emitCommitPlan(s, plan, false, sink)
     }
@@ -343,11 +384,12 @@ pub def markedSessionInsertPassthroughWithOpts(
 ): Bool =
     if (strLen(text) == 0) false
     else {
+        gSharedNeedsAppearanceSweep <- false;
         let hostBeforeOpt = sink.sinkGetBefore();
         let hostAfterOpt = sink.sinkGetAfter();
-        let ov = sameTurnShadowOpt(s);
         let hasSel = hasActiveNonEmptySelection(s, sink);
         if (hasSel) autoSpaceTrackerInvalidate(s.msAutoSpaceTracker);
+        let ov = if (hasSel) None else sameTurnShadowOpt(s);
         let hasBefore = isSomeStr(ov) || isSomeStr(hostBeforeOpt);
         let hasAfter = isSomeStr(hostAfterOpt);
         let caps =
@@ -413,10 +455,15 @@ pub def markedSessionCommitPendingFirst(s: IOSInlineMarkedTextSession, rawText: 
         let base = if (strLen(markedSessionMarkedCode(s)) > 0) cellGet(s.msCompositionBaseContext) else None;
         let plan = prepareFormattedCommit(s, rawText, true, true, base, opts, sink);
         let used = emitCommitPlan(s, plan, true, sink);
-        cellSet(s.msCompositionBaseContext, None); used
+        cellSet(s.msCompositionBaseContext, None);
+        s.msCompositionBaseAfter <- None;
+        s.msCompositionHostObservedText <- false;
+        s.msCompositionHostIncludesMarked <- false;
+        used
     }
 
 pub def markedSessionApplyEngineState(s: IOSInlineMarkedTextSession, commitText: String, inlinePreedit: String, opts: AutoSpaceOptions, sink: IOSMarkedTextSink): (Bool, Bool) = {
+    if (strLen(commitText) > 0 || strLen(inlinePreedit) > 0) gSharedNeedsAppearanceSweep <- false;
     let didCommit = cellNew(false);
     let needsAsyncFlush = cellNew(false);
     let committedShadow: Cell (Option String) = cellNew(None);
@@ -434,14 +481,35 @@ pub def markedSessionApplyEngineState(s: IOSInlineMarkedTextSession, commitText:
             Some(cs) -> cs,
             None -> match cellGet(s.msCompositionBaseContext) { Some(cb) -> cb, None -> autoSpaceTrackerCurrentShadowBefore(s.msAutoSpaceTracker) },
         };
+        let afterStr = match sink.sinkGetAfter() { Some(a) -> a, None -> "" };
         cellSet(s.msCompositionBaseContext, Some(nextBase));
+        s.msCompositionBaseAfter <- Some(afterStr);
+        s.msCompositionHostObservedText <- false;
+        s.msCompositionHostIncludesMarked <- false;
         cellSet(s.msDeferredInlinePreedit, Some(inlinePreedit));
         cellSet(needsAsyncFlush, true)
     } else if (inlinePreedit != cellGet(s.msHostMarkedCode)) {
         if (strLen(cellGet(s.msHostMarkedCode)) == 0) {
-            let nextBase = match cellGet(committedShadow) { Some(cs) -> cs, None -> autoSpaceTrackerEffectiveBefore(s.msAutoSpaceTracker, sink.sinkGetBefore(), false) };
+            let hostBeforeOpt = sink.sinkGetBefore();
+            let hostAfterOpt = sink.sinkGetAfter();
+            let beforeStr = match hostBeforeOpt { Some(b) -> b, None -> "" };
+            let afterStr = match hostAfterOpt { Some(a) -> a, None -> "" };
+            let hasSelected = match sink.sinkGetSelected() { Some(sel) -> strLen(sel) > 0, None -> false };
+            if (!cellGet(didCommit) && hasSelected) autoSpaceTrackerInvalidate(s.msAutoSpaceTracker);
+            let nextBase = match cellGet(committedShadow) { Some(cs) -> cs, None -> autoSpaceTrackerEffectiveBefore(s.msAutoSpaceTracker, hostBeforeOpt, false) };
             cellSet(s.msCompositionBaseContext, Some(nextBase));
-            if (!cellGet(didCommit)) match sink.sinkGetSelected() { Some(sel) if (strLen(sel) > 0) -> sink.sinkDeleteBackward(), _ -> () }
+            s.msCompositionBaseAfter <- Some(afterStr);
+            s.msCompositionHostObservedText <- false;
+            s.msCompositionHostIncludesMarked <- false;
+            // Prime fresh inline composition through `insertText("")` whenever the host has an active
+            // selection or pre-existing text (e.g. Chrome `OmniboxTextFieldIOS` `clearsOnInsertion` +
+            // additional text, Chrome `OmniboxTextViewIOS` visual pre-edit with `selectedText == nil`,
+            // or standard `UITextField`/`UITextView`/`WKWebView` selections). Unlike `deleteBackward()`,
+            // `insertText("")` invokes `shouldChangeCharactersInRange:` without hitting `deleteBackward`
+            // overrides or Smart Delete, replaces any selected range cleanly, and is a no-op at a caret.
+            if (!cellGet(didCommit) && (hasSelected || sink.sinkGetHasText() || strLen(beforeStr) > 0 || strLen(afterStr) > 0)) {
+                sink.sinkInsertText("")
+            }
         };
         sink.sinkSetMarkedText(inlinePreedit, nsRange(strUtf16Len(inlinePreedit), intToI64(0)));
         cellSet(s.msHostMarkedCode, inlinePreedit)
@@ -468,6 +536,7 @@ pub def markedSessionPerformIdleBackspace(
     opts: AutoSpaceOptions,
     sink: IOSMarkedTextSink
 ): IdleBackspaceOutcome = {
+    gSharedNeedsAppearanceSweep <- false;
     let selected = match sink.sinkGetSelected() { Some(sel) -> sel, None -> "" };
     if (strLen(selected) > 0) {
         let before = match sink.sinkGetBefore() { Some(b) -> b, None -> "" };
@@ -535,5 +604,162 @@ pub def markedSessionPerformIdleBackspace(
                 }
             }
         }
+    }
+}
+
+// ============================================================================
+// External `selectionDidChange` / `textDidChange` Composition Guard
+// ============================================================================
+
+pub data ProxyObservation {
+    poDocId: Option String,
+    poBefore: String,
+    poAfter: String,
+    poSelected: String,
+    poHasText: Bool,
+}
+
+pub data ExternalCallbackAction : Eq {
+    ExtKeepComposition,
+    ExtKeepAndRebaseEmpty,
+    ExtAbandonRecordOrphan,
+    ExtAbandonNoOrphan,
+    ExtAbandonClearHost,
+}
+
+pub data IOSCompositionGuard {
+    cgComposingDocId: Cell (Option String),
+    cgLastKnownDocId: Cell (Option String),
+    cgLastKeyboardEditUptime: Cell Float,
+}
+
+pub def compositionGuardNew(): IOSCompositionGuard = IOSCompositionGuard {
+    cgComposingDocId: cell None,
+    cgLastKnownDocId: cell None,
+    cgLastKeyboardEditUptime: cell 0.0,
+}
+
+pub def compositionGuardNoteEdit(g: IOSCompositionGuard, nowUptime: Float): Void =
+    g.cgLastKeyboardEditUptime <- nowUptime
+
+pub def compositionGuardElapsedSinceEdit(g: IOSCompositionGuard, nowUptime: Float): Float =
+    nowUptime - @(g.cgLastKeyboardEditUptime)
+
+pub def compositionGuardClearComposingDoc(g: IOSCompositionGuard): Void =
+    g.cgComposingDocId <- None
+
+pub def compositionGuardSyncComposingDoc(g: IOSCompositionGuard, hasPreedit: Bool, docIdOpt: Option String): Void =
+    if (!hasPreedit) g.cgComposingDocId <- None
+    else match docIdOpt { Some(docId) -> g.cgComposingDocId <- Some(docId), None -> () }
+
+pub def compositionGuardUpdateLastDoc(g: IOSCompositionGuard, docIdOpt: Option String): Bool = {
+    let changed = !optEq(docIdOpt, @(g.cgLastKnownDocId));
+    if (changed) g.cgLastKnownDocId <- docIdOpt;
+    changed
+}
+
+def contextMatchesBase(base: String, cur: String): Bool =
+    if (strLen(base) == 0) strLen(cur) == 0
+    else strLen(cur) > 0 && (strEndsWith(base, cur) || strEndsWith(cur, base))
+
+def afterMatchesAnchor(baseAfter: String, curAfter: String): Bool =
+    if (strLen(baseAfter) == 0) strLen(curAfter) == 0
+    else strLen(curAfter) > 0 && (strStartsWith(baseAfter, curAfter) || strStartsWith(curAfter, baseAfter))
+
+/// Reconcile an active inline composition against an asynchronous `selectionDidChange:` or
+/// `textDidChange:` callback from the host (`UISearchBar` / Spotlight / Chrome Omnibox / etc.).
+///
+/// Key invariants:
+/// - Never abandon merely because an XPC echo arrived after an arbitrary short timer (e.g. 80ms in
+///   Spotlight) when the host's document identity, `hasText`, `before`, `after`, and `selectedText`
+///   remain consistent with our active marked composition.
+/// - Never abandon on `documentIdentifier == None` when composition itself started under `None`
+///   (Spotlight / system search fields frequently report `nil` `documentIdentifier` on first focus).
+/// - Detect Chrome `OmniboxTextViewIOS` pre-edit clear (`before` drops to `""` while `hasText == true`
+///   and `after == ""`) and rebase the composition anchor to `""` so committing produces no leading space.
+/// - Still abandon immediately on real external clears (`hasText` drops `true -> false`), real external
+///   selections, real external cursor jumps (`before`/`after` diverge), or focus moves to another document.
+pub def compositionGuardReconcileExternal(
+    g: IOSCompositionGuard,
+    s: IOSInlineMarkedTextSession,
+    obs: ProxyObservation,
+    nowUptime: Float
+): ExternalCallbackAction = {
+    let elapsed = nowUptime - @(g.cgLastKeyboardEditUptime);
+    let marked = markedSessionMarkedCode(s);
+    let compDocOpt = @(g.cgComposingDocId);
+    let baseBeforeOpt = @(s.msCompositionBaseContext);
+    let baseAfterOpt = @(s.msCompositionBaseAfter);
+
+    // 1. Document identity transition check
+    let docVerdict: Option ExternalCallbackAction = match (compDocOpt, obs.poDocId) {
+        (Some(compDoc), Some(docId)) if (docId != compDoc) ->
+            if (elapsed <= 0.15 && obs.poHasText
+                && strLen(obs.poBefore) == 0 && strLen(obs.poAfter) == 0 && strLen(obs.poSelected) == 0) {
+                g.cgComposingDocId <- Some(docId);
+                s.msCompositionHostObservedText <- true;
+                Some(ExtKeepComposition)
+            } else Some(ExtAbandonRecordOrphan),
+        (Some(_), None) ->
+            if (elapsed <= 0.12 && obs.poHasText) Some(ExtKeepComposition)
+            else Some(ExtAbandonRecordOrphan),
+        (None, Some(docId)) -> {
+            g.cgComposingDocId <- Some(docId);
+            None
+        },
+        _ -> None,
+    };
+
+    match docVerdict {
+        Some(act) -> act,
+        None ->
+            // 2. External non-empty text selection
+            if (strLen(obs.poSelected) > 0) {
+                if (@(s.msCompositionHostObservedText) || elapsed > 0.15) ExtAbandonNoOrphan
+                else ExtKeepComposition
+            }
+            // 3. Host completely empty (no before, no after, hasText == false)
+            else if (!obs.poHasText && strLen(obs.poBefore) == 0 && strLen(obs.poAfter) == 0) {
+                if (@(s.msCompositionHostObservedText)) ExtAbandonNoOrphan
+                else if (elapsed <= 0.35) ExtKeepComposition
+                else ExtAbandonNoOrphan
+            } else {
+                let hadObservedBefore = @(s.msCompositionHostObservedText);
+                if (obs.poHasText || strLen(obs.poBefore) > 0 || strLen(obs.poAfter) > 0) {
+                    s.msCompositionHostObservedText <- true
+                };
+                // 4. Field contains ONLY our marked text (`before == ""`, `after == ""`, `hasText == true`)
+                if (obs.poHasText && strLen(obs.poBefore) == 0 && strLen(obs.poAfter) == 0) {
+                    match baseBeforeOpt {
+                        Some(base) if (strLen(base) > 0) -> ExtKeepAndRebaseEmpty,
+                        _ -> ExtKeepComposition,
+                    }
+                } else {
+                    // 5. Verify `before` and `after` against our composition anchor
+                    let baseBefore = match baseBeforeOpt { Some(b) -> b, None -> "" };
+                    let exactBefore = contextMatchesBase(baseBefore, obs.poBefore);
+                    let includesMarked =
+                        !exactBefore && strLen(marked) > 0 && strEndsWith(obs.poBefore, marked)
+                        && contextMatchesBase(baseBefore, strSlice(obs.poBefore, 0, strLen(obs.poBefore) - strLen(marked)));
+                    let afterOk = match baseAfterOpt {
+                        Some(ba) -> afterMatchesAnchor(ba, obs.poAfter),
+                        None -> true,
+                    };
+                    if (includesMarked) {
+                        if (!hadObservedBefore || elapsed <= 0.25 || @(s.msCompositionHostIncludesMarked)) {
+                            s.msCompositionHostIncludesMarked <- true;
+                            if (afterOk) ExtKeepComposition
+                            else if (elapsed > 0.15) ExtAbandonClearHost
+                            else ExtKeepComposition
+                        } else ExtAbandonNoOrphan
+                    } else if (exactBefore && afterOk) {
+                        ExtKeepComposition
+                    } else if (elapsed > 0.15) {
+                        ExtAbandonClearHost
+                    } else {
+                        ExtKeepComposition
+                    }
+                }
+            },
     }
 }

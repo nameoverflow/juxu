@@ -79,6 +79,7 @@ use marked_text.{
     IOSInlineMarkedTextSession, resetSharedOrphanedState,
     markedSessionNew, markedSessionMarkedCode,
     markedSessionHasOrphanedMarked, markedSessionNeedsAppearanceSweep,
+    markedSessionCompositionBaseContext, markedSessionRebaseEmptyComposition,
     markedSessionRecordFocusLoss, markedSessionRecordKeyboardDisappear,
     markedSessionSweepOrphanedMarkedText, markedSessionRestoreCaretAfterOrphanedSweepIfNeeded,
     markedSessionReconcileExternalContext, markedSessionFlushTurnBoundary,
@@ -86,6 +87,11 @@ use marked_text.{
     markedSessionInsertPassthroughWithOpts,
     markedSessionCommitPendingFirst, markedSessionApplyEngineState,
     markedSessionPerformIdleBackspace,
+    ProxyObservation,
+    ExtKeepComposition, ExtKeepAndRebaseEmpty, ExtAbandonRecordOrphan, ExtAbandonNoOrphan, ExtAbandonClearHost,
+    compositionGuardNew, compositionGuardNoteEdit, compositionGuardSyncComposingDoc,
+    compositionGuardClearComposingDoc, compositionGuardUpdateLastDoc,
+    compositionGuardReconcileExternal,
 }
 use candidate_views.{cleanIOSCandidateAnnotation, IOSIdleRibbonEntry, iosResolveIdleRibbonEntries}
 
@@ -338,6 +344,7 @@ def hostMockSink(m: HostTextMock): IOSMarkedTextSink =
             if (sl <= intToI64(0)) None
             else Some(utf16Substring(cellGet(m.hmStorage), cellGet(m.hmSelLoc), sl))
         },
+        sinkGetHasText: () -> strLen(cellGet(m.hmStorage)) > 0,
         sinkSetMarkedText: (markedText: String, relSel: NSRange) -> {
             let mLen = strUtf16Len(markedText);
             if (m.hmIsYY) {
@@ -387,7 +394,7 @@ def hostMockSink(m: HostTextMock): IOSMarkedTextSink =
             cellSet(m.hmMarkedLen, intToI64(0))
         },
         sinkInsertText: (text: String) ->
-            if (strLen(text) > 0) {
+            if (strLen(text) > 0 || cellGet(m.hmSelLen) > intToI64(0)) {
                 let insLen = strUtf16Len(text);
                 if (m.hmIsYY) {
                     let sLoc = cellGet(m.hmSelLoc);
@@ -449,7 +456,7 @@ def hostMockSink(m: HostTextMock): IOSMarkedTextSink =
 data TIKeyboardOutputMock {
     tiHost: IOSMarkedTextSink,
     tiDeleteCount: Cell Int,
-    tiInsertion: Cell String,
+    tiInsertion: Cell (Option String),
     tiMarked: Cell (Option (String, NSRange)),
     tiUnmark: Cell Bool,
 }
@@ -458,7 +465,7 @@ def tiOutputMockNew(host: IOSMarkedTextSink): TIKeyboardOutputMock =
     TIKeyboardOutputMock {
         tiHost: host,
         tiDeleteCount: cellNew(0),
-        tiInsertion: cellNew(""),
+        tiInsertion: cell None,
         tiMarked: cellNew(None),
         tiUnmark: cellNew(false),
     }
@@ -468,20 +475,22 @@ def tiOutputSink(ti: TIKeyboardOutputMock): IOSMarkedTextSink =
         sinkGetBefore: () -> ti.tiHost.sinkGetBefore(),
         sinkGetAfter: () -> ti.tiHost.sinkGetAfter(),
         sinkGetSelected: () -> ti.tiHost.sinkGetSelected(),
+        sinkGetHasText: () -> ti.tiHost.sinkGetHasText(),
         sinkSetMarkedText: (txt: String, rng: NSRange) -> cellSet(ti.tiMarked, Some((txt, rng))),
         sinkUnmarkText: () -> cellSet(ti.tiUnmark, true),
-        sinkInsertText: (txt: String) -> cellSet(ti.tiInsertion, cellGet(ti.tiInsertion) + txt),
+        sinkInsertText: (txt: String) ->
+            ti.tiInsertion <- match @(ti.tiInsertion) { Some(prev) -> Some(prev + txt), None -> Some(txt) },
         sinkAdjustTextPosition: (off: Int) -> { tiFlushXPCBatch(ti); ti.tiHost.sinkAdjustTextPosition(off) },
         sinkDeleteBackward: () -> cellSet(ti.tiDeleteCount, cellGet(ti.tiDeleteCount) + 1),
     }
 
 def tiFlushXPCBatch(ti: TIKeyboardOutputMock): Void = {
     let dels = cellGet(ti.tiDeleteCount);
-    let ins = cellGet(ti.tiInsertion);
+    let insOpt = @(ti.tiInsertion);
     let mkOpt = cellGet(ti.tiMarked);
     let unm = cellGet(ti.tiUnmark);
     cellSet(ti.tiDeleteCount, 0);
-    cellSet(ti.tiInsertion, "");
+    ti.tiInsertion <- None;
     cellSet(ti.tiMarked, None);
     cellSet(ti.tiUnmark, false);
     let di = cellNew(0);
@@ -489,7 +498,10 @@ def tiFlushXPCBatch(ti: TIKeyboardOutputMock): Void = {
         ti.tiHost.sinkDeleteBackward();
         cellSet(di, cellGet(di) + 1)
     };
-    if (strLen(ins) > 0) ti.tiHost.sinkInsertText(ins) else ();
+    match insOpt {
+        Some(ins) -> ti.tiHost.sinkInsertText(ins),
+        None -> (),
+    };
     match mkOpt {
         Some((txt, rng)) -> ti.tiHost.sinkSetMarkedText(txt, rng),
         None -> (),
@@ -1584,6 +1596,7 @@ def main(): Void = {
             sinkGetBefore: () -> baseSink.sinkGetBefore(),
             sinkGetAfter: () -> baseSink.sinkGetAfter(),
             sinkGetSelected: () -> baseSink.sinkGetSelected(),
+            sinkGetHasText: () -> baseSink.sinkGetHasText(),
             sinkSetMarkedText: (markedText: String, relSel: NSRange) -> {
                 if (!cellGet(host.hmHasMarked) && cellGet(host.hmSelLen) > intToI64(0)) {
                     let appendAt = cellGet(host.hmSelLoc) + cellGet(host.hmSelLen);
@@ -1646,6 +1659,7 @@ def main(): Void = {
         sinkGetBefore: () -> guardBase.sinkGetBefore(),
         sinkGetAfter: () -> guardBase.sinkGetAfter(),
         sinkGetSelected: () -> Some("world"),
+        sinkGetHasText: () -> guardBase.sinkGetHasText(),
         sinkSetMarkedText: (txt: String, rng: NSRange) -> guardBase.sinkSetMarkedText(txt, rng),
         sinkUnmarkText: () -> guardBase.sinkUnmarkText(),
         sinkInsertText: (txt: String) -> guardBase.sinkInsertText(txt),
@@ -2065,5 +2079,243 @@ def main(): Void = {
         reMode <- @reMode + 1
     };
 
-    printLn("✓ All 27 iOS Keyboard Sidra parity test suites passed!")
+    // 28. Bug 1: iOS Chrome Omnibox URL selection / pre-edit replacement (both OmniboxTextFieldIOS & OmniboxTextViewIOS)
+    bridgeSwitchSchema(bridge, 20, false); // Full Pinyin
+
+    // 28a. Chrome OmniboxTextFieldIOS (`clearsOnInsertion = true` + `hasAdditionalText = true`):
+    //      `deleteBackward()` early-returns and collapses selection to end of URL; `insertText("")` goes through
+    //      `shouldChangeCharactersInRange:` and replaces the entire URL cleanly!
+    let chromeFieldHost = hostMockNew(false, "https://example.com - Title", Some(0));
+    chromeFieldHost.hmSelLen <- strUtf16Len("https://example.com - Title");
+    let chromeFieldAdditional = cell true;
+    let chromeFieldBase = hostMockSink(chromeFieldHost);
+    let chromeFieldSink = IOSMarkedTextSink {
+        ..chromeFieldBase,
+        sinkDeleteBackward: () -> {
+            if (@chromeFieldAdditional) {
+                chromeFieldAdditional <- false;
+                chromeFieldHost.hmStorage <- "https://example.com";
+                chromeFieldHost.hmSelLoc <- strUtf16Len("https://example.com");
+                chromeFieldHost.hmSelLen <- 0
+            } else chromeFieldBase.sinkDeleteBackward()
+        },
+        sinkInsertText: (txt: String) -> {
+            chromeFieldAdditional <- false;
+            chromeFieldBase.sinkInsertText(txt)
+        },
+    };
+    let chromeFieldTi = tiOutputMockNew(chromeFieldSink);
+    let chromeFieldProxy = tiOutputSink(chromeFieldTi);
+    let chromeFieldSess = markedSessionNew();
+    bridgeClearComposition(bridge);
+    let cfN = bridgeHandleKey(bridge, 0, 110, false, 10000); // 'n'
+    let _ = markedSessionApplyEngineState(chromeFieldSess, cfN.asCommitText, activeInlinePreedit(cfN), onOpts, chromeFieldProxy);
+    check(@(chromeFieldTi.tiDeleteCount) == 0, "28a must NOT emit deleteBackward when priming composition");
+    tiDrainTurn(chromeFieldTi, chromeFieldSess);
+    check(@(chromeFieldHost.hmStorage) == "n" && @(chromeFieldHost.hmHasMarked), "28a Chrome OmniboxTextFieldIOS replaces URL with 'n': " + @(chromeFieldHost.hmStorage));
+    let cfI = bridgeHandleKey(bridge, 0, 105, false, 10010); // 'i'
+    let _ = markedSessionApplyEngineState(chromeFieldSess, cfI.asCommitText, activeInlinePreedit(cfI), onOpts, chromeFieldProxy);
+    tiDrainTurn(chromeFieldTi, chromeFieldSess);
+    let cfSp = bridgeHandleKey(bridge, 0x31, 32, false, 10020);
+    let _ = markedSessionApplyEngineState(chromeFieldSess, cfSp.asCommitText, activeInlinePreedit(cfSp), onOpts, chromeFieldProxy);
+    tiDrainTurn(chromeFieldTi, chromeFieldSess);
+    check(@(chromeFieldHost.hmStorage) == "你" && !(@(chromeFieldHost.hmHasMarked)), "28a Chrome OmniboxTextFieldIOS commits '你' cleanly: " + @(chromeFieldHost.hmStorage));
+
+    // 28b. Chrome OmniboxTextViewIOS (`preEditing = true`, `selectedText == nil`, `before == "https://example.com"`):
+    //      bare `setMarkedText` appends `"https://example.comn"`, while `insertText("")` triggers
+    //      `shouldChangeTextInRange:` -> `removePreEditText`, clearing URL before `setMarkedText("n")`.
+    //      Follow-up `textDidChange:` with `before=""` + `hasText=true` rebases base context to `""` so
+    //      committing `"你"` emits NO bogus leading space!
+    let chromeTvHost = hostMockNew(false, "https://example.com", None); // caret at end, selLen == 0!
+    let chromeTvPreEdit = cell true;
+    let chromeTvBase = hostMockSink(chromeTvHost);
+    let chromeTvSink = IOSMarkedTextSink {
+        ..chromeTvBase,
+        sinkInsertText: (txt: String) -> {
+            if (@chromeTvPreEdit) {
+                chromeTvPreEdit <- false;
+                chromeTvHost.hmStorage <- "";
+                chromeTvHost.hmSelLoc <- 0;
+                chromeTvHost.hmSelLen <- 0
+            };
+            chromeTvBase.sinkInsertText(txt)
+        },
+    };
+    let chromeTvTi = tiOutputMockNew(chromeTvSink);
+    let chromeTvProxy = tiOutputSink(chromeTvTi);
+    let chromeTvSess = markedSessionNew();
+    let chromeTvGuard = compositionGuardNew();
+    bridgeClearComposition(bridge);
+    compositionGuardNoteEdit(chromeTvGuard, 10.0);
+    compositionGuardSyncComposingDoc(chromeTvGuard, true, Some("CHROME-DOC"));
+    let ctvN = bridgeHandleKey(bridge, 0, 110, false, 10100); // 'n'
+    let _ = markedSessionApplyEngineState(chromeTvSess, ctvN.asCommitText, activeInlinePreedit(ctvN), onOpts, chromeTvProxy);
+    tiDrainTurn(chromeTvTi, chromeTvSess);
+    check(@(chromeTvHost.hmStorage) == "n" && @(chromeTvHost.hmHasMarked), "28b Chrome OmniboxTextViewIOS replaces pre-edit URL with 'n': " + @(chromeTvHost.hmStorage));
+    // Async textDidChange echo: UIKit reports before="", after="", sel="", hasText=true (marked only)
+    let ctvAct = compositionGuardReconcileExternal(chromeTvGuard, chromeTvSess, ProxyObservation {
+        poDocId: Some("CHROME-DOC"), poBefore: "", poAfter: "", poSelected: "", poHasText: true,
+    }, 10.05);
+    check(ctvAct == ExtKeepAndRebaseEmpty, "28b Chrome pre-edit clear rebases composition anchor to empty");
+    markedSessionRebaseEmptyComposition(chromeTvSess);
+    check(optStrEq(markedSessionCompositionBaseContext(chromeTvSess), Some("")), "28b base context rebased to ''");
+    let ctvI = bridgeHandleKey(bridge, 0, 105, false, 10120); // 'i'
+    let _ = markedSessionApplyEngineState(chromeTvSess, ctvI.asCommitText, activeInlinePreedit(ctvI), onOpts, chromeTvProxy);
+    tiDrainTurn(chromeTvTi, chromeTvSess);
+    let ctvSp = bridgeHandleKey(bridge, 0x31, 32, false, 10140);
+    let _ = markedSessionApplyEngineState(chromeTvSess, ctvSp.asCommitText, activeInlinePreedit(ctvSp), onOpts, chromeTvProxy);
+    tiDrainTurn(chromeTvTi, chromeTvSess);
+    check(@(chromeTvHost.hmStorage) == "你" && !(@(chromeTvHost.hmHasMarked)), "28b Chrome OmniboxTextViewIOS commits '你' with NO leading space: " + @(chromeTvHost.hmStorage));
+
+    // 28c. Direct English input after stale auto-space shadow + full URL selection must replace URL with no leading space
+    let enUrlHost = hostMockNew(false, "https://example.com", Some(0));
+    enUrlHost.hmSelLen <- strUtf16Len("https://example.com");
+    let enUrlTi = tiOutputMockNew(hostMockSink(enUrlHost));
+    let enUrlProxy = tiOutputSink(enUrlTi);
+    let enUrlSess = markedSessionNew();
+    markedSessionReconcileExternalContext(enUrlSess, Some("你好")); // stale shadow from earlier
+    let _ = markedSessionInsertTextWithAutoSpace(enUrlSess, "g", false, None, onOpts, enUrlProxy);
+    tiDrainTurn(enUrlTi, enUrlSess);
+    check(@(enUrlHost.hmStorage) == "g", "28c English direct input replaces selected URL without leading space: " + @(enUrlHost.hmStorage));
+
+    // 29. Bug 2: iOS Spotlight / UISearchBar async selectionDidChange & textDidChange & nil documentIdentifier
+    // 29a. Empty Spotlight search bar with documentIdentifier == nil:
+    //      - First key 'n' must NOT emit spurious insertText("") on empty field
+    //      - Stale pre-edit textDidChange (hasText=false, 15ms) must keep composition
+    //      - Delayed selectionDidChange at 120ms & 500ms (hasText=true, docId=nil) must keep composition!
+    //      - Pressing 'i' and Space commits "你" cleanly!
+    resetSharedOrphanedState();
+    let spHost = hostMockNew(false, "", Some(0));
+    let spTi = tiOutputMockNew(hostMockSink(spHost));
+    let spProxy = tiOutputSink(spTi);
+    let spSess = markedSessionNew();
+    let spGuard = compositionGuardNew();
+    bridgeClearComposition(bridge);
+    let _ = compositionGuardUpdateLastDoc(spGuard, None);
+    compositionGuardNoteEdit(spGuard, 100.0);
+    compositionGuardSyncComposingDoc(spGuard, true, None);
+    let spN = bridgeHandleKey(bridge, 0, 110, false, 10200); // 'n'
+    let _ = markedSessionApplyEngineState(spSess, spN.asCommitText, activeInlinePreedit(spN), onOpts, spProxy);
+    check(optStrEq(@(spTi.tiInsertion), None), "29a empty Spotlight field does not emit extra insertText('')");
+    tiDrainTurn(spTi, spSess);
+    check(@(spHost.hmStorage) == "n" && @(spHost.hmHasMarked), "29a Spotlight marked 'n'");
+    // Stale pre-edit callback at 15ms (hasText=false, docId=None) -> keep!
+    check(
+        compositionGuardReconcileExternal(spGuard, spSess, ProxyObservation {
+            poDocId: None, poBefore: "", poAfter: "", poSelected: "", poHasText: false,
+        }, 100.015) == ExtKeepComposition,
+        "29a stale pre-edit callback in Spotlight keeps first key"
+    );
+    // Delayed selectionDidChange at 120ms (>80ms!) with docId=None, hasText=true -> keep!
+    check(
+        compositionGuardReconcileExternal(spGuard, spSess, ProxyObservation {
+            poDocId: None, poBefore: "", poAfter: "", poSelected: "", poHasText: true,
+        }, 100.12) == ExtKeepComposition,
+        "29a delayed 120ms selectionDidChange in Spotlight keeps first key"
+    );
+    // Even 500ms later, same consistent state -> keep!
+    check(
+        compositionGuardReconcileExternal(spGuard, spSess, ProxyObservation {
+            poDocId: None, poBefore: "", poAfter: "", poSelected: "", poHasText: true,
+        }, 100.50) == ExtKeepComposition,
+        "29a 500ms selectionDidChange with consistent marked state keeps composition"
+    );
+    // User taps 'x' clear button in UISearchBar -> hasText drops true -> false -> abandon cleanly without orphan!
+    check(
+        compositionGuardReconcileExternal(spGuard, spSess, ProxyObservation {
+            poDocId: None, poBefore: "", poAfter: "", poSelected: "", poHasText: false,
+        }, 100.60) == ExtAbandonNoOrphan,
+        "29a UISearchBar clear button (hasText true->false) abandons without orphan"
+    );
+
+    // 29b. UISearchBar transitions documentIdentifier None -> Some("SPOTLIGHT-1") or regenerates Some("A") -> Some("B")
+    //      on first keystroke while holding ONLY our marked text -> adopt docId and keep composition!
+    let spSess2 = markedSessionNew();
+    let spGuard2 = compositionGuardNew();
+    let spHost2 = hostMockNew(false, "", Some(0));
+    let spTi2 = tiOutputMockNew(hostMockSink(spHost2));
+    let spProxy2 = tiOutputSink(spTi2);
+    compositionGuardNoteEdit(spGuard2, 200.0);
+    compositionGuardSyncComposingDoc(spGuard2, true, Some("SPOTLIGHT-PRE"));
+    let _ = markedSessionApplyEngineState(spSess2, "", "w", onOpts, spProxy2);
+    tiDrainTurn(spTi2, spSess2);
+    check(
+        compositionGuardReconcileExternal(spGuard2, spSess2, ProxyObservation {
+            poDocId: Some("SPOTLIGHT-ACTIVE"), poBefore: "", poAfter: "", poSelected: "", poHasText: true,
+        }, 200.04) == ExtKeepComposition,
+        "29b Spotlight docId handoff while holding only our marked text keeps first key"
+    );
+    // Real switch to a DIFFERENT non-empty field -> abandon and record orphan!
+    check(
+        compositionGuardReconcileExternal(spGuard2, spSess2, ProxyObservation {
+            poDocId: Some("OTHER-FIELD"), poBefore: "hello", poAfter: "", poSelected: "", poHasText: true,
+        }, 200.50) == ExtAbandonRecordOrphan,
+        "29b real switch to different field records orphan"
+    );
+
+    // 29c. Host that includes markedText in documentContextBeforeInput ("你好" + marked "n" -> cur "你好n")
+    //      must NOT false-abandon on delayed textDidChange (>120ms)!
+    let incHost = hostMockNew(false, "你好", None);
+    let incTi = tiOutputMockNew(hostMockSink(incHost));
+    let incProxy = tiOutputSink(incTi);
+    let incSess = markedSessionNew();
+    let incGuard = compositionGuardNew();
+    compositionGuardNoteEdit(incGuard, 300.0);
+    compositionGuardSyncComposingDoc(incGuard, true, Some("NOTES-DOC"));
+    let _ = markedSessionApplyEngineState(incSess, "", "n", onOpts, incProxy);
+    tiDrainTurn(incTi, incSess);
+    check(
+        compositionGuardReconcileExternal(incGuard, incSess, ProxyObservation {
+            poDocId: Some("NOTES-DOC"), poBefore: "你好n", poAfter: "", poSelected: "", poHasText: true,
+        }, 300.20) == ExtKeepComposition,
+        "29c host including markedText in before keeps composition at 200ms"
+    );
+    // Real external cursor jump inside same field ("你好" -> "你|好") -> abandon & clear host marked!
+    check(
+        compositionGuardReconcileExternal(incGuard, incSess, ProxyObservation {
+            poDocId: Some("NOTES-DOC"), poBefore: "你", poAfter: "好", poSelected: "", poHasText: true,
+        }, 300.50) == ExtAbandonClearHost,
+        "29c external cursor jump inside same field abandons & clears host marked"
+    );
+    // Real external text selection after host observed text -> abandon without overwriting selection!
+    let selExtHost = hostMockNew(false, "你好", None);
+    let selExtTi = tiOutputMockNew(hostMockSink(selExtHost));
+    let selExtProxy = tiOutputSink(selExtTi);
+    let selExtSess = markedSessionNew();
+    let selExtGuard = compositionGuardNew();
+    compositionGuardNoteEdit(selExtGuard, 400.0);
+    compositionGuardSyncComposingDoc(selExtGuard, true, Some("DOC-SEL"));
+    let _ = markedSessionApplyEngineState(selExtSess, "", "n", onOpts, selExtProxy);
+    tiDrainTurn(selExtTi, selExtSess);
+    // Stale pre-edit selection at 20ms -> keep!
+    check(
+        compositionGuardReconcileExternal(selExtGuard, selExtSess, ProxyObservation {
+            poDocId: Some("DOC-SEL"), poBefore: "", poAfter: "", poSelected: "你好", poHasText: true,
+        }, 400.02) == ExtKeepComposition,
+        "29c stale pre-edit selection echo at 20ms keeps composition"
+    );
+    // Real external selection at 300ms -> abandon without overwriting selection!
+    check(
+        compositionGuardReconcileExternal(selExtGuard, selExtSess, ProxyObservation {
+            poDocId: Some("DOC-SEL"), poBefore: "", poAfter: "", poSelected: "你好", poHasText: true,
+        }, 400.30) == ExtAbandonNoOrphan,
+        "29c real external selection at 300ms abandons without clearing selection"
+    );
+
+    // 29d. Orphan sweep on an EMPTY Spotlight field must NOT emit setMarkedText("")
+    resetSharedOrphanedState();
+    let oldSess = markedSessionNew();
+    let _ = markedSessionApplyEngineState(oldSess, "", "khk", onOpts, hostMockSink(hostMockNew(false, "旧文本", None)));
+    markedSessionRecordKeyboardDisappear(oldSess);
+    check(markedSessionNeedsAppearanceSweep(oldSess), "29d armed appearance sweep");
+    let emptySpHost = hostMockNew(false, "", Some(0));
+    let emptySpTi = tiOutputMockNew(hostMockSink(emptySpHost));
+    let emptySpProxy = tiOutputSink(emptySpTi);
+    let newSpSess = markedSessionNew();
+    let (spNeedsFlush, spTail) = markedSessionSweepOrphanedMarkedText(newSpSess, emptySpProxy);
+    check(!spNeedsFlush && strLen(spTail) == 0 && !markedSessionNeedsAppearanceSweep(newSpSess), "29d empty Spotlight skips unnecessary setMarkedText('') sweep");
+    check(optStrEq(match @(emptySpTi.tiMarked) { Some((t, _)) -> Some(t), None -> None }, None), "29d zero proxy mutations on empty Spotlight sweep");
+    resetSharedOrphanedState();
+
+    printLn("✓ All 29 iOS Keyboard Sidra parity test suites passed!")
 }
