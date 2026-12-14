@@ -383,8 +383,25 @@ pub def main(): Result Void String = {
                 ])),
             ]);
 
-            let indexSrc = readFile("templates/index.shtm")?;
             let partials = loadPartials("templates/partials")?;
+            let privacyStylesHref = assetHref("../styles.css", "../site/styles.css")?;
+            let privacyCtx = tObj([
+                ("site", tObj([
+                    ("lang", tStr("zh-Hans")),
+                    ("repoUrl", tStr("https://github.com/nameoverflow/juxu")),
+                ])),
+                ("privacy", tObj([
+                    ("url", tStr("https://hcyue.me/juxu/privacy/")),
+                    ("stylesHref", tStr(privacyStylesHref)),
+                ])),
+            ]);
+            let privacySrc = readFile("templates/privacy.shtm")?;
+            let renderedPrivacy = renderTemplateWithPartials(privacySrc, privacyCtx, partials)?;
+            mkdirAll("../site/privacy")?;
+            writeFile("../site/privacy/index.html", renderedPrivacy)?;
+            printLn("Generated ../site/privacy/index.html (" + privacyStylesHref + ")");
+
+            let indexSrc = readFile("templates/index.shtm")?;
             let renderedHtml = renderTemplateWithPartials(indexSrc, ctx, partials)?;
             writeFile("../site/index.html", renderedHtml)?;
             printLn("Generated ../site/index.html (" + stylesHref + ", " + domHostHref + ", " + appHref + ")")

@@ -213,12 +213,15 @@ static void juxu_haptics_rebuild_players_and_start(void)
 static void juxu_haptics_ensure_setup(void)
 {
     if (g_haptics_initialized) return;
-    g_haptics_initialized = true;
 
     Class engCls = objc_getClass("CHHapticEngine");
-    if (engCls == Nil) return;
+    if (engCls == Nil) {
+        g_haptics_initialized = true;
+        return;
+    }
     id caps = ((id (*)(id, SEL))objc_msgSend)((id)engCls, sel_registerName("capabilitiesForHardware"));
     if (caps == nil || !((bool (*)(id, SEL))objc_msgSend)(caps, sel_registerName("supportsHaptics"))) {
+        g_haptics_initialized = true;
         return;
     }
 
@@ -232,6 +235,8 @@ static void juxu_haptics_ensure_setup(void)
         if (eng != nil) ((void (*)(id, SEL))objc_msgSend)(eng, sel_registerName("release"));
         return;
     }
+
+    g_haptics_initialized = true;
 
     ((void (*)(id, SEL, bool))objc_msgSend)(eng, sel_registerName("setPlaysHapticsOnly:"), true);
     ((void (*)(id, SEL, bool))objc_msgSend)(eng, sel_registerName("setAutoShutdownEnabled:"), true);

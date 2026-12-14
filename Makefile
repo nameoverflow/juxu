@@ -6,7 +6,7 @@ INSTALLER_IDENTITY ?= auto
 export MACOSX_DEPLOYMENT_TARGET := 14.0
 export DEVELOPER_DIR ?= /Applications/Xcode.app/Contents/Developer
 
-.PHONY: all check macos-app app previews install pkg ios-sim-app ios-app ios-ipa install-ios train-cli site all-targets test clean
+.PHONY: all check macos-app app previews install pkg ios-sim-app ios-app ios-ipa ios-appstore install-ios train-cli site all-targets test clean
 
 all: macos-app ios-sim-app
 
@@ -85,8 +85,11 @@ ios-sim-app:
 
 ios-app:
 	cd ios-keyboard && $(SIDRA) build --target ios-app -o build/JuxuKeyboard.appex
+	rm -rf ios-keyboard/build/JuxuKeyboard-device.appex
 	cp -R ios-keyboard/build/JuxuKeyboard.appex ios-keyboard/build/JuxuKeyboard-device.appex
 	cd ios-app && $(SIDRA) build --target ios-app -o build/Juxu-device.app
+	xcrun actool ios-app/Assets.xcassets --compile ios-app/build/Juxu-device.app --platform iphoneos --minimum-deployment-target 16.0 --app-icon AppIcon --output-partial-info-plist ios-app/build/assetcatalog_generated_info.plist >/dev/null
+	codesign --force --sign - ios-app/build/Juxu-device.app
 
 ios-ipa: ios-app
 	mkdir -p build/ipa-stage/Payload
@@ -95,6 +98,9 @@ ios-ipa: ios-app
 	@ver="$$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' ios-app/Info.plist)"; \
 	rm -f "build/Juxu-$$ver-iOS-arm64.ipa"; \
 	(cd build/ipa-stage && zip -qry "../Juxu-$$ver-iOS-arm64.ipa" Payload)
+
+ios-appstore:
+	bash scripts/build_ios_appstore.sh
 
 install-ios:
 	bash scripts/install_ios.sh

@@ -778,7 +778,7 @@ def makeKeyboardVCCallbacks(vc: InputVCHandle): KeyboardVCCallbacks = {
             keyCanvasClearCaches(st.vcKeyCanvas); bridgeHandleMemoryWarning(st.vcBridge); gcTrim()
         },
         kvcOnViewWillAppear: (_a) -> {
-            cellSet(st.vcIsPresentingOrVisible, true); feedbackPrepare(st.vcFeedback);
+            cellSet(st.vcIsPresentingOrVisible, true); feedbackPrepare(st.vcFeedback, vcHasFullAccess(st));
             let proxy = vcProxy(st);
             cellSet(st.vcBridge.suppressEvalLogging, textProxyIsSensitiveEval(proxy));
             if (hasPreedit(st) && strLen(markedSessionMarkedCode(st.vcInlineSession)) == 0) bridgeAbandonComposition(st.vcBridge, nowMs());
@@ -793,6 +793,7 @@ def makeKeyboardVCCallbacks(vc: InputVCHandle): KeyboardVCCallbacks = {
         },
         kvcOnViewDidAppear: (_a) -> {
             cellSet(st.vcHasAppeared, true); cellSet(st.vcIsPresentingOrVisible, true);
+            feedbackPrepare(st.vcFeedback, vcHasFullAccess(st));
             applyDesiredTrayDimensions(st); refreshKeyboardLayout(st); ivcDisableContainerTouchDelays(vc);
             if (markedSessionNeedsAppearanceSweep(st.vcInlineSession) && !cellGet(st.vcAppearanceSweepArmed)) sweepOrphanedMarkedTextNow(st)
             else scheduleNilDocOrphanedSweepIfNeeded(st);

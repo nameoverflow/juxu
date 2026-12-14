@@ -1,5 +1,7 @@
 import AppKit
 import CoreGraphics
+import ImageIO
+import UniformTypeIdentifiers
 
 let args = CommandLine.arguments
 guard args.count >= 3 else {
@@ -157,16 +159,24 @@ func renderIcon(to output: URL, forIOS: Bool) throws {
     ctx.restoreGState()
     NSGraphicsContext.restoreGraphicsState()
 
-    var bitmap = rep
     if forIOS {
         let opaque = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8,
                                bytesPerRow: size * 4, space: cs,
                                bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
         opaque.draw(rep.cgImage!, in: rect)
-        bitmap = NSBitmapImageRep(cgImage: opaque.makeImage()!)
+        let opaqueImg = opaque.makeImage()!
+        guard let dest = CGImageDestinationCreateWithURL(output as CFURL, UTType.png.identifier as CFString, 1, nil) else {
+            throw NSError(domain: "draw-assets", code: 1, userInfo: [NSLocalizedDescriptionKey: "Failed to create PNG destination"])
+        }
+        // Write opaque 24-bit RGB PNG (color_type=2, no alpha channel) for App Store Connect compliance.
+        CGImageDestinationAddImage(dest, opaqueImg, [kCGImagePropertyHasAlpha: false] as CFDictionary)
+        guard CGImageDestinationFinalize(dest) else {
+            throw NSError(domain: "draw-assets", code: 2, userInfo: [NSLocalizedDescriptionKey: "Failed to finalize opaque PNG"])
+        }
+    } else {
+        let png = rep.representation(using: .png, properties: [:])!
+        try png.write(to: output)
     }
-    let png = bitmap.representation(using: .png, properties: [:])!
-    try png.write(to: output)
 }
 
 try renderIcon(to: iconOut, forIOS: false)
