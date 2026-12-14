@@ -29,6 +29,7 @@ use hit_testing.{hitTest, hitTestFull}
 use gestures_editing.{
     swipeUpIsActive, swipeUpIsInUpwardCorridor,
     keyAlternatesSymbolOptions,
+    isTouchPhaseActive,
     trackpadMoveCancelDistance, supportsTrackpadHold, trackpadHoldDelay, alternatesDelay,
     shouldCancelAlternatesInTrackpad,
     SpaceTrackpadAccumulator, trackpadNew, trackpadIsActive, trackpadBegin, trackpadUpdate, trackpadEnd,
@@ -495,6 +496,39 @@ pub data IOSKeyCanvasView {
     kcLongPressTouchId: Cell Int64,
     kcTrackpad: SpaceTrackpadAccumulator,
     kcIsDark: Cell Bool,
+    kcTouchPhaseProvider: Cell (Option ((Int64, TouchRef) -> Int)),
+}
+
+def kcTouchPhase(kc: IOSKeyCanvasView, tt: TrackedTouch): Int =
+    match @(kc.kcTouchPhaseProvider) {
+        Some(f) -> f(tt.ttId, tt.ttTouch),
+        None -> touchRefPhase(tt.ttTouch),
+    }
+
+/// Returns true iff `kc` currently tracks an active, uncommitted `KeyBackspace` touch
+/// that has not transitioned into swipe/alternates/trackpad mode and whose live
+/// `UITouch.phase` is still pressed (`began`/`moved`/`stationary`).
+pub def keyCanvasHasActiveBackspaceTouch(kc: IOSKeyCanvasView): Bool = {
+    let n = vecLen(kc.kcTrackedTouches);
+    let i = cell 0;
+    let active = cell false;
+    while (@i < n && !@active) {
+        match vecGet(kc.kcTrackedTouches, @i) {
+            Some(tt) ->
+                if (tt.ttInitialKey.ksKind == KeyBackspace
+                    && !@(tt.ttCommittedByRollover)
+                    && !@(tt.ttSwipeUpActive)
+                    && !@(tt.ttSwipeDownActive)
+                    && !@(tt.ttAlternatesActive)
+                    && !@(tt.ttTrackpadActive)
+                    && isTouchPhaseActive(kcTouchPhase(kc, tt))) {
+                    active <- true
+                } else (),
+            None -> (),
+        };
+        i <- @i + 1
+    };
+    @active
 }
 
 def findTrackedIndex(kc: IOSKeyCanvasView, id: Int64): Option Int = {
@@ -689,6 +723,7 @@ def startTrackpadHoldTimer(kc: IOSKeyCanvasView, id: Int64): Void =
                                 if (!cellGet(st.ttCommittedByRollover)
                                     && !cellGet(st.ttAlternatesActive)
                                     && !cellGet(st.ttSwipeUpActive)
+                                    && isTouchPhaseActive(kcTouchPhase(kc, st))
                                     && cellGet(st.ttCurrentKey).ksId == st.ttInitialKey.ksId) {
                                     cellSet(st.ttTrackpadActive, true);
                                     trackpadBegin(kc.kcTrackpad, cellGet(st.ttCurrentPoint), systemUptimeSeconds());
@@ -722,6 +757,7 @@ def startLongPressTimer(kc: IOSKeyCanvasView, id: Int64): Void = {
                     Some(st) ->
                         if (!cellGet(st.ttCommittedByRollover)
                             && !cellGet(st.ttSwipeUpActive)
+                            && isTouchPhaseActive(kcTouchPhase(kc, st))
                             && cellGet(st.ttCurrentKey).ksId == st.ttInitialKey.ksId) {
                             cancelTrackpadHoldTimer(kc, Some(id));
                             if (cellGet(st.ttTrackpadActive)) {
@@ -777,7 +813,11 @@ pub def keyCanvasResetAllTouches(kc: IOSKeyCanvasView): Void = {
     } else ();
     vecClear(kc.kcTrackedTouches);
     cellSet(kc.kcCoveredCalloutKeyId, None);
-    syncKeycapPressStates(kc)
+    syncKeycapPressStates(kc);
+    match @(kc.kcOnKeyTouchCancel) {
+        Some(cb) -> cb(),
+        None -> (),
+    }
 }
 
 def isLetterKeyKind(kind: IOSKeyKind): Bool =
@@ -844,7 +884,7 @@ def purgeEndedOrOrphanTouches(kc: IOSKeyCanvasView, refTimestampOpt: Option Floa
         match vecGet(kc.kcTrackedTouches, cellGet(i)) {
             Some(st) -> {
                 // UITouchPhase: ended == 3, cancelled == 4
-                let phase = touchRefPhase(st.ttTouch);
+                let phase = kcTouchPhase(kc, st);
                 let committed = cellGet(st.ttCommittedByRollover);
                 if (committed && (phase == 3 || phase == 4)) {
                     vecPush(staleIds, st.ttId)
@@ -865,24 +905,44 @@ def purgeEndedOrOrphanTouches(kc: IOSKeyCanvasView, refTimestampOpt: Option Floa
     };
 
     let endedTrackpad = cellNew(false);
+    let purgedAlt = cell false;
+    let purgedBackspace = cell false;
     let si = cellNew(0);
     while (cellGet(si) < vecLen(staleIds)) {
         let sid = vecGetOr(staleIds, cellGet(si), intToI64(0));
         cancelLongPressTimer(kc, Some(sid));
         cancelTrackpadHoldTimer(kc, Some(sid));
         match removeTrackedById(kc, sid) {
-            Some(removed) -> if (cellGet(removed.ttTrackpadActive)) cellSet(endedTrackpad, true) else (),
+            Some(removed) -> {
+                if (cellGet(removed.ttTrackpadActive)) cellSet(endedTrackpad, true) else ();
+                if (!@(removed.ttCommittedByRollover)) {
+                    if (@(removed.ttAlternatesActive)) purgedAlt <- true else ();
+                    if (removed.ttInitialKey.ksKind == KeyBackspace) purgedBackspace <- true else ()
+                } else ()
+            },
             None -> (),
         };
         cellSet(si, cellGet(si) + 1)
     };
+    if (@purgedAlt) {
+        match @(kc.kcOnAlternatesEnd) {
+            Some(cb) -> cb(false),
+            None -> (),
+        }
+    } else ();
     if (cellGet(endedTrackpad) && trackpadIsActive(kc.kcTrackpad)) {
         trackpadEnd(kc.kcTrackpad);
         match cellGet(kc.kcOnTrackpadStateChanged) {
             Some(cb) -> cb(false),
             None -> (),
-        };
-        syncKeycapPressStates(kc)
+        }
+    } else ();
+    if (vecLen(staleIds) > 0) syncKeycapPressStates(kc) else ();
+    if (@purgedBackspace) {
+        match @(kc.kcOnKeyTouchCancel) {
+            Some(cb) -> cb(),
+            None -> (),
+        }
     } else ()
 }
 
@@ -1081,7 +1141,11 @@ def kcTouchesBegan(kc: IOSKeyCanvasView, samples: Vec TouchSample, event: UIEven
                                         ttTrackpadActive: cellNew(false),
                                     };
                                     // Replace any existing entry with same pointer id
-                                    let _ = removeTrackedById(kc, newId);
+                                    match removeTrackedById(kc, newId) {
+                                        Some(prev) if (!@(prev.ttCommittedByRollover) && prev.ttInitialKey.ksKind == KeyBackspace && hit.ksKind != KeyBackspace) ->
+                                            match @(kc.kcOnKeyTouchCancel) { Some(cb) -> cb(), None -> () },
+                                        _ -> (),
+                                    };
                                     vecPush(kc.kcTrackedTouches, tracked);
 
                                     if (supportsTrackpadHold(hit.ksKind, cellGet(kc.kcKeyboardHoldCursorEnabled))) {
@@ -1504,9 +1568,16 @@ def kcTouchesEnded(kc: IOSKeyCanvasView, samples: Vec TouchSample, event: UIEven
 
 def kcTouchesCancelled(kc: IOSKeyCanvasView, samples: Vec TouchSample, event: UIEventHandle): Void = {
     let rescuedAny = cellNew(false);
+    let cancelledBackspace = cell false;
     let count = vecLen(samples);
-    let canvasHidden = vhIsHidden(kc.kcView);
-    let b = vhBounds(kc.kcView);
+    let canvasHidden = if (viewHandleIsNull(kc.kcView)) false else vhIsHidden(kc.kcView);
+    let b =
+        if (viewHandleIsNull(kc.kcView)) {
+            match @(kc.kcSnapshot) {
+                Some(snap) -> snap.lsBounds,
+                None -> cgRect(0.0, 0.0, 0.0, 0.0),
+            }
+        } else vhBounds(kc.kcView);
     let ti = cellNew(0);
     while (cellGet(ti) < count) {
         match vecGet(samples, cellGet(ti)) {
@@ -1540,8 +1611,10 @@ def kcTouchesCancelled(kc: IOSKeyCanvasView, samples: Vec TouchSample, event: UI
                                 Some(gcb) -> gcb(kc.kcView, event),
                                 None -> (),
                             }
-                        } else if (cellGet(st.ttCommittedByRollover) || st.ttInitialKey.ksKind == KeyBackspace) {
+                        } else if (cellGet(st.ttCommittedByRollover)) {
                             ()
+                        } else if (st.ttInitialKey.ksKind == KeyBackspace) {
+                            cancelledBackspace <- true
                         } else {
                             let rescuedSwipe =
                                 if (cellGet(st.ttSwipeUpActive) && !canvasHidden) {
@@ -1602,13 +1675,28 @@ def kcTouchesCancelled(kc: IOSKeyCanvasView, samples: Vec TouchSample, event: UI
                 };
                 cellSet(ri, cellGet(ri) + 1)
             };
-            if (!cellGet(rescuedAny) && cellGet(allRemainingCommitted)) {
+            if (@cancelledBackspace || (!cellGet(rescuedAny) && cellGet(allRemainingCommitted))) {
                 match cellGet(kc.kcOnKeyTouchCancel) {
                     Some(cb) -> cb(),
                     None -> (),
                 }
             } else ()
 }
+
+pub def keyCanvasHandleTouchesBegan(kc: IOSKeyCanvasView, samples: Vec TouchSample, event: UIEventHandle): Void =
+    kcTouchesBegan(kc, samples, event)
+
+pub def keyCanvasHandleTouchesMoved(kc: IOSKeyCanvasView, samples: Vec TouchSample, event: UIEventHandle): Void =
+    kcTouchesMoved(kc, samples, event)
+
+pub def keyCanvasHandleTouchesEnded(kc: IOSKeyCanvasView, samples: Vec TouchSample, event: UIEventHandle): Void =
+    kcTouchesEnded(kc, samples, event)
+
+pub def keyCanvasHandleTouchesCancelled(kc: IOSKeyCanvasView, samples: Vec TouchSample, event: UIEventHandle): Void =
+    kcTouchesCancelled(kc, samples, event)
+
+pub def keyCanvasPurgeEndedOrOrphanTouches(kc: IOSKeyCanvasView, refTimestampOpt: Option Float): Void =
+    purgeEndedOrOrphanTouches(kc, refTimestampOpt)
 
 pub def keyCanvasViewNew(): IOSKeyCanvasView = {
     let baseCb = defaultHostedViewCallbacks();
@@ -1676,6 +1764,7 @@ pub def keyCanvasViewNew(): IOSKeyCanvasView = {
         kcLongPressTouchId: cellNew(intToI64(0)),
         kcTrackpad: trackpadNew(),
         kcIsDark: cellNew(false),
+        kcTouchPhaseProvider: cell None,
     };
     let d = defaultHostedViewCallbacks();
     vhSetHostedCallbacks(v, HostedViewCallbacks {
@@ -1905,6 +1994,7 @@ pub def keyCanvasTeardown(kc: IOSKeyCanvasView): Void = {
     cellSet(kc.kcOnAlternatesEnd, None);
     cellSet(kc.kcOnGlobeTouchEvent, None);
     kc.kcOnEnsureLayout <- None;
+    kc.kcTouchPhaseProvider <- None;
     vhDetachCallbacks(kc.kcView);
     vhRemoveAllConstraints(kc.kcView);
     ownedViewDisposeIfUnmounted(kc.kcOwner)

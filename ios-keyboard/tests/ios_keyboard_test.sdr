@@ -13,6 +13,7 @@
 
 use std.option.{Option, Some, None}
 use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGet, vecGetOr, vecSet}
+use std.map.{Map, mapNew, mapGet, mapInsert}
 use std.str.{intToStr, strContains, strStartsWith, strEndsWith}
 use std.math.{abs}
 use sys.fs.{fileExists}
@@ -59,6 +60,8 @@ use gestures_editing.{
     lineClearUndoMaxRecords, lineClearUndoNew, lineClearUndoCount,
     lineClearUndoPush, lineClearUndoRestorableIndex, lineClearUndoTake,
     acceleratedDeleteCount, backspaceShouldFireRepeat, backspaceShouldUseFastChunk,
+    isTouchPhaseActive, backspaceRepeatInvariantHolds,
+    BackspaceTickStop, BackspaceTickWait, BackspaceTickDelete, evaluateBackspaceRepeatTick,
     verticalMoveOffset,
     keyAlternatesOptions, keyAlternatesSymbolOptions, keyAlternatesStripFrame, keyAlternatesIndexAtX,
     defaultAlternatesDelay, supportsTrackpadHold, trackpadHoldDelay, alternatesDelay,
@@ -94,6 +97,13 @@ use marked_text.{
     compositionGuardReconcileExternal,
 }
 use candidate_views.{cleanIOSCandidateAnnotation, IOSIdleRibbonEntry, iosResolveIdleRibbonEntries}
+use ios_ui_kit.{TouchSample, touchRefNull, uiEventHandleNull}
+use key_canvas_view.{
+    keyCanvasViewNew, keyCanvasUpdateSnapshot, keyCanvasHasActiveBackspaceTouch,
+    keyCanvasResetAllTouches, keyCanvasHandleTouchesBegan, keyCanvasHandleTouchesMoved,
+    keyCanvasHandleTouchesEnded, keyCanvasHandleTouchesCancelled,
+    keyCanvasPurgeEndedOrOrphanTouches,
+}
 
 def check(cond: Bool, msg: String): Void =
     if (!cond) {
@@ -2317,5 +2327,141 @@ def main(): Void = {
     check(optStrEq(match @(emptySpTi.tiMarked) { Some((t, _)) -> Some(t), None -> None }, None), "29d zero proxy mutations on empty Spotlight sweep");
     resetSharedOrphanedState();
 
-    printLn("✓ All 29 iOS Keyboard Sidra parity test suites passed!")
+    // 30. Backspace repeat state-machine invariant & touch lifecycle exit closure
+    // 30a. Pure phase & tick decision invariants
+    check(isTouchPhaseActive(0) && isTouchPhaseActive(1) && isTouchPhaseActive(2), "30a UITouchPhase began/moved/stationary are active");
+    check(!isTouchPhaseActive(3) && !isTouchPhaseActive(4) && !isTouchPhaseActive(5), "30a UITouchPhase ended/cancelled/hover are inactive");
+    check(evaluateBackspaceRepeatTick(true, true, true, 0.20, false) == BackspaceTickWait, "30a waits before initial repeat hold delay");
+    check(evaluateBackspaceRepeatTick(true, true, true, 0.40, false) == BackspaceTickDelete(false), "30a fires single-char repeat after 0.36s");
+    check(evaluateBackspaceRepeatTick(true, true, true, 1.60, false) == BackspaceTickDelete(true), "30a fires fast chunk after 1.55s when idle");
+    check(evaluateBackspaceRepeatTick(true, true, true, 1.60, true) == BackspaceTickDelete(false), "30a keeps single-step repeat while composing");
+    check(evaluateBackspaceRepeatTick(false, true, true, 2.00, false) == BackspaceTickStop, "30a stops immediately when keyboard is not presenting/visible");
+    check(evaluateBackspaceRepeatTick(true, false, true, 2.00, false) == BackspaceTickStop, "30a stops immediately when key canvas is hidden");
+    check(evaluateBackspaceRepeatTick(true, true, false, 2.00, false) == BackspaceTickStop, "30a stops immediately when no active Backspace touch exists");
+
+    let mkTouchVec = (id: Int, pt: CGPoint, ts: Float) -> {
+        let v: Vec TouchSample = vecNew();
+        vecPush(v, TouchSample { tsId: id, tsTouch: touchRefNull(), tsLocation: pt, tsTimestamp: ts });
+        v
+    };
+    let bsEngine = layoutEngineNew();
+    let bsSnap = computeLayout(bsEngine, cgSize(393.0, 220.0));
+    let bsKey = findKeyByKind(bsSnap, KeyBackspace);
+    let bsCenter = cgPoint(rectMidX(bsKey.ksFrame), rectMidY(bsKey.ksFrame));
+    let planeKey = findKeyById(bsSnap, "B_plane");
+    let planeCenter = cgPoint(rectMidX(planeKey.ksFrame), rectMidY(planeKey.ksFrame));
+    let letterA = findKeyByKind(bsSnap, KeyLetter(97));
+    let letterACenter = cgPoint(rectMidX(letterA.ksFrame), rectMidY(letterA.ksFrame));
+    let nullEv = uiEventHandleNull();
+
+    // 30b. Live UITouch.phase drop (3=ended / 4=cancelled) invalidates invariant even without touchesEnded/Cancelled
+    let kcPhase = keyCanvasViewNew();
+    keyCanvasUpdateSnapshot(kcPhase, bsSnap);
+    let phaseMap: Map Int Int = mapNew();
+    kcPhase.kcTouchPhaseProvider <- Some((tid, _tr) -> match mapGet(phaseMap, tid) { Some(p) -> p, None -> 4 });
+    mapInsert(phaseMap, 101, 0);
+    keyCanvasHandleTouchesBegan(kcPhase, mkTouchVec(101, bsCenter, 10.0), nullEv);
+    check(keyCanvasHasActiveBackspaceTouch(kcPhase), "30b active phase=0 Backspace touch satisfies invariant");
+    mapInsert(phaseMap, 101, 2);
+    check(keyCanvasHasActiveBackspaceTouch(kcPhase), "30b stationary phase=2 Backspace touch satisfies invariant");
+    mapInsert(phaseMap, 101, 3);
+    check(!keyCanvasHasActiveBackspaceTouch(kcPhase), "30b ended phase=3 immediately invalidates Backspace invariant");
+    check(evaluateBackspaceRepeatTick(true, true, keyCanvasHasActiveBackspaceTouch(kcPhase), 1.8, false) == BackspaceTickStop, "30b tick stops when live phase turns ended");
+    mapInsert(phaseMap, 101, 4);
+    check(!keyCanvasHasActiveBackspaceTouch(kcPhase), "30b cancelled phase=4 immediately invalidates Backspace invariant");
+
+    // 30c. Exit Path #1: kcTouchesCancelled stops Backspace even when another uncommitted touch (plane-slide 123) remains held
+    let kcCancel = keyCanvasViewNew();
+    keyCanvasUpdateSnapshot(kcCancel, bsSnap);
+    let cancelPhases: Map Int Int = mapNew();
+    kcCancel.kcTouchPhaseProvider <- Some((tid, _tr) -> match mapGet(cancelPhases, tid) { Some(p) -> p, None -> 4 });
+    let cancelCount = cell 0;
+    kcCancel.kcOnKeyTouchCancel <- Some(() -> { cancelCount <- @cancelCount + 1 });
+    mapInsert(cancelPhases, 201, 0);
+    mapInsert(cancelPhases, 202, 0);
+    keyCanvasHandleTouchesBegan(kcCancel, mkTouchVec(201, planeCenter, 20.0), nullEv);
+    keyCanvasHandleTouchesBegan(kcCancel, mkTouchVec(202, bsCenter, 20.05), nullEv);
+    check(keyCanvasHasActiveBackspaceTouch(kcCancel), "30c Backspace active alongside held plane-slide key");
+    mapInsert(cancelPhases, 202, 4);
+    keyCanvasHandleTouchesCancelled(kcCancel, mkTouchVec(202, bsCenter, 20.15), nullEv);
+    check(!keyCanvasHasActiveBackspaceTouch(kcCancel), "30c Backspace cleared after kcTouchesCancelled");
+    check(@cancelCount == 1, "30c kcTouchesCancelled fires kcOnKeyTouchCancel even when plane-slide touch stays uncommitted");
+    // Single Backspace cancel fires kcOnKeyTouchCancel exactly once (no double-fire)
+    keyCanvasResetAllTouches(kcCancel);
+    cancelCount <- 0;
+    mapInsert(cancelPhases, 203, 0);
+    keyCanvasHandleTouchesBegan(kcCancel, mkTouchVec(203, bsCenter, 21.0), nullEv);
+    mapInsert(cancelPhases, 203, 4);
+    keyCanvasHandleTouchesCancelled(kcCancel, mkTouchVec(203, bsCenter, 21.1), nullEv);
+    check(@cancelCount == 1, "30c single Backspace kcTouchesCancelled fires cancel callback exactly once");
+
+    // 30d. Exit Path #2: purgeEndedOrOrphanTouches removes cancelled (phase=4) & stale ended (phase=3 >0.30s) Backspace and notifies cancel
+    let kcPurge = keyCanvasViewNew();
+    keyCanvasUpdateSnapshot(kcPurge, bsSnap);
+    let purgePhases: Map Int Int = mapNew();
+    kcPurge.kcTouchPhaseProvider <- Some((tid, _tr) -> match mapGet(purgePhases, tid) { Some(p) -> p, None -> 4 });
+    let purgeCancels = cell 0;
+    kcPurge.kcOnKeyTouchCancel <- Some(() -> { purgeCancels <- @purgeCancels + 1 });
+    mapInsert(purgePhases, 301, 0);
+    keyCanvasHandleTouchesBegan(kcPurge, mkTouchVec(301, bsCenter, 30.0), nullEv);
+    check(keyCanvasHasActiveBackspaceTouch(kcPurge), "30d Backspace active before orphan cancel");
+    mapInsert(purgePhases, 301, 4);
+    keyCanvasPurgeEndedOrOrphanTouches(kcPurge, None);
+    check(!keyCanvasHasActiveBackspaceTouch(kcPurge) && @purgeCancels == 1, "30d purgeEndedOrOrphanTouches notifies cancel for phase=4 Backspace");
+    // Stale ended (>0.30s) Backspace purged on next touch began
+    mapInsert(purgePhases, 302, 0);
+    keyCanvasHandleTouchesBegan(kcPurge, mkTouchVec(302, bsCenter, 31.0), nullEv);
+    check(keyCanvasHasActiveBackspaceTouch(kcPurge), "30d second Backspace active");
+    mapInsert(purgePhases, 302, 3);
+    mapInsert(purgePhases, 303, 0);
+    keyCanvasHandleTouchesBegan(kcPurge, mkTouchVec(303, letterACenter, 31.5), nullEv);
+    check(!keyCanvasHasActiveBackspaceTouch(kcPurge) && @purgeCancels == 2, "30d stale phase=3 (>0.30s) Backspace orphan fires cancel on purge");
+
+    // 30e. Exit Path #3: keyCanvasResetAllTouches stops active Backspace repeat via kcOnKeyTouchCancel
+    let kcReset = keyCanvasViewNew();
+    keyCanvasUpdateSnapshot(kcReset, bsSnap);
+    let resetPhases: Map Int Int = mapNew();
+    kcReset.kcTouchPhaseProvider <- Some((tid, _tr) -> match mapGet(resetPhases, tid) { Some(p) -> p, None -> 4 });
+    let resetCancels = cell 0;
+    kcReset.kcOnKeyTouchCancel <- Some(() -> { resetCancels <- @resetCancels + 1 });
+    mapInsert(resetPhases, 401, 0);
+    keyCanvasHandleTouchesBegan(kcReset, mkTouchVec(401, bsCenter, 40.0), nullEv);
+    check(keyCanvasHasActiveBackspaceTouch(kcReset), "30e Backspace active before reset");
+    keyCanvasResetAllTouches(kcReset);
+    check(!keyCanvasHasActiveBackspaceTouch(kcReset) && @resetCancels == 1, "30e keyCanvasResetAllTouches clears Backspace and fires kcOnKeyTouchCancel");
+
+    // 30f. Rollover commit & swipe-up arming both clear active Backspace invariant
+    let kcRoll = keyCanvasViewNew();
+    keyCanvasUpdateSnapshot(kcRoll, bsSnap);
+    kcRoll.kcBackspaceSwipeClearEnabled <- true;
+    let rollPhases: Map Int Int = mapNew();
+    kcRoll.kcTouchPhaseProvider <- Some((tid, _tr) -> match mapGet(rollPhases, tid) { Some(p) -> p, None -> 4 });
+    let rollUps = cell 0;
+    kcRoll.kcOnKeyTouchUp <- Some((_spec, _pt) -> { rollUps <- @rollUps + 1 });
+    mapInsert(rollPhases, 501, 0);
+    keyCanvasHandleTouchesBegan(kcRoll, mkTouchVec(501, bsCenter, 50.0), nullEv);
+    check(keyCanvasHasActiveBackspaceTouch(kcRoll), "30f Backspace active before swipe-up arm");
+    mapInsert(rollPhases, 501, 1);
+    keyCanvasHandleTouchesMoved(kcRoll, mkTouchVec(501, cgPoint(bsCenter.x, bsCenter.y - 45.0), 50.08), nullEv);
+    check(!keyCanvasHasActiveBackspaceTouch(kcRoll), "30f arming backspace swipe-up clears active Backspace repeat invariant");
+    keyCanvasHandleTouchesEnded(kcRoll, mkTouchVec(501, cgPoint(bsCenter.x, bsCenter.y - 45.0), 50.12), nullEv);
+    // Rollover by subsequent letter press marks Backspace committed and clears active invariant
+    mapInsert(rollPhases, 502, 0);
+    mapInsert(rollPhases, 503, 0);
+    keyCanvasHandleTouchesBegan(kcRoll, mkTouchVec(502, bsCenter, 51.0), nullEv);
+    check(keyCanvasHasActiveBackspaceTouch(kcRoll), "30f Backspace active before rollover");
+    keyCanvasHandleTouchesBegan(kcRoll, mkTouchVec(503, letterACenter, 51.05), nullEv);
+    check(!keyCanvasHasActiveBackspaceTouch(kcRoll) && @rollUps == 1, "30f rollover commits Backspace and clears active Backspace invariant");
+    // Late cancellation of already-rolled-over Backspace (502) must NOT cancel a newer active Backspace (504)
+    let lateCancels = cell 0;
+    kcRoll.kcOnKeyTouchCancel <- Some(() -> { lateCancels <- @lateCancels + 1 });
+    keyCanvasHandleTouchesEnded(kcRoll, mkTouchVec(503, letterACenter, 51.08), nullEv);
+    mapInsert(rollPhases, 504, 0);
+    keyCanvasHandleTouchesBegan(kcRoll, mkTouchVec(504, bsCenter, 51.12), nullEv);
+    check(keyCanvasHasActiveBackspaceTouch(kcRoll), "30f newer Backspace 504 is active");
+    mapInsert(rollPhases, 502, 4);
+    keyCanvasHandleTouchesCancelled(kcRoll, mkTouchVec(502, bsCenter, 51.14), nullEv);
+    check(keyCanvasHasActiveBackspaceTouch(kcRoll) && @lateCancels == 0, "30f late cancel of rolled-over Backspace does not disrupt newer active Backspace");
+
+    printLn("✓ All 30 iOS Keyboard Sidra parity test suites passed!")
 }

@@ -48,7 +48,9 @@ use marked_text.{
 use gestures_editing.{
     isSingleNewlineString, LineClearExpected, lineClearPlan, lineClearExpectedNew, lineClearExpectedIsSatisfied,
     lineClearUndoNew, lineClearUndoPush, lineClearUndoRestorableIndex, lineClearUndoTake, lineClearUndoRemoveAll,
-    acceleratedDeleteCount, backspaceShouldFireRepeat, backspaceShouldUseFastChunk,
+    acceleratedDeleteCount,
+    BackspaceTickStop, BackspaceTickWait, BackspaceTickDelete,
+    backspaceRepeatInvariantHolds, evaluateBackspaceRepeatTick,
     verticalMoveOffset, keyAlternatesOptions, keyAlternatesSymbolOptions,
 }
 use clipboard_suggestion.{
@@ -65,7 +67,7 @@ use callout_alternates.{
 }
 use key_canvas_view.{
     keyCanvasViewNew, keyCanvasClearCaches, keyCanvasSetCoveredCalloutKeyId,
-    keyCanvasResetAllTouches, keyCanvasFlushPendingTouches, keyCanvasTeardown,
+    keyCanvasResetAllTouches, keyCanvasFlushPendingTouches, keyCanvasHasActiveBackspaceTouch, keyCanvasTeardown,
     t9SidebarViewNew, t9SidebarTeardown,
 }
 use candidate_views.{
@@ -350,22 +352,42 @@ def performBackspace(st: KeyboardVCState, acceleratedChunk: Bool): Void = {
     }
 }
 
+def shouldContinueBackspaceRepeat(st: KeyboardVCState): Bool =
+    backspaceRepeatInvariantHolds(
+        @(st.vcIsPresentingOrVisible),
+        !vhIsHidden(st.vcKeyCanvas.kcView),
+        keyCanvasHasActiveBackspaceTouch(st.vcKeyCanvas)
+    )
+
 def scheduleNextBackspaceRepeatTick(st: KeyboardVCState, gen: Int64): Void =
     dispatchMainAfterMs(68, () -> {
-        if (cellGet(st.vcBackspaceRepeatGen) == gen) {
-            let held = systemUptimeSeconds() - cellGet(st.vcBackspaceHoldStart);
-            if (backspaceShouldFireRepeat(held)) {
-                feedbackFireSoftStep(st.vcFeedback, true);
-                performBackspace(st, backspaceShouldUseFastChunk(held, hasPreedit(st)))
-            };
-            scheduleNextBackspaceRepeatTick(st, gen)
+        if (@(st.vcBackspaceRepeatGen) == gen) {
+            let held = systemUptimeSeconds() - @(st.vcBackspaceHoldStart);
+            match evaluateBackspaceRepeatTick(
+                @(st.vcIsPresentingOrVisible),
+                !vhIsHidden(st.vcKeyCanvas.kcView),
+                keyCanvasHasActiveBackspaceTouch(st.vcKeyCanvas),
+                held,
+                hasPreedit(st)
+            ) {
+                BackspaceTickStop -> stopBackspaceRepeat(st),
+                BackspaceTickWait -> scheduleNextBackspaceRepeatTick(st, gen),
+                BackspaceTickDelete(fastChunk) -> {
+                    feedbackFireSoftStep(st.vcFeedback, true);
+                    performBackspace(st, fastChunk);
+                    if (@(st.vcBackspaceRepeatGen) == gen) {
+                        if (shouldContinueBackspaceRepeat(st)) scheduleNextBackspaceRepeatTick(st, gen)
+                        else stopBackspaceRepeat(st)
+                    }
+                },
+            }
         }
     })
 
 def startBackspaceRepeat(st: KeyboardVCState): Void = {
     let gen = bumpGen(st.vcBackspaceRepeatGen);
-    cellSet(st.vcBackspaceHoldStart, systemUptimeSeconds());
-    scheduleNextBackspaceRepeatTick(st, gen)
+    st.vcBackspaceHoldStart <- systemUptimeSeconds();
+    if (shouldContinueBackspaceRepeat(st)) scheduleNextBackspaceRepeatTick(st, gen)
 }
 
 def finishLineClear(st: KeyboardVCState, collected: String, remaining: String): Void = {
@@ -625,7 +647,7 @@ def wireKeyCanvasCallbacks(st: KeyboardVCState): Void = {
     }));
     cellSet(kc.kcOnTrackpadStateChanged, Some((active) -> {
         hideCallout(st); cellSet(st.vcLayoutEngine.leIsTrackpadActive, active);
-        if (active) { commitPendingFirstIfComposing(st); syncEngineToUI(st); feedbackFireSoftStep(st.vcFeedback, false) };
+        if (active) { stopBackspaceRepeat(st); commitPendingFirstIfComposing(st); syncEngineToUI(st); feedbackFireSoftStep(st.vcFeedback, false) };
         refreshKeyboardLayout(st)
     }));
     cellSet(kc.kcOnTrackpadMove, Some((dx, dy) -> {
@@ -830,6 +852,7 @@ def makeKeyboardVCCallbacks(vc: InputVCHandle): KeyboardVCCallbacks = {
         kvcOnBeforeUpdateViewConstraints: () -> applyDesiredTrayDimensions(st),
         kvcOnViewWillDisappear: (_a) -> {
             let _ = bumpGen(st.vcClearLineGen); lineClearUndoRemoveAll(st.vcLineClearUndo);
+            stopBackspaceRepeat(st);
             cellSet(st.vcBackspaceTapDeferred, false); cellSet(st.vcHasAppeared, false); cellSet(st.vcIsPresentingOrVisible, false);
             keyCanvasResetAllTouches(st.vcKeyCanvas);
             let _ = bumpGen(st.vcSaveUserDataGen);

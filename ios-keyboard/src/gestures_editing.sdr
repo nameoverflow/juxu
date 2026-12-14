@@ -140,6 +140,43 @@ pub def backspaceFastHoldDelay(): Float = 1.55
 pub def backspaceShouldFireRepeat(heldSeconds: Float): Bool = heldSeconds >= 0.36
 pub def backspaceShouldUseFastChunk(heldSeconds: Float, isComposing: Bool): Bool = heldSeconds >= 1.55 && !isComposing
 
+/// UITouchPhase active check: only Began (0), Moved (1), and Stationary (2) represent an active press.
+pub def isTouchPhaseActive(phase: Int): Bool =
+    phase == 0 || phase == 1 || phase == 2
+
+/// State invariant for Backspace repeat timer ticks:
+/// repeat may continue only while the keyboard is presenting/visible, the key canvas is visible,
+/// and an active, uncommitted Backspace touch is still pressed on the canvas.
+pub def backspaceRepeatInvariantHolds(
+    isPresentingOrVisible: Bool,
+    canvasVisible: Bool,
+    hasActiveBackspaceTouch: Bool
+): Bool =
+    isPresentingOrVisible && canvasVisible && hasActiveBackspaceTouch
+
+pub data BackspaceRepeatTickDecision : Eq {
+    BackspaceTickStop,
+    BackspaceTickWait,
+    BackspaceTickDelete(Bool),
+}
+
+/// Pure state-machine step for a Backspace repeat timer tick.
+/// Enforces the liveness invariant before firing any deletion or rescheduling.
+pub def evaluateBackspaceRepeatTick(
+    isPresentingOrVisible: Bool,
+    canvasVisible: Bool,
+    hasActiveBackspaceTouch: Bool,
+    heldSeconds: Float,
+    isComposing: Bool
+): BackspaceRepeatTickDecision =
+    if (!backspaceRepeatInvariantHolds(isPresentingOrVisible, canvasVisible, hasActiveBackspaceTouch)) {
+        BackspaceTickStop
+    } else if (backspaceShouldFireRepeat(heldSeconds)) {
+        BackspaceTickDelete(backspaceShouldUseFastChunk(heldSeconds, isComposing))
+    } else {
+        BackspaceTickWait
+    }
+
 def findNL(scs: Vec Int, start: Int, end: Int, rev: Bool): Option Int = {
     let i = cellNew(if (rev) end - 1 else start);
     let found: Cell (Option Int) = cellNew(None);
