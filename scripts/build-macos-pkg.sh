@@ -5,7 +5,15 @@ export COPYFILE_DISABLE=1
 APP_PATH="${1:?usage: build-macos-pkg.sh <Juxu.app> <version> <output.pkg> [installer_sign_identity]}"
 VERSION="${2:?missing version}"
 OUT_PKG="${3:?missing output pkg path}"
-INSTALLER_IDENTITY="${4:-}"
+INSTALLER_IDENTITY="${4:-auto}"
+if [ -z "$INSTALLER_IDENTITY" ] || [ "$INSTALLER_IDENTITY" = "auto" ]; then
+    SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+    if [ -f "$SCRIPT_DIR/resolve-codesign-identity.sh" ]; then
+        INSTALLER_IDENTITY="$(sh "$SCRIPT_DIR/resolve-codesign-identity.sh" installer)"
+    else
+        INSTALLER_IDENTITY="$(security find-identity -v -p basic 2>/dev/null | grep -F '"Developer ID Installer:' | head -n 1 | awk -F'"' '{print $2}' || true)"
+    fi
+fi
 
 if [ ! -d "$APP_PATH" ]; then
     echo "error: app bundle not found at $APP_PATH" >&2
@@ -21,7 +29,7 @@ RES_DIR="$STAGE_DIR/resources/zh-Hans.lproj"
 mkdir -p "$PAYLOAD_DIR/Library/Input Methods" "$SCRIPTS_DIR" "$RES_DIR" "$(dirname "$OUT_PKG")"
 
 cp -R "$APP_PATH" "$PAYLOAD_DIR/Library/Input Methods/Juxu.app"
-xattr -cr "$PAYLOAD_DIR/Library/Input Methods/Juxu.app" 2>/dev/null || true
+xattr -dr com.apple.quarantine "$PAYLOAD_DIR/Library/Input Methods/Juxu.app" 2>/dev/null || true
 chmod -R ug+rwX,o+rX "$PAYLOAD_DIR/Library/Input Methods/Juxu.app"
 
 cat <<'EOF' > "$SCRIPTS_DIR/preinstall"
@@ -38,7 +46,7 @@ set -u
 APP_DST="/Library/Input Methods/Juxu.app"
 LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 
-xattr -cr "$APP_DST" 2>/dev/null || true
+xattr -dr com.apple.quarantine "$APP_DST" 2>/dev/null || true
 chown -R root:staff "$APP_DST" 2>/dev/null || true
 chmod -R ug+rwX,o+rX "$APP_DST" 2>/dev/null || true
 "$LSREGISTER" -f -R -trusted "$APP_DST" 2>/dev/null || true
@@ -185,6 +193,7 @@ productbuild \
     "$UNSIGNED_PKG" >/dev/null
 
 if [ -n "$INSTALLER_IDENTITY" ] && [ "$INSTALLER_IDENTITY" != "-" ]; then
+    echo "Signing macOS installer package with identity: $INSTALLER_IDENTITY"
     productsign --sign "$INSTALLER_IDENTITY" "$UNSIGNED_PKG" "$OUT_PKG"
 else
     cp "$UNSIGNED_PKG" "$OUT_PKG"

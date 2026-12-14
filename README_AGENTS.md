@@ -37,6 +37,7 @@ make install      # Install & register /Library/Input Methods/Juxu.app
 make previews     # Render 2x Retina macOS UI previews to build/previews/
 make ios-sim-app  # Build iOS Simulator bundle ios-app/build/Juxu.app
 make ios-app      # Build iOS device bundle ios-app/build/Juxu-device.app
+make install-ios  # Build, sign (1-year paid profile, explicit Keychain group), and install to iPhone
 make ios-ipa      # Package sideloadable build/Juxu-*-iOS-arm64.ipa
 make train-cli    # Build Micro-RWKV-7 training CLI train/build/juxu-train
 ```
@@ -54,7 +55,11 @@ make train-cli    # Build Micro-RWKV-7 training CLI train/build/juxu-train
 - **Text commit safety**: When replacing inline pre-edit text, commit atomically via `setMarkedText(committed, ...)` + `unmarkText()`, and schedule any remaining pre-edit on the next main RunLoop tick. Guard against `nil` `documentIdentifier` during focus transitions.
 
 ### iOS Device Resigning & Installation (from `.ipa` or `make ios-app`)
-When asked to install Juxu onto a user's physical iPhone/iPad:
+For one-command local build, formal signing (`im.juxu.app` + `im.juxu.app.keyboard` with 1-year paid profile and explicit `LBDWT733YM.im.juxu.settings` Keychain Access Group), and installation onto a paired iPhone/iPad:
+```sh
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer bash scripts/install_ios.sh
+```
+Or when manually resigning a downloaded `Juxu-*-iOS-arm64.ipa`:
 1. Obtain `Payload/Juxu.app` by downloading the latest `Juxu-*-iOS-arm64.ipa` from `https://github.com/nameoverflow/juxu/releases/latest` (or build locally via `make ios-app` → `ios-app/build/Juxu-device.app`).
 2. Discover the user's `Apple Development` signing identity, `<TEAM_ID>`, and target device (`xcrun devicectl list devices`).
 3. Assign unique Bundle IDs and embed matching personal `.mobileprovision` profiles for both `Juxu.app` and `PlugIns/JuxuKeyboard.appex`.

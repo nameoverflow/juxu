@@ -4,6 +4,16 @@ set -eu
 MODE="${1:-auto}"
 LOCAL_CERT_NAME="${2:-Talus Local Code Signing}"
 
+if [ "$MODE" = "installer" ]; then
+    inst_id="$(security find-identity -v -p basic 2>/dev/null | grep -F '"Developer ID Installer:' | head -n 1 | awk -F'"' '{print $2}' || true)"
+    if [ -n "$inst_id" ]; then
+        printf '%s\n' "$inst_id"
+    else
+        printf '%s\n' "-"
+    fi
+    exit 0
+fi
+
 if [ "$MODE" != "auto" ] && [ "$MODE" != "dist" ]; then
     printf '%s\n' "$MODE"
     exit 0

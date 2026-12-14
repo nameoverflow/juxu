@@ -1,11 +1,12 @@
 SIDRA ?= $(HOME)/.sidra/bin/sidra
 CERT_NAME ?= Talus Local Code Signing
 CODESIGN_IDENTITY ?= auto
+INSTALLER_IDENTITY ?= auto
 
 export MACOSX_DEPLOYMENT_TARGET := 14.0
 export DEVELOPER_DIR ?= /Applications/Xcode.app/Contents/Developer
 
-.PHONY: all check macos-app app previews install pkg ios-sim-app ios-app ios-ipa train-cli site all-targets test clean
+.PHONY: all check macos-app app previews install pkg ios-sim-app ios-app ios-ipa install-ios train-cli site all-targets test clean
 
 all: macos-app ios-sim-app
 
@@ -20,8 +21,30 @@ check:
 macos-app:
 	cd macos && MACOSX_DEPLOYMENT_TARGET=14.0 $(SIDRA) build --target macos-app -o build/Juxu.app
 	@id="$$(sh scripts/resolve-codesign-identity.sh "$(CODESIGN_IDENTITY)" "$(CERT_NAME)")"; \
-	echo "Signing macos/build/Juxu.app with identity: $$id"; \
-	codesign --force --deep --sign "$$id" macos/build/Juxu.app
+	is_dev_id=0; \
+	case "$$id" in \
+		"Developer ID Application:"*) is_dev_id=1 ;; \
+		*) if security find-identity -v -p codesigning 2>/dev/null | grep -F "$$id" | grep -Fq '"Developer ID Application:'; then is_dev_id=1; fi ;; \
+	esac; \
+	echo "Signing macos/build/Juxu.app with identity: $$id (hardened_runtime=$$is_dev_id)"; \
+	if [ "$$is_dev_id" = "1" ]; then \
+		if [ -f macos/build/Juxu.app/Contents/MacOS/mlx.metallib ]; then \
+			codesign --force --timestamp --sign "$$id" macos/build/Juxu.app/Contents/MacOS/mlx.metallib; \
+		fi; \
+		if [ -f macos/build/Juxu.app/Contents/MacOS/juxu-qwen-asr ]; then \
+			codesign --force --options runtime --timestamp --sign "$$id" macos/build/Juxu.app/Contents/MacOS/juxu-qwen-asr; \
+		fi; \
+		codesign --force --options runtime --timestamp --entitlements macos/Juxu.entitlements --sign "$$id" macos/build/Juxu.app; \
+	else \
+		if [ -f macos/build/Juxu.app/Contents/MacOS/mlx.metallib ]; then \
+			codesign --force --sign "$$id" macos/build/Juxu.app/Contents/MacOS/mlx.metallib; \
+		fi; \
+		if [ -f macos/build/Juxu.app/Contents/MacOS/juxu-qwen-asr ]; then \
+			codesign --force --sign "$$id" macos/build/Juxu.app/Contents/MacOS/juxu-qwen-asr; \
+		fi; \
+		codesign --force --entitlements macos/Juxu.entitlements --sign "$$id" macos/build/Juxu.app; \
+	fi; \
+	codesign --verify --deep --strict macos/build/Juxu.app
 
 app: macos-app
 	mkdir -p build
@@ -36,7 +59,7 @@ pkg: app
 	chmod +x scripts/build-macos-pkg.sh
 	mkdir -p build
 	@ver="$$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' resources/Info.plist)"; \
-	sh scripts/build-macos-pkg.sh build/Juxu.app "$$ver" "build/Juxu-$$ver-macOS-arm64.pkg"
+	sh scripts/build-macos-pkg.sh build/Juxu.app "$$ver" "build/Juxu-$$ver-macOS-arm64.pkg" "$(INSTALLER_IDENTITY)"
 
 install: macos-app
 	sh scripts/install-macos.sh --local-app macos/build/Juxu.app
@@ -72,6 +95,9 @@ ios-ipa: ios-app
 	@ver="$$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' ios-app/Info.plist)"; \
 	rm -f "build/Juxu-$$ver-iOS-arm64.ipa"; \
 	(cd build/ipa-stage && zip -qry "../Juxu-$$ver-iOS-arm64.ipa" Payload)
+
+install-ios:
+	bash scripts/install_ios.sh
 
 train-cli:
 	cd train && MACOSX_DEPLOYMENT_TARGET=14.0 $(SIDRA) build -o build/juxu-train

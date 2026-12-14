@@ -177,7 +177,7 @@ else
         echo "错误：安装包内未找到有效的 Juxu.app。" >&2
         exit 1
     fi
-    xattr -cr "$SRC_APP" 2>/dev/null || true
+    xattr -dr com.apple.quarantine "$SRC_APP" 2>/dev/null || true
 fi
 
 # IMPORTANT (macOS 27+):
@@ -201,7 +201,7 @@ if ! LC_ALL=C grep -q -a "im.juxu.inputmethod.Juxu" /System/Library/Caches/com.a
     NEEDS_ROOT_CACHE=1
 fi
 
-ROOT_INSTALL_CMD='rm -rf "$2" && mkdir -p "$(dirname "$2")" && cp -R "$1" "$2" && xattr -cr "$2" && chown -R root:staff "$2" && chmod -R ug+rwX,o+rX "$2" && "$3" -f -R -trusted "$2" && "$2/Contents/MacOS/Juxu" --register-system-cache'
+ROOT_INSTALL_CMD='rm -rf "$2" && mkdir -p "$(dirname "$2")" && cp -R "$1" "$2" && (xattr -dr com.apple.quarantine "$2" 2>/dev/null || true) && chown -R root:staff "$2" && chmod -R ug+rwX,o+rX "$2" && "$3" -f -R -trusted "$2" && "$2/Contents/MacOS/Juxu" --register-system-cache'
 
 if [ "$NEEDS_ROOT_CACHE" = "0" ] && [ -d "$SYS_APP" ] && [ -w "$SYS_APP" ]; then
     rm -rf "$SYS_APP/Contents"
@@ -225,7 +225,7 @@ on run argv
     set lsReg to item 3 of argv
     set dstDir to "/Library/Input Methods"
     set juxuBin to dstApp & "/Contents/MacOS/Juxu"
-    do shell script "rm -rf " & quoted form of dstApp & " && mkdir -p " & quoted form of dstDir & " && cp -R " & quoted form of srcApp & " " & quoted form of dstApp & " && xattr -cr " & quoted form of dstApp & " && chown -R root:staff " & quoted form of dstApp & " && chmod -R ug+rwX,o+rX " & quoted form of dstApp & " && " & quoted form of lsReg & " -f -R -trusted " & quoted form of dstApp & " && " & quoted form of juxuBin & " --register-system-cache" with administrator privileges
+    do shell script "rm -rf " & quoted form of dstApp & " && mkdir -p " & quoted form of dstDir & " && cp -R " & quoted form of srcApp & " " & quoted form of dstApp & " && (xattr -dr com.apple.quarantine " & quoted form of dstApp & " 2>/dev/null || true) && chown -R root:staff " & quoted form of dstApp & " && chmod -R ug+rwX,o+rX " & quoted form of dstApp & " && " & quoted form of lsReg & " -f -R -trusted " & quoted form of dstApp & " && " & quoted form of juxuBin & " --register-system-cache" with administrator privileges
 end run
 APPLESCRIPT
     fi

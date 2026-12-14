@@ -129,12 +129,13 @@ jobs:
 
             SIGN_ID="$(sh scripts/resolve-codesign-identity.sh dist)"
             if [ -f build/Juxu.app/Contents/MacOS/mlx.metallib ]; then
-              codesign --force --sign "$SIGN_ID" build/Juxu.app/Contents/MacOS/mlx.metallib
+              codesign --force --timestamp --sign "$SIGN_ID" build/Juxu.app/Contents/MacOS/mlx.metallib
             fi
             if [ -f build/Juxu.app/Contents/MacOS/juxu-qwen-asr ]; then
               codesign --force --options runtime --timestamp --sign "$SIGN_ID" build/Juxu.app/Contents/MacOS/juxu-qwen-asr
             fi
-            codesign --force --deep --options runtime --timestamp --sign "$SIGN_ID" build/Juxu.app
+            codesign --force --options runtime --timestamp --entitlements macos/Juxu.entitlements --sign "$SIGN_ID" build/Juxu.app
+            codesign --verify --deep --strict build/Juxu.app
 
             INSTALLER_SIGN_ID="$(security find-identity -v -p basic "$KEYCHAIN_PATH" 2>/dev/null | grep -F '"Developer ID Installer:' | head -n 1 | awk -F'"' '{print $2}' || true)"
 
