@@ -2,6 +2,7 @@
 
 use std.option.{Option, Some, None}
 use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGet, vecClear}
+use std.str.{strContains}
 use sys.ffi.{dlSymDefault}
 use objc.{
     Id, WeakId, NSObject, ObjcScope, DeallocProbe,
@@ -1100,20 +1101,33 @@ pub def ivcIsDarkAppearance(vc: InputVCHandle, tp: TextProxyHandle): Bool =
     else { let t = msgSend0(vc.vcRaw, objcSel("traitCollection")); !ptrIsNull(t) && msgSendI64_0(t, objcSel("userInterfaceStyle")) == intToI64(2) }
 
 pub def ivcDisableContainerTouchDelays(vc: InputVCHandle): Void = {
+    let winCls = objcClass("UIWindow");
     let cur = cellNew(if (ptrIsNull(vc.vcRaw)) ptrNull() else msgSend0(vc.vcRaw, objcSel("inputView")));
     while (!ptrIsNull(cellGet(cur))) {
         let v = cellGet(cur);
-        let grs = msgSend0(v, objcSel("gestureRecognizers"));
-        if (!ptrIsNull(grs)) {
-            let n = i64ToInt(msgSendI64_0(grs, objcSel("count")));
-            let i = cellNew(0);
-            while (cellGet(i) < n) {
-                let gr = msgSend1I64(grs, objcSel("objectAtIndex:"), intToI64(cellGet(i)));
-                if (!ptrIsNull(gr) && msgSendBool0(gr, objcSel("delaysTouchesBegan"))) msgSendVoid1Bool(gr, objcSel("setDelaysTouchesBegan:"), false);
-                cellSet(i, cellGet(i) + 1)
-            }
-        };
-        cellSet(cur, msgSend0(v, objcSel("superview")))
+        // Never mutate gesture recognizers owned by UIWindow (e.g. `_UISystemGestureGateGestureRecognizer`):
+        // UIKit warns this is unsupported and causes touch-gating side effects during system transitions like Spotlight.
+        let isWin = !ptrIsNull(winCls) && msgSendBool1Ptr(v, objcSel("isKindOfClass:"), winCls);
+        if (isWin) cellSet(cur, ptrNull())
+        else {
+            let grs = msgSend0(v, objcSel("gestureRecognizers"));
+            if (!ptrIsNull(grs)) {
+                let n = i64ToInt(msgSendI64_0(grs, objcSel("count")));
+                let i = cellNew(0);
+                while (cellGet(i) < n) {
+                    let gr = msgSend1I64(grs, objcSel("objectAtIndex:"), intToI64(cellGet(i)));
+                    if (!ptrIsNull(gr) && msgSendBool0(gr, objcSel("delaysTouchesBegan"))) {
+                        let clsName = match nsStrPtrToOpt(msgSend0(msgSend0(gr, objcSel("class")), objcSel("description"))) {
+                            Some(s) -> s,
+                            None -> "",
+                        };
+                        if (!strContains(clsName, "SystemGestureGate")) msgSendVoid1Bool(gr, objcSel("setDelaysTouchesBegan:"), false)
+                    };
+                    cellSet(i, cellGet(i) + 1)
+                }
+            };
+            cellSet(cur, msgSend0(v, objcSel("superview")))
+        }
     }
 }
 

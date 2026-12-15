@@ -1698,6 +1698,25 @@ pub def keyCanvasHandleTouchesCancelled(kc: IOSKeyCanvasView, samples: Vec Touch
 pub def keyCanvasPurgeEndedOrOrphanTouches(kc: IOSKeyCanvasView, refTimestampOpt: Option Float): Void =
     purgeEndedOrOrphanTouches(kc, refTimestampOpt)
 
+/// Clean up stale/ended/orphan touches on `viewWillAppear:` without destroying a live finger touch
+/// that may already have landed while the hosted keyboard view was attached prior to `viewWillAppear:`
+/// (e.g. interactive Spotlight presentation on iOS 26 where `willMoveToWindow:` and `viewDidLayoutSubviews`
+/// precede `viewWillAppear:`).
+pub def keyCanvasPurgeStaleTouchesForAppearance(kc: IOSKeyCanvasView): Void = {
+    let n = vecLen(kc.kcTrackedTouches);
+    let i = cell 0;
+    let hasLiveActive = cell false;
+    while (@i < n && !@hasLiveActive) {
+        match vecGet(kc.kcTrackedTouches, @i) {
+            Some(tt) if (isTouchPhaseActive(kcTouchPhase(kc, tt))) -> hasLiveActive <- true,
+            _ -> (),
+        };
+        i <- @i + 1
+    };
+    if (@hasLiveActive) purgeEndedOrOrphanTouches(kc, None)
+    else keyCanvasResetAllTouches(kc)
+}
+
 pub def keyCanvasViewNew(): IOSKeyCanvasView = {
     let baseCb = defaultHostedViewCallbacks();
     let ownedV = vhCreateHostedInputView(cgRect(0.0, 0.0, 0.0, 0.0), 1, baseCb);

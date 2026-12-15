@@ -90,6 +90,7 @@ use marked_text.{
     markedSessionInsertPassthroughWithOpts,
     markedSessionCommitPendingFirst, markedSessionApplyEngineState,
     markedSessionPerformIdleBackspace,
+    IOSActiveVCOwner, activeVCOwnerNew, activeVCOwnerClaim, activeVCOwnerIsCurrent,
     ProxyObservation,
     ExtKeepComposition, ExtKeepAndRebaseEmpty, ExtAbandonRecordOrphan, ExtAbandonNoOrphan, ExtAbandonClearHost,
     compositionGuardNew, compositionGuardNoteEdit, compositionGuardSyncComposingDoc,
@@ -100,7 +101,8 @@ use candidate_views.{cleanIOSCandidateAnnotation, IOSIdleRibbonEntry, iosResolve
 use ios_ui_kit.{TouchSample, touchRefNull, uiEventHandleNull}
 use key_canvas_view.{
     keyCanvasViewNew, keyCanvasUpdateSnapshot, keyCanvasHasActiveBackspaceTouch,
-    keyCanvasResetAllTouches, keyCanvasHandleTouchesBegan, keyCanvasHandleTouchesMoved,
+    keyCanvasResetAllTouches, keyCanvasPurgeStaleTouchesForAppearance,
+    keyCanvasHandleTouchesBegan, keyCanvasHandleTouchesMoved,
     keyCanvasHandleTouchesEnded, keyCanvasHandleTouchesCancelled,
     keyCanvasPurgeEndedOrOrphanTouches,
 }
@@ -2463,5 +2465,206 @@ def main(): Void = {
     keyCanvasHandleTouchesCancelled(kcRoll, mkTouchVec(502, bsCenter, 51.14), nullEv);
     check(keyCanvasHasActiveBackspaceTouch(kcRoll) && @lateCancels == 0, "30f late cancel of rolled-over Backspace does not disrupt newer active Backspace");
 
-    printLn("✓ All 30 iOS Keyboard Sidra parity test suites passed!")
+    // 31. Spotlight first-character hardening: multi-VC ownership arbitration, appearance touch preservation,
+    //     cross-app orphan sweep guard, and delayed/nil-doc/rebased composition guard transitions
+    // 31a. Multi-VC ownership arbitration (`IOSActiveVCOwner`): superseded VC_old (which lives 600-800ms
+    //      after VC_new.viewDidAppear in iOS 26 Spotlight) loses ownership immediately when VC_new claims it.
+    let owner = activeVCOwnerNew();
+    let vcOldTok = activeVCOwnerClaim(owner);
+    check(activeVCOwnerIsCurrent(owner, vcOldTok), "31a VC_old owns bridge initially");
+    let vcNewTok = activeVCOwnerClaim(owner);
+    check(vcNewTok != vcOldTok, "31a VC_new gets distinct monotonic token");
+    check(activeVCOwnerIsCurrent(owner, vcNewTok), "31a VC_new is active owner");
+    check(!activeVCOwnerIsCurrent(owner, vcOldTok), "31a superseded VC_old is blocked from mutating shared bridge/orphan state");
+    check(!activeVCOwnerIsCurrent(owner, intToI64(0)), "31a unclaimed token 0 is never current");
+
+    // 31b. `keyCanvasPurgeStaleTouchesForAppearance`: preserves a live active letter touch that landed
+    //      between `willMoveToWindow:`/`viewDidLayoutSubviews` and `viewWillAppear:` in Spotlight,
+    //      while still purging stale ended/cancelled touches when no live finger is down.
+    let kcApp = keyCanvasViewNew();
+    keyCanvasUpdateSnapshot(kcApp, bsSnap);
+    let appPhases: Map Int Int = mapNew();
+    kcApp.kcTouchPhaseProvider <- Some((tid, _tr) -> match mapGet(appPhases, tid) { Some(p) -> p, None -> 4 });
+    let appUps = cell 0;
+    let appLastKey = cell "";
+    kcApp.kcOnKeyTouchUp <- Some((spec, _pt) -> {
+        appUps <- @appUps + 1;
+        appLastKey <- spec.ksPrimaryLabel
+    });
+    mapInsert(appPhases, 601, 0); // live active first key 'a'
+    keyCanvasHandleTouchesBegan(kcApp, mkTouchVec(601, letterACenter, 60.0), nullEv);
+    keyCanvasPurgeStaleTouchesForAppearance(kcApp);
+    mapInsert(appPhases, 601, 3);
+    keyCanvasHandleTouchesEnded(kcApp, mkTouchVec(601, letterACenter, 60.06), nullEv);
+    check(@appUps == 1 && @appLastKey == "a", "31b viewWillAppear purge preserves live first-key touch and commits 'a'");
+
+    // Stale cancelled Backspace touch with no live active touch IS purged & triggers cancel callback
+    let appCancels = cell 0;
+    kcApp.kcOnKeyTouchCancel <- Some(() -> { appCancels <- @appCancels + 1 });
+    mapInsert(appPhases, 602, 0);
+    keyCanvasHandleTouchesBegan(kcApp, mkTouchVec(602, bsCenter, 61.0), nullEv);
+    check(keyCanvasHasActiveBackspaceTouch(kcApp), "31b Backspace active before stale transition");
+    mapInsert(appPhases, 602, 4);
+    keyCanvasPurgeStaleTouchesForAppearance(kcApp);
+    check(!keyCanvasHasActiveBackspaceTouch(kcApp) && @appCancels == 1, "31b viewWillAppear purges stale cancelled Backspace touch");
+
+    // 31c. Cross-app orphan sweep guard: orphan left in Safari empty URL bar (`tail == ""`) appearing in
+    //      Spotlight with unrelated prior committed query (`before == "械"`) must NOT emit destructive
+    //      `setMarkedText("") + unmarkText()` against Spotlight, while still keeping `hasOrphaned` for Safari.
+    resetSharedOrphanedState();
+    let safariSess = markedSessionNew();
+    let _ = markedSessionApplyEngineState(safariSess, "", "w", onOpts, hostMockSink(hostMockNew(false, "", Some(0))));
+    markedSessionRecordKeyboardDisappear(safariSess);
+    check(markedSessionHasOrphanedMarked(safariSess) && markedSessionNeedsAppearanceSweep(safariSess), "31c Safari orphan armed");
+    let spotPriorHost = hostMockNew(false, "械", None);
+    let spotPriorTi = tiOutputMockNew(hostMockSink(spotPriorHost));
+    let spotPriorProxy = tiOutputSink(spotPriorTi);
+    let spotPriorSess = markedSessionNew();
+    let (priorNeedsFlush, priorTail) = markedSessionSweepOrphanedMarkedText(spotPriorSess, spotPriorProxy);
+    check(!priorNeedsFlush && strLen(priorTail) == 0 && !markedSessionNeedsAppearanceSweep(spotPriorSess), "31c unrelated Spotlight prior query skips cross-app orphan sweep");
+    check(markedSessionHasOrphanedMarked(spotPriorSess), "31c preserves shared orphan flag for original Safari field");
+    check(optStrEq(match @(spotPriorTi.tiMarked) { Some((t, _)) -> Some(t), None -> None }, None), "31c zero proxy mutations on unrelated Spotlight prior query");
+    check(@(spotPriorHost.hmStorage) == "械", "31c Spotlight prior query untouched");
+
+    // Orphan left after `"旧文本"` appearing in Spotlight with unrelated `"微信"` also skips destructive sweep
+    resetSharedOrphanedState();
+    let otherAppSess = markedSessionNew();
+    let _ = markedSessionApplyEngineState(otherAppSess, "", "khk", onOpts, hostMockSink(hostMockNew(false, "旧文本", None)));
+    markedSessionRecordKeyboardDisappear(otherAppSess);
+    let spotWxHost = hostMockNew(false, "微信", None);
+    let spotWxTi = tiOutputMockNew(hostMockSink(spotWxHost));
+    let spotWxProxy = tiOutputSink(spotWxTi);
+    let spotWxSess = markedSessionNew();
+    let (wxNeedsFlush, wxTail) = markedSessionSweepOrphanedMarkedText(spotWxSess, spotWxProxy);
+    check(!wxNeedsFlush && strLen(wxTail) == 0 && !markedSessionNeedsAppearanceSweep(spotWxSess), "31c mismatched tail skips cross-app orphan sweep");
+    check(optStrEq(match @(spotWxTi.tiMarked) { Some((t, _)) -> Some(t), None -> None }, None), "31c zero proxy mutations on mismatched tail");
+
+    // Orphan left on empty Spotlight (`tail == ""`) reopening in Spotlight with orphaned marked text (`before == ""`, `hasText == true`) STILL sweeps cleanly
+    resetSharedOrphanedState();
+    let spotReopenHost = hostMockNew(false, "", Some(0));
+    let spotReopenTi = tiOutputMockNew(hostMockSink(spotReopenHost));
+    let spotReopenProxy = tiOutputSink(spotReopenTi);
+    let spotReopenOld = markedSessionNew();
+    let _ = markedSessionApplyEngineState(spotReopenOld, "", "w", onOpts, spotReopenProxy);
+    tiDrainTurn(spotReopenTi, spotReopenOld);
+    check(@(spotReopenHost.hmHasMarked) && @(spotReopenHost.hmStorage) == "w", "31c setup orphaned marked 'w' in empty Spotlight");
+    markedSessionRecordKeyboardDisappear(spotReopenOld);
+    let spotReopenNew = markedSessionNew();
+    let (reopenNeedsFlush, _) = markedSessionSweepOrphanedMarkedText(spotReopenNew, spotReopenProxy);
+    check(reopenNeedsFlush, "31c reopening same empty Spotlight with orphaned marked text sweeps cleanly");
+    tiDrainTurn(spotReopenTi, spotReopenNew);
+    check(@(spotReopenHost.hmStorage) == "" && !(@(spotReopenHost.hmHasMarked)), "31c orphaned marked 'w' cleared on Spotlight reopen");
+    resetSharedOrphanedState();
+
+    // 31d. `IOSCompositionGuard` Spotlight edge cases: transient doc=None, widened docId handoff,
+    //      stale empty echo, host-includes-marked cleared prior text, and English direct input.
+    // Transient `(Some("SPOT-1"), None)` with `hasText=false` at 100ms before host observed -> keep!
+    let spGuardA = compositionGuardNew();
+    let spSessA = markedSessionNew();
+    let spHostA = hostMockNew(false, "", Some(0));
+    let spTiA = tiOutputMockNew(hostMockSink(spHostA));
+    let spProxyA = tiOutputSink(spTiA);
+    compositionGuardNoteEdit(spGuardA, 500.0);
+    compositionGuardSyncComposingDoc(spGuardA, true, Some("SPOT-1"));
+    let _ = markedSessionApplyEngineState(spSessA, "", "w", onOpts, spProxyA);
+    tiDrainTurn(spTiA, spSessA);
+    check(
+        compositionGuardReconcileExternal(spGuardA, spSessA, ProxyObservation {
+            poDocId: None, poBefore: "", poAfter: "", poSelected: "", poHasText: false,
+        }, 500.10) == ExtKeepComposition,
+        "31d transient (Some, None) + hasText=false at 100ms before observation keeps first key"
+    );
+    // Transient `(Some("SPOT-1"), None)` with `hasText=true` even at 500ms -> keeps composition (falls through to anchor check)
+    check(
+        compositionGuardReconcileExternal(spGuardA, spSessA, ProxyObservation {
+            poDocId: None, poBefore: "", poAfter: "", poSelected: "", poHasText: true,
+        }, 500.50) == ExtKeepComposition,
+        "31d transient (Some, None) + hasText=true keeps composition and marks host observed"
+    );
+    // Once host HAS observed text, `(Some("SPOT-1"), None)` with `hasText=false` -> abandons & records orphan
+    check(
+        compositionGuardReconcileExternal(spGuardA, spSessA, ProxyObservation {
+            poDocId: None, poBefore: "", poAfter: "", poSelected: "", poHasText: false,
+        }, 500.60) == ExtAbandonRecordOrphan,
+        "31d (Some, None) + hasText=false after host observed abandons and records orphan"
+    );
+
+    // Delayed `(Some("SPOT-PRE"), Some("SPOT-ACTIVE"))` handoff at 250ms with `before == marked` and non-empty base -> rebase empty!
+    let spGuardB = compositionGuardNew();
+    let spSessB = markedSessionNew();
+    let spHostB = hostMockNew(false, "旧词", None);
+    let spTiB = tiOutputMockNew(hostMockSink(spHostB));
+    let spProxyB = tiOutputSink(spTiB);
+    compositionGuardNoteEdit(spGuardB, 600.0);
+    compositionGuardSyncComposingDoc(spGuardB, true, Some("SPOT-PRE"));
+    let _ = markedSessionApplyEngineState(spSessB, "", "w", onOpts, spProxyB);
+    tiDrainTurn(spTiB, spSessB);
+    check(
+        compositionGuardReconcileExternal(spGuardB, spSessB, ProxyObservation {
+            poDocId: Some("SPOT-ACTIVE"), poBefore: "w", poAfter: "", poSelected: "", poHasText: true,
+        }, 600.25) == ExtKeepAndRebaseEmpty,
+        "31d delayed 250ms docId handoff with before==marked rebases empty composition"
+    );
+    markedSessionRebaseEmptyComposition(spSessB);
+    check(optStrEq(markedSessionCompositionBaseContext(spSessB), Some("")), "31d rebased base context to empty");
+
+    // Delayed stale empty echo at 450ms when `!hadObserved` -> keep; at 550ms -> abandon
+    let spGuardC = compositionGuardNew();
+    let spSessC = markedSessionNew();
+    let spHostC = hostMockNew(false, "", Some(0));
+    let spTiC = tiOutputMockNew(hostMockSink(spHostC));
+    let spProxyC = tiOutputSink(spTiC);
+    compositionGuardNoteEdit(spGuardC, 700.0);
+    compositionGuardSyncComposingDoc(spGuardC, true, None);
+    let _ = markedSessionApplyEngineState(spSessC, "", "n", onOpts, spProxyC);
+    tiDrainTurn(spTiC, spSessC);
+    check(
+        compositionGuardReconcileExternal(spGuardC, spSessC, ProxyObservation {
+            poDocId: None, poBefore: "", poAfter: "", poSelected: "", poHasText: false,
+        }, 700.45) == ExtKeepComposition,
+        "31d stale empty echo at 450ms before observation keeps first key"
+    );
+    check(
+        compositionGuardReconcileExternal(spGuardC, spSessC, ProxyObservation {
+            poDocId: None, poBefore: "", poAfter: "", poSelected: "", poHasText: false,
+        }, 700.55) == ExtAbandonNoOrphan,
+        "31d empty host past 500ms grace window abandons cleanly"
+    );
+
+    // Host-includes-marked where prior query was cleared (`baseBefore == "仍"`, `obs.poBefore == "w"`, `hasText == true`) -> rebase empty!
+    let spGuardD = compositionGuardNew();
+    let spSessD = markedSessionNew();
+    let spHostD = hostMockNew(false, "仍", None);
+    let spTiD = tiOutputMockNew(hostMockSink(spHostD));
+    let spProxyD = tiOutputSink(spTiD);
+    compositionGuardNoteEdit(spGuardD, 800.0);
+    compositionGuardSyncComposingDoc(spGuardD, true, Some("SPOT-D"));
+    let _ = markedSessionApplyEngineState(spSessD, "", "w", onOpts, spProxyD);
+    tiDrainTurn(spTiD, spSessD);
+    check(
+        compositionGuardReconcileExternal(spGuardD, spSessD, ProxyObservation {
+            poDocId: Some("SPOT-D"), poBefore: "w", poAfter: "", poSelected: "", poHasText: true,
+        }, 800.08) == ExtKeepAndRebaseEmpty,
+        "31d host-includes-marked after cleared prior query rebases empty"
+    );
+
+    // English direct input on empty Spotlight and selected-prior-query Spotlight
+    let spEnEmptyHost = hostMockNew(false, "", Some(0));
+    let spEnEmptyTi = tiOutputMockNew(hostMockSink(spEnEmptyHost));
+    let spEnEmptyProxy = tiOutputSink(spEnEmptyTi);
+    let spEnEmptySess = markedSessionNew();
+    let _ = markedSessionInsertTextWithAutoSpace(spEnEmptySess, "s", false, None, onOpts, spEnEmptyProxy);
+    tiDrainTurn(spEnEmptyTi, spEnEmptySess);
+    check(@(spEnEmptyHost.hmStorage) == "s", "31d English direct first char on empty Spotlight commits cleanly");
+
+    let spEnSelHost = hostMockNew(false, "safari", Some(0));
+    spEnSelHost.hmSelLen <- strUtf16Len("safari");
+    let spEnSelTi = tiOutputMockNew(hostMockSink(spEnSelHost));
+    let spEnSelProxy = tiOutputSink(spEnSelTi);
+    let spEnSelSess = markedSessionNew();
+    let _ = markedSessionInsertTextWithAutoSpace(spEnSelSess, "x", false, None, onOpts, spEnSelProxy);
+    tiDrainTurn(spEnSelTi, spEnSelSess);
+    check(@(spEnSelHost.hmStorage) == "x", "31d English direct first char replaces selected Spotlight query cleanly");
+
+    printLn("✓ All 31 iOS Keyboard Sidra parity test suites passed!")
 }

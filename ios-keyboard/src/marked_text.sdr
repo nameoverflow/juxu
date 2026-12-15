@@ -49,9 +49,13 @@ pub def proxyDocumentIdentifier(proxy: TextProxyHandle): Option String = textPro
 def gSharedHasOrphanedMarked: Cell Bool = cellNew(false)
 def gSharedNeedsAppearanceSweep: Cell Bool = cellNew(false)
 def gSharedOrphanedExpectedBeforeTail: Cell String = cellNew("")
+def gSharedOrphanedMarkedCode: Cell String = cell ""
 
 pub def resetSharedOrphanedState(): Void = {
-    cellSet(gSharedHasOrphanedMarked, false); cellSet(gSharedNeedsAppearanceSweep, false); cellSet(gSharedOrphanedExpectedBeforeTail, "")
+    cellSet(gSharedHasOrphanedMarked, false);
+    cellSet(gSharedNeedsAppearanceSweep, false);
+    cellSet(gSharedOrphanedExpectedBeforeTail, "");
+    gSharedOrphanedMarkedCode <- ""
 }
 
 pub data IOSInlineMarkedTextSession {
@@ -110,11 +114,13 @@ pub def markedSessionRebaseEmptyComposition(s: IOSInlineMarkedTextSession): Void
 }
 
 def recordOrphanIfMarked(s: IOSInlineMarkedTextSession): Bool = {
-    let had = strLen(markedSessionMarkedCode(s)) > 0;
+    let code = markedSessionMarkedCode(s);
+    let had = strLen(code) > 0;
     if (had) {
         cellSet(gSharedHasOrphanedMarked, true);
         let base = match cellGet(s.msCompositionBaseContext) { Some(b) -> b, None -> autoSpaceTrackerCurrentShadowBefore(s.msAutoSpaceTracker) };
-        cellSet(gSharedOrphanedExpectedBeforeTail, tailScalars(base, 32))
+        cellSet(gSharedOrphanedExpectedBeforeTail, tailScalars(base, 32));
+        gSharedOrphanedMarkedCode <- code
     };
     had
 }
@@ -151,11 +157,28 @@ pub def markedSessionSweepOrphanedMarkedText(s: IOSInlineMarkedTextSession, sink
         let selectedTxt = match sink.sinkGetSelected() { Some(t) -> t, None -> "" };
         let beforeTxt = match sink.sinkGetBefore() { Some(b) -> b, None -> "" };
         let afterTxt = match sink.sinkGetAfter() { Some(a) -> a, None -> "" };
+        let tail = cellGet(gSharedOrphanedExpectedBeforeTail);
+        let orphanCode = @gSharedOrphanedMarkedCode;
+        let matchesTail = (txt: String) ->
+            if (strLen(tail) == 0) strLen(txt) == 0
+            else strLen(txt) > 0 && (strEndsWith(txt, tail) || strEndsWith(tail, txt));
+        let beforeMatchesOrphan =
+            if (strLen(beforeTxt) == 0) true
+            else if (matchesTail(beforeTxt)) true
+            else if (strLen(orphanCode) > 0 && strEndsWith(beforeTxt, orphanCode)) {
+                let stripped = strSlice(beforeTxt, 0, strLen(beforeTxt) - strLen(orphanCode));
+                matchesTail(stripped)
+            } else false;
         if (!sink.sinkGetHasText() && strLen(selectedTxt) == 0 && strLen(beforeTxt) == 0 && strLen(afterTxt) == 0) {
             gSharedNeedsAppearanceSweep <- false;
             (false, "")
+        } else if (strLen(selectedTxt) == 0 && strLen(beforeTxt) > 0 && !beforeMatchesOrphan) {
+            // Non-empty `before` belongs to a different document than the orphaned composition
+            // (e.g., orphan left in Safari empty URL bar while appearing in Spotlight with prior query):
+            // never emit a destructive `setMarkedText("") + unmarkText()` against an unrelated field.
+            gSharedNeedsAppearanceSweep <- false;
+            (false, "")
         } else {
-            let tail = cellGet(gSharedOrphanedExpectedBeforeTail);
             resetSharedOrphanedState();
             if (strLen(selectedTxt) == 0) { cellSet(s.msTurnUnmarkedCommit, Some("")); setAndUnmark(sink, ""); (true, tail) }
             else { sink.sinkUnmarkText(); (false, "") }
@@ -510,6 +533,8 @@ pub def markedSessionApplyEngineState(s: IOSInlineMarkedTextSession, commitText:
             if (!cellGet(didCommit) && (hasSelected || sink.sinkGetHasText() || strLen(beforeStr) > 0 || strLen(afterStr) > 0)) {
                 sink.sinkInsertText("")
             }
+        } else if (sink.sinkGetHasText()) {
+            s.msCompositionHostObservedText <- true
         };
         sink.sinkSetMarkedText(inlinePreedit, nsRange(strUtf16Len(inlinePreedit), intToI64(0)));
         cellSet(s.msHostMarkedCode, inlinePreedit)
@@ -608,8 +633,27 @@ pub def markedSessionPerformIdleBackspace(
 }
 
 // ============================================================================
-// External `selectionDidChange` / `textDidChange` Composition Guard
+// Multi-VC Process-Global Ownership Arbiter & External Composition Guard
 // ============================================================================
+
+/// Monotonic ownership arbiter ensuring that when iOS creates a new `KeyboardViewController`
+/// (e.g. Spotlight) while the previous controller from another app or prior Spotlight session
+/// remains alive for ~600–800ms before dealloc, late callbacks on the superseded VC can NEVER
+/// mutate the process-global `bridgeShared()` engine or `gShared*` orphan state.
+pub data IOSActiveVCOwner {
+    avoCurrentGen: Cell Int64,
+}
+
+pub def activeVCOwnerNew(): IOSActiveVCOwner = IOSActiveVCOwner { avoCurrentGen: cell 0 }
+
+pub def activeVCOwnerClaim(owner: IOSActiveVCOwner): Int64 = {
+    let next = @(owner.avoCurrentGen) + 1;
+    owner.avoCurrentGen <- next;
+    next
+}
+
+pub def activeVCOwnerIsCurrent(owner: IOSActiveVCOwner, token: Int64): Bool =
+    token > 0 && @(owner.avoCurrentGen) == token
 
 pub data ProxyObservation {
     poDocId: Option String,
@@ -691,17 +735,27 @@ pub def compositionGuardReconcileExternal(
     let baseBeforeOpt = @(s.msCompositionBaseContext);
     let baseAfterOpt = @(s.msCompositionBaseAfter);
 
+    let hadObserved = @(s.msCompositionHostObservedText);
+
     // 1. Document identity transition check
     let docVerdict: Option ExternalCallbackAction = match (compDocOpt, obs.poDocId) {
-        (Some(compDoc), Some(docId)) if (docId != compDoc) ->
-            if (elapsed <= 0.15 && obs.poHasText
-                && strLen(obs.poBefore) == 0 && strLen(obs.poAfter) == 0 && strLen(obs.poSelected) == 0) {
+        (Some(compDoc), Some(docId)) if (docId != compDoc) -> {
+            let beforeMatchesEmptyOrMarked =
+                strLen(obs.poBefore) == 0 || (strLen(marked) > 0 && obs.poBefore == marked);
+            if (elapsed <= 0.35 && obs.poHasText
+                && beforeMatchesEmptyOrMarked && strLen(obs.poAfter) == 0 && strLen(obs.poSelected) == 0) {
                 g.cgComposingDocId <- Some(docId);
                 s.msCompositionHostObservedText <- true;
-                Some(ExtKeepComposition)
-            } else Some(ExtAbandonRecordOrphan),
+                if (strLen(marked) > 0 && obs.poBefore == marked) s.msCompositionHostIncludesMarked <- true;
+                match baseBeforeOpt {
+                    Some(base) if (strLen(base) > 0) -> Some(ExtKeepAndRebaseEmpty),
+                    _ -> Some(ExtKeepComposition),
+                }
+            } else Some(ExtAbandonRecordOrphan)
+        },
         (Some(_), None) ->
-            if (elapsed <= 0.12 && obs.poHasText) Some(ExtKeepComposition)
+            if (obs.poHasText) None
+            else if (!hadObserved && elapsed <= 0.35) Some(ExtKeepComposition)
             else Some(ExtAbandonRecordOrphan),
         (None, Some(docId)) -> {
             g.cgComposingDocId <- Some(docId);
@@ -715,21 +769,22 @@ pub def compositionGuardReconcileExternal(
         None ->
             // 2. External non-empty text selection
             if (strLen(obs.poSelected) > 0) {
-                if (@(s.msCompositionHostObservedText) || elapsed > 0.15) ExtAbandonNoOrphan
+                if (hadObserved || elapsed > 0.25) ExtAbandonNoOrphan
                 else ExtKeepComposition
             }
             // 3. Host completely empty (no before, no after, hasText == false)
             else if (!obs.poHasText && strLen(obs.poBefore) == 0 && strLen(obs.poAfter) == 0) {
-                if (@(s.msCompositionHostObservedText)) ExtAbandonNoOrphan
-                else if (elapsed <= 0.35) ExtKeepComposition
+                if (hadObserved) ExtAbandonNoOrphan
+                else if (elapsed <= 0.50) ExtKeepComposition
                 else ExtAbandonNoOrphan
             } else {
-                let hadObservedBefore = @(s.msCompositionHostObservedText);
                 if (obs.poHasText || strLen(obs.poBefore) > 0 || strLen(obs.poAfter) > 0) {
                     s.msCompositionHostObservedText <- true
                 };
-                // 4. Field contains ONLY our marked text (`before == ""`, `after == ""`, `hasText == true`)
-                if (obs.poHasText && strLen(obs.poBefore) == 0 && strLen(obs.poAfter) == 0) {
+                // 4. Field contains ONLY our marked text (`before == ""` or `before == marked`, `after == ""`, `hasText == true`)
+                let onlyMarkedInBefore = strLen(marked) > 0 && obs.poBefore == marked;
+                if (obs.poHasText && strLen(obs.poAfter) == 0 && (strLen(obs.poBefore) == 0 || onlyMarkedInBefore)) {
+                    if (onlyMarkedInBefore) s.msCompositionHostIncludesMarked <- true;
                     match baseBeforeOpt {
                         Some(base) if (strLen(base) > 0) -> ExtKeepAndRebaseEmpty,
                         _ -> ExtKeepComposition,
@@ -746,7 +801,7 @@ pub def compositionGuardReconcileExternal(
                         None -> true,
                     };
                     if (includesMarked) {
-                        if (!hadObservedBefore || elapsed <= 0.25 || @(s.msCompositionHostIncludesMarked)) {
+                        if (!hadObserved || elapsed <= 0.25 || @(s.msCompositionHostIncludesMarked)) {
                             s.msCompositionHostIncludesMarked <- true;
                             if (afterOk) ExtKeepComposition
                             else if (elapsed > 0.15) ExtAbandonClearHost
