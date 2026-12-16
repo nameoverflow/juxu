@@ -2,6 +2,7 @@
 /// `objc_msgSend` / `objc_msgSendSuper` wrappers, Grand Central Dispatch, and dynamic colors
 /// shared across macOS (AppKit/InputMethodKit) and iOS (UIKit).
 
+use std.conc.{MVar, mvarEmpty, mvarPut, mvarTake}
 use std.option.{Option, Some, None}
 use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGetOr}
 use std.buf.{StringBuf, bufNew, bufWithCap, bufPushByte, bufPushStr, bufToString}
@@ -335,7 +336,7 @@ pub extern "objc_msgSend" def msgSendVoid1Range(obj: Ptr, sel: Ptr, r: NSRange):
 pub extern "objc_msgSend" def msgSendVoid1Ptr1Range(obj: Ptr, sel: Ptr, a0: Ptr, r: NSRange): Void
 pub extern "objc_msgSend" def msgSendVoid1Ptr2Range(obj: Ptr, sel: Ptr, a0: Ptr, r1: NSRange, r2: NSRange): Void
 pub extern "objc_msgSend" def msgSend1Rect1U64_1I64_1Bool(
-    obj: Ptr, sel: Ptr, rect: CGRect, style: Int64, backing: Int64, defer: Bool
+    obj: Ptr, sel: Ptr, rect: CGRect, style: Int64, backing: Int64, deferFlag: Bool
 ): Ptr
 pub extern "objc_msgSend" def msgSend4Float(
     obj: Ptr, sel: Ptr, a0: Float, a1: Float, a2: Float, a3: Float
@@ -455,11 +456,11 @@ pub def dispatchMainAfterMs(delayMs: Int, cb: () -> Void): Void =
     objcDispatchMainAfterMs(delayMs, cb)
 
 /// Enqueue `cb` asynchronously on a serial dispatch queue created with `dispatchQueueCreateSerial`.
-pub def dispatchAsync(queue: Ptr, cb: () -> Void): Void =
+pub def dispatchAsync(queue: Ptr, cb: () ->[Send] Void): Void =
     c_dispatch_async_on(queue, sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(__juxuGcdTramp0)), sys.gc.raw(sys.gc.pin(cb)))
 
 /// Execute `cb` synchronously as a barrier on a serial dispatch queue.
-pub def dispatchSync(queue: Ptr, cb: () -> Void): Void =
+pub def dispatchSync(queue: Ptr, cb: () ->[Send] Void): Void =
     c_dispatch_sync_on(queue, sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(__juxuGcdTramp0)), sys.gc.raw(sys.gc.pin(cb)))
 
 /// Create a `UIColor*` (`colorWithDynamicProvider:`) resolving to `(lr,lg,lb,la)` in Light and `(dr,dg,db,da)` in Dark.
@@ -877,11 +878,26 @@ pub data SerialQueue {
 pub def serialQueueNew(label: String): SerialQueue =
     SerialQueue { sqQueue: dispatchQueueSerial(label, QosUtility) }
 
-pub def serialQueueAsync(q: SerialQueue, cb: () -> Void): Void =
+pub def serialQueueAsync(q: SerialQueue, cb: () ->[Send] Void): Void =
     objcDispatchAsync(q.sqQueue, cb)
 
-pub def serialQueueSync(q: SerialQueue, cb: () -> Void): Void =
+pub def serialQueueSync(q: SerialQueue, cb: () ->[Send] Void): Void =
     objcDispatchSync(q.sqQueue, cb)
+
+/// Execute `work` synchronously on `q` and return its `Send` result without mutable out-param cells.
+pub def (Send a) => serialQueueSyncResult(q: SerialQueue, work: () ->[Send] a): a = {
+    let box: MVar a = mvarEmpty();
+    objcDispatchSync(q.sqQueue, () -> mvarPut(box, work()));
+    mvarTake(box)
+}
+
+/// Run `Send`-safe `work` asynchronously on `q`, then deliver its `Send` result to `onMain`
+/// strictly on `dispatch_get_main_queue()` (so `onMain` may safely capture UI/session state).
+pub def (Send a) => serialQueueRunAsync(q: SerialQueue, work: () ->[Send] a, onMain: a -> Void): Void =
+    objcDispatchAsync(q.sqQueue, () -> {
+        let res = work();
+        objcDispatchMainAsync(() -> onMain(res))
+    })
 
 pub def isIosPlatform(): Bool =
     !ptrIsNull(objcClass("UIApplication"))

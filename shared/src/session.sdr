@@ -1,16 +1,18 @@
 /// Shared session controller: dictionary mmap management, config/user persistence, and iOS Keychain sync.
 
+use std.conc.{MVar, mvarNew, mvarPut, mvarTake}
+use std.list.{listAppend, listLen}
 use std.option.{Option, Some, None}
 use std.result.{Ok, Err}
-use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGet, vecGetOr, vecClear}
+use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGet, vecGetOr, vecClear, vecToList}
 use std.path.{pathJoin, pathDirname}
-use std.str.{strEndsWith, strTrim}
+use std.str.{strEndsWith, strJoin, strTrim}
 use sys.fs.{
     fileExists, isDir, mkdirAll, readFile, writeFileAtomic, writeFileAtomicMode,
     removeFile, renameFile, fileMtimeMs, fileSize,
 }
 use apple_geom.{
-    SerialQueue, serialQueueNew, serialQueueAsync, serialQueueSync,
+    SerialQueue, serialQueueNew, serialQueueAsync, serialQueueSync, serialQueueSyncResult, serialQueueRunAsync,
     isIosPlatform, iosDocumentsDir, iosAppGroupDir,
     mainBundleResourcePath, mainBundlePath,
     appleHomeDirectory, appleTemporaryDirectory, systemUptimeSeconds, utf8ScalarCount, utf8LastScalar,
@@ -49,16 +51,36 @@ use text_formatting.{
     AutoSpaceOptions, autoSpaceOptionsFromConfig,
 }
 use keychain.{
-    kcAccountSettings, kcAccountQuickReplies,
+    kcAccountSettings, kcAccountQuickReplies, kcAccountTouchProfile,
     keychainReadString, keychainWriteString,
     keychainReadUserDataSeq, keychainWriteUserDataSeq,
     keychainDecodeSharedUserData, keychainWriteSharedUserData,
-    keychainReadTouchProfile, keychainWriteTouchProfile,
+    keychainReadTouchProfile, keychainWriteTouchProfile, parseTouchProfileJson,
     keychainDecodeEvalRingLines, keychainWriteEvalRingLines,
     splitNonEmptyLines, joinLines,
 }
 use quick_replies.{
     QuickReplyConfig, defaultQuickReplyConfig, quickReplyEncodeJson, quickReplyDecodeJson,
+}
+
+/// Background persistence queue state isolated from main-thread `JuxuSession` cells so every
+/// `persistenceQueue` closure satisfies `->[Send]` at compile time.
+data PersistenceQueueState {
+    evalRingLoaded: Bool,
+    evalRingLines: List String,
+    evalRingDirty: Bool,
+    pendingRingFlushArmed: Bool,
+    pendingUserDataFlushArmed: Bool,
+    pendingUserDataTsv: String,
+}
+
+def emptyPersistenceQueueState(): PersistenceQueueState = PersistenceQueueState {
+    evalRingLoaded: false,
+    evalRingLines: Nil,
+    evalRingDirty: false,
+    pendingRingFlushArmed: false,
+    pendingUserDataFlushArmed: false,
+    pendingUserDataTsv: "",
 }
 
 pub data JuxuSession {
@@ -95,12 +117,7 @@ pub data JuxuSession {
     lastSharedUserDataSeq: Cell Int64,
     lastAppearanceCheckUptime: Cell Float,
     persistenceQueue: SerialQueue,
-    iosEvalRingLoaded: Cell Bool,
-    iosEvalRingLines: Vec String,
-    iosEvalRingDirty: Cell Bool,
-    pendingRingFlushArmed: Cell Bool,
-    pendingUserDataFlushArmed: Cell Bool,
-    pendingUserDataTsv: Cell String,
+    persistenceState: MVar PersistenceQueueState,
     hasPredictionContext: Cell Bool,
     prevHasPredictionContext: Cell Bool,
 }
@@ -218,76 +235,91 @@ def writeUserDataFileDirect(path: String, tsv: String): Int64 =
         safeMtimeMs(path)
     }
 
-def flushIosEvalRingDirect(s: JuxuSession): Void =
-    if (cellGet(s.iosEvalRingDirty)) {
-        cellSet(s.iosEvalRingDirty, false);
-        let _ = keychainWriteEvalRingLines(s.iosEvalRingLines);
-        ()
-    }
+def dropListStr(xs: List String, n: Int): List String = {
+    let cur = cell xs;
+    let rem = cell n;
+    while (@rem > 0) {
+        match @cur {
+            Nil -> rem <- 0,
+            Cons(_, rest) -> { cur <- rest; rem <- @rem - 1 },
+        }
+    };
+    @cur
+}
 
-def flushIosUserDataDirect(s: JuxuSession): Void = {
-    let tsv = cellGet(s.pendingUserDataTsv);
+def vecFromStringList(xs: List String): Vec String = {
+    let out: Vec String = vecWithCap(listLen(xs));
+    for x in xs { vecPush(out, x) };
+    out
+}
+
+def flushIosEvalRingOnQueue(ps: MVar PersistenceQueueState): Void = {
+    let st = mvarTake(ps);
+    let toWrite = if (st.evalRingDirty) Some(st.evalRingLines) else None;
+    mvarPut(ps, PersistenceQueueState { ..st, pendingRingFlushArmed: false, evalRingDirty: false });
+    match toWrite {
+        Some(lines) -> { let _ = keychainWriteEvalRingLines(vecFromStringList(lines)); () },
+        None -> (),
+    }
+}
+
+def flushIosUserDataOnQueue(ps: MVar PersistenceQueueState): Void = {
+    let st = mvarTake(ps);
+    let tsv = st.pendingUserDataTsv;
+    mvarPut(ps, PersistenceQueueState { ..st, pendingUserDataFlushArmed: false, pendingUserDataTsv: "" });
     if (strLen(tsv) > 0) {
-        cellSet(s.pendingUserDataTsv, "");
         let _ = keychainWriteSharedUserData(tsv);
         ()
     }
 }
 
-def flushIosQueuesDirect(s: JuxuSession): Void = {
-    cellSet(s.pendingRingFlushArmed, false);
-    flushIosEvalRingDirect(s);
-    cellSet(s.pendingUserDataFlushArmed, false);
-    flushIosUserDataDirect(s)
+def flushIosQueuesOnQueue(ps: MVar PersistenceQueueState): Void = {
+    flushIosEvalRingOnQueue(ps);
+    flushIosUserDataOnQueue(ps)
 }
 
-def vecAppendSlice(dst: Vec String, src: Vec String, start: Int): Void = {
-    let i = cellNew(start);
-    while (cellGet(i) < vecLen(src)) {
-        vecPush(dst, vecGetOr(src, cellGet(i), ""));
-        cellSet(i, cellGet(i) + 1)
-    }
-}
-
-def appendEvalLogOnQueue(s: JuxuSession, batch: String): Void = {
-    let logPath = cellGet(s.evalLogPath);
+def appendEvalLogOnQueue(
+    ps: MVar PersistenceQueueState,
+    logPath: String,
+    isExt: Bool,
+    isIos: Bool,
+    batch: String
+): Bool = {
     if (strLen(logPath) > 0) {
         let dir = pathDirname(logPath);
         let _ = mkdirAll(dir);
-        let maxBytes = if (cellGet(s.isAppExtension)) 524288 else 8388608;
+        let maxBytes = if (isExt) 524288 else 8388608;
         let curSize = match fileSize(logPath) { Some(sz) -> sz, None -> 0 };
         if (curSize > maxBytes) {
             let prevPath = pathJoin(dir, "eval_log.prev.jsonl");
             let _ = removeFile(prevPath);
-            if (cellGet(s.isAppExtension)) { let _ = removeFile(logPath); () } else { let _ = renameFile(logPath, prevPath); () }
+            if (isExt) { let _ = removeFile(logPath); () } else { let _ = renameFile(logPath, prevPath); () }
         };
         let _ = appendFileMode(logPath, batch + "\n", 0o600);
         ()
     };
-    if (cellGet(s.isIosPlatform)) {
-        if (!cellGet(s.iosEvalRingLoaded)) {
-            vecClear(s.iosEvalRingLines);
-            vecAppendSlice(s.iosEvalRingLines, keychainDecodeEvalRingLines(), 0);
-            cellSet(s.iosEvalRingLoaded, true)
-        };
-        let added = splitNonEmptyLines(batch);
-        if (vecLen(added) > 0) {
-            let oldN = vecLen(s.iosEvalRingLines);
-            let total = oldN + vecLen(added);
-            let keepOldStart = if (total > 400) total - 400 else 0;
-            let merged: Vec String = vecWithCap(if (total > 400) 400 else total);
-            vecAppendSlice(merged, s.iosEvalRingLines, if (keepOldStart < oldN) keepOldStart else oldN);
-            vecAppendSlice(merged, added, if (keepOldStart > oldN) keepOldStart - oldN else 0);
-            vecClear(s.iosEvalRingLines);
-            vecAppendSlice(s.iosEvalRingLines, merged, 0);
-            cellSet(s.iosEvalRingDirty, true);
-            if (!cellGet(s.pendingRingFlushArmed)) {
-                cellSet(s.pendingRingFlushArmed, true);
-                dispatchMainAfterMs(1200, () -> serialQueueAsync(s.persistenceQueue, () -> {
-                    cellSet(s.pendingRingFlushArmed, false);
-                    flushIosEvalRingDirect(s)
-                }))
-            }
+    if (!isIos) false
+    else {
+        let st0 = mvarTake(ps);
+        let baseLines = if (st0.evalRingLoaded) st0.evalRingLines else vecToList(keychainDecodeEvalRingLines());
+        let added = vecToList(splitNonEmptyLines(batch));
+        let addedN = listLen(added);
+        if (addedN == 0) {
+            mvarPut(ps, PersistenceQueueState { ..st0, evalRingLoaded: true, evalRingLines: baseLines });
+            false
+        } else {
+            let combined = listAppend(baseLines, added);
+            let total = listLen(combined);
+            let trimmed = if (total > 400) dropListStr(combined, total - 400) else combined;
+            let shouldArm = !st0.pendingRingFlushArmed;
+            mvarPut(ps, PersistenceQueueState {
+                ..st0,
+                evalRingLoaded: true,
+                evalRingLines: trimmed,
+                evalRingDirty: true,
+                pendingRingFlushArmed: true,
+            });
+            shouldArm
         }
     }
 }
@@ -295,7 +327,17 @@ def appendEvalLogOnQueue(s: JuxuSession, batch: String): Void = {
 def drainEvalLogIfNeeded(s: JuxuSession): Void = {
     let batch = drainEvalLogJsonl(s.engine);
     if (!cellGet(s.inMemoryOnly) && !cellGet(s.suppressEvalLogging) && strLen(batch) > 0) {
-        serialQueueAsync(s.persistenceQueue, () -> appendEvalLogOnQueue(s, batch))
+        let ps = s.persistenceState;
+        let logPath = cellGet(s.evalLogPath);
+        let isExt = cellGet(s.isAppExtension);
+        let isIos = cellGet(s.isIosPlatform);
+        serialQueueRunAsync(
+            s.persistenceQueue,
+            () -> appendEvalLogOnQueue(ps, logPath, isExt, isIos, batch),
+            (shouldArm) -> if (shouldArm) {
+                dispatchMainAfterMs(1200, () -> serialQueueAsync(s.persistenceQueue, () -> flushIosEvalRingOnQueue(ps)))
+            }
+        )
     }
 }
 
@@ -558,20 +600,18 @@ pub def bridgeLoadConfigAndUser(s: JuxuSession, refreshPublishedLists: Bool): Vo
         let localSeq = userDataSeq(s.engine);
         if (cellGet(s.isAppExtension)) cellSet(s.lastSharedUserDataSeq, localSeq)
         else {
-            let sharedCell: Cell (Option (Int64, String)) = cellNew(None);
-            serialQueueSync(s.persistenceQueue, () -> cellSet(sharedCell, keychainDecodeSharedUserData()));
+            let sharedOpt = serialQueueSyncResult(s.persistenceQueue, () -> keychainDecodeSharedUserData());
             let pushLocal = () -> {
                 let tsv = exportUserDataTsv(s.engine);
                 serialQueueAsync(s.persistenceQueue, () -> { let _ = keychainWriteSharedUserData(tsv); () })
             };
-            match cellGet(sharedCell) {
+            match sharedOpt {
                 Some((sSeq, sTsv)) if (sSeq > localSeq) -> {
                     importUserDataTsv(s.engine, sTsv);
                     cellSet(s.lastSharedUserDataSeq, sSeq);
                     let exported = exportUserDataTsv(s.engine);
-                    let savedMtime = cellNew(intToI64(0));
-                    serialQueueSync(s.persistenceQueue, () -> cellSet(savedMtime, writeUserDataFileDirect(usrPath, exported)));
-                    cellSet(s.lastLoadedUserDataMtimeMs, cellGet(savedMtime))
+                    let savedMtime = serialQueueSyncResult(s.persistenceQueue, () -> writeUserDataFileDirect(usrPath, exported));
+                    cellSet(s.lastLoadedUserDataMtimeMs, savedMtime)
                 },
                 Some((sSeq, _)) -> {
                     cellSet(s.lastSharedUserDataSeq, if (localSeq > sSeq) localSeq else sSeq);
@@ -629,12 +669,7 @@ pub def bridgeNew(customDictsDirOpt: Option String, inMemoryOnly: Bool): JuxuSes
         lastSharedUserDataSeq: cellNew(intToI64(0)),
         lastAppearanceCheckUptime: cellNew(0.0),
         persistenceQueue: serialQueueNew("im.juxu.persistence"),
-        iosEvalRingLoaded: cellNew(false),
-        iosEvalRingLines: vecNew(),
-        iosEvalRingDirty: cellNew(false),
-        pendingRingFlushArmed: cellNew(false),
-        pendingUserDataFlushArmed: cellNew(false),
-        pendingUserDataTsv: cellNew(""),
+        persistenceState: mvarNew(emptyPersistenceQueueState()),
         hasPredictionContext: cellNew(false),
         prevHasPredictionContext: cellNew(false),
     };
@@ -728,7 +763,8 @@ pub def bridgeReloadQuickRepliesIfChanged(s: JuxuSession): Bool =
 
 pub def bridgeFlushPendingPersistence(s: JuxuSession): Void =
     if (!cellGet(s.inMemoryOnly) && cellGet(s.isIosPlatform)) {
-        serialQueueAsync(s.persistenceQueue, () -> flushIosQueuesDirect(s))
+        let ps = s.persistenceState;
+        serialQueueAsync(s.persistenceQueue, () -> flushIosQueuesOnQueue(ps))
     }
 
 pub def bridgeFlushUserDataIfNeeded(s: JuxuSession, refreshPublishedLists: Bool): Void = {
@@ -737,21 +773,23 @@ pub def bridgeFlushUserDataIfNeeded(s: JuxuSession, refreshPublishedLists: Bool)
         cellSet(s.userDataSaveGen, cellGet(s.userDataSaveGen) + intToI64(1));
         let tsv = exportUserDataTsv(s.engine);
         let isIos = cellGet(s.isIosPlatform);
+        let hasShared = cellGet(s.hasSharedContainerAccess);
+        let ps = s.persistenceState;
         if (isIos) publishTouchProfileSync(s, false);
         let usrP = cellGet(s.userDataPath);
         if (!cellGet(s.inMemoryOnly)) {
-            let savedMtime = cellNew(intToI64(0));
-            serialQueueSync(s.persistenceQueue, () -> {
-                cellSet(savedMtime, writeUserDataFileDirect(usrP, tsv));
-                if (isIos && !cellGet(s.hasSharedContainerAccess) && strLen(tsv) > 0) {
-                    cellSet(s.pendingUserDataFlushArmed, false);
-                    cellSet(s.pendingUserDataTsv, "");
+            let savedMtime = serialQueueSyncResult(s.persistenceQueue, () -> {
+                let mt = writeUserDataFileDirect(usrP, tsv);
+                if (isIos && !hasShared && strLen(tsv) > 0) {
+                    let st = mvarTake(ps);
+                    mvarPut(ps, PersistenceQueueState { ..st, pendingUserDataFlushArmed: false, pendingUserDataTsv: "" });
                     let _ = keychainWriteSharedUserData(tsv);
                     ()
-                }
+                };
+                mt
             });
-            cellSet(s.lastLoadedUserDataMtimeMs, cellGet(savedMtime));
-            if (isIos && !cellGet(s.hasSharedContainerAccess)) cellSet(s.lastSharedUserDataSeq, userDataSeq(s.engine))
+            cellSet(s.lastLoadedUserDataMtimeMs, savedMtime);
+            if (isIos && !hasShared) cellSet(s.lastSharedUserDataSeq, userDataSeq(s.engine))
         };
         if (refreshPublishedLists) {
             let _ = bridgeRefreshUserPhrases(s);
@@ -760,7 +798,9 @@ pub def bridgeFlushUserDataIfNeeded(s: JuxuSession, refreshPublishedLists: Bool)
         }
     };
     if (!cellGet(s.inMemoryOnly)) {
-        serialQueueSync(s.persistenceQueue, () -> if (cellGet(s.isIosPlatform)) flushIosQueuesDirect(s))
+        let isIos = cellGet(s.isIosPlatform);
+        let ps = s.persistenceState;
+        serialQueueSync(s.persistenceQueue, () -> if (isIos) flushIosQueuesOnQueue(ps))
     }
 }
 
@@ -774,41 +814,58 @@ pub def bridgeFlushUserDataAsync(s: JuxuSession): Void =
         let tsv = exportUserDataTsv(s.engine);
         let isIos = cellGet(s.isIosPlatform);
         let isExt = cellGet(s.isAppExtension);
+        let hasShared = cellGet(s.hasSharedContainerAccess);
         let usrP = cellGet(s.userDataPath);
+        let ps = s.persistenceState;
 
         if (isIos) {
             let prof = touchProfile(s.engine);
             let profJson = touchProfileToJson(prof);
             let knownJson = cellGet(s.lastSharedTouchJson);
             if (vecLen(prof) == 26 && profJson != knownJson && hasAnyTouchSamples(prof)) {
-                serialQueueAsync(s.persistenceQueue, () -> {
-                    let adopted = match keychainReadTouchProfile() {
-                        Some(remote) if (strLen(knownJson) > 0 && touchProfileToJson(remote) != knownJson) -> {
-                            dispatchMainAsync(() -> adoptSharedTouchSamples(s, remote));
-                            true
+                serialQueueRunAsync(
+                    s.persistenceQueue,
+                    () -> {
+                        let remoteAdoptOpt: Option String = match keychainReadString(kcAccountTouchProfile()) {
+                            Some(rawRemote) if (strLen(knownJson) > 0) -> match parseTouchProfileJson(rawRemote) {
+                                Some(remote) if (touchProfileToJson(remote) != knownJson) -> Some(rawRemote),
+                                _ -> None,
+                            },
+                            _ -> None,
+                        };
+                        match remoteAdoptOpt {
+                            Some(rawRemote) -> (Some(rawRemote), false),
+                            None -> (None, keychainWriteString(kcAccountTouchProfile(), profJson)),
+                        }
+                    },
+                    ((remoteOpt, wrote)) -> match remoteOpt {
+                        Some(rawRemote) -> match parseTouchProfileJson(rawRemote) {
+                            Some(remote) -> adoptSharedTouchSamples(s, remote),
+                            None -> (),
                         },
-                        _ -> false,
-                    };
-                    if (!adopted && keychainWriteTouchProfile(prof)) {
-                        dispatchMainAsync(() -> cellSet(s.lastSharedTouchJson, profJson))
+                        None -> if (wrote) cellSet(s.lastSharedTouchJson, profJson),
                     }
-                })
+                )
             }
         };
 
-        serialQueueAsync(s.persistenceQueue, () -> {
-            let mtime = writeUserDataFileDirect(usrP, tsv);
-            if (isIos && !cellGet(s.hasSharedContainerAccess)) {
-                cellSet(s.pendingUserDataTsv, tsv);
-                if (!cellGet(s.pendingUserDataFlushArmed)) {
-                    cellSet(s.pendingUserDataFlushArmed, true);
-                    dispatchMainAfterMs(if (isExt) 4000 else 1500, () -> serialQueueAsync(s.persistenceQueue, () -> {
-                        cellSet(s.pendingUserDataFlushArmed, false);
-                        flushIosUserDataDirect(s)
-                    }))
-                }
-            };
-            dispatchMainAsync(() -> {
+        serialQueueRunAsync(
+            s.persistenceQueue,
+            () -> {
+                let mtime = writeUserDataFileDirect(usrP, tsv);
+                let shouldArm = if (isIos && !hasShared) {
+                    let st = mvarTake(ps);
+                    let arm = !st.pendingUserDataFlushArmed;
+                    mvarPut(ps, PersistenceQueueState { ..st, pendingUserDataTsv: tsv, pendingUserDataFlushArmed: true });
+                    arm
+                } else false;
+                (mtime, shouldArm)
+            },
+            ((mtime, shouldArm)) -> {
+                if (shouldArm) {
+                    dispatchMainAfterMs(if (isExt) 4000 else 1500, () ->
+                        serialQueueAsync(s.persistenceQueue, () -> flushIosUserDataOnQueue(ps)))
+                };
                 if (cellGet(s.userDataSaveGen) == gen) {
                     cellSet(s.lastLoadedUserDataMtimeMs, mtime);
                     if (isIos) {
@@ -816,8 +873,8 @@ pub def bridgeFlushUserDataAsync(s: JuxuSession): Void =
                         if (curSeq > cellGet(s.lastSharedUserDataSeq)) cellSet(s.lastSharedUserDataSeq, curSeq)
                     }
                 }
-            })
-        })
+            }
+        )
     }
 
 pub def bridgeReloadConfigAndUserOnAppear(s: JuxuSession, onApplied: () -> Void): Void =
@@ -828,29 +885,32 @@ pub def bridgeReloadConfigAndUserOnAppear(s: JuxuSession, onApplied: () -> Void)
             let localSeq = userDataSeq(s.engine);
             let knownSeq = if (cellGet(s.lastSharedUserDataSeq) > localSeq) cellGet(s.lastSharedUserDataSeq) else localSeq;
             let usrP = cellGet(s.userDataPath);
-            serialQueueAsync(s.persistenceQueue, () -> {
-                let prefsOpt = keychainReadString(kcAccountSettings());
-                let quickRepliesOpt = keychainReadString(kcAccountQuickReplies());
-                let touchOpt = keychainReadTouchProfile();
-                let mtime = safeMtimeMs(usrP);
-                let newerUserOpt: Option (Int64, String) = match keychainReadUserDataSeq() {
-                    Some(fastSeq) ->
-                        if (fastSeq > knownSeq) {
-                            match keychainDecodeSharedUserData() {
-                                Some((sSeq, sTsv)) if (sSeq > knownSeq) -> Some((sSeq, sTsv)),
-                                _ -> None,
-                            }
-                        } else None,
-                    None -> match keychainDecodeSharedUserData() {
-                        Some((sSeq, sTsv)) -> {
-                            let _ = keychainWriteUserDataSeq(sSeq);
-                            if (sSeq > knownSeq) Some((sSeq, sTsv)) else None
+            serialQueueRunAsync(
+                s.persistenceQueue,
+                () -> {
+                    let prefsOpt = keychainReadString(kcAccountSettings());
+                    let quickRepliesOpt = keychainReadString(kcAccountQuickReplies());
+                    let touchRawOpt = keychainReadString(kcAccountTouchProfile());
+                    let mtime = safeMtimeMs(usrP);
+                    let newerUserOpt: Option (Int64, String) = match keychainReadUserDataSeq() {
+                        Some(fastSeq) ->
+                            if (fastSeq > knownSeq) {
+                                match keychainDecodeSharedUserData() {
+                                    Some((sSeq, sTsv)) if (sSeq > knownSeq) -> Some((sSeq, sTsv)),
+                                    _ -> None,
+                                }
+                            } else None,
+                        None -> match keychainDecodeSharedUserData() {
+                            Some((sSeq, sTsv)) -> {
+                                let _ = keychainWriteUserDataSeq(sSeq);
+                                if (sSeq > knownSeq) Some((sSeq, sTsv)) else None
+                            },
+                            None -> None,
                         },
-                        None -> None,
-                    },
-                };
-
-                dispatchMainAsync(() -> {
+                    };
+                    (prefsOpt, quickRepliesOpt, touchRawOpt, mtime, newerUserOpt)
+                },
+                ((prefsOpt, quickRepliesOpt, touchRawOpt, mtime, newerUserOpt)) -> {
                     let changed = cellNew(false);
                     let rawPrefs = match prefsOpt { Some(p) -> p, None -> "" };
                     if (rawPrefs != cellGet(s.lastSharedPrefsRaw)) {
@@ -879,6 +939,7 @@ pub def bridgeReloadConfigAndUserOnAppear(s: JuxuSession, onApplied: () -> Void)
                             cellSet(changed, true)
                         }
                     };
+                    let touchOpt = match touchRawOpt { Some(rawT) -> parseTouchProfileJson(rawT), None -> None };
                     match touchOpt {
                         Some(tProf) if (touchProfileToJson(tProf) != cellGet(s.lastSharedTouchJson)) -> {
                             adoptSharedTouchSamples(s, tProf);
@@ -893,10 +954,11 @@ pub def bridgeReloadConfigAndUserOnAppear(s: JuxuSession, onApplied: () -> Void)
                             let gen = cellGet(s.userDataSaveGen) + intToI64(1);
                             cellSet(s.userDataSaveGen, gen);
                             let exported = exportUserDataTsv(s.engine);
-                            serialQueueAsync(s.persistenceQueue, () -> {
-                                let savedM = writeUserDataFileDirect(usrP, exported);
-                                dispatchMainAsync(() -> if (cellGet(s.userDataSaveGen) == gen) cellSet(s.lastLoadedUserDataMtimeMs, savedM))
-                            });
+                            serialQueueRunAsync(
+                                s.persistenceQueue,
+                                () -> writeUserDataFileDirect(usrP, exported),
+                                (savedM) -> if (cellGet(s.userDataSaveGen) == gen) cellSet(s.lastLoadedUserDataMtimeMs, savedM)
+                            );
                             if (!cellGet(s.isAppExtension)) { let _ = bridgeRefreshUserPhrases(s); () };
                             cellSet(changed, true)
                         },
@@ -916,8 +978,8 @@ pub def bridgeReloadConfigAndUserOnAppear(s: JuxuSession, onApplied: () -> Void)
                         let _ = bridgeRefreshState(s);
                         onApplied()
                     }
-                })
-            })
+                }
+            )
         }
     }
 
@@ -1032,9 +1094,7 @@ pub def bridgePredictNextWords(s: JuxuSession, maxCount: Int): Vec String = pred
 
 def syncSharedUserDataBeforeEdit(s: JuxuSession, persist: Bool): Void =
     if (persist && cellGet(s.isIosPlatform) && !cellGet(s.inMemoryOnly) && !cellGet(s.hasSharedContainerAccess)) {
-        let sharedCell: Cell (Option (Int64, String)) = cellNew(None);
-        serialQueueSync(s.persistenceQueue, () -> cellSet(sharedCell, keychainDecodeSharedUserData()));
-        match cellGet(sharedCell) {
+        match serialQueueSyncResult(s.persistenceQueue, () -> keychainDecodeSharedUserData()) {
             Some((sSeq, sTsv)) if (sSeq > userDataSeq(s.engine)) -> importUserDataTsv(s.engine, sTsv),
             _ -> (),
         }
@@ -1091,17 +1151,19 @@ pub def bridgeReadEvalLogText(s: JuxuSession): String =
     if (cellGet(s.inMemoryOnly)) ""
     else {
         drainEvalLogIfNeeded(s);
-        let outCell = cellNew("");
-        serialQueueSync(s.persistenceQueue, () -> {
-            if (cellGet(s.isIosPlatform)) {
-                cellSet(s.pendingRingFlushArmed, false);
-                flushIosEvalRingDirect(s);
-                let lines = if (cellGet(s.iosEvalRingLoaded) && vecLen(s.iosEvalRingLines) > 0) s.iosEvalRingLines
-                    else keychainDecodeEvalRingLines();
-                cellSet(outCell, if (vecLen(lines) > 0) joinLines(lines) + "\n" else readFileOrEmpty(cellGet(s.evalLogPath)))
-            } else cellSet(outCell, readFileOrEmpty(cellGet(s.evalLogPath)))
-        });
-        cellGet(outCell)
+        let isIos = cellGet(s.isIosPlatform);
+        let logPath = cellGet(s.evalLogPath);
+        let ps = s.persistenceState;
+        serialQueueSyncResult(s.persistenceQueue, () -> {
+            if (isIos) {
+                flushIosEvalRingOnQueue(ps);
+                let st = mvarTake(ps);
+                mvarPut(ps, st);
+                let lines = if (st.evalRingLoaded && listLen(st.evalRingLines) > 0) st.evalRingLines
+                    else vecToList(keychainDecodeEvalRingLines());
+                if (listLen(lines) > 0) strJoin(lines, "\n") + "\n" else readFileOrEmpty(logPath)
+            } else readFileOrEmpty(logPath)
+        })
     }
 
 pub def bridgeReloadEvalLogSummary(s: JuxuSession): EvalLogSummary = {
@@ -1126,19 +1188,25 @@ pub def bridgeExportEvalLogFilePath(s: JuxuSession): Option String =
 
 pub def bridgeClearEvalLog(s: JuxuSession): Void = {
     if (!cellGet(s.inMemoryOnly)) {
+        let isIos = cellGet(s.isIosPlatform);
+        let logPath = cellGet(s.evalLogPath);
+        let ps = s.persistenceState;
         serialQueueSync(s.persistenceQueue, () -> {
-            if (cellGet(s.isIosPlatform)) {
-                cellSet(s.pendingRingFlushArmed, false);
-                vecClear(s.iosEvalRingLines);
-                cellSet(s.iosEvalRingLoaded, true);
-                cellSet(s.iosEvalRingDirty, false);
+            if (isIos) {
+                let st = mvarTake(ps);
+                mvarPut(ps, PersistenceQueueState {
+                    ..st,
+                    pendingRingFlushArmed: false,
+                    evalRingLines: Nil,
+                    evalRingLoaded: true,
+                    evalRingDirty: false,
+                });
                 let _ = keychainWriteEvalRingLines(vecNew());
                 ()
             };
-            let p = cellGet(s.evalLogPath);
-            if (strLen(p) > 0) {
-                let _ = removeFile(p);
-                let _ = removeFile(pathJoin(pathDirname(p), "eval_log.prev.jsonl"));
+            if (strLen(logPath) > 0) {
+                let _ = removeFile(logPath);
+                let _ = removeFile(pathJoin(pathDirname(logPath), "eval_log.prev.jsonl"));
                 ()
             }
         })

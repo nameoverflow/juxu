@@ -308,6 +308,20 @@ def markHandled(s: IOSClipboardSuggestionStore, cc: Int): Void = {
 pub def clipboardStoreConsume(s: IOSClipboardSuggestionStore, changeCount: Int): Void = markHandled(s, changeCount)
 pub def clipboardStoreDismiss(s: IOSClipboardSuggestionStore, changeCount: Int): Void = markHandled(s, changeCount)
 
+pub data ClipboardGateSnapshot {
+    cgsLastObservedChangeCount: Option Int,
+    cgsIsSuppressedByTyping: Bool,
+}
+
+pub def clipboardGateSnapshot(g: IOSClipboardVisibilityGate): ClipboardGateSnapshot = ClipboardGateSnapshot {
+    cgsLastObservedChangeCount: cellGet(g.cvgLastObservedChangeCount),
+    cgsIsSuppressedByTyping: cellGet(g.cvgIsSuppressedByTyping),
+}
+
+pub def clipboardGateSnapshotAllows(snap: ClipboardGateSnapshot, changeCount: Int): Bool =
+    if (!optEq(snap.cgsLastObservedChangeCount, Some(changeCount))) true
+    else !snap.cgsIsSuppressedByTyping
+
 pub data IOSClipboardVisibilityGate { cvgLastObservedChangeCount: Cell (Option Int), cvgIsSuppressedByTyping: Cell Bool }
 pub def clipboardGateNew(): IOSClipboardVisibilityGate = IOSClipboardVisibilityGate { cvgLastObservedChangeCount: cellNew(None), cvgIsSuppressedByTyping: cellNew(false) }
 pub def clipboardGateClone(g: IOSClipboardVisibilityGate): IOSClipboardVisibilityGate =

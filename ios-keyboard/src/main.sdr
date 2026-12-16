@@ -4,7 +4,7 @@ use std.option.{Option, Some, None}
 use std.vec.{Vec, vecLen, vecGet, vecGetOr}
 use std.str.{strEndsWith}
 use juxu_shared.{
-    CGPoint, cgRect, serialQueueNew, serialQueueAsync,
+    CGPoint, cgRect, serialQueueNew, serialQueueRunAsync,
     systemUptimeSeconds, dispatchMainAsync, dispatchMainAfterMs,
     utf8ScalarCount, tailScalars, dropLastScalars, optEq,
     JuxuActionState, activeInlinePreedit,
@@ -58,7 +58,7 @@ use clipboard_suggestion.{
     IOSClipboardSuggestion, ClipNone, ClipCached, ClipNeedsRead,
     clipboardStoreDefault, clipboardStoreSeenChangeCount, clipboardStoreHandledChangeCount,
     clipboardStoreLookup, clipboardStoreRecordRead, clipboardStoreConsume, clipboardStoreDismiss,
-    clipboardGateNew, clipboardGateClone, clipboardGateResetForAppearance,
+    clipboardGateNew, clipboardGateSnapshot, clipboardGateSnapshotAllows, clipboardGateResetForAppearance,
     clipboardGateMarkUserTyped, clipboardGateShouldAllowDisplay,
 }
 use feedback.{feedbackControllerNew, feedbackPrepare, feedbackSuspend, feedbackFireKeyDown, feedbackFireSoftStep}
@@ -224,16 +224,20 @@ def refreshClipboardSuggestionAsync(st: KeyboardVCState): Void =
     else {
         cellSet(st.vcClipboardProbeInFlight, true);
         cellSet(st.vcClipboardProbeNeedsRerun, false);
-        let gateSnapshot = clipboardGateClone(st.vcClipboardGate);
+        let gateSnapshot = clipboardGateSnapshot(st.vcClipboardGate);
         let seenCC = clipboardStoreSeenChangeCount(st.vcClipboardStore);
         let handledCC = clipboardStoreHandledChangeCount(st.vcClipboardStore);
-        serialQueueAsync(st.vcClipboardQueue, () -> {
-            let cc = pbChangeCount();
-            let allowed = clipboardGateShouldAllowDisplay(gateSnapshot, cc) && !optIntSame(handledCC, cc);
-            let isUnseen = !optIntSame(seenCC, cc);
-            let (hasStrings, fetchedOpt) = if (!allowed) (false, None) else if (!isUnseen) (true, None)
-                else { let hs = pbHasStrings(); (hs, if (hs) pbReadString() else None) };
-            dispatchMainAsync(() -> {
+        serialQueueRunAsync(
+            st.vcClipboardQueue,
+            () -> {
+                let cc = pbChangeCount();
+                let allowed = clipboardGateSnapshotAllows(gateSnapshot, cc) && !optIntSame(handledCC, cc);
+                let isUnseen = !optIntSame(seenCC, cc);
+                let (hasStrings, fetchedOpt) = if (!allowed) (false, None) else if (!isUnseen) (true, None)
+                    else { let hs = pbHasStrings(); (hs, if (hs) pbReadString() else None) };
+                (cc, allowed, isUnseen, hasStrings, fetchedOpt)
+            },
+            ((cc, allowed, isUnseen, hasStrings, fetchedOpt)) -> {
                 cellSet(st.vcClipboardProbeInFlight, false);
                 let shouldRerun = cellGet(st.vcClipboardProbeNeedsRerun);
                 cellSet(st.vcClipboardProbeNeedsRerun, false);
@@ -250,8 +254,8 @@ def refreshClipboardSuggestionAsync(st: KeyboardVCState): Void =
                     if (!optEq(cellGet(st.vcActiveClipboard), resolvedOpt)) { cellSet(st.vcActiveClipboard, resolvedOpt); syncEngineToUI(st) };
                     if (shouldRerun) refreshClipboardSuggestionAsync(st)
                 }
-            })
-        })
+            }
+        )
     }
 
 // ============================================================================
