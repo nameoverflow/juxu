@@ -26,7 +26,7 @@ use juxu_core.config.{MkJuxuConfig, configToTomlString, configFromTomlStr}
 use juxu_shared.{
     CGPoint, CGRect, NSRange,
     cgPoint, cgSize, cgRect, nsRange,
-    rectIntersectsRect, rectMidX, rectMidY, rectMaxX, rectMaxY,
+    rectContainsPoint, rectIntersectsRect, rectMidX, rectMidY, rectMaxX, rectMaxY,
     strUtf16Len, utf8ToScalars, scalarsToUtf8, dropLastScalars,
     AutoSpaceOptions, smartNumericPunctuation,
     autoSpaceTrackerNew, autoSpaceTrackerEffectiveBefore, autoSpaceTrackerPrepareCommit,
@@ -97,13 +97,14 @@ use marked_text.{
     compositionGuardClearComposingDoc, compositionGuardUpdateLastDoc,
     compositionGuardReconcileExternal,
 }
-use candidate_views.{cleanIOSCandidateAnnotation, IOSIdleRibbonEntry, iosResolveIdleRibbonEntries}
+use candidate_views.{cleanIOSCandidateAnnotation, IOSIdleRibbonEntry, iosResolveIdleRibbonEntries, chevronHitRectInRibbon}
 use ios_ui_kit.{TouchSample, touchRefNull, uiEventHandleNull}
 use key_canvas_view.{
     keyCanvasViewNew, keyCanvasUpdateSnapshot, keyCanvasHasActiveBackspaceTouch,
     keyCanvasResetAllTouches, keyCanvasPurgeStaleTouchesForAppearance,
     keyCanvasHandleTouchesBegan, keyCanvasHandleTouchesMoved,
     keyCanvasHandleTouchesEnded, keyCanvasHandleTouchesCancelled,
+    keyCanvasHandleTouchReset,
     keyCanvasPurgeEndedOrOrphanTouches,
 }
 
@@ -2666,5 +2667,140 @@ def main(): Void = {
     tiDrainTurn(spEnSelTi, spEnSelSess);
     check(@(spEnSelHost.hmStorage) == "x", "31d English direct first char replaces selected Spotlight query cleanly");
 
-    printLn("✓ All 31 iOS Keyboard Sidra parity test suites passed!")
+    // 32. Edge touch feel: chevron non-encroachment on 'p', right/left edge hitboxes,
+    //     and pass-through UIGestureRecognizer touch/reset lifecycle invariants
+    // 32a. Candidate expand chevron hit rect stays strictly above Row-0 'p' keycap
+    let portRibbon = cgRect(0.0, 0.0, 393.0, 53.0);
+    let portChevHit = chevronHitRectInRibbon(portRibbon, 393.0 - 48.0, 7.0);
+    check(rectContainsPoint(portChevHit, cgPoint(369.0, 25.0)), "32a portrait chevron center is inside hit zone");
+    check(rectContainsPoint(portChevHit, cgPoint(369.0, 47.0)), "32a portrait chevron lower padding (y=47) is inside hit zone");
+    check(!rectContainsPoint(portChevHit, cgPoint(369.0, 50.0)), "32a portrait bottom pass-through strip (y=50) passes through to 'p'");
+    check(!rectContainsPoint(portChevHit, cgPoint(369.0, 53.5)), "32a portrait top of 'p' keycap (y=53.5) is NEVER stolen by chevron");
+    check(!rectContainsPoint(portChevHit, cgPoint(369.0, 58.0)), "32a portrait upper 'p' keycap (y=58) is NEVER stolen by chevron");
+    check(rectMaxY(portChevHit) <= 48.01, "32a portrait chevron hit rect stops at <= 48pt");
+
+    let landRibbon = cgRect(0.0, 0.0, 700.0, 40.0);
+    let landChevHit = chevronHitRectInRibbon(landRibbon, 700.0 - 48.0, 5.0);
+    check(rectContainsPoint(landChevHit, cgPoint(676.0, 18.5)), "32a landscape chevron center is inside hit zone");
+    check(!rectContainsPoint(landChevHit, cgPoint(676.0, 38.5)), "32a landscape bottom strip passes through to 'p'");
+    check(!rectContainsPoint(landChevHit, cgPoint(676.0, 41.0)), "32a landscape top of 'p' keycap is NEVER stolen by chevron");
+
+    // 32b. Right & left edge hitboxes ('p', Backspace, 'q', Shift, T9 Backspace)
+    let edgeKeyP = findKeyByKind(bsSnap, KeyLetter(112));
+    let edgeKeyQ = findKeyByKind(bsSnap, KeyLetter(113));
+    let edgeKeyM = findKeyByKind(bsSnap, KeyLetter(109));
+    let edgeKeyShift = findKeyByKind(bsSnap, KeyShift);
+    let maskWithoutP = 0x03FF_FFFF ^ (1 << (112 - 97));
+    match hitTest(cgPoint(391.5, rectMidY(edgeKeyP.ksFrame)), bsSnap) {
+        Some(k) -> check(k.ksKind == KeyLetter(112), "32b right bezel margin beside 'p' hits 'p' neutrally"),
+        None -> check(false, "32b expected 'p' hit on right bezel margin"),
+    };
+    match hitTestWithMask(cgPoint(391.5, rectMidY(edgeKeyP.ksFrame)), bsSnap, maskWithoutP) {
+        Some(k) -> check(k.ksKind == KeyLetter(112), "32b right bezel margin beside 'p' still hits 'p' when 'p' is masked out"),
+        None -> check(false, "32b expected 'p' hit on right bezel margin with mask"),
+    };
+    match hitTest(cgPoint(rectMidX(edgeKeyP.ksFrame), -3.0), bsSnap) {
+        Some(k) -> check(k.ksKind == KeyLetter(112), "32b slightly high pass-through above 'p' (kc.y=-3) hits 'p'"),
+        None -> check(false, "32b expected 'p' hit at kc.y=-3"),
+    };
+    match hitTest(cgPoint(1.5, rectMidY(edgeKeyQ.ksFrame)), bsSnap) {
+        Some(k) -> check(k.ksKind == KeyLetter(113), "32b left bezel margin beside 'q' hits 'q'"),
+        None -> check(false, "32b expected 'q' hit on left bezel margin"),
+    };
+    match hitTest(cgPoint(1.5, rectMidY(edgeKeyShift.ksFrame)), bsSnap) {
+        Some(k) -> check(k.ksKind == KeyShift, "32b left bezel margin beside Shift hits Shift"),
+        None -> check(false, "32b expected Shift hit on left bezel margin"),
+    };
+    match hitTest(cgPoint(391.5, rectMidY(bsKey.ksFrame)), bsSnap) {
+        Some(k) -> check(k.ksKind == KeyBackspace, "32b right bezel margin beside Backspace hits Backspace"),
+        None -> check(false, "32b expected Backspace hit on right bezel margin"),
+    };
+    // Backspace gutter protection under strong dynamic 'm' prior: 4pt left of Backspace (>9pt right of 'm') must hit Backspace!
+    let mStrongPriors = makeIntVecFilled(26, 100);
+    vecSet(mStrongPriors, 109 - 97, 150);
+    let mOnlyMask = 1 << (109 - 97);
+    match hitTestFull(cgPoint(bsKey.ksFrame.origin.x - 4.0, rectMidY(bsKey.ksFrame)), bsSnap, mOnlyMask, mStrongPriors, vecNew(), 0xFF, vecNew(), vecNew()) {
+        Some(k) -> check(k.ksKind == KeyBackspace, "32b tap 4pt left of Backspace hits Backspace even with strong 'm' prior"),
+        None -> check(false, "32b expected Backspace hit at bs.minX - 4"),
+    };
+    // Tap 2pt right of 'm' still cleanly hits 'm'
+    match hitTest(cgPoint(rectMaxX(edgeKeyM.ksFrame) + 2.0, rectMidY(edgeKeyM.ksFrame)), bsSnap) {
+        Some(k) -> check(k.ksKind == KeyLetter(109), "32b tap 2pt right of 'm' still hits 'm'"),
+        None -> check(false, "32b expected 'm' hit at m.maxX + 2"),
+    };
+    // Vertical gap just above Backspace (3.5pt above Backspace, 7.5pt below 'l') hits Backspace neutrally
+    match hitTest(cgPoint(rectMidX(bsKey.ksFrame), bsKey.ksFrame.origin.y - 3.5), bsSnap) {
+        Some(k) -> check(k.ksKind == KeyBackspace, "32b vertical gap 3.5pt above Backspace hits Backspace"),
+        None -> check(false, "32b expected Backspace hit at bs.minY - 3.5"),
+    };
+    // T9 Backspace keeps right bezel catch without stealing T9_3 side of the tight 5.33pt gutter
+    let t9EdgeEng = layoutEngineNew();
+    cellSet(t9EdgeEng.leSchemaId, 20);
+    cellSet(t9EdgeEng.lePinyinT9Layout, true);
+    let t9EdgeSnap = computeLayout(t9EdgeEng, cgSize(393.0, 220.0));
+    let t9EdgeBs = findKeyByKind(t9EdgeSnap, KeyBackspace);
+    let t9Edge3 = findKeyByKind(t9EdgeSnap, KeyT9(51));
+    match hitTest(cgPoint(391.5, rectMidY(t9EdgeBs.ksFrame)), t9EdgeSnap) {
+        Some(k) -> check(k.ksKind == KeyBackspace, "32b T9 right bezel margin hits Backspace"),
+        None -> check(false, "32b expected T9 Backspace right bezel hit"),
+    };
+    match hitTest(cgPoint(rectMaxX(t9Edge3.ksFrame) + 1.5, rectMidY(t9Edge3.ksFrame)), t9EdgeSnap) {
+        Some(k) -> check(k.ksKind == KeyT9(51), "32b T9_3 gutter side still hits T9_3"),
+        None -> check(false, "32b expected T9_3 hit"),
+    };
+
+    // 32c. Pass-through UIGestureRecognizer lifecycle & `keyCanvasHandleTouchReset` invariants
+    let kcEdge = keyCanvasViewNew();
+    keyCanvasUpdateSnapshot(kcEdge, bsSnap);
+    let edgePhases: Map Int Int = mapNew();
+    kcEdge.kcTouchPhaseProvider <- Some((tid, _tr) -> match mapGet(edgePhases, tid) { Some(p) -> p, None -> 4 });
+    let edgeDowns = cell 0;
+    let edgeUps = cell 0;
+    let edgeCancels = cell 0;
+    let edgeLastUp = cell "";
+    kcEdge.kcOnKeyTouchDown <- Some((_spec) -> { edgeDowns <- @edgeDowns + 1 });
+    kcEdge.kcOnKeyTouchUp <- Some((spec, _pt) -> { edgeUps <- @edgeUps + 1; edgeLastUp <- spec.ksId });
+    kcEdge.kcOnKeyTouchCancel <- Some(() -> { edgeCancels <- @edgeCancels + 1 });
+
+    // Normal fast right-edge 'p' tap (began -> ended -> GR reset): commits 'p', reset is a no-op (zero cancel)
+    let pEdgePt = cgPoint(390.5, rectMidY(edgeKeyP.ksFrame));
+    mapInsert(edgePhases, 701, 0);
+    keyCanvasHandleTouchesBegan(kcEdge, mkTouchVec(701, pEdgePt, 70.0), nullEv);
+    check(@edgeDowns == 1, "32c 'p' right-edge touch fires keyDown immediately on began");
+    mapInsert(edgePhases, 701, 3);
+    keyCanvasHandleTouchesEnded(kcEdge, mkTouchVec(701, pEdgePt, 70.045), nullEv);
+    keyCanvasHandleTouchReset(kcEdge);
+    check(@edgeUps == 1 && @edgeLastUp == "L_112" && @edgeCancels == 0, "32c post-ended GR reset is no-op and commits 'p'");
+
+    // Normal fast right-edge Backspace tap (began -> ended -> GR reset): fires keyDown, reset is no-op
+    let bsEdgePt = cgPoint(390.5, rectMidY(bsKey.ksFrame));
+    mapInsert(edgePhases, 702, 0);
+    keyCanvasHandleTouchesBegan(kcEdge, mkTouchVec(702, bsEdgePt, 71.0), nullEv);
+    check(@edgeDowns == 2 && keyCanvasHasActiveBackspaceTouch(kcEdge), "32c Backspace right-edge touch activates immediately on began");
+    mapInsert(edgePhases, 702, 3);
+    keyCanvasHandleTouchesEnded(kcEdge, mkTouchVec(702, bsEdgePt, 71.04), nullEv);
+    keyCanvasHandleTouchReset(kcEdge);
+    check(!keyCanvasHasActiveBackspaceTouch(kcEdge) && @edgeCancels == 0, "32c post-ended Backspace GR reset leaves zero spurious cancel");
+
+    // Forced mid-press GR reset on held Backspace (system gesture prevented GR): clears active touch & stops repeat!
+    mapInsert(edgePhases, 703, 0);
+    keyCanvasHandleTouchesBegan(kcEdge, mkTouchVec(703, bsEdgePt, 72.0), nullEv);
+    check(keyCanvasHasActiveBackspaceTouch(kcEdge), "32c held Backspace active before forced GR reset");
+    keyCanvasHandleTouchReset(kcEdge);
+    check(!keyCanvasHasActiveBackspaceTouch(kcEdge) && @edgeCancels == 1, "32c forced mid-press GR reset clears Backspace & fires cancel");
+
+    // Multi-touch rollover ('p' -> 'o') + GR reset with only committed 'p' remnant clears without firing cancel
+    let edgeKeyO = findKeyByKind(bsSnap, KeyLetter(111));
+    let oCenter = cgPoint(rectMidX(edgeKeyO.ksFrame), rectMidY(edgeKeyO.ksFrame));
+    mapInsert(edgePhases, 704, 0);
+    mapInsert(edgePhases, 705, 0);
+    keyCanvasHandleTouchesBegan(kcEdge, mkTouchVec(704, pEdgePt, 73.0), nullEv);
+    keyCanvasHandleTouchesBegan(kcEdge, mkTouchVec(705, oCenter, 73.03), nullEv);
+    mapInsert(edgePhases, 705, 3);
+    keyCanvasHandleTouchesEnded(kcEdge, mkTouchVec(705, oCenter, 73.07), nullEv);
+    // Suppose 704 (already committed by rollover) was cleared by GR reset
+    keyCanvasHandleTouchReset(kcEdge);
+    check(@edgeUps == 4 && @edgeLastUp == "L_111" && @edgeCancels == 1, "32c GR reset with only committed rollover remnant clears silently without cancel");
+
+    printLn("✓ All 32 iOS Keyboard Sidra parity test suites passed!")
 }

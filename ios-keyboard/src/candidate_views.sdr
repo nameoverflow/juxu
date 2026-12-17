@@ -59,6 +59,7 @@ def makeLayoutHighlightCallbacks(onLayout: () -> Void, onHighlight: Bool -> Void
         hvcOnWillMoveToWindow: d.hvcOnWillMoveToWindow, hvcOnSetHidden: d.hvcOnSetHidden,
         hvcOnTouchesBegan: d.hvcOnTouchesBegan, hvcOnTouchesMoved: d.hvcOnTouchesMoved,
         hvcOnTouchesEnded: d.hvcOnTouchesEnded, hvcOnTouchesCancelled: d.hvcOnTouchesCancelled,
+        hvcOnTouchesReset: d.hvcOnTouchesReset,
         hvcOnTouchesShouldCancelInContentView: d.hvcOnTouchesShouldCancelInContentView, hvcEnableInputClicks: false,
     }
 }
@@ -243,7 +244,8 @@ def ribbonChevronNew(): IOSRibbonChevronButton = {
         }),
         hvcOnPointInside: Some((pt) -> {
             let b = vhBounds(btn.rcbView);
-            rectContainsPoint(cgRect(b.origin.x - 12.0, b.origin.y - 4.0, b.size.width + 16.0, b.size.height + 10.0), pt)
+            let maxY = maxFloat(0.0, b.size.height - maxFloat(3.0, cellGet(btn.rcbBandBottomInset) - 2.0));
+            rectContainsPoint(cgRect(b.origin.x - 12.0, b.origin.y - 4.0, b.size.width + 16.0, maxY + 4.0), pt)
         }),
         hvcOnHitTest: d.hvcOnHitTest,
         hvcOnSetHighlighted: Some((hl) -> vhSetBgColor(btn.rcbHighlightPill, if (hl) chLabelAlpha(0.10) else chClear())),
@@ -251,6 +253,7 @@ def ribbonChevronNew(): IOSRibbonChevronButton = {
         hvcOnWillMoveToWindow: d.hvcOnWillMoveToWindow, hvcOnSetHidden: d.hvcOnSetHidden,
         hvcOnTouchesBegan: d.hvcOnTouchesBegan, hvcOnTouchesMoved: d.hvcOnTouchesMoved,
         hvcOnTouchesEnded: d.hvcOnTouchesEnded, hvcOnTouchesCancelled: d.hvcOnTouchesCancelled,
+        hvcOnTouchesReset: d.hvcOnTouchesReset,
         hvcOnTouchesShouldCancelInContentView: d.hvcOnTouchesShouldCancelInContentView, hvcEnableInputClicks: false,
     });
     btn
@@ -349,12 +352,23 @@ pub data IOSCandidateRibbonView {
 
 def ribbonIsCompactBar(rv: IOSCandidateRibbonView): Bool = { let h = vhBounds(rv.rvView).size.height; h > 0.0 && h < 46.0 }
 
+/// Hit rect for the right-hand candidate expand chevron in `rvView` coordinates.
+/// Extends left/top/right for comfortable tapping while strictly staying above the bottom
+/// pass-through strip (`y <= height - max(3, bottomInset - 2)`), so it never encroaches into
+/// Row-0's `p` keycap (`y >= height`) or swallows slightly high `p` taps.
+pub def chevronHitRectInRibbon(ribbonBounds: CGRect, chevronOriginX: Float, bandBottomInset: Float): CGRect = {
+    let minX = maxFloat(0.0, chevronOriginX - 10.0);
+    let maxY = maxFloat(0.0, ribbonBounds.size.height - maxFloat(3.0, bandBottomInset - 2.0));
+    cgRect(minX, -4.0, ribbonBounds.size.width - minX + 4.0, maxY + 4.0)
+}
+
 def isInsideChevronHitZone(rv: IOSCandidateRibbonView, pt: CGPoint): Bool =
     if (vhIsHidden(rv.rvChevronBtn.rcbView)) false
     else {
-        let minX = vhFrame(rv.rvChevronBtn.rcbView).origin.x - 10.0;
+        let chevX = vhFrame(rv.rvChevronBtn.rcbView).origin.x;
         let b = vhBounds(rv.rvView);
-        rectContainsPoint(cgRect(minX, -4.0, b.size.width - minX + 4.0, b.size.height + 10.0), pt)
+        let bottomIns = cellGet(rv.rvChevronBtn.rcbBandBottomInset);
+        rectContainsPoint(chevronHitRectInRibbon(b, chevX, bottomIns), pt)
     }
 
 def ribbonApplyScrollOffset(rv: IOSCandidateRibbonView): Void =
@@ -622,6 +636,7 @@ pub def candidateRibbonViewNew(): IOSCandidateRibbonView = {
             hvcOnWillMoveToWindow: d.hvcOnWillMoveToWindow, hvcOnSetHidden: d.hvcOnSetHidden,
             hvcOnTouchesBegan: d.hvcOnTouchesBegan, hvcOnTouchesMoved: d.hvcOnTouchesMoved,
             hvcOnTouchesEnded: d.hvcOnTouchesEnded, hvcOnTouchesCancelled: d.hvcOnTouchesCancelled,
+            hvcOnTouchesReset: d.hvcOnTouchesReset,
             hvcOnTouchesShouldCancelInContentView: d.hvcOnTouchesShouldCancelInContentView, hvcEnableInputClicks: false,
         });
         ribbonEnsureSlotCapacity(rv, 10)
@@ -967,6 +982,7 @@ pub def expandedCandidateViewNew(): IOSExpandedCandidateView = {
         hvcOnLayout: None, hvcOnPointInside: None, hvcOnHitTest: None, hvcOnSetHighlighted: None,
         hvcOnTintColorDidChange: None, hvcOnWillMoveToWindow: None, hvcOnSetHidden: None,
         hvcOnTouchesBegan: None, hvcOnTouchesMoved: None, hvcOnTouchesEnded: None, hvcOnTouchesCancelled: None,
+        hvcOnTouchesReset: None,
         hvcOnTouchesShouldCancelInContentView: Some((_sub) -> true), hvcEnableInputClicks: false,
     });
     let rail = stackAllocInitVertical(8.0);
@@ -985,6 +1001,7 @@ pub def expandedCandidateViewNew(): IOSExpandedCandidateView = {
             hvcOnTintColorDidChange: d.hvcOnTintColorDidChange, hvcOnWillMoveToWindow: d.hvcOnWillMoveToWindow, hvcOnSetHidden: d.hvcOnSetHidden,
             hvcOnTouchesBegan: d.hvcOnTouchesBegan, hvcOnTouchesMoved: d.hvcOnTouchesMoved,
             hvcOnTouchesEnded: d.hvcOnTouchesEnded, hvcOnTouchesCancelled: d.hvcOnTouchesCancelled,
+            hvcOnTouchesReset: d.hvcOnTouchesReset,
             hvcOnTouchesShouldCancelInContentView: d.hvcOnTouchesShouldCancelInContentView, hvcEnableInputClicks: false,
         });
         vhSetBgColor(v, chSystemBgAlpha(0.02));

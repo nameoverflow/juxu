@@ -42,7 +42,7 @@ use ios_ui_kit.{
     vhAddSubview, vhRemoveFromSuperview,
     vhSetUserInteraction, vhSetClipsToBounds, vhSetMultipleTouch, vhSetHostedCallbacks,
     vhCreateHostedInputView, vhCreateHostedView, vhCreateSystemButton,
-    ownedViewDisposeIfUnmounted, vhDetachCallbacks, vhRemoveAllConstraints,
+    ownedViewDisposeIfUnmounted, vhDetachCallbacks, vhRemoveAllConstraints, vhRemoveAllGestureRecognizers,
     vhLayer, vhSetHidden, vhIsHidden, vhBounds, vhFrame, vhSetFrame,
     vhSetAlpha, vhSetTransform, vhSetBgColor, vhSetAccessibilityId,
     vhImageViewSetImage, vhImageViewSetTintColor, vhImageViewSetContentMode,
@@ -1695,6 +1695,30 @@ pub def keyCanvasHandleTouchesEnded(kc: IOSKeyCanvasView, samples: Vec TouchSamp
 pub def keyCanvasHandleTouchesCancelled(kc: IOSKeyCanvasView, samples: Vec TouchSample, event: UIEventHandle): Void =
     kcTouchesCancelled(kc, samples, event)
 
+/// Handle `UIGestureRecognizer.reset` on the key canvas pass-through recognizer.
+/// After normal `touchesEnded:`/`touchesCancelled:` all touches are already removed (no-op).
+/// If UIKit forcibly resets the recognizer mid-press (e.g. a system edge gesture prevented it
+/// before delivering `touchesCancelled:`), clear uncommitted presses and cancel Backspace repeat.
+pub def keyCanvasHandleTouchReset(kc: IOSKeyCanvasView): Void = {
+    let n = vecLen(kc.kcTrackedTouches);
+    if (n > 0) {
+        let hasUncommitted = cell false;
+        let i = cell 0;
+        while (@i < n && !@hasUncommitted) {
+            match vecGet(kc.kcTrackedTouches, @i) {
+                Some(tt) if (!@(tt.ttCommittedByRollover)) -> hasUncommitted <- true,
+                _ -> (),
+            };
+            i <- @i + 1
+        };
+        if (@hasUncommitted) keyCanvasResetAllTouches(kc)
+        else {
+            vecClear(kc.kcTrackedTouches);
+            syncKeycapPressStates(kc)
+        }
+    }
+}
+
 pub def keyCanvasPurgeEndedOrOrphanTouches(kc: IOSKeyCanvasView, refTimestampOpt: Option Float): Void =
     purgeEndedOrOrphanTouches(kc, refTimestampOpt)
 
@@ -1798,6 +1822,7 @@ pub def keyCanvasViewNew(): IOSKeyCanvasView = {
         hvcOnTouchesMoved: Some((samples: Vec TouchSample, ev: UIEventHandle) -> kcTouchesMoved(kc, samples, ev)),
         hvcOnTouchesEnded: Some((samples: Vec TouchSample, ev: UIEventHandle) -> kcTouchesEnded(kc, samples, ev)),
         hvcOnTouchesCancelled: Some((samples: Vec TouchSample, ev: UIEventHandle) -> kcTouchesCancelled(kc, samples, ev)),
+        hvcOnTouchesReset: Some(() -> keyCanvasHandleTouchReset(kc)),
         hvcOnTouchesShouldCancelInContentView: d.hvcOnTouchesShouldCancelInContentView,
         hvcEnableInputClicks: true,
     });
@@ -1913,6 +1938,7 @@ pub def t9SidebarViewNew(): IOST9SidebarView = {
         hvcOnTouchesMoved: d.hvcOnTouchesMoved,
         hvcOnTouchesEnded: d.hvcOnTouchesEnded,
         hvcOnTouchesCancelled: d.hvcOnTouchesCancelled,
+        hvcOnTouchesReset: d.hvcOnTouchesReset,
         hvcOnTouchesShouldCancelInContentView: d.hvcOnTouchesShouldCancelInContentView,
         hvcEnableInputClicks: false,
     });
@@ -2014,6 +2040,7 @@ pub def keyCanvasTeardown(kc: IOSKeyCanvasView): Void = {
     cellSet(kc.kcOnGlobeTouchEvent, None);
     kc.kcOnEnsureLayout <- None;
     kc.kcTouchPhaseProvider <- None;
+    vhRemoveAllGestureRecognizers(kc.kcView);
     vhDetachCallbacks(kc.kcView);
     vhRemoveAllConstraints(kc.kcView);
     ownedViewDisposeIfUnmounted(kc.kcOwner)

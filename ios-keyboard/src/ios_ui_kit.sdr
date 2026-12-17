@@ -76,11 +76,19 @@ use juxu_shared.{
 
 pub extern "juxu_ios_extract_sorted_touches" def extractSortedTouches(uiSet: Ptr): Ptr
 extern "objc_msgSendSuper" def c_msgSendSuperHitTest(sup: ScopedPtr, sel: Ptr, pt: CGPoint, ev: Ptr): Ptr
+extern "objc_msgSendSuper" def c_msgSendSuperVoid2Ptr(sup: ScopedPtr, sel: Ptr, a0: Ptr, a1: Ptr): Void
 pub def objcSendSuperHitTest(r: Ptr, superCls: String, selPtr: Ptr, px: Float, py: Float, ev: Ptr): Ptr =
     if (ptrIsNull(r) || ptrIsNull(selPtr)) ptrNull()
     else match clsOpt(superCls) {
         Some(sc) -> withObjcSuper(r, sc, (sup) -> c_msgSendSuperHitTest(sup, selPtr, cgPoint(px, py), ev)),
         None -> ptrNull(),
+    }
+def objcSendSuperVoid2Ptr(r: Ptr, superCls: String, selPtr: Ptr, a0: Ptr, a1: Ptr): Void =
+    if (!ptrIsNull(r) && !ptrIsNull(selPtr)) {
+        match clsOpt(superCls) {
+            Some(sc) -> withObjcSuper(r, sc, (sup) -> c_msgSendSuperVoid2Ptr(sup, selPtr, a0, a1)),
+            None -> (),
+        }
     }
 pub extern "juxu_ios_haptics_acquire" def coreHapticsAcquire(): Void
 pub extern "juxu_ios_haptics_release" def coreHapticsRelease(): Void
@@ -797,6 +805,7 @@ pub data HostedViewCallbacks {
     hvcOnTouchesMoved: Option ((Vec TouchSample, UIEventHandle) -> Void),
     hvcOnTouchesEnded: Option ((Vec TouchSample, UIEventHandle) -> Void),
     hvcOnTouchesCancelled: Option ((Vec TouchSample, UIEventHandle) -> Void),
+    hvcOnTouchesReset: Option (() -> Void),
     hvcOnTouchesShouldCancelInContentView: Option (ViewHandle -> Bool),
     hvcEnableInputClicks: Bool,
 }
@@ -805,7 +814,7 @@ pub def defaultHostedViewCallbacks(): HostedViewCallbacks = HostedViewCallbacks 
     hvcOnLayout: None, hvcOnPointInside: None, hvcOnHitTest: None, hvcOnSetHighlighted: None,
     hvcOnTintColorDidChange: None, hvcOnWillMoveToWindow: None, hvcOnSetHidden: None,
     hvcOnTouchesBegan: None, hvcOnTouchesMoved: None, hvcOnTouchesEnded: None, hvcOnTouchesCancelled: None,
-    hvcOnTouchesShouldCancelInContentView: None, hvcEnableInputClicks: false,
+    hvcOnTouchesReset: None, hvcOnTouchesShouldCancelInContentView: None, hvcEnableInputClicks: false,
 }
 
 def hostedViewAssocKey(): Ptr = objcSel("__juxuHostedViewCallbacksKey")
@@ -856,12 +865,51 @@ def hvSetHiddenInput(self: Ptr, cmd: Ptr, hidden: Bool): Void = {
     objcSendSuperVoid1Bool(self, "UIView", cmd, hidden);
     match getHostedCallbacks(self) { Some(cb) -> match cb.hvcOnSetHidden { Some(f) -> f(hidden), None -> () }, None -> () }
 }
-def hvDispatchTouches(self: Ptr, touches: Ptr, ev: Ptr, pick: HostedViewCallbacks -> Option ((Vec TouchSample, UIEventHandle) -> Void)): Void =
-    match getHostedCallbacks(self) { Some(cb) -> match pick(cb) { Some(f) -> f(extractTouchSamples(touches, self), UIEventHandle { evRaw: ev }), None -> () }, None -> () }
-def hvTouchesBeganInput(self: Ptr, _c: Ptr, t: Ptr, e: Ptr): Void = hvDispatchTouches(self, t, e, (cb) -> cb.hvcOnTouchesBegan)
-def hvTouchesMovedInput(self: Ptr, _c: Ptr, t: Ptr, e: Ptr): Void = hvDispatchTouches(self, t, e, (cb) -> cb.hvcOnTouchesMoved)
-def hvTouchesEndedInput(self: Ptr, _c: Ptr, t: Ptr, e: Ptr): Void = hvDispatchTouches(self, t, e, (cb) -> cb.hvcOnTouchesEnded)
-def hvTouchesCancelledInput(self: Ptr, _c: Ptr, t: Ptr, e: Ptr): Void = hvDispatchTouches(self, t, e, (cb) -> cb.hvcOnTouchesCancelled)
+def hvIgnoreTouchesInput(_self: Ptr, _c: Ptr, _t: Ptr, _e: Ptr): Void = ()
+def grDispatchTouches(
+    self: Ptr, cmd: Ptr, touches: Ptr, ev: Ptr,
+    pick: HostedViewCallbacks -> Option ((Vec TouchSample, UIEventHandle) -> Void)
+): Void = {
+    objcSendSuperVoid2Ptr(self, "UIGestureRecognizer", cmd, touches, ev);
+    let v = msgSend0(self, objcSel("view"));
+    if (!ptrIsNull(v)) {
+        match getHostedCallbacks(v) {
+            Some(cb) -> match pick(cb) {
+                Some(f) -> f(extractTouchSamples(touches, v), UIEventHandle { evRaw: ev }),
+                None -> (),
+            },
+            None -> (),
+        }
+    }
+}
+def grTouchesBeganInput(self: Ptr, cmd: Ptr, t: Ptr, e: Ptr): Void =
+    grDispatchTouches(self, cmd, t, e, (cb) -> cb.hvcOnTouchesBegan)
+def grTouchesMovedInput(self: Ptr, cmd: Ptr, t: Ptr, e: Ptr): Void =
+    grDispatchTouches(self, cmd, t, e, (cb) -> cb.hvcOnTouchesMoved)
+def grTouchesEndedInput(self: Ptr, cmd: Ptr, t: Ptr, e: Ptr): Void =
+    grDispatchTouches(self, cmd, t, e, (cb) -> cb.hvcOnTouchesEnded)
+def grTouchesCancelledInput(self: Ptr, cmd: Ptr, t: Ptr, e: Ptr): Void =
+    grDispatchTouches(self, cmd, t, e, (cb) -> cb.hvcOnTouchesCancelled)
+def grResetInput(self: Ptr, cmd: Ptr): Void = {
+    objcSendSuperVoid0(self, "UIGestureRecognizer", cmd);
+    let v = msgSend0(self, objcSel("view"));
+    if (!ptrIsNull(v)) {
+        match getHostedCallbacks(v) {
+            Some(cb) -> match cb.hvcOnTouchesReset { Some(f) -> f(), None -> () },
+            None -> (),
+        }
+    }
+}
+def grCanPrevent(_self: Ptr, _cmd: Ptr, _other: Ptr): Bool = false
+def grCanBePreventedBy(_self: Ptr, _cmd: Ptr, other: Ptr): Bool =
+    if (ptrIsNull(other)) false
+    else {
+        let clsName = match nsStrPtrToOpt(msgSend0(msgSend0(other, objcSel("class")), objcSel("description"))) {
+            Some(s) -> s,
+            None -> "",
+        };
+        strContains(clsName, "SystemGestureGate")
+    }
 def hvTouchesShouldCancelScroll(self: Ptr, cmd: Ptr, subview: Ptr): Bool =
     match getHostedCallbacks(self) {
         Some(cb) -> match cb.hvcOnTouchesShouldCancelInContentView { Some(f) -> f(ViewHandle { vhRaw: subview }), None -> objcSendSuperBool1Ptr(self, "UIScrollView", cmd, subview) },
@@ -906,16 +954,28 @@ extern init(100) def registerHostedUIKitClasses(): Void = {
     // Subclass UIView (not UIInputView): UIInputView on iOS 26/27 holds an internal retain cycle with its
     // private _UIInputViewContent subviews and never deallocates; adopting UIInputViewAudioFeedback on UIView
     // preserves keyboard click audio while letting the entire key canvas deallocate cleanly.
+    // Raw touches are delivered at t=0ms via `JuxuKeyTouchGestureRecognizer` attached to this view (bypassing
+    // UIWindow's `_UISystemGestureGateGestureRecognizer` `delaysTouchesBegan`/`delaysTouchesEnded` without mutating
+    // UIWindow); the responder overrides here swallow the delayed UIView echo so nothing propagates up-tree.
     objcRegisterClassWith("UIView", "JuxuHostedInputView", (c) -> {
         let _ = objcAddProtocol(c, "UIInputViewAudioFeedback");
         objcAddMethodVoid(c, "enableInputClicksWhenVisible", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(hvEnableInputClicksInput)), objcMethodEncoding(hvEnableInputClicksInput));
         objcAddMethodVoid(c, "pointInside:withEvent:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(hvPointInside)), objcMethodEncoding(hvPointInside));
         objcAddMethodVoid(c, "willMoveToWindow:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(hvWillMoveToWindowInput)), objcMethodEncoding(hvWillMoveToWindowInput));
         objcAddMethodVoid(c, "setHidden:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(hvSetHiddenInput)), objcMethodEncoding(hvSetHiddenInput));
-        objcAddMethodVoid(c, "touchesBegan:withEvent:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(hvTouchesBeganInput)), objcMethodEncoding(hvTouchesBeganInput));
-        objcAddMethodVoid(c, "touchesMoved:withEvent:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(hvTouchesMovedInput)), objcMethodEncoding(hvTouchesMovedInput));
-        objcAddMethodVoid(c, "touchesEnded:withEvent:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(hvTouchesEndedInput)), objcMethodEncoding(hvTouchesEndedInput));
-        objcAddMethodVoid(c, "touchesCancelled:withEvent:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(hvTouchesCancelledInput)), objcMethodEncoding(hvTouchesCancelledInput))
+        objcAddMethodVoid(c, "touchesBegan:withEvent:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(hvIgnoreTouchesInput)), objcMethodEncoding(hvIgnoreTouchesInput));
+        objcAddMethodVoid(c, "touchesMoved:withEvent:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(hvIgnoreTouchesInput)), objcMethodEncoding(hvIgnoreTouchesInput));
+        objcAddMethodVoid(c, "touchesEnded:withEvent:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(hvIgnoreTouchesInput)), objcMethodEncoding(hvIgnoreTouchesInput));
+        objcAddMethodVoid(c, "touchesCancelled:withEvent:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(hvIgnoreTouchesInput)), objcMethodEncoding(hvIgnoreTouchesInput))
+    });
+    objcRegisterClassWith("UIGestureRecognizer", "JuxuKeyTouchGestureRecognizer", (c) -> {
+        objcAddMethodVoid(c, "touchesBegan:withEvent:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(grTouchesBeganInput)), objcMethodEncoding(grTouchesBeganInput));
+        objcAddMethodVoid(c, "touchesMoved:withEvent:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(grTouchesMovedInput)), objcMethodEncoding(grTouchesMovedInput));
+        objcAddMethodVoid(c, "touchesEnded:withEvent:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(grTouchesEndedInput)), objcMethodEncoding(grTouchesEndedInput));
+        objcAddMethodVoid(c, "touchesCancelled:withEvent:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(grTouchesCancelledInput)), objcMethodEncoding(grTouchesCancelledInput));
+        objcAddMethodVoid(c, "reset", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(grResetInput)), objcMethodEncoding(grResetInput));
+        objcAddMethodVoid(c, "canPreventGestureRecognizer:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(grCanPrevent)), objcMethodEncoding(grCanPrevent));
+        objcAddMethodVoid(c, "canBePreventedByGestureRecognizer:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(grCanBePreventedBy)), objcMethodEncoding(grCanBePreventedBy))
     });
     objcRegisterClassWith("UIScrollView", "JuxuHostedScrollView", (c) -> objcAddMethodVoid(c, "touchesShouldCancelInContentView:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(hvTouchesShouldCancelScroll)), objcMethodEncoding(hvTouchesShouldCancelScroll)));
     objcRegisterClassWith("UIButton", "JuxuHostedButton", (c) -> {
@@ -960,6 +1020,7 @@ pub def scopedMountOwnedView(scope: ObjcScope, parent: ViewHandle, ov: OwnedView
     ownedViewMount(parent, ov);
     objcScopeWithWeak(scope, ov.ovView.vhRaw, (v) -> {
         let vh = ViewHandle { vhRaw: v };
+        vhRemoveAllGestureRecognizers(vh);
         vhDetachCallbacks(vh);
         vhRemoveAllConstraints(vh);
         vhRemoveFromSuperview(vh)
@@ -1017,8 +1078,25 @@ pub def vhClearLayerMask(v: ViewHandle): Void =
 pub def vhCreateHostedView(frame: CGRect, cb: HostedViewCallbacks): OwnedView = makeOwnedHosted(objcAllocInitFrame("JuxuHostedView", frame), cb)
 pub def vhCreateHostedControl(frame: CGRect, cb: HostedViewCallbacks): OwnedView = makeOwnedHosted(objcAllocInitFrame("JuxuHostedControl", frame), cb)
 pub def vhSetHostedCallbacks(v: ViewHandle, cb: HostedViewCallbacks): Void = if (!ptrIsNull(v.vhRaw)) objcSetAssocHandle(v.vhRaw, hostedViewAssocKey(), gcHandleRaw(gcPin(cb)))
-pub def vhCreateHostedInputView(frame: CGRect, _inputViewStyle: Int, cb: HostedViewCallbacks): OwnedView =
-    makeOwnedHosted(objcAllocInitFrame("JuxuHostedInputView", frame), cb)
+pub def vhCreateHostedInputView(frame: CGRect, _inputViewStyle: Int, cb: HostedViewCallbacks): OwnedView = {
+    let raw = objcAllocInitFrame("JuxuHostedInputView", frame);
+    if (!ptrIsNull(raw)) {
+        let grCls = objcClass("JuxuKeyTouchGestureRecognizer");
+        if (!ptrIsNull(grCls)) {
+            let gr = msgSendVoid1Ptr1SelInit(msgSend0(grCls, objcSel("alloc")), objcSel("initWithTarget:action:"), ptrNull(), ptrNull());
+            if (!ptrIsNull(gr)) {
+                msgSendVoid1Bool(gr, objcSel("setCancelsTouchesInView:"), false);
+                msgSendVoid1Bool(gr, objcSel("setDelaysTouchesBegan:"), false);
+                msgSendVoid1Bool(gr, objcSel("setDelaysTouchesEnded:"), false);
+                if (responds(gr, "setRequiresExclusiveTouchType:")) msgSendVoid1Bool(gr, objcSel("setRequiresExclusiveTouchType:"), false);
+                if (responds(gr, "setName:")) msgSendVoid1Ptr(gr, objcSel("setName:"), nsStr("JuxuKeyTouchPassThrough"));
+                msgSendVoid1Ptr(raw, objcSel("addGestureRecognizer:"), gr);
+                objcReleaseRaw(gr)
+            }
+        }
+    };
+    makeOwnedHosted(raw, cb)
+}
 pub def vhCreateHostedScrollView(frame: CGRect, cb: HostedViewCallbacks): ViewHandle = {
     let raw = objcAllocInitFrame("JuxuHostedScrollView", frame);
     if (!ptrIsNull(raw)) objcSetAssocHandle(raw, hostedViewAssocKey(), gcHandleRaw(gcPin(cb)));
