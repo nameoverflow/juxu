@@ -9,11 +9,13 @@ use juxu_shared.{
     tailScalars, optEq, JuxuActionState, configIsCangjieFamily, PunctuationPairingTracker,
     AutoSpaceOptions, autoSpaceOptionsFromConfig, autoSpaceTrackerEffectiveBefore,
     JuxuSession, bridgeFlushUserDataAsync, bridgeSetKeyLayout52, bridgeSetT9Layout16,
-    bridgeAllCandidates, bridgeSetContext, bridgeHasPredictionContext, bridgePredictNextWords, bridgeGetQuickReplies,
+    bridgeAllCandidates, bridgeSetContext, bridgeHasPredictionContext, bridgePredictNextWords,
+    bridgeGetClientPrefs, bridgeGetQuickReplies,
 }
 use layout_engine.{
     IOSKeyPlane, IOSShiftState, IOSReturnKeyRole, mapUIReturnKeyType,
-    rectEq, IOSKeyboardLayoutEngine, targetTrayHeight, targetRibbonHeight, computeLayout,
+    rectEq, IOSKeyboardLayoutEngine, layoutIsNumpadNineGridActive,
+    targetTrayHeight, targetRibbonHeight, computeLayout,
 }
 use marked_text.{
     IOSMarkedTextSink, makeProxyDocumentSink, IOSInlineMarkedTextSession, markedSessionFlushTurnBoundary,
@@ -40,7 +42,7 @@ use ios_ui_kit.{
 
 pub data VisualLayoutSignature : Eq {
     vlsPlane: IOSKeyPlane, vlsShiftState: IOSShiftState, vlsAsciiMode: Bool, vlsSchemaId: Int,
-    vlsPinyinT9Layout: Bool, vlsCangjieRadicals: Bool, vlsWubiRadicals: Bool,
+    vlsPinyinT9Layout: Bool, vlsNumpadNineGrid: Bool, vlsCangjieRadicals: Bool, vlsWubiRadicals: Bool,
     vlsSwipeUpEnabled: Bool, vlsSpaceCommaEnabled: Bool, vlsIsZLookupActive: Bool,
     vlsShowInlineGlobe: Bool, vlsReturnRole: IOSReturnKeyRole, vlsIsTrackpadActive: Bool, vlsSize: CGSize,
 }
@@ -110,15 +112,23 @@ pub def currentIdleEntries(st: KeyboardVCState, actionSt: JuxuActionState): Opti
     }
 
 pub def updateT9SidebarVisibility(st: KeyboardVCState): Void = {
-    let isT9 = match cellGet(st.vcKeyCanvas.kcSnapshot) { Some(s) -> s.lsIsT9Layout, None -> false };
-    let show = isT9 && !cellGet(st.vcLayoutEngine.leIsTrackpadActive) && vhIsHidden(st.vcExpandedGrid.egView) && !vhIsHidden(st.vcKeyCanvas.kcView);
+    let (hasSidebar, isNumpad) = match cellGet(st.vcKeyCanvas.kcSnapshot) {
+        Some(s) -> (s.lsIsT9Layout || s.lsIsNumpadNineGrid, s.lsIsNumpadNineGrid),
+        None -> (false, false),
+    };
+    let show = hasSidebar && !cellGet(st.vcLayoutEngine.leIsTrackpadActive) && vhIsHidden(st.vcExpandedGrid.egView) && !vhIsHidden(st.vcKeyCanvas.kcView);
     vhSetHidden(st.vcT9Sidebar.sbView, !show);
-    if (show) match cellGet(st.vcKeyCanvas.kcSnapshot) {
-        Some(snap) -> {
-            let f = vhConvertRect(st.vcKeyCanvas.kcView, snap.lsT9SidebarFrame, vcInputView(st));
-            if (!rectEq(vhFrame(st.vcT9Sidebar.sbView), f)) vhSetFrame(st.vcT9Sidebar.sbView, f)
-        },
-        None -> (),
+    if (show) {
+        let actionSt = cellGet(st.vcBridge.jsState);
+        let isComposing = strLen(actionSt.asPreedit) > 0;
+        t9SidebarUpdate(st.vcT9Sidebar, isNumpad, actionSt.asAsciiMode, actionSt.asT9Syllables, isComposing, vcIsDark(st));
+        match cellGet(st.vcKeyCanvas.kcSnapshot) {
+            Some(snap) -> {
+                let f = vhConvertRect(st.vcKeyCanvas.kcView, snap.lsT9SidebarFrame, vcInputView(st));
+                if (!rectEq(vhFrame(st.vcT9Sidebar.sbView), f)) vhSetFrame(st.vcT9Sidebar.sbView, f)
+            },
+            None -> (),
+        }
     }
 }
 
@@ -129,6 +139,7 @@ pub def refreshKeyboardLayout(st: KeyboardVCState): Void = {
         let sig = VisualLayoutSignature {
             vlsPlane: cellGet(le.lePlane), vlsShiftState: cellGet(le.leShiftState), vlsAsciiMode: cellGet(le.leAsciiMode),
             vlsSchemaId: cellGet(le.leSchemaId), vlsPinyinT9Layout: cellGet(le.lePinyinT9Layout),
+            vlsNumpadNineGrid: cellGet(le.leNumpadNineGrid),
             vlsCangjieRadicals: cellGet(le.leCangjieKeycapRadicals), vlsWubiRadicals: cellGet(le.leWubiKeycapRadicals),
             vlsSwipeUpEnabled: cellGet(le.leSwipeUpInputEnabled), vlsSpaceCommaEnabled: cellGet(le.leSpaceCommaKeyEnabled),
             vlsIsZLookupActive: cellGet(le.leIsZLookupActive), vlsShowInlineGlobe: cellGet(le.leShowInlineGlobeKey),
@@ -139,7 +150,7 @@ pub def refreshKeyboardLayout(st: KeyboardVCState): Void = {
             let snap = computeLayout(le, cb.size);
             keyCanvasUpdateSnapshot(st.vcKeyCanvas, snap);
             if (snap.lsIsT9Layout) bridgeSetT9Layout16(st.vcBridge, snap.lsT9Centers16, snap.lsT9OriginX, snap.lsT9OriginY, snap.lsT9PitchX, snap.lsT9PitchY)
-            else bridgeSetKeyLayout52(st.vcBridge, snap.lsCenters52, snap.lsOriginX, snap.lsOriginY, snap.lsPitchX, snap.lsPitchY)
+            else if (!snap.lsIsNumpadNineGrid) bridgeSetKeyLayout52(st.vcBridge, snap.lsCenters52, snap.lsOriginX, snap.lsOriginY, snap.lsPitchX, snap.lsPitchY)
         };
         updateT9SidebarVisibility(st)
     }
@@ -186,8 +197,10 @@ pub def syncEngineToUI(st: KeyboardVCState): Void = {
         cellSet(st.vcActiveClipboard, None);
     let le = st.vcLayoutEngine;
     let kc = st.vcKeyCanvas;
+    let clientPrefs = bridgeGetClientPrefs(st.vcBridge);
     cellSet(le.leAsciiMode, actionSt.asAsciiMode); cellSet(le.leSchemaId, actionSt.asSchemaId);
-    cellSet(le.lePinyinT9Layout, cfg.pinyinT9Layout); cellSet(le.leCangjieKeycapRadicals, cfg.cangjieKeycapRadicals);
+    cellSet(le.lePinyinT9Layout, cfg.pinyinT9Layout); cellSet(le.leNumpadNineGrid, clientPrefs.cpNumpadNineGrid);
+    cellSet(le.leCangjieKeycapRadicals, cfg.cangjieKeycapRadicals);
     cellSet(le.leWubiKeycapRadicals, cfg.wubiKeycapRadicals); cellSet(le.leSwipeUpInputEnabled, cfg.keySwipeUpInput);
     cellSet(le.leSpaceCommaKeyEnabled, cfg.spaceCommaKey);
     cellSet(kc.kcLongPressAlternatesEnabled, cfg.keyLongPressAlternates); cellSet(kc.kcAsciiMode, actionSt.asAsciiMode);
@@ -199,7 +212,7 @@ pub def syncEngineToUI(st: KeyboardVCState): Void = {
     cellSet(kc.kcValidNextMask, actionSt.asValidNextMask); cellSet(kc.kcNextKeyPriors, actionSt.asNextKeyPriors); cellSet(kc.kcTouchOffsets, actionSt.asTouchOffsets);
     cellSet(kc.kcT9ValidNextMask, actionSt.asT9ValidNextMask); cellSet(kc.kcT9NextKeyPriors, actionSt.asT9NextKeyPriors); cellSet(kc.kcT9TouchOffsets, actionSt.asT9TouchOffsets);
     let dark = vcIsDark(st);
-    t9SidebarUpdate(st.vcT9Sidebar, actionSt.asT9Syllables, isComposing, dark);
+    t9SidebarUpdate(st.vcT9Sidebar, layoutIsNumpadNineGridActive(le), actionSt.asAsciiMode, actionSt.asT9Syllables, isComposing, dark);
     candidateRibbonUpdate(st.vcRibbonView, actionSt, dark, cellGet(st.vcActiveClipboard), currentIdleEntries(st, actionSt));
     refreshKeyboardLayout(st)
 }

@@ -12,13 +12,14 @@ use juxu_shared.{
     SetClipboardSuggestion, SetCangjieKeycapRadicals, SetWubiKeycapRadicals,
     SetKeySwipeUpInput, SetSpaceCommaKey, SetKeyLongPressAlternates, SetBackspaceSwipeClear,
     SetKeyboardHoldCursor, SetEnableRareCharset, SetPinyinInitialAbbr, SetPinyinT9Layout, SetEmojiCandidates,
+    ClientPrefsPatch, SetNumpadNineGrid,
     cgSize, cgRect,
     CatPinyin, CatWubi, CatCangjie,
     categoryRawValue, categorySymbolName, categoryDefaultSchemaId, allSchemaCategories,
     InputSchemaOption, schemaOptionsForCategory,
     configIsPinyinFamily, configIsCangjieFamily, configIsWubiFamily, configSchemaCategory,
     maxCodeChineseNumeral, pushCodeChineseNumeral, maxCodeDigits, pushCodeDigits,
-    bridgeShared, bridgePatchConfig, bridgeSwitchSchema,
+    bridgeShared, bridgePatchConfig, bridgeSwitchSchema, bridgeGetClientPrefs, bridgePatchClientPrefs,
 }
 use uikit_kit.{
     ViewHandle, VCHandle,
@@ -63,6 +64,14 @@ def addToggle(card: ViewHandle, rows: Vec CardRowItem, title: String, sub: Strin
     if (vecLen(rows) > 0) vecPush(rows, RowDivider(addDividerToCard(card)));
     vecPush(rows, RowToggle(addToggleRowToCard(card, title, sub, isOn, (v) -> {
         bridgePatchConfig(bridgeShared(), mkPatch(v), true);
+        if (rebuild) match cellGet(gTypingUi) { Some(ui) -> rebuildTypingCards(ui), None -> () }
+    })))
+}
+
+def addClientPrefsToggle(card: ViewHandle, rows: Vec CardRowItem, title: String, sub: String, isOn: Bool, mkPatch: Bool -> ClientPrefsPatch, rebuild: Bool): Void = {
+    if (vecLen(rows) > 0) vecPush(rows, RowDivider(addDividerToCard(card)));
+    vecPush(rows, RowToggle(addToggleRowToCard(card, title, sub, isOn, (v) -> {
+        bridgePatchClientPrefs(bridgeShared(), mkPatch(v), true);
         if (rebuild) match cellGet(gTypingUi) { Some(ui) -> rebuildTypingCards(ui), None -> () }
     })))
 }
@@ -160,7 +169,9 @@ def rebuildTypingCards(ui: TypingTabUi): Void = {
     let c4 = ui.ttuCard4;
     let r4 = ui.ttuCard4Rows;
     vhRemoveAllSubviews(c4); vecClear(r4);
+    let clientPrefs = bridgeGetClientPrefs(s);
     if (sid == 20) addToggle(c4, r4, "九宫格全拼键盘（T9）", "触屏中文全拼切为九宫格，支持触点纠错与左侧音节筛选；切英文自动恢复 26 键", cfg.pinyinT9Layout, SetPinyinT9Layout, true);
+    addClientPrefsToggle(c4, r4, "数字键盘九宫模式", "切至 123 时改用九宫格数字盘，按键更大并附带左侧常用运算与标点符号", clientPrefs.cpNumpadNineGrid, SetNumpadNineGrid, false);
     if (isCangjie) addToggle(c4, r4, "键帽显示仓颉字根", "将字母键替换为仓颉字根（日月金木水火土…），切英文或大写时自动恢复字母", cfg.cangjieKeycapRadicals, SetCangjieKeycapRadicals, false)
     else if (isWubi) addToggle(c4, r4, "键帽显示五笔字根", "在字母键下方显示当前五笔版本的核心字根，切英文或大写时自动隐藏", cfg.wubiKeycapRadicals, SetWubiKeycapRadicals, false);
     if (!(sid == 20 && cfg.pinyinT9Layout)) addToggle(c4, r4, "空格旁逗号键（上滑句号）", "在 26 键空格左侧显示逗号键，点按输逗号、上滑输句号", cfg.spaceCommaKey, SetSpaceCommaKey, false);

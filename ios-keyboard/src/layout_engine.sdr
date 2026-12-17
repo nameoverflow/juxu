@@ -246,10 +246,18 @@ def isAllNumberScalars(s: String): Bool = {
     }
 }
 
+pub def numpadSidebarSymbols(asciiMode: Bool): Vec String = {
+    let v: Vec String = vecWithCap(10);
+    vecPush(v, "+"); vecPush(v, "-"); vecPush(v, "*"); vecPush(v, "/");
+    vecPush(v, ":"); vecPush(v, "%"); vecPush(v, "="); vecPush(v, "@");
+    vecPush(v, if (asciiMode) "$" else "￥"); vecPush(v, ",");
+    v
+}
+
 pub def shouldReturnToLettersAfterSymbol(sym: String, plane: IOSKeyPlane): Bool =
     if (strLen(sym) > 0 && isAllNumberScalars(sym)) false
     else match plane {
-        PlaneNumbers -> !(sym == "-" || sym == "/" || sym == ":" || sym == "：" || sym == "." || sym == "￥" || sym == "¥" || sym == "$"),
+        PlaneNumbers -> !(sym == "+" || sym == "-" || sym == "*" || sym == "/" || sym == ":" || sym == "：" || sym == "." || sym == "=" || sym == "%" || sym == "￥" || sym == "¥" || sym == "$"),
         PlaneSymbols -> !(sym == "~" || sym == "～" || sym == "…"),
         PlaneLetters -> false,
     }
@@ -261,13 +269,13 @@ pub def shouldReturnToLettersAfterSymbol(sym: String, plane: IOSKeyPlane): Bool 
 pub data LayoutSnapshot {
     lsBounds: CGRect, lsKeys: Vec IOSKeySpec, lsCenters52: Vec Float,
     lsOriginX: Float, lsOriginY: Float, lsPitchX: Float, lsPitchY: Float, lsBottomRowMinY: Float,
-    lsIsT9Layout: Bool, lsT9SidebarFrame: CGRect, lsT9Centers16: Vec Float,
+    lsIsT9Layout: Bool, lsIsNumpadNineGrid: Bool, lsT9SidebarFrame: CGRect, lsT9Centers16: Vec Float,
     lsT9OriginX: Float, lsT9OriginY: Float, lsT9PitchX: Float, lsT9PitchY: Float,
 }
 
 pub data IOSKeyboardLayoutEngine {
     lePlane: Cell IOSKeyPlane, leShiftState: Cell IOSShiftState, leAsciiMode: Cell Bool,
-    leSchemaId: Cell Int, lePinyinT9Layout: Cell Bool,
+    leSchemaId: Cell Int, lePinyinT9Layout: Cell Bool, leNumpadNineGrid: Cell Bool,
     leCangjieKeycapRadicals: Cell Bool, leWubiKeycapRadicals: Cell Bool,
     leSwipeUpInputEnabled: Cell Bool, leSpaceCommaKeyEnabled: Cell Bool,
     leIsZLookupActive: Cell Bool, leShowInlineGlobeKey: Cell Bool,
@@ -279,7 +287,7 @@ pub data IOSKeyboardLayoutEngine {
 
 pub def layoutEngineNew(): IOSKeyboardLayoutEngine = IOSKeyboardLayoutEngine {
     lePlane: cellNew(PlaneLetters), leShiftState: cellNew(ShiftLower), leAsciiMode: cellNew(false),
-    leSchemaId: cellNew(86), lePinyinT9Layout: cellNew(false),
+    leSchemaId: cellNew(86), lePinyinT9Layout: cellNew(false), leNumpadNineGrid: cellNew(false),
     leCangjieKeycapRadicals: cellNew(true), leWubiKeycapRadicals: cellNew(false),
     leSwipeUpInputEnabled: cellNew(false), leSpaceCommaKeyEnabled: cellNew(false),
     leIsZLookupActive: cellNew(false), leShowInlineGlobeKey: cellNew(false),
@@ -292,6 +300,9 @@ pub def layoutEngineNew(): IOSKeyboardLayoutEngine = IOSKeyboardLayoutEngine {
 
 pub def layoutIsT9PinyinActive(eng: IOSKeyboardLayoutEngine): Bool =
     cellGet(eng.lePlane) == PlaneLetters && !cellGet(eng.leAsciiMode) && cellGet(eng.leSchemaId) == 20 && cellGet(eng.lePinyinT9Layout)
+
+pub def layoutIsNumpadNineGridActive(eng: IOSKeyboardLayoutEngine): Bool =
+    cellGet(eng.lePlane) == PlaneNumbers && cellGet(eng.leNumpadNineGrid)
 
 pub def layoutTapShift(eng: IOSKeyboardLayoutEngine, timestamp: Float): Void = match cellGet(eng.leShiftState) {
     ShiftLower -> { cellSet(eng.leShiftState, ShiftUpperOnce); cellSet(eng.leLastShiftTapTime, timestamp) },
@@ -426,7 +437,7 @@ def computeT9Layout(eng: IOSKeyboardLayoutEngine, w: Float, h: Float, outerX: Fl
     let col3X = col2X + midW + gapX;
     let col4X = col3X + midW + gapX;
     let midPitchX = midW + gapX;
-    let specs: Vec IOSKeySpec = vecWithCap(15);
+    let specs: Vec IOSKeySpec = vecWithCap(16);
 
     let pushT9 = (digit: Int, label: String, sub: String, x: Float, y: Float) ->
         vecPush(specs, makeKeySpec("T9_" + intToStr(digit), KeyT9(digit), cgRect(x, y, midW, keyH),
@@ -448,8 +459,46 @@ def computeT9Layout(eng: IOSKeyboardLayoutEngine, w: Float, h: Float, outerX: Fl
     LayoutSnapshot {
         lsBounds: cgRect(0.0, 0.0, w, h), lsKeys: specs, lsCenters52: makeFilledFloatVec(52, 0.0),
         lsOriginX: k1MidX, lsOriginY: k1MidY, lsPitchX: midPitchX, lsPitchY: pitchY, lsBottomRowMinY: row3Y,
-        lsIsT9Layout: true, lsT9SidebarFrame: cgRect(col0X, row0Y, sideW, row2Y + keyH - row0Y),
+        lsIsT9Layout: true, lsIsNumpadNineGrid: false, lsT9SidebarFrame: cgRect(col0X, row0Y, sideW, row2Y + keyH - row0Y),
         lsT9Centers16: canonicalT9Centers16(), lsT9OriginX: k1MidX, lsT9OriginY: k1MidY, lsT9PitchX: midPitchX, lsT9PitchY: pitchY,
+    }
+}
+
+def computeNumpadNineGridLayout(eng: IOSKeyboardLayoutEngine, w: Float, h: Float, outerX: Float, gapX: Float, rowGap: Float, keyH: Float, pitchY: Float, row0Y: Float, row1Y: Float, row2Y: Float, row3Y: Float): LayoutSnapshot = {
+    let trackpad = cellGet(eng.leIsTrackpadActive);
+    let usableW = w - outerX * 2.0 - gapX * 4.0;
+    let sideW = floor(usableW * 0.175);
+    let midW = (usableW - sideW * 2.0) / 3.0;
+    let col0X = outerX;
+    let col1X = col0X + sideW + gapX;
+    let col2X = col1X + midW + gapX;
+    let col3X = col2X + midW + gapX;
+    let col4X = col3X + midW + gapX;
+    let midPitchX = midW + gapX;
+    let specs: Vec IOSKeySpec = vecWithCap(16);
+
+    let pushSym = (id: String, sym: String, x: Float, y: Float) ->
+        vecPush(specs, keySpecSimple(id, KeySymbol(sym), cgRect(x, y, midW, keyH), if (trackpad) "" else sym));
+    pushSym("N9_1", "1", col1X, row0Y); pushSym("N9_2", "2", col2X, row0Y); pushSym("N9_3", "3", col3X, row0Y);
+    pushSym("N9_4", "4", col1X, row1Y); pushSym("N9_5", "5", col2X, row1Y); pushSym("N9_6", "6", col3X, row1Y);
+    pushSym("N9_7", "7", col1X, row2Y); pushSym("N9_8", "8", col2X, row2Y); pushSym("N9_9", "9", col3X, row2Y);
+
+    vecPush(specs, iconKeySpec("K_backspace", KeyBackspace, cgRect(col4X, row0Y, sideW, keyH), "delete.backward", trackpad));
+    vecPush(specs, keySpecSimple("P_symbols", KeyPlaneSwitch { targetPlane: PlaneSymbols, switchLabel: "#+=" }, cgRect(col4X, row1Y, sideW, keyH), if (trackpad) "" else "#+="));
+    vecPush(specs, returnKeySpec(cellGet(eng.leReturnRole), cgRect(col4X, row2Y, sideW, keyH * 2.0 + rowGap), trackpad, false));
+
+    vecPush(specs, keySpecSimple("B_plane", KeyPlaneSwitch { targetPlane: PlaneLetters, switchLabel: "ABC" }, cgRect(col0X, row3Y, sideW, keyH), if (trackpad) "" else "ABC"));
+    pushSym("N9_dot", ".", col1X, row3Y);
+    pushSym("N9_0", "0", col2X, row3Y);
+    vecPush(specs, makeKeySpec("B_space", KeySpace, cgRect(col3X, row3Y, midW, keyH), if (trackpad) "" else "空格", None, None, None, None, false, None, false));
+
+    let k1MidX = col1X + midW * 0.5;
+    let k1MidY = row0Y + keyH * 0.5;
+    LayoutSnapshot {
+        lsBounds: cgRect(0.0, 0.0, w, h), lsKeys: specs, lsCenters52: buildCanonicalCenters52(),
+        lsOriginX: k1MidX, lsOriginY: k1MidY, lsPitchX: midPitchX, lsPitchY: pitchY, lsBottomRowMinY: row3Y,
+        lsIsT9Layout: false, lsIsNumpadNineGrid: true, lsT9SidebarFrame: cgRect(col0X, row0Y, sideW, row2Y + keyH - row0Y),
+        lsT9Centers16: canonicalT9Centers16(), lsT9OriginX: 0.0, lsT9OriginY: 0.0, lsT9PitchX: 1.0, lsT9PitchY: 1.0,
     }
 }
 
@@ -536,6 +585,7 @@ pub def computeLayout(eng: IOSKeyboardLayoutEngine, size: CGSize): LayoutSnapsho
     let row3Y = topPad + pitchY * 3.0;
 
     if (layoutIsT9PinyinActive(eng)) computeT9Layout(eng, w, h, outerX, gapX, rowGap, keyH, pitchY, row0Y, row1Y, row2Y, row3Y)
+    else if (layoutIsNumpadNineGridActive(eng)) computeNumpadNineGridLayout(eng, w, h, outerX, gapX, rowGap, keyH, pitchY, row0Y, row1Y, row2Y, row3Y)
     else {
         let row1StartX = outerX + pitchX * 0.5;
         let specs: Vec IOSKeySpec = vecWithCap(33);
@@ -560,7 +610,7 @@ pub def computeLayout(eng: IOSKeyboardLayoutEngine, size: CGSize): LayoutSnapsho
         LayoutSnapshot {
             lsBounds: cgRect(0.0, 0.0, w, h), lsKeys: specs, lsCenters52: buildCanonicalCenters52(),
             lsOriginX: outerX + stdKeyW * 0.5, lsOriginY: row0Y + keyH * 0.5, lsPitchX: pitchX, lsPitchY: pitchY, lsBottomRowMinY: row3Y,
-            lsIsT9Layout: false, lsT9SidebarFrame: cgRect(0.0, 0.0, 0.0, 0.0), lsT9Centers16: canonicalT9Centers16(),
+            lsIsT9Layout: false, lsIsNumpadNineGrid: false, lsT9SidebarFrame: cgRect(0.0, 0.0, 0.0, 0.0), lsT9Centers16: canonicalT9Centers16(),
             lsT9OriginX: 0.0, lsT9OriginY: 0.0, lsT9PitchX: 1.0, lsT9PitchY: 1.0,
         }
     }

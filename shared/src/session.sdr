@@ -44,6 +44,8 @@ use models.{
     EvalLogSummary, emptyEvalLogSummary, parseEvalLogSummary,
     JuxuActionState, emptyActionState, snapshotToActionState,
     ConfigPatch, SetSchema, applyConfigPatch,
+    ClientPrefs, defaultClientPrefs, ClientPrefsPatch, applyClientPrefsPatch,
+    clientPrefsEncodeJson, clientPrefsDecodeJson,
 }
 use text_formatting.{
     PunctuationPairingTracker, punctuationTrackerNew, punctuationTrackerReset,
@@ -51,7 +53,7 @@ use text_formatting.{
     AutoSpaceOptions, autoSpaceOptionsFromConfig,
 }
 use keychain.{
-    kcAccountSettings, kcAccountQuickReplies, kcAccountTouchProfile,
+    kcAccountSettings, kcAccountClientPrefs, kcAccountQuickReplies, kcAccountTouchProfile,
     keychainReadString, keychainWriteString,
     keychainReadUserDataSeq, keychainWriteUserDataSeq,
     keychainDecodeSharedUserData, keychainWriteSharedUserData,
@@ -90,12 +92,14 @@ pub data JuxuSession {
     autoSpace: Cell AutoSpaceOptions,
     jsState: Cell JuxuActionState,
     jsConfig: Cell JuxuConfig,
+    clientPrefs: Cell ClientPrefs,
     quickReplies: Cell QuickReplyConfig,
     userPhrases: Cell (Vec UserPhraseInfo),
     touchCalibrations: Cell (Vec KeyTouchSample),
     evalLogSummary: Cell EvalLogSummary,
     suppressEvalLogging: Cell Bool,
     configPath: Cell String,
+    clientPrefsPath: Cell String,
     quickRepliesPath: Cell String,
     userDataPath: Cell String,
     evalLogPath: Cell String,
@@ -109,9 +113,11 @@ pub data JuxuSession {
     auxDictLoaded: Cell Bool,
     loadedSchemaMask: Cell Int,
     lastLoadedUserDataMtimeMs: Cell Int64,
+    lastLoadedClientPrefsMtimeMs: Cell Int64,
     lastLoadedQuickRepliesMtimeMs: Cell Int64,
     userDataSaveGen: Cell Int64,
     lastSharedPrefsRaw: Cell String,
+    lastSharedClientPrefsRaw: Cell String,
     lastSharedQuickRepliesRaw: Cell String,
     lastSharedTouchJson: Cell String,
     lastSharedUserDataSeq: Cell Int64,
@@ -188,6 +194,7 @@ def readFileOrEmpty(path: String): String =
 
 def setDataDirPaths(s: JuxuSession, dir: String): Void = {
     cellSet(s.configPath, pathJoin(dir, "config.toml"));
+    cellSet(s.clientPrefsPath, pathJoin(dir, "client_prefs.json"));
     cellSet(s.quickRepliesPath, pathJoin(dir, "quick_replies.json"));
     cellSet(s.userDataPath, pathJoin(dir, "user_data.tsv"));
     cellSet(s.evalLogPath, pathJoin(dir, "eval_log.jsonl"))
@@ -550,6 +557,15 @@ pub def bridgeLoadConfigAndUser(s: JuxuSession, refreshPublishedLists: Bool): Vo
         if (fileExists(cfgPath)) { let _ = loadConfig(s.engine, cfgPath); () }
         else { let _ = mkdirAll(pathDirname(cfgPath)); let _ = saveConfig(s.engine, cfgPath); () }
     };
+    let cpPath = cellGet(s.clientPrefsPath);
+    if (!inMem && strLen(cpPath) > 0 && fileExists(cpPath)) {
+        let rawCp = readFileOrEmpty(cpPath);
+        s.clientPrefs <- clientPrefsDecodeJson(rawCp);
+        s.lastLoadedClientPrefsMtimeMs <- safeMtimeMs(cpPath)
+    } else if (!inMem) {
+        s.clientPrefs <- defaultClientPrefs();
+        s.lastLoadedClientPrefsMtimeMs <- 0
+    };
     let qrPath = cellGet(s.quickRepliesPath);
     if (!inMem && strLen(qrPath) > 0 && fileExists(qrPath)) {
         let rawQr = readFileOrEmpty(qrPath);
@@ -567,6 +583,18 @@ pub def bridgeLoadConfigAndUser(s: JuxuSession, refreshPublishedLists: Bool): Vo
                 if (cellGet(s.isAppExtension) && strLen(cfgPath) > 0) { let _ = saveConfig(s.engine, cfgPath); () }
             },
             _ -> cellSet(s.lastSharedPrefsRaw, ""),
+        };
+        match keychainReadString(kcAccountClientPrefs()) {
+            Some(sharedCp) if (strLen(sharedCp) > 0) -> {
+                s.lastSharedClientPrefsRaw <- sharedCp;
+                s.clientPrefs <- clientPrefsDecodeJson(sharedCp);
+                if (cellGet(s.isAppExtension) && strLen(cpPath) > 0) {
+                    let _ = mkdirAll(pathDirname(cpPath));
+                    let _ = writeFileAtomic(cpPath, sharedCp);
+                    s.lastLoadedClientPrefsMtimeMs <- safeMtimeMs(cpPath)
+                }
+            },
+            _ -> s.lastSharedClientPrefsRaw <- "",
         };
         match keychainReadString(kcAccountQuickReplies()) {
             Some(sharedQr) if (strLen(sharedQr) > 0) -> {
@@ -642,12 +670,14 @@ pub def bridgeNew(customDictsDirOpt: Option String, inMemoryOnly: Bool): JuxuSes
         autoSpace: cellNew(autoSpaceOptionsFromConfig(cfg)),
         jsState: cellNew(emptyActionState()),
         jsConfig: cellNew(cfg),
+        clientPrefs: cell defaultClientPrefs(),
         quickReplies: cell defaultQuickReplyConfig(),
         userPhrases: cellNew(vecNew()),
         touchCalibrations: cellNew(vecNew()),
         evalLogSummary: cellNew(emptyEvalLogSummary()),
         suppressEvalLogging: cellNew(false),
         configPath: cellNew(""),
+        clientPrefsPath: cellNew(""),
         quickRepliesPath: cellNew(""),
         userDataPath: cellNew(""),
         evalLogPath: cellNew(""),
@@ -661,9 +691,11 @@ pub def bridgeNew(customDictsDirOpt: Option String, inMemoryOnly: Bool): JuxuSes
         auxDictLoaded: cellNew(false),
         loadedSchemaMask: cellNew(0),
         lastLoadedUserDataMtimeMs: cellNew(intToI64(0)),
+        lastLoadedClientPrefsMtimeMs: cell 0,
         lastLoadedQuickRepliesMtimeMs: cell 0,
         userDataSaveGen: cellNew(intToI64(0)),
         lastSharedPrefsRaw: cellNew(""),
+        lastSharedClientPrefsRaw: cell "",
         lastSharedQuickRepliesRaw: cell "",
         lastSharedTouchJson: cellNew(""),
         lastSharedUserDataSeq: cellNew(intToI64(0)),
@@ -720,6 +752,30 @@ pub def bridgePatchConfig(s: JuxuSession, patch: ConfigPatch, persist: Bool): Vo
 
 pub def bridgeSwitchSchema(s: JuxuSession, sid: Int, persist: Bool): Void =
     bridgePatchConfig(s, SetSchema(schemaFromId(sid)), persist)
+
+pub def bridgeGetClientPrefs(s: JuxuSession): ClientPrefs =
+    @(s.clientPrefs)
+
+pub def bridgeSaveClientPrefs(s: JuxuSession, prefs: ClientPrefs, persist: Bool): Void = {
+    s.clientPrefs <- prefs;
+    if (persist && !@(s.inMemoryOnly)) {
+        let encoded = clientPrefsEncodeJson(prefs);
+        let cpP = @(s.clientPrefsPath);
+        if (strLen(cpP) > 0) {
+            let _ = mkdirAll(pathDirname(cpP));
+            let _ = writeFileAtomic(cpP, encoded);
+            s.lastLoadedClientPrefsMtimeMs <- safeMtimeMs(cpP)
+        };
+        if (@(s.isIosPlatform)) {
+            s.lastSharedClientPrefsRaw <- encoded;
+            let _ = keychainWriteString(kcAccountClientPrefs(), encoded);
+            ()
+        }
+    }
+}
+
+pub def bridgePatchClientPrefs(s: JuxuSession, patch: ClientPrefsPatch, persist: Bool): Void =
+    bridgeSaveClientPrefs(s, applyClientPrefsPatch(@(s.clientPrefs), patch), persist)
 
 pub def bridgeGetQuickReplies(s: JuxuSession): QuickReplyConfig =
     @(s.quickReplies)
@@ -889,6 +945,7 @@ pub def bridgeReloadConfigAndUserOnAppear(s: JuxuSession, onApplied: () -> Void)
                 s.persistenceQueue,
                 () -> {
                     let prefsOpt = keychainReadString(kcAccountSettings());
+                    let clientPrefsOpt = keychainReadString(kcAccountClientPrefs());
                     let quickRepliesOpt = keychainReadString(kcAccountQuickReplies());
                     let touchRawOpt = keychainReadString(kcAccountTouchProfile());
                     let mtime = safeMtimeMs(usrP);
@@ -908,9 +965,9 @@ pub def bridgeReloadConfigAndUserOnAppear(s: JuxuSession, onApplied: () -> Void)
                             None -> None,
                         },
                     };
-                    (prefsOpt, quickRepliesOpt, touchRawOpt, mtime, newerUserOpt)
+                    (prefsOpt, clientPrefsOpt, quickRepliesOpt, touchRawOpt, mtime, newerUserOpt)
                 },
-                ((prefsOpt, quickRepliesOpt, touchRawOpt, mtime, newerUserOpt)) -> {
+                ((prefsOpt, clientPrefsOpt, quickRepliesOpt, touchRawOpt, mtime, newerUserOpt)) -> {
                     let changed = cellNew(false);
                     let rawPrefs = match prefsOpt { Some(p) -> p, None -> "" };
                     if (rawPrefs != cellGet(s.lastSharedPrefsRaw)) {
@@ -922,6 +979,20 @@ pub def bridgeReloadConfigAndUserOnAppear(s: JuxuSession, onApplied: () -> Void)
                                 ()
                             };
                             syncConfigToSession(s);
+                            cellSet(changed, true)
+                        }
+                    };
+                    let rawCp = match clientPrefsOpt { Some(c) -> c, None -> "" };
+                    if (rawCp != @(s.lastSharedClientPrefsRaw)) {
+                        s.lastSharedClientPrefsRaw <- rawCp;
+                        let nextCp = clientPrefsDecodeJson(rawCp);
+                        if (nextCp != @(s.clientPrefs)) {
+                            s.clientPrefs <- nextCp;
+                            if (@(s.isAppExtension) && strLen(@(s.clientPrefsPath)) > 0 && strLen(rawCp) > 0) {
+                                let _ = mkdirAll(pathDirname(@(s.clientPrefsPath)));
+                                let _ = writeFileAtomic(@(s.clientPrefsPath), rawCp);
+                                s.lastLoadedClientPrefsMtimeMs <- safeMtimeMs(@(s.clientPrefsPath))
+                            };
                             cellSet(changed, true)
                         }
                     };

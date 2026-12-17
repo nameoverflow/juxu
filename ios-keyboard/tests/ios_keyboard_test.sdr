@@ -43,12 +43,14 @@ use juxu_shared.{
 use layout_engine.{
     IOSKeyPlane, PlaneLetters, PlaneNumbers, PlaneSymbols,
     IOSShiftState, ShiftLower, ShiftUpperOnce, ShiftCapsLocked,
+    IOSReturnKeyRole, ReturnNormal, ReturnSend, ReturnSearch,
     IOSKeyKind, KeyLetter, KeyT9, KeyT9Clear, KeySymbol, KeyShift, KeyBackspace,
     KeyPlaneSwitch, KeyGlobe, KeyModeToggle, KeySpace, KeyReturn,
     IOSKeySpec, keySpecSimple, rectEq, optStrEq,
     LayoutSnapshot, IOSKeyboardLayoutEngine,
     ergonomicThumbYBias, targetTrayHeight, targetRibbonHeight,
-    layoutEngineNew, layoutIsT9PinyinActive, layoutTapShift, layoutSwitchPlane,
+    layoutEngineNew, layoutIsT9PinyinActive, layoutIsNumpadNineGridActive,
+    numpadSidebarSymbols, layoutTapShift, layoutSwitchPlane,
     shouldReturnToLettersAfterSymbol, computeLayout,
 }
 use hit_testing.{
@@ -106,6 +108,7 @@ use key_canvas_view.{
     keyCanvasHandleTouchesEnded, keyCanvasHandleTouchesCancelled,
     keyCanvasHandleTouchReset,
     keyCanvasPurgeEndedOrOrphanTouches,
+    resolveSidebarItems,
 }
 
 def check(cond: Bool, msg: String): Void =
@@ -2802,5 +2805,306 @@ def main(): Void = {
     keyCanvasHandleTouchReset(kcEdge);
     check(@edgeUps == 4 && @edgeLastUp == "L_111" && @edgeCancels == 1, "32c GR reset with only committed rollover remnant clears silently without cancel");
 
-    printLn("✓ All 32 iOS Keyboard Sidra parity test suites passed!")
+    // 33. Optional Numpad Nine-Grid Mode (`leNumpadNineGrid`):
+    //     off-vs-on behavior, portrait/landscape/iPad geometry, sidebar symbols,
+    //     hit-testing & edge catch, interactive typing/backspace/plane switching
+    // 33a. Default OFF: PlaneNumbers stays 10-key row with zero layout change
+    let npOff = layoutEngineNew();
+    check(!@(npOff.leNumpadNineGrid), "33a leNumpadNineGrid defaults false");
+    layoutSwitchPlane(npOff, PlaneNumbers);
+    check(!layoutIsNumpadNineGridActive(npOff), "33a inactive when toggle off");
+    let npOffSnap = computeLayout(npOff, cgSize(440.0, 220.0));
+    check(!npOffSnap.lsIsNumpadNineGrid && !npOffSnap.lsIsT9Layout, "33a snapshot flags false when off");
+    check(npOffSnap.lsT9SidebarFrame.size.width == 0.0, "33a no sidebar when off");
+    check(vecLen(npOffSnap.lsKeys) == 32, "33a standard 10-key PlaneNumbers retains 32 keys");
+    let npOff1 = findKeyByKind(npOffSnap, KeySymbol("1"));
+    let npOff0 = findKeyByKind(npOffSnap, KeySymbol("0"));
+    check(abs(npOff1.ksFrame.origin.y - npOff0.ksFrame.origin.y) < 0.01, "33a 1..0 share row 0 when off");
+
+    // 33b. Enabled ON: Portrait 440x220 & 393x220 geometry, alignment, labels, Return role & trackpad
+    let npOn = layoutEngineNew();
+    npOn.leNumpadNineGrid <- true;
+    // On PlaneLetters (26-key or T9), numpad nine-grid stays inactive
+    check(!layoutIsNumpadNineGridActive(npOn), "33b inactive on PlaneLetters");
+    npOn.leSchemaId <- 20;
+    npOn.lePinyinT9Layout <- true;
+    check(layoutIsT9PinyinActive(npOn) && !layoutIsNumpadNineGridActive(npOn), "33b T9 PlaneLetters unaffected");
+    layoutSwitchPlane(npOn, PlaneNumbers);
+    check(layoutIsNumpadNineGridActive(npOn) && !layoutIsT9PinyinActive(npOn), "33b active on PlaneNumbers");
+    npOn.leReturnRole <- ReturnSend;
+
+    let np440 = computeLayout(npOn, cgSize(440.0, 220.0));
+    check(np440.lsIsNumpadNineGrid && !np440.lsIsT9Layout, "33b 440 snapshot marks numpad nine-grid");
+    check(vecLen(np440.lsKeys) == 16, "33b numpad nine-grid has 16 keys");
+    check(np440.lsT9SidebarFrame.size.width > 60.0 && np440.lsT9SidebarFrame.size.height > 150.0, "33b portrait sidebar rect");
+
+    let k1 = findKeyById(np440, "N9_1");
+    let k2 = findKeyById(np440, "N9_2");
+    let k3 = findKeyById(np440, "N9_3");
+    let k4 = findKeyById(np440, "N9_4");
+    let k5 = findKeyById(np440, "N9_5");
+    let k6 = findKeyById(np440, "N9_6");
+    let k7 = findKeyById(np440, "N9_7");
+    let k8 = findKeyById(np440, "N9_8");
+    let k9 = findKeyById(np440, "N9_9");
+    let kDot = findKeyById(np440, "N9_dot");
+    let k0 = findKeyById(np440, "N9_0");
+    let kSp = findKeyById(np440, "B_space");
+    let kAbc = findKeyById(np440, "B_plane");
+    let kBs = findKeyById(np440, "K_backspace");
+    let kSym = findKeyById(np440, "P_symbols");
+    let kRet = findKeyById(np440, "B_return");
+
+    check(k1.ksPrimaryLabel == "1" && k2.ksPrimaryLabel == "2" && k3.ksPrimaryLabel == "3", "33b row 0 digits 1-3");
+    check(k4.ksPrimaryLabel == "4" && k5.ksPrimaryLabel == "5" && k6.ksPrimaryLabel == "6", "33b row 1 digits 4-6");
+    check(k7.ksPrimaryLabel == "7" && k8.ksPrimaryLabel == "8" && k9.ksPrimaryLabel == "9", "33b row 2 digits 7-9");
+    check(kDot.ksPrimaryLabel == "." && k0.ksPrimaryLabel == "0" && kSp.ksPrimaryLabel == "空格", "33b row 3 . 0 空格");
+    check(kAbc.ksPrimaryLabel == "ABC" && kSym.ksPrimaryLabel == "#+=", "33b plane switch labels");
+    check(optStrEq(kBs.ksSystemSymbol, Some("delete.backward")), "33b backspace icon");
+    check(kRet.ksPrimaryLabel == "发送" && kRet.ksIsBlueAccent, "33b dynamic ReturnSend blue prominent");
+    check(abs(k1.ksFrame.size.height - 45.0) < 0.01 && abs(k0.ksFrame.size.height - 45.0) < 0.01, "33b 45pt key height");
+    check(abs(kRet.ksFrame.size.height - (45.0 * 2.0 + 11.0)) < 0.01, "33b Return spans rows 2-3");
+    check(k0.ksFrame.size.width > 80.0, "33b wide 0 key (>80pt on 440pt)");
+    check(abs(k1.ksFrame.origin.x - k4.ksFrame.origin.x) < 0.01 && abs(k4.ksFrame.origin.x - k7.ksFrame.origin.x) < 0.01 && abs(k7.ksFrame.origin.x - kDot.ksFrame.origin.x) < 0.01, "33b col1 aligned");
+    check(abs(k2.ksFrame.origin.x - k5.ksFrame.origin.x) < 0.01 && abs(k5.ksFrame.origin.x - k8.ksFrame.origin.x) < 0.01 && abs(k8.ksFrame.origin.x - k0.ksFrame.origin.x) < 0.01, "33b col2 aligned (2/5/8/0)");
+    check(abs(k3.ksFrame.origin.x - k6.ksFrame.origin.x) < 0.01 && abs(k6.ksFrame.origin.x - k9.ksFrame.origin.x) < 0.01 && abs(k9.ksFrame.origin.x - kSp.ksFrame.origin.x) < 0.01, "33b col3 aligned");
+    check(abs(kBs.ksFrame.origin.x - kSym.ksFrame.origin.x) < 0.01 && abs(kSym.ksFrame.origin.x - kRet.ksFrame.origin.x) < 0.01, "33b col4 aligned");
+    check(abs(kAbc.ksFrame.origin.x - np440.lsT9SidebarFrame.origin.x) < 0.01 && abs(kAbc.ksFrame.size.width - np440.lsT9SidebarFrame.size.width) < 0.01, "33b col0 aligned with sidebar");
+    check(220.0 - rectMaxY(k0.ksFrame) >= 6.5, "33b >= 6.5pt bottom catch margin");
+
+    // Pairwise non-overlap & sidebar non-overlap & flat usesFunctionFill == false
+    let ni = cell 0;
+    while (@ni < vecLen(np440.lsKeys)) {
+        let a = vecGetOr(np440.lsKeys, @ni, dummyKey());
+        check(!a.ksUsesFunctionFill, "33b flat numpad key has usesFunctionFill == false");
+        check(!rectIntersectsRect(a.ksFrame, np440.lsT9SidebarFrame), "33b numpad key does not overlap sidebar");
+        check(a.ksFrame.origin.x >= 0.0 && rectMaxX(a.ksFrame) <= 440.01 && a.ksFrame.origin.y >= 0.0 && rectMaxY(a.ksFrame) <= 220.01, "33b key inside 440x220");
+        let nj = cell (@ni + 1);
+        while (@nj < vecLen(np440.lsKeys)) {
+            let b = vecGetOr(np440.lsKeys, @nj, dummyKey());
+            check(!rectIntersectsRect(a.ksFrame, b.ksFrame), "33b numpad keys pairwise disjoint");
+            nj <- @nj + 1
+        };
+        ni <- @ni + 1
+    };
+
+    // Normal Return role & Trackpad active hides labels
+    npOn.leReturnRole <- ReturnNormal;
+    let npNormRet = findKeyById(computeLayout(npOn, cgSize(440.0, 220.0)), "B_return");
+    check(!npNormRet.ksIsBlueAccent && optStrEq(npNormRet.ksSystemSymbol, Some("return.left")), "33b ReturnNormal icon");
+    npOn.leIsTrackpadActive <- true;
+    let npTrackSnap = computeLayout(npOn, cgSize(440.0, 220.0));
+    check(findKeyById(npTrackSnap, "N9_5").ksPrimaryLabel == "" && findKeyById(npTrackSnap, "B_space").ksPrimaryLabel == "", "33b trackpad hides numpad labels");
+    npOn.leIsTrackpadActive <- false;
+
+    // 33c. Sidebar symbol resolution (Chinese vs English ASCII + T9 preservation)
+    let zhOps = numpadSidebarSymbols(false);
+    let enOps = numpadSidebarSymbols(true);
+    check(vecLen(zhOps) == 10 && vecGetOr(zhOps, 0, "") == "+" && vecGetOr(zhOps, 1, "") == "-" && vecGetOr(zhOps, 2, "") == "*" && vecGetOr(zhOps, 3, "") == "/", "33c numpad top-4 arithmetic ops");
+    check(vecContainsStr(zhOps, ":") && vecContainsStr(zhOps, "%") && vecContainsStr(zhOps, "=") && vecContainsStr(zhOps, "@") && vecContainsStr(zhOps, "￥") && vecContainsStr(zhOps, ","), "33c Chinese numpad sidebar extras");
+    check(vecContainsStr(enOps, "$") && !vecContainsStr(enOps, "￥"), "33c English numpad sidebar uses $");
+    let fakeSyls: Vec String = vecNew();
+    vecPush(fakeSyls, "ni");
+    let (npIsSyl, npItems) = resolveSidebarItems(true, false, fakeSyls, true);
+    check(!npIsSyl && vecStrEquals(npItems, zhOps), "33c numpad sidebar never enters syllable mode");
+    let (t9IsSyl, t9Items) = resolveSidebarItems(false, false, fakeSyls, true);
+    check(t9IsSyl && vecStrEquals(t9Items, fakeSyls), "33c T9 sidebar still enters syllable mode when composing");
+    check(!shouldReturnToLettersAfterSymbol("+", PlaneNumbers) && !shouldReturnToLettersAfterSymbol("*", PlaneNumbers) && !shouldReturnToLettersAfterSymbol("=", PlaneNumbers) && !shouldReturnToLettersAfterSymbol("%", PlaneNumbers), "33c numpad operators stay on PlaneNumbers");
+    check(!shouldReturnToLettersAfterSymbol("0", PlaneNumbers) && !shouldReturnToLettersAfterSymbol(".", PlaneNumbers) && !shouldReturnToLettersAfterSymbol(":", PlaneNumbers), "33c digits/dot/colon stay on PlaneNumbers");
+
+    // 33d. Hit-testing, edge bezel catch & gutter symmetry on 393x220
+    let np393 = computeLayout(npOn, cgSize(393.0, 220.0));
+    let n393_3 = findKeyById(np393, "N9_3");
+    let n393_6 = findKeyById(np393, "N9_6");
+    let n393_0 = findKeyById(np393, "N9_0");
+    let n393_dot = findKeyById(np393, "N9_dot");
+    let n393_sp = findKeyById(np393, "B_space");
+    let n393_abc = findKeyById(np393, "B_plane");
+    let n393_bs = findKeyById(np393, "K_backspace");
+    let n393_sym = findKeyById(np393, "P_symbols");
+    let n393_ret = findKeyById(np393, "B_return");
+
+    match hitTest(cgPoint(391.5, rectMidY(n393_bs.ksFrame)), np393) {
+        Some(h) -> check(h.ksKind == KeyBackspace, "33d right bezel beside numpad Backspace hits Backspace"),
+        None -> check(false, "33d expected Backspace bezel hit"),
+    };
+    match hitTest(cgPoint(rectMaxX(n393_3.ksFrame) + 1.5, rectMidY(n393_3.ksFrame)), np393) {
+        Some(h) -> check(h.ksId == "N9_3", "33d 3|Backspace gutter protects '3'"),
+        None -> check(false, "33d expected '3' gutter hit"),
+    };
+    match hitTest(cgPoint(391.5, rectMidY(n393_sym.ksFrame)), np393) {
+        Some(h) -> check(h.ksId == "P_symbols", "33d right bezel beside #+= hits #+="),
+        None -> check(false, "33d expected #+= bezel hit"),
+    };
+    match hitTest(cgPoint(rectMaxX(n393_6.ksFrame) + 1.5, rectMidY(n393_6.ksFrame)), np393) {
+        Some(h) -> check(h.ksId == "N9_6", "33d 6|#+= gutter protects '6'"),
+        None -> check(false, "33d expected '6' gutter hit"),
+    };
+    match hitTest(cgPoint(391.5, rectMidY(n393_ret.ksFrame)), np393) {
+        Some(h) -> check(h.ksKind == KeyReturn, "33d right bezel beside Return hits Return"),
+        None -> check(false, "33d expected Return bezel hit"),
+    };
+    match hitTest(cgPoint(1.5, rectMidY(n393_abc.ksFrame)), np393) {
+        Some(h) -> check(h.ksId == "B_plane", "33d left bezel beside ABC hits ABC"),
+        None -> check(false, "33d expected ABC bezel hit"),
+    };
+    match hitTest(cgPoint(rectMaxX(n393_0.ksFrame) + 1.5, rectMidY(n393_0.ksFrame)), np393) {
+        Some(h) -> check(h.ksId == "N9_0", "33d 0|Space gutter symmetrical for '0'"),
+        None -> check(false, "33d expected '0' gutter hit"),
+    };
+    match hitTest(cgPoint(n393_sp.ksFrame.origin.x - 1.5, rectMidY(n393_sp.ksFrame)), np393) {
+        Some(h) -> check(h.ksKind == KeySpace, "33d 0|Space gutter symmetrical for Space"),
+        None -> check(false, "33d expected Space gutter hit"),
+    };
+    match hitTest(cgPoint(rectMidX(n393_0.ksFrame), 219.5), np393) {
+        Some(h) -> check(h.ksId == "N9_0", "33d bottom rim below '0' catches '0'"),
+        None -> check(false, "33d expected bottom rim '0' hit"),
+    };
+    match hitTest(cgPoint(rectMidX(n393_dot.ksFrame), 219.5), np393) {
+        Some(h) -> check(h.ksId == "N9_dot", "33d bottom rim below '.' catches '.'"),
+        None -> check(false, "33d expected bottom rim '.' hit"),
+    };
+
+    // 33e. Interactive canvas test: tap 0-9, ., Backspace repeat/reset, #+= -> PlaneSymbols -> 123 -> ABC
+    let kcNp = keyCanvasViewNew();
+    let npFlowEng = layoutEngineNew();
+    npFlowEng.leNumpadNineGrid <- true;
+    layoutSwitchPlane(npFlowEng, PlaneNumbers);
+    let npFlowSnap = cell computeLayout(npFlowEng, cgSize(393.0, 220.0));
+    keyCanvasUpdateSnapshot(kcNp, @npFlowSnap);
+    let npPhases: Map Int Int = mapNew();
+    kcNp.kcTouchPhaseProvider <- Some((tid, _tr) -> match mapGet(npPhases, tid) { Some(p) -> p, None -> 4 });
+    let typedDigits = cell "";
+    let npBsDowns = cell 0;
+    let npSpaceCount = cell 0;
+    let npReturnCount = cell 0;
+    let npCancels = cell 0;
+    kcNp.kcOnKeyTouchDown <- Some((spec) -> match spec.ksKind {
+        KeyPlaneSwitch { targetPlane: tp, switchLabel: _ } -> {
+            layoutSwitchPlane(npFlowEng, tp);
+            let nextS = computeLayout(npFlowEng, cgSize(393.0, 220.0));
+            npFlowSnap <- nextS;
+            keyCanvasUpdateSnapshot(kcNp, nextS)
+        },
+        KeyBackspace -> { npBsDowns <- @npBsDowns + 1 },
+        _ -> (),
+    });
+    kcNp.kcOnKeyTouchUp <- Some((spec, _pt) -> match spec.ksKind {
+        KeySymbol(sym) -> {
+            typedDigits <- @typedDigits + sym;
+            if (shouldReturnToLettersAfterSymbol(sym, @(npFlowEng.lePlane))) {
+                layoutSwitchPlane(npFlowEng, PlaneLetters);
+                let nextS = computeLayout(npFlowEng, cgSize(393.0, 220.0));
+                npFlowSnap <- nextS;
+                keyCanvasUpdateSnapshot(kcNp, nextS)
+            }
+        },
+        KeySpace -> { npSpaceCount <- @npSpaceCount + 1 },
+        KeyReturn -> { npReturnCount <- @npReturnCount + 1 },
+        _ -> (),
+    });
+    kcNp.kcOnKeyTouchCancel <- Some(() -> { npCancels <- @npCancels + 1 });
+
+    let tapKeyId = (tid: Int, id: String, ts: Float) -> {
+        let k = findKeyById(@npFlowSnap, id);
+        let pt = cgPoint(rectMidX(k.ksFrame), rectMidY(k.ksFrame));
+        mapInsert(npPhases, tid, 0);
+        keyCanvasHandleTouchesBegan(kcNp, mkTouchVec(tid, pt, ts), nullEv);
+        mapInsert(npPhases, tid, 3);
+        keyCanvasHandleTouchesEnded(kcNp, mkTouchVec(tid, pt, ts + 0.04), nullEv)
+    };
+    let seqIds: Vec String = vecWithCap(11);
+    vecPush(seqIds, "N9_1"); vecPush(seqIds, "N9_2"); vecPush(seqIds, "N9_3");
+    vecPush(seqIds, "N9_4"); vecPush(seqIds, "N9_5"); vecPush(seqIds, "N9_6");
+    vecPush(seqIds, "N9_7"); vecPush(seqIds, "N9_8"); vecPush(seqIds, "N9_9");
+    vecPush(seqIds, "N9_dot"); vecPush(seqIds, "N9_0");
+    let si = cell 0;
+    while (@si < vecLen(seqIds)) {
+        tapKeyId(800 + @si, vecGetOr(seqIds, @si, ""), 80.0 + intToFloat(@si) * 0.1);
+        si <- @si + 1
+    };
+    check(@typedDigits == "123456789.0" && @(npFlowEng.lePlane) == PlaneNumbers, "33e tapping 1-9 . 0 inputs all digits and stays on PlaneNumbers");
+    tapKeyId(820, "B_space", 82.0);
+    tapKeyId(821, "B_return", 82.2);
+    check(@npSpaceCount == 1 && @npReturnCount == 1, "33e Space and Return fire cleanly on numpad");
+
+    // Backspace hold + repeat invariant + GR reset stop
+    let npBsFrame = findKeyById(@npFlowSnap, "K_backspace").ksFrame;
+    let npBsPt = cgPoint(rectMidX(npBsFrame), rectMidY(npBsFrame));
+    mapInsert(npPhases, 822, 0);
+    keyCanvasHandleTouchesBegan(kcNp, mkTouchVec(822, npBsPt, 83.0), nullEv);
+    check(@npBsDowns == 1 && keyCanvasHasActiveBackspaceTouch(kcNp), "33e numpad Backspace activates repeat invariant");
+    check(evaluateBackspaceRepeatTick(true, true, keyCanvasHasActiveBackspaceTouch(kcNp), 0.50, false) == BackspaceTickDelete(false), "33e numpad Backspace repeat deletes after 0.36s");
+    keyCanvasHandleTouchReset(kcNp);
+    check(!keyCanvasHasActiveBackspaceTouch(kcNp) && @npCancels == 1, "33e forced GR reset clears numpad Backspace repeat");
+
+    // Plane switching: Numpad -> #+= (PlaneSymbols) -> 123 (Numpad) -> ABC (PlaneLetters)
+    tapKeyId(823, "P_symbols", 84.0);
+    check(@(npFlowEng.lePlane) == PlaneSymbols && !(@npFlowSnap).lsIsNumpadNineGrid && hasPrimaryLabel(@npFlowSnap, "《"), "33e #+= switches to full PlaneSymbols");
+    tapKeyId(824, "P_numbers", 84.2);
+    check(@(npFlowEng.lePlane) == PlaneNumbers && (@npFlowSnap).lsIsNumpadNineGrid, "33e 123 from PlaneSymbols returns to Numpad Nine-Grid");
+    tapKeyId(825, "B_plane", 84.4);
+    check(@(npFlowEng.lePlane) == PlaneLetters && !(@npFlowSnap).lsIsNumpadNineGrid, "33e ABC returns to main PlaneLetters");
+
+    // Hold-and-slide 123 -> Numpad '5' -> release commits '5' and restores PlaneLetters
+    let planeBeforeSlide = cell PlaneLetters;
+    kcNp.kcOnKeyTouchDown <- Some((spec) -> match spec.ksKind {
+        KeyPlaneSwitch { targetPlane: tp, switchLabel: _ } -> {
+            planeBeforeSlide <- @(npFlowEng.lePlane);
+            layoutSwitchPlane(npFlowEng, tp);
+            let nextS = computeLayout(npFlowEng, cgSize(393.0, 220.0));
+            npFlowSnap <- nextS;
+            keyCanvasUpdateSnapshot(kcNp, nextS)
+        },
+        _ -> (),
+    });
+    kcNp.kcOnRestorePlane <- Some(() -> {
+        layoutSwitchPlane(npFlowEng, @planeBeforeSlide);
+        let nextS = computeLayout(npFlowEng, cgSize(393.0, 220.0));
+        npFlowSnap <- nextS;
+        keyCanvasUpdateSnapshot(kcNp, nextS)
+    });
+    let ltr123 = findKeyById(@npFlowSnap, "B_plane");
+    let ltr123Pt = cgPoint(rectMidX(ltr123.ksFrame), rectMidY(ltr123.ksFrame));
+    mapInsert(npPhases, 830, 0);
+    keyCanvasHandleTouchesBegan(kcNp, mkTouchVec(830, ltr123Pt, 85.0), nullEv);
+    check(@(npFlowEng.lePlane) == PlaneNumbers && (@npFlowSnap).lsIsNumpadNineGrid, "33e hold 123 opens Numpad Nine-Grid");
+    let slide5 = findKeyById(@npFlowSnap, "N9_5");
+    let slide5Pt = cgPoint(rectMidX(slide5.ksFrame), rectMidY(slide5.ksFrame));
+    mapInsert(npPhases, 830, 1);
+    keyCanvasHandleTouchesMoved(kcNp, mkTouchVec(830, slide5Pt, 85.15), nullEv);
+    mapInsert(npPhases, 830, 3);
+    keyCanvasHandleTouchesEnded(kcNp, mkTouchVec(830, slide5Pt, 85.22), nullEv);
+    check(@typedDigits == "123456789.05" && @(npFlowEng.lePlane) == PlaneLetters, "33e 123 hold-slide onto numpad '5' commits '5' and restores PlaneLetters");
+
+    // 33f. Landscape (700x168, 844x168) & iPad (1024x204) numpad geometry
+    let sizes: Vec (Float, Float) = vecWithCap(3);
+    vecPush(sizes, (700.0, 168.0));
+    vecPush(sizes, (844.0, 168.0));
+    vecPush(sizes, (1024.0, 204.0));
+    let szIdx = cell 0;
+    while (@szIdx < vecLen(sizes)) {
+        let (sw, sh) = vecGetOr(sizes, @szIdx, (700.0, 168.0));
+        let lEng = layoutEngineNew();
+        lEng.leNumpadNineGrid <- true;
+        lEng.leReturnRole <- ReturnSearch;
+        layoutSwitchPlane(lEng, PlaneNumbers);
+        let lSnap = computeLayout(lEng, cgSize(sw, sh));
+        check(lSnap.lsIsNumpadNineGrid && vecLen(lSnap.lsKeys) == 16, "33f wide numpad has 16 keys");
+        let l0 = findKeyById(lSnap, "N9_0");
+        let lRet = findKeyById(lSnap, "B_return");
+        check(l0.ksFrame.size.height >= 34.0 && l0.ksFrame.size.width > 135.0, "33f wide numpad key dimensions valid");
+        check(lRet.ksPrimaryLabel == "搜索" && lRet.ksIsBlueAccent && lRet.ksFrame.size.height > l0.ksFrame.size.height * 2.0, "33f wide Return spans 2 rows with ReturnSearch");
+        check(lSnap.lsT9SidebarFrame.size.width > 100.0 && lSnap.lsT9SidebarFrame.size.height > 110.0, "33f wide sidebar valid");
+        let li = cell 0;
+        while (@li < vecLen(lSnap.lsKeys)) {
+            let ka = vecGetOr(lSnap.lsKeys, @li, dummyKey());
+            check(!rectIntersectsRect(ka.ksFrame, lSnap.lsT9SidebarFrame), "33f wide key avoids sidebar");
+            check(ka.ksFrame.origin.x >= 0.0 && rectMaxX(ka.ksFrame) <= sw + 0.01 && ka.ksFrame.origin.y >= 0.0 && rectMaxY(ka.ksFrame) <= sh + 0.01, "33f wide key within bounds");
+            li <- @li + 1
+        };
+        szIdx <- @szIdx + 1
+    };
+
+    printLn("✓ All 33 iOS Keyboard Sidra parity test suites passed!")
 }

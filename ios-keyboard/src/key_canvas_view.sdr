@@ -23,7 +23,7 @@ use layout_engine.{
     IOSKeyKind, KeyLetter, KeyT9, KeyT9Clear, KeySymbol, KeyShift, KeyBackspace,
     KeyPlaneSwitch, KeyGlobe, KeyModeToggle, KeySpace, KeyReturn,
     IOSKeySpec, keySpecSimple, keySpecEq, rectOffset,
-    LayoutSnapshot, keyCornerRadius, shouldReturnToLettersAfterSymbol,
+    LayoutSnapshot, keyCornerRadius, numpadSidebarSymbols, shouldReturnToLettersAfterSymbol,
 }
 use hit_testing.{hitTest, hitTestFull}
 use gestures_editing.{
@@ -275,9 +275,17 @@ def keycapUpdateContent(node: IOSKeycapNode, spec: IOSKeySpec, dark: Bool): Void
                             KeyT9(digit) ->
                                 if (digit == 49) (14.5, 0) else (16.5, 1),
                             KeyT9Clear -> (15.0, 0),
-                            KeySymbol(s) ->
-                                (if (utf8ScalarCount(s) > 1) 16.5 else 21.5, 0),
+                            KeySymbol(s) -> {
+                                let isWideSingleDigit =
+                                    strLen(s) == 1
+                                    && strByteAt(s, 0) >= 48
+                                    && strByteAt(s, 0) <= 57
+                                    && spec.ksFrame.size.width >= 56.0;
+                                if (isWideSingleDigit) (23.0, 0)
+                                else (if (utf8ScalarCount(s) > 1) 16.5 else 21.5, 0)
+                            },
                             KeyPlaneSwitch { targetPlane: _, switchLabel: _ } -> (18.0, 0),
+                            KeySpace -> (15.5, 0),
                             KeyReturn ->
                                 (16.0, if (spec.ksIsBlueAccent) 2 else 0),
                             _ -> (17.5, 0),
@@ -1945,15 +1953,21 @@ pub def t9SidebarViewNew(): IOST9SidebarView = {
     sb
 }
 
+pub def resolveSidebarItems(isNumpad: Bool, asciiMode: Bool, syllables: Vec String, composing: Bool): (Bool, Vec String) =
+    if (isNumpad) (false, numpadSidebarSymbols(asciiMode))
+    else if (composing && vecLen(syllables) > 0) (true, syllables)
+    else (false, idleT9Punctuations())
+
 pub def t9SidebarUpdate(
     sb: IOST9SidebarView,
+    isNumpad: Bool,
+    asciiMode: Bool,
     syllables: Vec String,
     composing: Bool,
     dark: Bool
 ): Void =
     if (!viewHandleIsNull(sb.sbView)) {
-        let nextMode = composing && vecLen(syllables) > 0;
-        let nextItems = if (nextMode) syllables else idleT9Punctuations();
+        let (nextMode, nextItems) = resolveSidebarItems(isNumpad, asciiMode, syllables, composing);
         let needsRebuild =
             (nextMode != cellGet(sb.sbIsSyllableMode))
             || !vecStrEq(nextItems, sb.sbCurrentItems)

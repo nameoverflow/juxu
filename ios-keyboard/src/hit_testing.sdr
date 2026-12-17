@@ -158,12 +158,19 @@ def voronoiEvaluateKey(
     match k.ksKind {
         KeySpace -> {
             cellSet(evalPt, point);
-            cellSet(effRect, cgRect(k.ksFrame.origin.x - 2.2, k.ksFrame.origin.y - 4.5, k.ksFrame.size.width + 4.4, k.ksFrame.size.height + 14.5))
+            if (snap.lsIsNumpadNineGrid) {
+                cellSet(effRect, cgRect(k.ksFrame.origin.x, k.ksFrame.origin.y - 3.0, k.ksFrame.size.width, k.ksFrame.size.height + 12.0))
+            } else {
+                cellSet(effRect, cgRect(k.ksFrame.origin.x - 2.2, k.ksFrame.origin.y - 4.5, k.ksFrame.size.width + 4.4, k.ksFrame.size.height + 14.5))
+            }
         },
         KeyPlaneSwitch { targetPlane: _, switchLabel: lbl } ->
             if (k.ksFrame.origin.y >= snap.lsBottomRowMinY - 1.0 && lbl != "#+=") {
                 cellSet(evalPt, point);
                 cellSet(effRect, cgRect(k.ksFrame.origin.x - 2.0, k.ksFrame.origin.y - 3.0, k.ksFrame.size.width + 2.0, k.ksFrame.size.height + 12.0))
+            } else if (snap.lsIsNumpadNineGrid && lbl == "#+=") {
+                cellSet(evalPt, point);
+                cellSet(effRect, cgRect(k.ksFrame.origin.x, k.ksFrame.origin.y, k.ksFrame.size.width + 8.0, k.ksFrame.size.height))
             } else (),
         KeySymbol(_) ->
             if (k.ksFrame.origin.y >= snap.lsBottomRowMinY - 1.0) {
@@ -180,7 +187,8 @@ def voronoiEvaluateKey(
         },
         KeyReturn -> {
             cellSet(evalPt, point);
-            cellSet(effRect, cgRect(k.ksFrame.origin.x, k.ksFrame.origin.y - 3.0, k.ksFrame.size.width, k.ksFrame.size.height + 12.0))
+            let rightPad = if (snap.lsIsT9Layout || snap.lsIsNumpadNineGrid) 8.0 else 0.0;
+            cellSet(effRect, cgRect(k.ksFrame.origin.x, k.ksFrame.origin.y - 3.0, k.ksFrame.size.width + rightPad, k.ksFrame.size.height + 12.0))
         },
         KeyShift -> {
             cellSet(evalPt, point);
@@ -188,7 +196,7 @@ def voronoiEvaluateKey(
         },
         KeyBackspace -> {
             cellSet(evalPt, point);
-            let leftPad = if (snap.lsIsT9Layout) 0.0 else 4.0;
+            let leftPad = if (snap.lsIsT9Layout || snap.lsIsNumpadNineGrid) 0.0 else 4.0;
             cellSet(effRect, cgRect(k.ksFrame.origin.x - leftPad, k.ksFrame.origin.y - 2.0, k.ksFrame.size.width + leftPad + 8.0, k.ksFrame.size.height + 4.0))
         },
         KeyT9Clear -> cellSet(evalPt, point),

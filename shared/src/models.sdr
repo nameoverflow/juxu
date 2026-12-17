@@ -5,7 +5,7 @@ use std.result.{Ok, Err}
 use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGet}
 use std.str.{strStartsWith, strTrim}
 use std.codec.{Value, VBool, VInt, VStr, VObj}
-use json.{parse}
+use json.{parse, stringifyPretty}
 use std.generic
 use juxu_core.{
     InputSchema, Wubi86, Wubi98, Wubi06, Xiaohe, Pinyin, XiaoheShuangpin,
@@ -387,4 +387,56 @@ pub def applyConfigPatch(c: JuxuConfig, patch: ConfigPatch): JuxuConfig =
         evalLogging: match patch { SetEvalLogging(v) -> v, _ -> c.evalLogging },
         emojiCandidates: match patch { SetEmojiCandidates(v) -> v, _ -> c.emojiCandidates },
         typo: match patch { PatchTypo(tp) -> applyTypoPatch(c.typo, tp), SetTypo(t) -> t, _ -> c.typo },
+    }
+
+// ============================================================================
+// Client UI Preferences (`client_prefs.json` + Keychain `client-prefs`)
+// ============================================================================
+
+pub data ClientPrefs : Eq {
+    cpNumpadNineGrid: Bool,
+}
+
+pub def defaultClientPrefs(): ClientPrefs =
+    ClientPrefs {
+        cpNumpadNineGrid: false,
+    }
+
+pub data ClientPrefsPatch : Eq {
+    SetNumpadNineGrid(Bool),
+}
+
+pub def applyClientPrefsPatch(p: ClientPrefs, patch: ClientPrefsPatch): ClientPrefs =
+    ClientPrefs {
+        cpNumpadNineGrid: match patch { SetNumpadNineGrid(v) -> v },
+    }
+
+pub def clientPrefsEncodeJson(p: ClientPrefs): String = {
+    let root = VObj(
+        Cons(("version", VInt(1)),
+        Cons(("numpadNineGrid", VBool(p.cpNumpadNineGrid)),
+        Nil))
+    );
+    stringifyPretty(root)
+}
+
+def lookupJsonField2(fields: List (String, Value), k1: String, k2: String): Option Value =
+    match lookupJsonField(fields, k1) {
+        Some(v) -> Some(v),
+        None -> lookupJsonField(fields, k2),
+    }
+
+pub def clientPrefsDecodeJson(raw: String): ClientPrefs =
+    if (strLen(strTrim(raw)) == 0) defaultClientPrefs()
+    else match parse(raw) {
+        Ok(VObj(fs)) -> {
+            let numpadNineGrid = match lookupJsonField2(fs, "numpadNineGrid", "numpad_nine_grid") {
+                Some(VBool(b)) -> b,
+                _ -> false,
+            };
+            ClientPrefs {
+                cpNumpadNineGrid: numpadNineGrid,
+            }
+        },
+        _ -> defaultClientPrefs(),
     }

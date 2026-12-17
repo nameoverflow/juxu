@@ -32,6 +32,9 @@ use juxu_shared.{
     quickReplyAddEnabledGlobalApp, quickReplyRemoveEnabledGlobalApp, quickReplySetSingleDirectCommit,
     quickReplyEncodeJson, quickReplyDecodeJson,
     bridgeGetQuickReplies, bridgeSaveQuickReplies, sessionLoadPersistence,
+    ClientPrefs, defaultClientPrefs, SetNumpadNineGrid, applyClientPrefsPatch,
+    clientPrefsEncodeJson, clientPrefsDecodeJson,
+    bridgeGetClientPrefs, bridgeSaveClientPrefs, bridgePatchClientPrefs,
 }
 
 def assertTrue(cond: Bool, msg: String): Void =
@@ -587,6 +590,41 @@ def main(): Void = {
     let sReload = bridgeNew(Some("../resources/dicts"), true);
     sessionLoadPersistence(sReload, tmpDir);
     assertTrue(bridgeGetQuickReplies(sReload) == qrRemoved, "qr session disk persistence roundtrip");
+
+    // 7. ClientPrefs (`numpadNineGrid`) JSON backward compatibility & disk persistence roundtrip
+    let defCp = defaultClientPrefs();
+    assertTrue(!defCp.cpNumpadNineGrid, "clientPrefs default numpadNineGrid is false");
+    assertTrue(clientPrefsDecodeJson("") == defCp, "clientPrefs empty json default");
+    assertTrue(clientPrefsDecodeJson("   ") == defCp, "clientPrefs whitespace json default");
+    assertTrue(clientPrefsDecodeJson("{}") == defCp, "clientPrefs empty object backward compat");
+    assertTrue(clientPrefsDecodeJson("{\"version\":1}") == defCp, "clientPrefs missing field backward compat");
+    assertTrue(clientPrefsDecodeJson("{\"version\":1,\"unknownFlag\":true}") == defCp, "clientPrefs unknown field ignored");
+    assertTrue(clientPrefsDecodeJson("{\"numpadNineGrid\":\"yes\"}") == defCp, "clientPrefs wrong type falls back to false");
+    assertTrue(clientPrefsDecodeJson("{broken json") == defCp, "clientPrefs corrupt json fallback");
+    assertTrue(clientPrefsDecodeJson("{\"numpadNineGrid\":true}").cpNumpadNineGrid, "clientPrefs camelCase decode true");
+    assertTrue(clientPrefsDecodeJson("{\"numpad_nine_grid\":true}").cpNumpadNineGrid, "clientPrefs snake_case decode true");
+
+    let cpOn = applyClientPrefsPatch(defCp, SetNumpadNineGrid(true));
+    assertTrue(cpOn.cpNumpadNineGrid, "clientPrefs patch true");
+    assertTrue(!applyClientPrefsPatch(cpOn, SetNumpadNineGrid(false)).cpNumpadNineGrid, "clientPrefs patch false");
+    assertTrue(clientPrefsDecodeJson(clientPrefsEncodeJson(cpOn)) == cpOn, "clientPrefs json roundtrip true");
+    assertTrue(clientPrefsDecodeJson(clientPrefsEncodeJson(defCp)) == defCp, "clientPrefs json roundtrip false");
+
+    let cpTmpDir = "/tmp/juxu_shared_client_prefs_test_dir";
+    let _ = mkdirAll(cpTmpDir);
+    let _ = removeFile(pathJoin(cpTmpDir, "client_prefs.json"));
+    let sCp1 = bridgeNew(Some("../resources/dicts"), true);
+    sessionLoadPersistence(sCp1, cpTmpDir);
+    assertTrue(bridgeGetClientPrefs(sCp1) == defCp, "clientPrefs fresh session defaults false");
+    bridgePatchClientPrefs(sCp1, SetNumpadNineGrid(true), true);
+    assertTrue(bridgeGetClientPrefs(sCp1).cpNumpadNineGrid, "clientPrefs updated in memory");
+    let sCp2 = bridgeNew(Some("../resources/dicts"), true);
+    sessionLoadPersistence(sCp2, cpTmpDir);
+    assertTrue(bridgeGetClientPrefs(sCp2).cpNumpadNineGrid, "clientPrefs disk persistence roundtrip true");
+    bridgeSaveClientPrefs(sCp2, defCp, true);
+    let sCp3 = bridgeNew(Some("../resources/dicts"), true);
+    sessionLoadPersistence(sCp3, cpTmpDir);
+    assertTrue(!bridgeGetClientPrefs(sCp3).cpNumpadNineGrid, "clientPrefs disk persistence roundtrip false");
 
     printLn("shared_test: ALL PARITY CHECKS PASSED!")
 }
