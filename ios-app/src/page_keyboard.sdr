@@ -1,0 +1,260 @@
+/// Subpage: Keyboard Layout & Gestures (`JuxuKeyboardSettingsVC`).
+/// Strictly enforces scheme-level (T9 / Wubi radicals / Cangjie radicals) and layout-level (26-key vs T9) dependencies.
+
+use std.option.{Option, Some, None}
+use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGetOr, vecClear}
+use juxu_shared.{
+    ConfigPatch, SetPinyinT9Layout, SetWubiKeycapRadicals, SetCangjieKeycapRadicals,
+    SetSpaceCommaKey, SetKeySwipeUpInput, SetKeyLongPressAlternates,
+    SetBackspaceSwipeClear, SetKeyboardHoldCursor,
+    ClientPrefsPatch, SetNumpadNineGrid,
+    cgSize, cgRect, ptrEq,
+    iosSupportsT9Layout, iosIsT9Active, iosShows26KeyOptions,
+    iosShowsWubiRadicalsOption, iosShowsCangjieRadicalsOption,
+    bridgeShared, bridgePatchConfig, bridgeGetClientPrefs, bridgePatchClientPrefs,
+}
+use uikit_kit.{
+    ViewHandle, VCHandle,
+    vhNull, vhCreatePlainView, vhCreateDivider,
+    vhAddOwnedSubview, vhRemoveAllSubviews, vhSetFrame, vhBounds, vhSetBackgroundColor,
+    vhSetHidden, vhSetLabelText, vhSetScrollContentSize, vcView,
+    HostedVCCallbacks, registerHostedVCClass,
+    chClear,
+}
+use custom_views.{
+    pageOuterPad, initPageScrollView,
+    makeSectionHeaderLabel, makeSectionFooterLabel,
+    layoutSectionHeader, layoutSectionFooter, layoutHairline,
+    ToggleRowViews, addToggleRow, layoutToggleRow,
+    SegmentedRowViews, addSegmentedRow, layoutSegmentedRow,
+}
+
+data KbRowItem {
+    KriToggle(ToggleRowViews),
+    KriSegmented(SegmentedRowViews),
+    KriDivider(ViewHandle),
+}
+
+data KeyboardPageUi {
+    kpuVc: VCHandle,
+    kpuScroll: ViewHandle,
+    // Group 1: Main Keyboard & Keycap Appearance (visible when current scheme has layout/keycap options)
+    kpuMainHdr: ViewHandle,
+    kpuMainTopDiv: ViewHandle,
+    kpuMainBox: ViewHandle,
+    kpuMainRows: Vec KbRowItem,
+    kpuMainBotDiv: ViewHandle,
+    kpuMainFooter: ViewHandle,
+    kpuHasMainSection: Cell Bool,
+    // Group 2: 26-Key Layout & Letter Gestures (strictly hidden when T9 9-grid is active)
+    kpu26Hdr: ViewHandle,
+    kpu26TopDiv: ViewHandle,
+    kpu26Box: ViewHandle,
+    kpu26Rows: Vec KbRowItem,
+    kpu26BotDiv: ViewHandle,
+    kpuHas26Section: Cell Bool,
+    // Group 3: Universal Gestures & Cursor Control
+    kpuGenHdr: ViewHandle,
+    kpuGenTopDiv: ViewHandle,
+    kpuGenBox: ViewHandle,
+    kpuGenRows: Vec KbRowItem,
+    kpuGenBotDiv: ViewHandle,
+}
+
+def gKeyboardPageUi: Cell (Option KeyboardPageUi) = cell None
+
+def pushKbToggle(box: ViewHandle, rows: Vec KbRowItem, title: String, sub: String, isOn: Bool, mkPatch: Bool -> ConfigPatch, rebuild: Bool): Void = {
+    if (vecLen(rows) > 0) {
+        let d = vhCreateDivider();
+        vhAddOwnedSubview(box, d);
+        vecPush(rows, KriDivider(d))
+    };
+    vecPush(rows, KriToggle(addToggleRow(box, title, sub, isOn, (v) -> {
+        bridgePatchConfig(bridgeShared(), mkPatch(v), true);
+        if (rebuild) match @gKeyboardPageUi { Some(cur) -> rebuildKeyboardPage(cur), None -> () }
+    })))
+}
+
+def pushClientPrefsToggle(box: ViewHandle, rows: Vec KbRowItem, title: String, sub: String, isOn: Bool, mkPatch: Bool -> ClientPrefsPatch): Void = {
+    if (vecLen(rows) > 0) {
+        let d = vhCreateDivider();
+        vhAddOwnedSubview(box, d);
+        vecPush(rows, KriDivider(d))
+    };
+    vecPush(rows, KriToggle(addToggleRow(box, title, sub, isOn, (v) -> {
+        bridgePatchClientPrefs(bridgeShared(), mkPatch(v), true)
+    })))
+}
+
+def rebuildKeyboardPage(ui: KeyboardPageUi): Void = {
+    let s = bridgeShared();
+    let cfg = @(s.jsConfig);
+    let clientPrefs = bridgeGetClientPrefs(s);
+
+    // 1. Keyboard Layout & Keycaps (T9 for Full Pinyin, universal 9-grid numpad, Wubi/Cangjie keycap radicals)
+    vhRemoveAllSubviews(ui.kpuMainBox);
+    vecClear(ui.kpuMainRows);
+    if (iosSupportsT9Layout(cfg)) {
+        let items: Vec String = vecWithCap(2);
+        vecPush(items, "26 键");
+        vecPush(items, "九宫格");
+        vecPush(ui.kpuMainRows, KriSegmented(addSegmentedRow(
+            ui.kpuMainBox, "中文主键盘", "全拼支持 26 键与九宫格切换，切英文自动恢复 26 键",
+            items, if (cfg.pinyinT9Layout) 1 else 0, false,
+            (idx) -> {
+                bridgePatchConfig(bridgeShared(), SetPinyinT9Layout(idx == 1), true);
+                match @gKeyboardPageUi { Some(cur) -> rebuildKeyboardPage(cur), None -> () }
+            }
+        )))
+    };
+    pushClientPrefsToggle(
+        ui.kpuMainBox, ui.kpuMainRows,
+        "数字键盘九宫模式",
+        "切至 123 时改用九宫格数字盘，按键更大并附带左侧常用运算与标点符号",
+        clientPrefs.cpNumpadNineGrid, SetNumpadNineGrid
+    );
+    if (iosShowsWubiRadicalsOption(cfg)) {
+        pushKbToggle(ui.kpuMainBox, ui.kpuMainRows, "键帽显示五笔字根", "在字母键下方显示当前五笔版本的核心字根，切英文或大写时自动隐藏", cfg.wubiKeycapRadicals, SetWubiKeycapRadicals, false)
+    } else if (iosShowsCangjieRadicalsOption(cfg)) {
+        pushKbToggle(ui.kpuMainBox, ui.kpuMainRows, "键帽显示仓颉字根", "将字母键替换为仓颉字根（日月金木水火土…），切英文或大写时自动恢复字母", cfg.cangjieKeycapRadicals, SetCangjieKeycapRadicals, false)
+    };
+    let hasMain = vecLen(ui.kpuMainRows) > 0;
+    ui.kpuHasMainSection <- hasMain;
+    vhSetHidden(ui.kpuMainHdr, !hasMain);
+    vhSetHidden(ui.kpuMainTopDiv, !hasMain);
+    vhSetHidden(ui.kpuMainBox, !hasMain);
+    vhSetHidden(ui.kpuMainBotDiv, !hasMain);
+    let mainFooterText =
+        if (iosIsT9Active(cfg)) "当前全拼使用九宫格布局，26 键专属按键与手势选项已自动收起；切回 26 键后可重新调整。"
+        else "";
+    vhSetLabelText(ui.kpuMainFooter, mainFooterText);
+    vhSetHidden(ui.kpuMainFooter, !hasMain || strLen(mainFooterText) == 0);
+
+    // 2. 26-Key Layout & Letter Gestures (strictly layout-dependent!)
+    vhRemoveAllSubviews(ui.kpu26Box);
+    vecClear(ui.kpu26Rows);
+    let show26 = iosShows26KeyOptions(cfg);
+    ui.kpuHas26Section <- show26;
+    vhSetHidden(ui.kpu26Hdr, !show26);
+    vhSetHidden(ui.kpu26TopDiv, !show26);
+    vhSetHidden(ui.kpu26Box, !show26);
+    vhSetHidden(ui.kpu26BotDiv, !show26);
+    if (show26) {
+        pushKbToggle(ui.kpu26Box, ui.kpu26Rows, "空格旁显示逗号键", "在空格左侧增加逗号键，点按输逗号、上滑输句号", cfg.spaceCommaKey, SetSpaceCommaKey, false);
+        pushKbToggle(ui.kpu26Box, ui.kpu26Rows, "上滑输入数字与符号", "在字母键向上滑动，快速输入键帽顶部标注的数字或符号", cfg.keySwipeUpInput, SetKeySwipeUpInput, false);
+        pushKbToggle(ui.kpu26Box, ui.kpu26Rows, "长按弹出更多字符", "长按字母键后左右滑动，选择声调字母、大小写或符号", cfg.keyLongPressAlternates, SetKeyLongPressAlternates, false)
+    };
+
+    // 3. Universal Gestures & Cursor Control (active across 26-key & T9)
+    vhRemoveAllSubviews(ui.kpuGenBox);
+    vecClear(ui.kpuGenRows);
+    pushKbToggle(ui.kpuGenBox, ui.kpuGenRows, "退格键上滑清空本行", "上滑删除光标左侧至行首内容，下滑可撤回；输入编码时仅清空当前编码", cfg.backspaceSwipeClear, SetBackspaceSwipeClear, false);
+    pushKbToggle(ui.kpuGenBox, ui.kpuGenRows, "全键盘长按移动光标", "在键盘任意按键上长按并滑动即可移动光标；不开启时仍可长按空格移动光标", cfg.keyboardHoldCursor, SetKeyboardHoldCursor, false);
+
+    layoutKeyboardPage(ui)
+}
+
+def layoutKbContainer(box: ViewHandle, rows: Vec KbRowItem, viewW: Float, y: Float, pad: Float): Float = {
+    let innerW = viewW - pad * 2.0;
+    let curY = cell 0.0;
+    let dummy = KriDivider(vhNull());
+    let i = cell 0;
+    while (@i < vecLen(rows)) {
+        match vecGetOr(rows, @i, dummy) {
+            KriToggle(r) -> curY <- layoutToggleRow(r, pad, @curY, innerW),
+            KriSegmented(r) -> curY <- layoutSegmentedRow(r, pad, @curY, innerW, 132.0),
+            KriDivider(d) -> curY <- layoutHairline(d, pad, @curY, viewW - pad),
+        };
+        i <- @i + 1
+    };
+    vhSetFrame(box, cgRect(0.0, y, viewW, @curY));
+    y + @curY
+}
+
+def layoutKeyboardPage(ui: KeyboardPageUi): Void = {
+    let viewW = (vhBounds(vcView(ui.kpuVc))).size.width;
+    if (viewW > 40.0) {
+        let pad = pageOuterPad();
+        let w = viewW - pad * 2.0;
+        let y = cell 16.0;
+
+        if (@(ui.kpuHasMainSection)) {
+            y <- layoutSectionHeader(ui.kpuMainHdr, pad, @y, w);
+            y <- layoutHairline(ui.kpuMainTopDiv, 0.0, @y, viewW);
+            y <- layoutKbContainer(ui.kpuMainBox, ui.kpuMainRows, viewW, @y, pad);
+            y <- layoutHairline(ui.kpuMainBotDiv, 0.0, @y, viewW);
+            if (iosIsT9Active(@((bridgeShared()).jsConfig))) {
+                y <- @y + 8.0;
+                y <- layoutSectionFooter(ui.kpuMainFooter, pad, @y, w)
+            };
+            y <- @y + 24.0
+        };
+
+        if (@(ui.kpuHas26Section)) {
+            y <- layoutSectionHeader(ui.kpu26Hdr, pad, @y, w);
+            y <- layoutHairline(ui.kpu26TopDiv, 0.0, @y, viewW);
+            y <- layoutKbContainer(ui.kpu26Box, ui.kpu26Rows, viewW, @y, pad);
+            y <- layoutHairline(ui.kpu26BotDiv, 0.0, @y, viewW) + 24.0
+        };
+
+        y <- layoutSectionHeader(ui.kpuGenHdr, pad, @y, w);
+        y <- layoutHairline(ui.kpuGenTopDiv, 0.0, @y, viewW);
+        y <- layoutKbContainer(ui.kpuGenBox, ui.kpuGenRows, viewW, @y, pad);
+        y <- layoutHairline(ui.kpuGenBotDiv, 0.0, @y, viewW) + 32.0;
+
+        vhSetScrollContentSize(ui.kpuScroll, cgSize(viewW, @y))
+    }
+}
+
+pub def refreshKeyboardPage(): Void = match @gKeyboardPageUi {
+    Some(ui) -> rebuildKeyboardPage(ui),
+    None -> (),
+}
+
+def keyboardPageViewDidLoad(vc: VCHandle): Void = {
+    let (_, sv) = initPageScrollView(vc, false);
+
+    let mainHdr = makeSectionHeaderLabel("键盘布局");
+    let mainTopDiv = vhCreateDivider();
+    let mainBox = vhCreatePlainView(cgRect(0.0, 0.0, 320.0, 40.0));
+    vhSetBackgroundColor(mainBox, chClear());
+    let mainBotDiv = vhCreateDivider();
+    let mainFooter = makeSectionFooterLabel("");
+    vhAddOwnedSubview(sv, mainHdr); vhAddOwnedSubview(sv, mainTopDiv);
+    vhAddOwnedSubview(sv, mainBox); vhAddOwnedSubview(sv, mainBotDiv); vhAddOwnedSubview(sv, mainFooter);
+
+    let k26Hdr = makeSectionHeaderLabel("26 键布局与手势");
+    let k26TopDiv = vhCreateDivider();
+    let k26Box = vhCreatePlainView(cgRect(0.0, 0.0, 320.0, 40.0));
+    vhSetBackgroundColor(k26Box, chClear());
+    let k26BotDiv = vhCreateDivider();
+    vhAddOwnedSubview(sv, k26Hdr); vhAddOwnedSubview(sv, k26TopDiv);
+    vhAddOwnedSubview(sv, k26Box); vhAddOwnedSubview(sv, k26BotDiv);
+
+    let genHdr = makeSectionHeaderLabel("通用手势与光标");
+    let genTopDiv = vhCreateDivider();
+    let genBox = vhCreatePlainView(cgRect(0.0, 0.0, 320.0, 40.0));
+    vhSetBackgroundColor(genBox, chClear());
+    let genBotDiv = vhCreateDivider();
+    vhAddOwnedSubview(sv, genHdr); vhAddOwnedSubview(sv, genTopDiv);
+    vhAddOwnedSubview(sv, genBox); vhAddOwnedSubview(sv, genBotDiv);
+
+    let ui = KeyboardPageUi {
+        kpuVc: vc, kpuScroll: sv,
+        kpuMainHdr: mainHdr, kpuMainTopDiv: mainTopDiv, kpuMainBox: mainBox, kpuMainRows: vecNew(),
+        kpuMainBotDiv: mainBotDiv, kpuMainFooter: mainFooter, kpuHasMainSection: cell false,
+        kpu26Hdr: k26Hdr, kpu26TopDiv: k26TopDiv, kpu26Box: k26Box, kpu26Rows: vecNew(),
+        kpu26BotDiv: k26BotDiv, kpuHas26Section: cell true,
+        kpuGenHdr: genHdr, kpuGenTopDiv: genTopDiv, kpuGenBox: genBox, kpuGenRows: vecNew(), kpuGenBotDiv: genBotDiv,
+    };
+    gKeyboardPageUi <- Some(ui);
+    rebuildKeyboardPage(ui)
+}
+
+pub def registerKeyboardPageClass(): Void = registerHostedVCClass("JuxuKeyboardSettingsVC", HostedVCCallbacks {
+    vcOnDidLoad: keyboardPageViewDidLoad,
+    vcOnWillAppear: (vc) -> match @gKeyboardPageUi { Some(ui) if (ptrEq(ui.kpuVc.raw, vc.raw)) -> rebuildKeyboardPage(ui), _ -> () },
+    vcOnDidAppear: (_vc) -> (),
+    vcOnDidLayout: (vc) -> match @gKeyboardPageUi { Some(ui) if (ptrEq(ui.kpuVc.raw, vc.raw)) -> layoutKeyboardPage(ui), _ -> () },
+    vcOnTraitChanged: (_vc) -> (),
+})

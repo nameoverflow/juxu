@@ -1,0 +1,175 @@
+/// Subpage: About Juxu (`JuxuAboutVC`).
+/// Pure plain-language privacy, offline guarantee, version & open-source overview (zero internal jargon).
+
+use std.option.{Option, Some, None}
+use juxu_shared.{cgSize, cgRect, ptrEq, bundleInfoString}
+use uikit_kit.{
+    ViewHandle, VCHandle,
+    vhCreateDivider, vhCreateLabel, vhAddOwnedSubview,
+    vhSetFrame, vhBounds, vhSetTextAlignment, vhSetLabelText,
+    vhMeasureSize, vhSetScrollContentSize, vcView,
+    HostedVCCallbacks, registerHostedVCClass,
+    isSystemKeyboardEnabled, openSystemKeyboardSettings, roundPx,
+    chLabel, chSecondaryLabel, chAccent,
+    fontWeightRegular, fontWeightSemibold, fontWeightBold, fhSystem,
+}
+use custom_views.{
+    pageOuterPad, initPageScrollView, makeHeroIconView,
+    makeSectionHeaderLabel, layoutSectionHeader, layoutHairline,
+    InfoRowViews, addInfoRow, layoutInfoRow,
+    ActionRowViews, addActionRow, layoutActionRow,
+}
+
+data AboutPageUi {
+    apuVc: VCHandle,
+    apuScroll: ViewHandle,
+    apuIcon: ViewHandle,
+    apuNameLbl: ViewHandle,
+    apuVerLbl: ViewHandle,
+    apuSec1Hdr: ViewHandle,
+    apuSec1TopDiv: ViewHandle,
+    apuOfflineRow: InfoRowViews,
+    apuSec1Div1: ViewHandle,
+    apuPrivacyRow: InfoRowViews,
+    apuSec1Div2: ViewHandle,
+    apuFullAccessRow: InfoRowViews,
+    apuSec1BotDiv: ViewHandle,
+    apuSec2Hdr: ViewHandle,
+    apuSec2TopDiv: ViewHandle,
+    apuKbStatusRow: InfoRowViews,
+    apuSec2Div1: ViewHandle,
+    apuOpenSettingsRow: ActionRowViews,
+    apuSec2BotDiv: ViewHandle,
+    apuSec3Hdr: ViewHandle,
+    apuSec3TopDiv: ViewHandle,
+    apuOpenSrcRow: InfoRowViews,
+    apuSec3Div1: ViewHandle,
+    apuLicenseRow: InfoRowViews,
+    apuSec3BotDiv: ViewHandle,
+}
+
+def gAboutUi: Cell (Option AboutPageUi) = cell None
+
+def formatVersionLine(): String = {
+    let shortV = match bundleInfoString("CFBundleShortVersionString") { Some(v) -> v, None -> "0.2.9" };
+    let buildV = match bundleInfoString("CFBundleVersion") { Some(v) -> v, None -> "" };
+    if (strLen(buildV) > 0) "版本 " + shortV + "（" + buildV + "）"
+    else "版本 " + shortV
+}
+
+def syncAboutPage(ui: AboutPageUi): Void = {
+    vhSetLabelText(ui.apuKbStatusRow.irValue, if (isSystemKeyboardEnabled()) "已启用" else "未启用");
+    layoutAboutPage(ui)
+}
+
+def layoutAboutPage(ui: AboutPageUi): Void = {
+    let viewW = (vhBounds(vcView(ui.apuVc))).size.width;
+    if (viewW > 40.0) {
+        let pad = pageOuterPad();
+        let w = viewW - pad * 2.0;
+        let y = cell 26.0;
+
+        let iconSz = 60.0;
+        vhSetFrame(ui.apuIcon, cgRect(roundPx((viewW - iconSz) * 0.5), @y, iconSz, iconSz));
+        y <- @y + iconSz + 12.0;
+
+        let nameSz = vhMeasureSize(ui.apuNameLbl, w);
+        vhSetFrame(ui.apuNameLbl, cgRect(pad, @y, w, nameSz.height));
+        y <- @y + nameSz.height + 4.0;
+
+        let verSz = vhMeasureSize(ui.apuVerLbl, w);
+        vhSetFrame(ui.apuVerLbl, cgRect(pad, @y, w, verSz.height));
+        y <- @y + verSz.height + 28.0;
+
+        y <- layoutSectionHeader(ui.apuSec1Hdr, pad, @y, w);
+        y <- layoutHairline(ui.apuSec1TopDiv, 0.0, @y, viewW);
+        y <- layoutInfoRow(ui.apuOfflineRow, pad, @y, w);
+        y <- layoutHairline(ui.apuSec1Div1, pad, @y, viewW - pad);
+        y <- layoutInfoRow(ui.apuPrivacyRow, pad, @y, w);
+        y <- layoutHairline(ui.apuSec1Div2, pad, @y, viewW - pad);
+        y <- layoutInfoRow(ui.apuFullAccessRow, pad, @y, w);
+        y <- layoutHairline(ui.apuSec1BotDiv, 0.0, @y, viewW) + 24.0;
+
+        y <- layoutSectionHeader(ui.apuSec2Hdr, pad, @y, w);
+        y <- layoutHairline(ui.apuSec2TopDiv, 0.0, @y, viewW);
+        y <- layoutInfoRow(ui.apuKbStatusRow, pad, @y, w);
+        y <- layoutHairline(ui.apuSec2Div1, pad, @y, viewW - pad);
+        y <- layoutActionRow(ui.apuOpenSettingsRow, viewW, @y, pad);
+        y <- layoutHairline(ui.apuSec2BotDiv, 0.0, @y, viewW) + 24.0;
+
+        y <- layoutSectionHeader(ui.apuSec3Hdr, pad, @y, w);
+        y <- layoutHairline(ui.apuSec3TopDiv, 0.0, @y, viewW);
+        y <- layoutInfoRow(ui.apuOpenSrcRow, pad, @y, w);
+        y <- layoutHairline(ui.apuSec3Div1, pad, @y, viewW - pad);
+        y <- layoutInfoRow(ui.apuLicenseRow, pad, @y, w);
+        y <- layoutHairline(ui.apuSec3BotDiv, 0.0, @y, viewW) + 32.0;
+
+        vhSetScrollContentSize(ui.apuScroll, cgSize(viewW, @y))
+    }
+}
+
+pub def refreshAboutPage(): Void = match @gAboutUi {
+    Some(ui) -> syncAboutPage(ui),
+    None -> (),
+}
+
+def aboutPageViewDidLoad(vc: VCHandle): Void = {
+    let (_, sv) = initPageScrollView(vc, false);
+
+    let icon = makeHeroIconView(60.0, 14.0);
+    let nameLbl = vhCreateLabel("句序", fhSystem(20.0, fontWeightBold()), chLabel(), 1);
+    vhSetTextAlignment(nameLbl, 1);
+    let verLbl = vhCreateLabel(formatVersionLine(), fhSystem(13.5, fontWeightRegular()), chSecondaryLabel(), 1);
+    vhSetTextAlignment(verLbl, 1);
+    vhAddOwnedSubview(sv, icon); vhAddOwnedSubview(sv, nameLbl); vhAddOwnedSubview(sv, verLbl);
+
+    let s1Hdr = makeSectionHeaderLabel("隐私与运行方式");
+    let s1Top = vhCreateDivider();
+    let offlineRow = addInfoRow(sv, "纯本地离线运行", "所有候选计算、智能纠错与词库匹配均在设备本地完成，无需网络连接。", true);
+    let s1Div1 = vhCreateDivider();
+    let privacyRow = addInfoRow(sv, "零数据收集", "不记录、不上传你的输入内容、个人词条与按键习惯。", true);
+    let s1Div2 = vhCreateDivider();
+    let faRow = addInfoRow(sv, "关于「允许完全访问」", "仅在启用按键触感反馈或候选栏剪贴板提示时需要；关闭该权限仍可完整使用所有输入功能。", true);
+    let s1Bot = vhCreateDivider();
+    vhAddOwnedSubview(sv, s1Hdr); vhAddOwnedSubview(sv, s1Top);
+    vhAddOwnedSubview(sv, s1Div1); vhAddOwnedSubview(sv, s1Div2); vhAddOwnedSubview(sv, s1Bot);
+
+    let s2Hdr = makeSectionHeaderLabel("系统键盘");
+    let s2Top = vhCreateDivider();
+    let kbStatusRow = addInfoRow(sv, "启用状态", if (isSystemKeyboardEnabled()) "已启用" else "未启用", false);
+    let s2Div1 = vhCreateDivider();
+    let openRow = addActionRow(sv, "前往系统键盘设置", "", chAccent(), true, openSystemKeyboardSettings);
+    let s2Bot = vhCreateDivider();
+    vhAddOwnedSubview(sv, s2Hdr); vhAddOwnedSubview(sv, s2Top);
+    vhAddOwnedSubview(sv, s2Div1); vhAddOwnedSubview(sv, s2Bot);
+
+    let s3Hdr = makeSectionHeaderLabel("开源与许可");
+    let s3Top = vhCreateDivider();
+    let openSrcRow = addInfoRow(sv, "开源中文输入法", "支持全拼、小鹤双拼、小鹤音形、五笔（86/98/新世纪）与仓颉（三/五/六代）。", true);
+    let s3Div1 = vhCreateDivider();
+    let licRow = addInfoRow(sv, "开源协议", "客户端代码与内置词表分别遵循对应开源许可协议。", true);
+    let s3Bot = vhCreateDivider();
+    vhAddOwnedSubview(sv, s3Hdr); vhAddOwnedSubview(sv, s3Top);
+    vhAddOwnedSubview(sv, s3Div1); vhAddOwnedSubview(sv, s3Bot);
+
+    let ui = AboutPageUi {
+        apuVc: vc, apuScroll: sv,
+        apuIcon: icon, apuNameLbl: nameLbl, apuVerLbl: verLbl,
+        apuSec1Hdr: s1Hdr, apuSec1TopDiv: s1Top, apuOfflineRow: offlineRow, apuSec1Div1: s1Div1,
+        apuPrivacyRow: privacyRow, apuSec1Div2: s1Div2, apuFullAccessRow: faRow, apuSec1BotDiv: s1Bot,
+        apuSec2Hdr: s2Hdr, apuSec2TopDiv: s2Top, apuKbStatusRow: kbStatusRow, apuSec2Div1: s2Div1,
+        apuOpenSettingsRow: openRow, apuSec2BotDiv: s2Bot,
+        apuSec3Hdr: s3Hdr, apuSec3TopDiv: s3Top, apuOpenSrcRow: openSrcRow, apuSec3Div1: s3Div1,
+        apuLicenseRow: licRow, apuSec3BotDiv: s3Bot,
+    };
+    gAboutUi <- Some(ui);
+    syncAboutPage(ui)
+}
+
+pub def registerAboutPageClass(): Void = registerHostedVCClass("JuxuAboutVC", HostedVCCallbacks {
+    vcOnDidLoad: aboutPageViewDidLoad,
+    vcOnWillAppear: (vc) -> match @gAboutUi { Some(ui) if (ptrEq(ui.apuVc.raw, vc.raw)) -> syncAboutPage(ui), _ -> () },
+    vcOnDidAppear: (_vc) -> (),
+    vcOnDidLayout: (vc) -> match @gAboutUi { Some(ui) if (ptrEq(ui.apuVc.raw, vc.raw)) -> layoutAboutPage(ui), _ -> () },
+    vcOnTraitChanged: (_vc) -> (),
+})

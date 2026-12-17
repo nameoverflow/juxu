@@ -1,0 +1,322 @@
+/// Subpage: Input Scheme & Scheme-Specific Encoding Rules (`JuxuSchemaSettingsVC`).
+/// Strictly enforces scheme-level dependencies driven by `ios_settings_model`.
+
+use std.option.{Option, Some, None}
+use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGetOr, vecClear}
+use std.str.{intToStr}
+use juxu_core.{schemaId}
+use juxu_shared.{
+    FourthEmptyBehavior, FourthBlock, FourthClear,
+    ConfigPatch, SetFourthCodeAutoCommit, SetFifthCodePushCommit, SetFourthEmptyBehavior,
+    SetShortestCodeFirst, SetStrictShortcode, SetSpaceless, SetShowShortcodeHint, SetShowCompletionHint,
+    SetZOmnipotent, SetEnableRareCharset, SetPinyinInitialAbbr,
+    cgSize, cgRect, ptrEq,
+    CatPinyin, CatWubi, CatCangjie,
+    categoryRawValue, categoryDefaultSchemaId, allSchemaCategories,
+    InputSchemaOption, schemaOptionsForCategory, configSchemaCategory,
+    iosIsPinyinScheme, iosIsShuangpin, iosIsWubiScheme, iosIsCangjieScheme, iosSupportsZOmnipotent,
+    iosSchemaPlainDescription,
+    maxCodeChineseNumeral, pushCodeChineseNumeral, maxCodeDigits, pushCodeDigits,
+    bridgeShared, bridgePatchConfig, bridgeSwitchSchema,
+}
+use uikit_kit.{
+    ViewHandle, VCHandle,
+    vhNull, vhCreatePlainView, vhCreateDivider, vhCreateSegmentedControl,
+    vhAddOwnedSubview, vhRemoveAllSubviews, vhSetFrame, vhBounds, vhSetBackgroundColor,
+    vhSetLabelText, vhSetSegmentedIndex, vhSetScrollContentSize, vcView,
+    HostedVCCallbacks, registerHostedVCClass,
+    chClear,
+}
+use custom_views.{
+    pageOuterPad, initPageScrollView,
+    makeSectionHeaderLabel, makeSectionFooterLabel,
+    layoutSectionHeader, layoutSectionFooter, layoutHairline,
+    CheckRowViews, buildCheckRow, updateCheckRowSelected, layoutCheckRow,
+    ToggleRowViews, addToggleRow, layoutToggleRow,
+    SegmentedRowViews, addSegmentedRow, layoutSegmentedRow,
+}
+
+data SchemaRuleRow {
+    SrrToggle(ToggleRowViews),
+    SrrSegmented(SegmentedRowViews),
+    SrrDivider(ViewHandle),
+}
+
+data SchemaPageUi {
+    spuVc: VCHandle,
+    spuScroll: ViewHandle,
+    spuCatHdr: ViewHandle,
+    spuCatSeg: ViewHandle,
+    spuListTopDiv: ViewHandle,
+    spuOptRows: Vec CheckRowViews,
+    spuOptDivs: Vec ViewHandle,
+    spuOptIds: Vec (Cell Int),
+    spuListBotDiv: ViewHandle,
+    spuSchemaFooter: ViewHandle,
+    spuRulesHdr: ViewHandle,
+    spuRulesTopDiv: ViewHandle,
+    spuRulesBox: ViewHandle,
+    spuRulesRows: Vec SchemaRuleRow,
+    spuRulesBotDiv: ViewHandle,
+    spuCharsetHdr: ViewHandle,
+    spuCharsetTopDiv: ViewHandle,
+    spuCharsetBox: ViewHandle,
+    spuCharsetRows: Vec SchemaRuleRow,
+    spuCharsetBotDiv: ViewHandle,
+}
+
+def gSchemaPageUi: Cell (Option SchemaPageUi) = cell None
+
+def catIndexFor(cat: juxu_shared.InputSchemaCategory): Int =
+    match cat { CatPinyin -> 0, CatWubi -> 1, CatCangjie -> 2 }
+
+def rebuildSchemaPage(ui: SchemaPageUi): Void = {
+    let s = bridgeShared();
+    let cfg = @(s.jsConfig);
+    let sid = schemaId(cfg.schema);
+    let activeCat = configSchemaCategory(cfg);
+    let isPinyin = iosIsPinyinScheme(cfg);
+    let isShuangpin = iosIsShuangpin(cfg);
+    let isCangjie = iosIsCangjieScheme(cfg);
+    let isWubi = iosIsWubiScheme(cfg);
+    let maxL = maxCodeChineseNumeral(isCangjie);
+    let pushL = pushCodeChineseNumeral(isCangjie);
+    let maxD = intToStr(maxCodeDigits(isCangjie));
+    let pushD = intToStr(pushCodeDigits(isCangjie));
+
+    // 1. Sync category segmented control & 3 scheme option rows
+    vhSetSegmentedIndex(ui.spuCatSeg, catIndexFor(activeCat));
+    let opts = schemaOptionsForCategory(activeCat);
+    let dummyOpt = InputSchemaOption { isoId: 20, isoCategory: CatPinyin, isoTitle: "", isoShortTitle: "", isoTag: "", isoDesc: "" };
+    let dummyRow = CheckRowViews { crBtn: vhNull(), crTitle: vhNull(), crSub: vhNull(), crCheck: vhNull() };
+    let i = cell 0;
+    while (@i < vecLen(ui.spuOptRows)) {
+        let idx = @i;
+        let opt = vecGetOr(opts, idx, dummyOpt);
+        let row = vecGetOr(ui.spuOptRows, idx, dummyRow);
+        let idCell = vecGetOr(ui.spuOptIds, idx, cell 20);
+        idCell <- opt.isoId;
+        updateCheckRowSelected(row, opt.isoTitle, opt.isoDesc, sid == opt.isoId);
+        i <- idx + 1
+    };
+    vhSetLabelText(ui.spuSchemaFooter, iosSchemaPlainDescription(sid));
+
+    // 2. Rebuild scheme-specific rules strictly matching current schema
+    let box = ui.spuRulesBox;
+    let rows = ui.spuRulesRows;
+    vhRemoveAllSubviews(box);
+    vecClear(rows);
+    vhSetLabelText(ui.spuRulesHdr, if (isPinyin) "拼音规则" else "编码与上屏规则");
+
+    let pushToggle = (parent: ViewHandle, target: Vec SchemaRuleRow, title: String, sub: String, isOn: Bool, mkPatch: Bool -> ConfigPatch, rebuild: Bool) -> {
+        if (vecLen(target) > 0) {
+            let d = vhCreateDivider();
+            vhAddOwnedSubview(parent, d);
+            vecPush(target, SrrDivider(d))
+        };
+        vecPush(target, SrrToggle(addToggleRow(parent, title, sub, isOn, (v) -> {
+            bridgePatchConfig(bridgeShared(), mkPatch(v), true);
+            if (rebuild) match @gSchemaPageUi { Some(cur) -> rebuildSchemaPage(cur), None -> () }
+        })))
+    };
+
+    if (isPinyin) {
+        pushToggle(
+            box, rows, "声母简拼",
+            if (isShuangpin) "支持单键声母简拼（u/i/v 对应 sh/ch/zh，如 urf → 输入法）"
+            else "支持首字母简拼及混拼（如 srf / shurf → 输入法）",
+            cfg.pinyinInitialAbbr, SetPinyinInitialAbbr, false
+        )
+    } else {
+        pushToggle(box, rows, maxL + "码唯一自动上屏", "精确" + maxL + "码且唯一匹配时直接上屏", cfg.fourthCodeAutoCommit, SetFourthCodeAutoCommit, false);
+        pushToggle(box, rows, "第" + pushL + "码自动顶字", maxL + "码有重码时，敲第 " + pushD + " 码自动将首选上屏", cfg.fifthCodePushCommit, SetFifthCodePushCommit, false);
+        let dEmpty = vhCreateDivider();
+        vhAddOwnedSubview(box, dEmpty);
+        vecPush(rows, SrrDivider(dEmpty));
+        let emptyItems: Vec String = vecWithCap(2);
+        vecPush(emptyItems, "阻断第" + maxD + "码");
+        vecPush(emptyItems, "清空重输");
+        vecPush(rows, SrrSegmented(addSegmentedRow(
+            box, maxL + "码空码行为", "无匹配且无可靠纠错时的处理方式",
+            emptyItems, if (cfg.fourthEmptyBehavior == FourthClear) 1 else 0, false,
+            (idx) -> bridgePatchConfig(bridgeShared(), SetFourthEmptyBehavior(if (idx == 1) FourthClear else FourthBlock), true)
+        )));
+        pushToggle(box, rows, "流式无空格连打（实验）", "连续输入词组和简码；标点确认中文，回车输出原字母", cfg.spaceless, SetSpaceless, true);
+        pushToggle(box, rows, "简码优先", if (isCangjie) "1–4 码精确匹配始终排在补全项之前" else "1–3 码简码始终排在补全项之前", cfg.shortestCodeFirst, SetShortestCodeFirst, false);
+        pushToggle(
+            box, rows, "出简不出全",
+            if (cfg.spaceless) "优先按首选简码切分单字，较长编码仍可出字" else "有首选简码的单字在" + maxL + "码全码时后置",
+            cfg.strictShortcode, SetStrictShortcode, false
+        );
+        pushToggle(box, rows, "全码显示简码提示", "打全码时在候选旁标注更短简码（⚡）", cfg.showShortcodeHint, SetShowShortcodeHint, false);
+        pushToggle(box, rows, "补全显示剩余码提示", "输入部分编码时在候选旁提示剩余键位（…）", cfg.showCompletionHint, SetShowCompletionHint, false);
+        if (iosSupportsZOmnipotent(cfg)) {
+            pushToggle(
+                box, rows,
+                if (isCangjie) "z 键拼音反查" else "z 键通配与拼音反查",
+                if (isCangjie) "首键按重(z)后切换字母键帽，输拼音反查仓颉拆码"
+                else if (isWubi) "z 键可通配任意码元，首键按 z 接拼音反查五笔拆码"
+                else "首键按 z 接拼音反查拆码",
+                cfg.zOmnipotent, SetZOmnipotent, false
+            )
+        }
+    };
+
+    // 3. Rebuild character set section
+    let cBox = ui.spuCharsetBox;
+    let cRows = ui.spuCharsetRows;
+    vhRemoveAllSubviews(cBox);
+    vecClear(cRows);
+    pushToggle(cBox, cRows, "启用生僻字词库", "包含古籍与罕见汉字，日常输入建议关闭以保持候选精简", cfg.enableRareCharset, SetEnableRareCharset, false);
+
+    layoutSchemaPage(ui)
+}
+
+def layoutRuleContainer(box: ViewHandle, rows: Vec SchemaRuleRow, viewW: Float, y: Float, pad: Float): Float = {
+    let innerW = viewW - pad * 2.0;
+    let curY = cell 0.0;
+    let dummy = SrrDivider(vhNull());
+    let i = cell 0;
+    while (@i < vecLen(rows)) {
+        match vecGetOr(rows, @i, dummy) {
+            SrrToggle(r) -> curY <- layoutToggleRow(r, pad, @curY, innerW),
+            SrrSegmented(r) -> curY <- layoutSegmentedRow(r, pad, @curY, innerW, 148.0),
+            SrrDivider(d) -> curY <- layoutHairline(d, pad, @curY, viewW - pad),
+        };
+        i <- @i + 1
+    };
+    vhSetFrame(box, cgRect(0.0, y, viewW, @curY));
+    y + @curY
+}
+
+def layoutSchemaPage(ui: SchemaPageUi): Void = {
+    let viewW = (vhBounds(vcView(ui.spuVc))).size.width;
+    if (viewW > 40.0) {
+        let pad = pageOuterPad();
+        let w = viewW - pad * 2.0;
+        let y = cell 16.0;
+
+        y <- layoutSectionHeader(ui.spuCatHdr, pad, @y, w);
+        vhSetFrame(ui.spuCatSeg, cgRect(pad, @y, w, 34.0));
+        y <- @y + 34.0 + 14.0;
+
+        y <- layoutHairline(ui.spuListTopDiv, 0.0, @y, viewW);
+        let dummyRow = CheckRowViews { crBtn: vhNull(), crTitle: vhNull(), crSub: vhNull(), crCheck: vhNull() };
+        let i = cell 0;
+        while (@i < vecLen(ui.spuOptRows)) {
+            let idx = @i;
+            if (idx > 0) y <- layoutHairline(vecGetOr(ui.spuOptDivs, idx - 1, vhNull()), pad, @y, viewW - pad);
+            y <- layoutCheckRow(vecGetOr(ui.spuOptRows, idx, dummyRow), viewW, @y, pad);
+            i <- idx + 1
+        };
+        y <- layoutHairline(ui.spuListBotDiv, 0.0, @y, viewW) + 8.0;
+        y <- layoutSectionFooter(ui.spuSchemaFooter, pad, @y, w) + 24.0;
+
+        y <- layoutSectionHeader(ui.spuRulesHdr, pad, @y, w);
+        y <- layoutHairline(ui.spuRulesTopDiv, 0.0, @y, viewW);
+        y <- layoutRuleContainer(ui.spuRulesBox, ui.spuRulesRows, viewW, @y, pad);
+        y <- layoutHairline(ui.spuRulesBotDiv, 0.0, @y, viewW) + 24.0;
+
+        y <- layoutSectionHeader(ui.spuCharsetHdr, pad, @y, w);
+        y <- layoutHairline(ui.spuCharsetTopDiv, 0.0, @y, viewW);
+        y <- layoutRuleContainer(ui.spuCharsetBox, ui.spuCharsetRows, viewW, @y, pad);
+        y <- layoutHairline(ui.spuCharsetBotDiv, 0.0, @y, viewW) + 32.0;
+
+        vhSetScrollContentSize(ui.spuScroll, cgSize(viewW, @y))
+    }
+}
+
+pub def refreshSchemaPage(): Void = match @gSchemaPageUi {
+    Some(ui) -> rebuildSchemaPage(ui),
+    None -> (),
+}
+
+def schemaPageViewDidLoad(vc: VCHandle): Void = {
+    let (_, sv) = initPageScrollView(vc, false);
+    let cats = allSchemaCategories();
+    let catLabels: Vec String = vecWithCap(3);
+    let ci = cell 0;
+    while (@ci < vecLen(cats)) {
+        vecPush(catLabels, categoryRawValue(vecGetOr(cats, @ci, CatPinyin)));
+        ci <- @ci + 1
+    };
+
+    let catHdr = makeSectionHeaderLabel("选择方案");
+    let catSeg = vhCreateSegmentedControl(catLabels, 0, (idx) -> {
+        let targetCat = if (idx == 0) CatPinyin else if (idx == 1) CatWubi else CatCangjie;
+        if (configSchemaCategory(@((bridgeShared()).jsConfig)) != targetCat) {
+            bridgeSwitchSchema(bridgeShared(), categoryDefaultSchemaId(targetCat), true);
+            match @gSchemaPageUi { Some(ui) -> rebuildSchemaPage(ui), None -> () }
+        }
+    });
+    let listTopDiv = vhCreateDivider();
+    vhAddOwnedSubview(sv, catHdr);
+    vhAddOwnedSubview(sv, catSeg);
+    vhAddOwnedSubview(sv, listTopDiv);
+
+    let optRows: Vec CheckRowViews = vecWithCap(3);
+    let optDivs: Vec ViewHandle = vecWithCap(2);
+    let optIds: Vec (Cell Int) = vecWithCap(3);
+    let oi = cell 0;
+    while (@oi < 3) {
+        if (@oi > 0) {
+            let d = vhCreateDivider();
+            vhAddOwnedSubview(sv, d);
+            vecPush(optDivs, d)
+        };
+        let sidCell = cell 20;
+        vecPush(optIds, sidCell);
+        let row = buildCheckRow(sv, "", "", false, () -> {
+            let targetSid = @sidCell;
+            if (schemaId((@((bridgeShared()).jsConfig)).schema) != targetSid) {
+                bridgeSwitchSchema(bridgeShared(), targetSid, true);
+                match @gSchemaPageUi { Some(ui) -> rebuildSchemaPage(ui), None -> () }
+            }
+        });
+        vecPush(optRows, row);
+        oi <- @oi + 1
+    };
+    let listBotDiv = vhCreateDivider();
+    let schemaFooter = makeSectionFooterLabel("");
+    vhAddOwnedSubview(sv, listBotDiv);
+    vhAddOwnedSubview(sv, schemaFooter);
+
+    let rulesHdr = makeSectionHeaderLabel("编码与上屏规则");
+    let rulesTopDiv = vhCreateDivider();
+    let rulesBox = vhCreatePlainView(cgRect(0.0, 0.0, 320.0, 40.0));
+    vhSetBackgroundColor(rulesBox, chClear());
+    let rulesBotDiv = vhCreateDivider();
+    vhAddOwnedSubview(sv, rulesHdr);
+    vhAddOwnedSubview(sv, rulesTopDiv);
+    vhAddOwnedSubview(sv, rulesBox);
+    vhAddOwnedSubview(sv, rulesBotDiv);
+
+    let charsetHdr = makeSectionHeaderLabel("字符集");
+    let charsetTopDiv = vhCreateDivider();
+    let charsetBox = vhCreatePlainView(cgRect(0.0, 0.0, 320.0, 40.0));
+    vhSetBackgroundColor(charsetBox, chClear());
+    let charsetBotDiv = vhCreateDivider();
+    vhAddOwnedSubview(sv, charsetHdr);
+    vhAddOwnedSubview(sv, charsetTopDiv);
+    vhAddOwnedSubview(sv, charsetBox);
+    vhAddOwnedSubview(sv, charsetBotDiv);
+
+    let ui = SchemaPageUi {
+        spuVc: vc, spuScroll: sv,
+        spuCatHdr: catHdr, spuCatSeg: catSeg,
+        spuListTopDiv: listTopDiv, spuOptRows: optRows, spuOptDivs: optDivs, spuOptIds: optIds,
+        spuListBotDiv: listBotDiv, spuSchemaFooter: schemaFooter,
+        spuRulesHdr: rulesHdr, spuRulesTopDiv: rulesTopDiv, spuRulesBox: rulesBox, spuRulesRows: vecNew(), spuRulesBotDiv: rulesBotDiv,
+        spuCharsetHdr: charsetHdr, spuCharsetTopDiv: charsetTopDiv, spuCharsetBox: charsetBox, spuCharsetRows: vecNew(), spuCharsetBotDiv: charsetBotDiv,
+    };
+    gSchemaPageUi <- Some(ui);
+    rebuildSchemaPage(ui)
+}
+
+pub def registerSchemaPageClass(): Void = registerHostedVCClass("JuxuSchemaSettingsVC", HostedVCCallbacks {
+    vcOnDidLoad: schemaPageViewDidLoad,
+    vcOnWillAppear: (vc) -> match @gSchemaPageUi { Some(ui) if (ptrEq(ui.spuVc.raw, vc.raw)) -> rebuildSchemaPage(ui), _ -> () },
+    vcOnDidAppear: (_vc) -> (),
+    vcOnDidLayout: (vc) -> match @gSchemaPageUi { Some(ui) if (ptrEq(ui.spuVc.raw, vc.raw)) -> layoutSchemaPage(ui), _ -> () },
+    vcOnTraitChanged: (_vc) -> (),
+})

@@ -1,0 +1,195 @@
+/// Subpage: Input Statistics & Local Diagnostics (`JuxuDiagnosticsVC`).
+/// Strictly enforces parent-child visibility: when recording is off and no historical records exist,
+/// hides empty metrics and action rows cleanly. Zero internal engine/format jargon.
+
+use std.option.{Option, Some, None}
+use sys.fs.{removeFile}
+use juxu_shared.{
+    cgSize, cgRect, ptrEq,
+    ConfigPatch, SetEvalLogging,
+    iosShowsEvalMetricsAndActions, iosPlainEvalLogMetrics,
+    bridgeShared, bridgePatchConfig,
+    bridgeReloadEvalLogSummary, bridgeExportEvalLogFilePath, bridgeClearEvalLog,
+}
+use uikit_kit.{
+    ViewHandle, VCHandle,
+    vhCreateDivider, vhAddOwnedSubview, vhSetFrame, vhBounds,
+    vhSetHidden, vhSetSwitchOn, vhSetScrollContentSize,
+    vcView, vcPresentShareFile, HostedVCCallbacks, registerHostedVCClass,
+    chAccent, chRed,
+}
+use custom_views.{
+    pageOuterPad, initPageScrollView,
+    makeSectionHeaderLabel, makeSectionFooterLabel,
+    layoutSectionHeader, layoutSectionFooter, layoutHairline,
+    ToggleRowViews, addToggleRow, layoutToggleRow,
+    ActionRowViews, addActionRow, updateActionRowState, layoutActionRow,
+    EvalMetricStrip, buildEvalMetricStrip, updateEvalMetricStrip, layoutEvalMetricStrip,
+}
+
+data DiagnosticsPageUi {
+    dpuVc: VCHandle,
+    dpuScroll: ViewHandle,
+    dpuSec1Hdr: ViewHandle,
+    dpuSec1TopDiv: ViewHandle,
+    dpuToggleRow: ToggleRowViews,
+    dpuSec1BotDiv: ViewHandle,
+    dpuSec1Footer: ViewHandle,
+    dpuStatsHdr: ViewHandle,
+    dpuStatsTopDiv: ViewHandle,
+    dpuMetricStrip: EvalMetricStrip,
+    dpuStatsBotDiv: ViewHandle,
+    dpuActTopDiv: ViewHandle,
+    dpuRefreshRow: ActionRowViews,
+    dpuActDiv1: ViewHandle,
+    dpuExportRow: ActionRowViews,
+    dpuActDiv2: ViewHandle,
+    dpuClearRow: ActionRowViews,
+    dpuActBotDiv: ViewHandle,
+    dpuShowDetails: Cell Bool,
+    dpuExportedPath: Cell (Option String),
+}
+
+def gDiagnosticsUi: Cell (Option DiagnosticsPageUi) = cell None
+
+def reloadDiagnosticsState(ui: DiagnosticsPageUi): Void = {
+    let s = bridgeShared();
+    let summary = bridgeReloadEvalLogSummary(s);
+    ui.dpuExportedPath <- if (summary.elsTotalEvents > 0) bridgeExportEvalLogFilePath(s) else None
+}
+
+def syncDiagnosticsUi(ui: DiagnosticsPageUi): Void = {
+    let s = bridgeShared();
+    let cfg = @(s.jsConfig);
+    let summary = @(s.evalLogSummary);
+    vhSetSwitchOn(ui.dpuToggleRow.trSwitch, cfg.evalLogging);
+
+    let showDetails = iosShowsEvalMetricsAndActions(cfg, summary);
+    ui.dpuShowDetails <- showDetails;
+    vhSetHidden(ui.dpuStatsHdr, !showDetails);
+    vhSetHidden(ui.dpuStatsTopDiv, !showDetails);
+    vhSetHidden(ui.dpuMetricStrip.emsContainer, !showDetails);
+    vhSetHidden(ui.dpuStatsBotDiv, !showDetails);
+    vhSetHidden(ui.dpuActTopDiv, !showDetails);
+    vhSetHidden(ui.dpuRefreshRow.arBtn, !showDetails);
+    vhSetHidden(ui.dpuActDiv1, !showDetails);
+    vhSetHidden(ui.dpuExportRow.arBtn, !showDetails);
+    vhSetHidden(ui.dpuActDiv2, !showDetails);
+    vhSetHidden(ui.dpuClearRow.arBtn, !showDetails);
+    vhSetHidden(ui.dpuActBotDiv, !showDetails);
+
+    if (showDetails) {
+        updateEvalMetricStrip(ui.dpuMetricStrip, iosPlainEvalLogMetrics(summary));
+        let hasExport = match @(ui.dpuExportedPath) { Some(_) -> true, None -> false };
+        let hasEvents = summary.elsTotalEvents > 0;
+        updateActionRowState(ui.dpuExportRow, if (hasExport) "分享诊断文件" else "暂无数据", chAccent(), hasExport);
+        updateActionRowState(ui.dpuClearRow, "", chRed(), hasEvents)
+    };
+    layoutDiagnosticsPage(ui)
+}
+
+def layoutDiagnosticsPage(ui: DiagnosticsPageUi): Void = {
+    let viewW = (vhBounds(vcView(ui.dpuVc))).size.width;
+    if (viewW > 40.0) {
+        let pad = pageOuterPad();
+        let w = viewW - pad * 2.0;
+        let y = cell 16.0;
+
+        y <- layoutSectionHeader(ui.dpuSec1Hdr, pad, @y, w);
+        y <- layoutHairline(ui.dpuSec1TopDiv, 0.0, @y, viewW);
+        y <- layoutToggleRow(ui.dpuToggleRow, pad, @y, w);
+        y <- layoutHairline(ui.dpuSec1BotDiv, 0.0, @y, viewW) + 8.0;
+        y <- layoutSectionFooter(ui.dpuSec1Footer, pad, @y, w);
+
+        if (@(ui.dpuShowDetails)) {
+            y <- @y + 24.0;
+            y <- layoutSectionHeader(ui.dpuStatsHdr, pad, @y, w);
+            y <- layoutHairline(ui.dpuStatsTopDiv, 0.0, @y, viewW);
+            y <- layoutEvalMetricStrip(ui.dpuMetricStrip, pad, @y, w);
+            y <- layoutHairline(ui.dpuStatsBotDiv, 0.0, @y, viewW) + 20.0;
+
+            y <- layoutHairline(ui.dpuActTopDiv, 0.0, @y, viewW);
+            y <- layoutActionRow(ui.dpuRefreshRow, viewW, @y, pad);
+            y <- layoutHairline(ui.dpuActDiv1, pad, @y, viewW - pad);
+            y <- layoutActionRow(ui.dpuExportRow, viewW, @y, pad);
+            y <- layoutHairline(ui.dpuActDiv2, pad, @y, viewW - pad);
+            y <- layoutActionRow(ui.dpuClearRow, viewW, @y, pad);
+            y <- layoutHairline(ui.dpuActBotDiv, 0.0, @y, viewW)
+        };
+        vhSetScrollContentSize(ui.dpuScroll, cgSize(viewW, @y + 32.0))
+    }
+}
+
+pub def refreshDiagnosticsPage(): Void = match @gDiagnosticsUi {
+    Some(ui) -> { reloadDiagnosticsState(ui); syncDiagnosticsUi(ui) },
+    None -> (),
+}
+
+def diagnosticsPageViewDidLoad(vc: VCHandle): Void = {
+    let s = bridgeShared();
+    let cfg = @(s.jsConfig);
+    let (_, sv) = initPageScrollView(vc, false);
+
+    let s1Hdr = makeSectionHeaderLabel("本地输入诊断");
+    let s1Top = vhCreateDivider();
+    let toggleRow = addToggleRow(sv, "记录输入与选词诊断", "帮助排查候选排序与误触纠正效果，默认关闭", cfg.evalLogging, (v) -> {
+        bridgePatchConfig(bridgeShared(), SetEvalLogging(v), true);
+        match @gDiagnosticsUi { Some(ui) -> { reloadDiagnosticsState(ui); syncDiagnosticsUi(ui) }, None -> () }
+    });
+    let s1Bot = vhCreateDivider();
+    let s1Footer = makeSectionFooterLabel("诊断记录仅保存在本机，不会自动上传。只有在你主动点击导出时才会生成分享文件。");
+    vhAddOwnedSubview(sv, s1Hdr); vhAddOwnedSubview(sv, s1Top);
+    vhAddOwnedSubview(sv, s1Bot); vhAddOwnedSubview(sv, s1Footer);
+
+    let statsHdr = makeSectionHeaderLabel("近期统计");
+    let statsTop = vhCreateDivider();
+    let strip = buildEvalMetricStrip(sv, iosPlainEvalLogMetrics(@(s.evalLogSummary)));
+    let statsBot = vhCreateDivider();
+    vhAddOwnedSubview(sv, statsHdr); vhAddOwnedSubview(sv, statsTop); vhAddOwnedSubview(sv, statsBot);
+
+    let actTop = vhCreateDivider();
+    let refRow = addActionRow(sv, "刷新统计", "", chAccent(), true, () -> match @gDiagnosticsUi {
+        Some(ui) -> { reloadDiagnosticsState(ui); syncDiagnosticsUi(ui) },
+        None -> (),
+    });
+    let actDiv1 = vhCreateDivider();
+    let expRow = addActionRow(sv, "导出诊断记录", "暂无数据", chAccent(), false, () -> match @gDiagnosticsUi {
+        Some(ui) -> match @(ui.dpuExportedPath) {
+            Some(p) -> vcPresentShareFile(ui.dpuVc, p, ui.dpuExportRow.arBtn),
+            None -> (),
+        },
+        None -> (),
+    });
+    let actDiv2 = vhCreateDivider();
+    let clrRow = addActionRow(sv, "清空诊断记录", "", chRed(), false, () -> match @gDiagnosticsUi {
+        Some(ui) -> {
+            bridgeClearEvalLog(bridgeShared());
+            match @(ui.dpuExportedPath) { Some(p) -> { let _ = removeFile(p); () }, None -> () };
+            ui.dpuExportedPath <- None;
+            syncDiagnosticsUi(ui)
+        },
+        None -> (),
+    });
+    let actBot = vhCreateDivider();
+    vhAddOwnedSubview(sv, actTop); vhAddOwnedSubview(sv, actDiv1);
+    vhAddOwnedSubview(sv, actDiv2); vhAddOwnedSubview(sv, actBot);
+
+    let ui = DiagnosticsPageUi {
+        dpuVc: vc, dpuScroll: sv,
+        dpuSec1Hdr: s1Hdr, dpuSec1TopDiv: s1Top, dpuToggleRow: toggleRow, dpuSec1BotDiv: s1Bot, dpuSec1Footer: s1Footer,
+        dpuStatsHdr: statsHdr, dpuStatsTopDiv: statsTop, dpuMetricStrip: strip, dpuStatsBotDiv: statsBot,
+        dpuActTopDiv: actTop, dpuRefreshRow: refRow, dpuActDiv1: actDiv1,
+        dpuExportRow: expRow, dpuActDiv2: actDiv2, dpuClearRow: clrRow, dpuActBotDiv: actBot,
+        dpuShowDetails: cell false, dpuExportedPath: cell None,
+    };
+    gDiagnosticsUi <- Some(ui);
+    refreshDiagnosticsPage()
+}
+
+pub def registerDiagnosticsPageClass(): Void = registerHostedVCClass("JuxuDiagnosticsVC", HostedVCCallbacks {
+    vcOnDidLoad: diagnosticsPageViewDidLoad,
+    vcOnWillAppear: (vc) -> match @gDiagnosticsUi { Some(ui) if (ptrEq(ui.dpuVc.raw, vc.raw)) -> { reloadDiagnosticsState(ui); syncDiagnosticsUi(ui) }, _ -> () },
+    vcOnDidAppear: (_vc) -> (),
+    vcOnDidLayout: (vc) -> match @gDiagnosticsUi { Some(ui) if (ptrEq(ui.dpuVc.raw, vc.raw)) -> layoutDiagnosticsPage(ui), _ -> () },
+    vcOnTraitChanged: (_vc) -> (),
+})

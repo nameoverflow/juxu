@@ -1,0 +1,405 @@
+/// Pure, declarative iOS settings information architecture, dependency rules,
+/// live summary formatters, and plain-language copy helpers.
+///
+/// Serves as the Single Source of Truth shared by `ios-app/` UI views and `shared/tests/`.
+
+use std.option.{Option, Some, None}
+use std.vec.{Vec, vecWithCap, vecPush}
+use std.str.{intToStr}
+use juxu_core.{JuxuConfig, schemaId}
+use apple_geom.{asciiLower}
+use models.{
+    EvalLogSummary, ClientPrefs,
+    schemaOptionForId,
+    configIsPinyinFamily, configIsWubiFamily, configIsCangjieFamily,
+}
+use settings_helpers.{EvalLogMetricItem, formatTop1Rate}
+
+// ============================================================================
+// 1. Page Navigation & Deep-Link Routes
+// ============================================================================
+
+pub data IOSSettingsPage : Eq {
+    PageRoot,
+    PageSetupGuide,
+    PageSchema,
+    PageKeyboard,
+    PageCorrection,
+    PageFormatting,
+    PageQuickReplies,
+    PageLexicon,
+    PageDiagnostics,
+    PageAbout,
+}
+
+def stripRouteSlashes(s: String): String = {
+    let n = strLen(s);
+    let lo = cell 0;
+    while (@lo < n && strByteAt(s, @lo) == 47) lo <- @lo + 1;
+    let hi = cell n;
+    while (@hi > @lo && strByteAt(s, @hi - 1) == 47) hi <- @hi - 1;
+    strSlice(s, @lo, @hi)
+}
+
+pub def iosSettingsPageForRoute(rawRoute: String): IOSSettingsPage = {
+    let dest = asciiLower(stripRouteSlashes(rawRoute));
+    if (dest == "" || dest == "home" || dest == "sandbox" || dest == "settings") PageRoot
+    else if (dest == "setup" || dest == "guide") PageSetupGuide
+    else if (dest == "typing" || dest == "schema") PageSchema
+    else if (dest == "keyboard" || dest == "layout") PageKeyboard
+    else if (dest == "typo" || dest == "hitbox" || dest == "correction") PageCorrection
+    else if (dest == "formatting" || dest == "punctuation" || dest == "input") PageFormatting
+    else if (dest == "quick-replies" || dest == "quick_replies" || dest == "quickreplies") PageQuickReplies
+    else if (dest == "lexicon" || dest == "phrases") PageLexicon
+    else if (dest == "diagnostics" || dest == "stats" || dest == "data") PageDiagnostics
+    else if (dest == "about") PageAbout
+    else PageRoot
+}
+
+pub def iosSettingsPageTitle(page: IOSSettingsPage): String =
+    match page {
+        PageRoot -> "句序",
+        PageSetupGuide -> "启用系统键盘",
+        PageSchema -> "输入方案",
+        PageKeyboard -> "键盘与布局",
+        PageCorrection -> "智能纠错与触控",
+        PageFormatting -> "标点与输入辅助",
+        PageQuickReplies -> "快捷回复",
+        PageLexicon -> "个人词库与学习",
+        PageDiagnostics -> "输入统计与诊断",
+        PageAbout -> "关于句序",
+    }
+
+// ============================================================================
+// 2. Canonical Dependency Predicates (Scheme, Layout, Parent-Child)
+// ============================================================================
+
+/// Full Pinyin (`sid == 20`).
+pub def iosIsFullPinyin(cfg: JuxuConfig): Bool =
+    schemaId(cfg.schema) == 20
+
+/// Xiaohe Shuangpin (`sid == 21`).
+pub def iosIsShuangpin(cfg: JuxuConfig): Bool =
+    schemaId(cfg.schema) == 21
+
+/// Full Pinyin or Shuangpin (syllable-stream schemes).
+pub def iosIsPinyinScheme(cfg: JuxuConfig): Bool =
+    configIsPinyinFamily(cfg)
+
+/// Fixed-code / shape / YinXing schemes (Wubi 86/98/06, Cangjie 3/5/6, Xiaohe YinXing).
+pub def iosIsFixedCodeScheme(cfg: JuxuConfig): Bool =
+    !configIsPinyinFamily(cfg)
+
+pub def iosIsWubiScheme(cfg: JuxuConfig): Bool =
+    configIsWubiFamily(cfg)
+
+pub def iosIsCangjieScheme(cfg: JuxuConfig): Bool =
+    configIsCangjieFamily(cfg)
+
+/// Z-key wildcard / Pinyin reverse lookup applies to Wubi and Cangjie only (not Pinyin / Xiaohe YinXing).
+pub def iosSupportsZOmnipotent(cfg: JuxuConfig): Bool =
+    configIsWubiFamily(cfg) || configIsCangjieFamily(cfg)
+
+/// T9 (9-grid) Chinese keyboard layout is supported for Full Pinyin only.
+pub def iosSupportsT9Layout(cfg: JuxuConfig): Bool =
+    iosIsFullPinyin(cfg)
+
+/// Whether the active Chinese main keyboard layout is currently T9 (9-grid).
+pub def iosIsT9Active(cfg: JuxuConfig): Bool =
+    iosIsFullPinyin(cfg) && cfg.pinyinT9Layout
+
+/// Layout-level dependency: 26-key-only layout & letter-key gesture options.
+/// Hidden when Chinese Full Pinyin is using the 9-grid (T9) layout.
+pub def iosShows26KeyOptions(cfg: JuxuConfig): Bool =
+    !iosIsT9Active(cfg)
+
+pub def iosShowsWubiRadicalsOption(cfg: JuxuConfig): Bool =
+    iosIsWubiScheme(cfg)
+
+pub def iosShowsCangjieRadicalsOption(cfg: JuxuConfig): Bool =
+    iosIsCangjieScheme(cfg)
+
+/// Parent-child dependency: digit spacing is only active when Chinese-English auto spacing is enabled.
+pub def iosShowsAutoSpaceDigits(cfg: JuxuConfig): Bool =
+    cfg.autoSpaceZhEn
+
+/// Parent-child dependency: auto-phrase trigger count is only active when auto-phrase learning is enabled.
+pub def iosShowsAutoPhraseThreshold(cfg: JuxuConfig): Bool =
+    cfg.autoPhrase
+
+/// Parent-child dependency: all typo tuning & touch adaptation options require typo correction to be enabled.
+pub def iosShowsTypoChildren(cfg: JuxuConfig): Bool =
+    cfg.typo.enabled
+
+/// 3-way dependency: suppressing auto-commit on corrected candidates only applies when
+/// typo correction is enabled, current scheme is fixed-code, AND max-code auto-commit is enabled.
+pub def iosShowsTypoSuppressAutoCommit(cfg: JuxuConfig): Bool =
+    cfg.typo.enabled && iosIsFixedCodeScheme(cfg) && cfg.fourthCodeAutoCommit
+
+/// Missed-space split correction applies to fixed-code schemes when typo correction is enabled.
+pub def iosShowsTypoMissedSpace(cfg: JuxuConfig): Bool =
+    cfg.typo.enabled && iosIsFixedCodeScheme(cfg)
+
+/// 26-key visual touch-offset map requires typo correction + touch adaptation + 26-key layout.
+pub def iosShowsTouchHitboxMap(cfg: JuxuConfig): Bool =
+    cfg.typo.enabled && cfg.typo.touchHitboxAdapt && !iosIsT9Active(cfg)
+
+/// Compact reset-only row when touch calibration data exists but the 26-key map is hidden
+/// (e.g. touch adaptation switched off or currently in T9 layout).
+pub def iosShowsTouchHitboxResetOnly(cfg: JuxuConfig, calibratedCount: Int): Bool =
+    cfg.typo.enabled && !iosShowsTouchHitboxMap(cfg) && calibratedCount > 0
+
+/// Diagnostics metrics & action bar are shown when logging is active or historical records exist.
+pub def iosShowsEvalMetricsAndActions(cfg: JuxuConfig, summary: EvalLogSummary): Bool =
+    cfg.evalLogging || summary.elsTotalEvents > 0
+
+// ============================================================================
+// 3. Declarative Visible Setting Keys per Subpage
+// ============================================================================
+
+pub data IOSSettingKey {
+    // Schema & encoding
+    KeyPinyinInitialAbbr,
+    KeyFourthCodeAutoCommit,
+    KeyFifthCodePushCommit,
+    KeyFourthEmptyBehavior,
+    KeySpaceless,
+    KeyShortestCodeFirst,
+    KeyStrictShortcode,
+    KeyShowShortcodeHint,
+    KeyShowCompletionHint,
+    KeyZOmnipotent,
+    KeyEnableRareCharset,
+    // Keyboard & layout
+    KeyPinyinT9Layout,
+    KeyNumpadNineGrid,
+    KeyWubiKeycapRadicals,
+    KeyCangjieKeycapRadicals,
+    KeySpaceCommaKey,
+    KeySwipeUpInput,
+    KeyLongPressAlternates,
+    KeyBackspaceSwipeClear,
+    KeyKeyboardHoldCursor,
+    // Smart correction & touch
+    KeyTypoEnabled,
+    KeyTypoSuppressAutoCommit,
+    KeyTypoMissedSpace,
+    KeyTypoPromoteThreshold,
+    KeyTypoSuggestThreshold,
+    KeyTypoTouchHitboxAdapt,
+    KeyTouchHitboxMap,
+    KeyTouchHitboxResetOnly,
+    // Formatting & assistance
+    KeySmartPunctuation,
+    KeyAutoSpaceZhEn,
+    KeyAutoSpaceDigits,
+    KeyEmojiCandidates,
+    KeyClipboardSuggestion,
+    // Lexicon & learning
+    KeyAutoPhrase,
+    KeyAutoPhraseThreshold,
+    KeyDynamicWordFreq,
+    KeyDynamicCharFreq,
+    // Diagnostics
+    KeyEvalLogging,
+    KeyEvalMetricsAndActions,
+}
+
+def iosSettingKeyTag(k: IOSSettingKey): Int = match k {
+    KeyPinyinInitialAbbr -> 1,
+    KeyFourthCodeAutoCommit -> 2,
+    KeyFifthCodePushCommit -> 3,
+    KeyFourthEmptyBehavior -> 4,
+    KeySpaceless -> 5,
+    KeyShortestCodeFirst -> 6,
+    KeyStrictShortcode -> 7,
+    KeyShowShortcodeHint -> 8,
+    KeyShowCompletionHint -> 9,
+    KeyZOmnipotent -> 10,
+    KeyEnableRareCharset -> 11,
+    KeyPinyinT9Layout -> 12,
+    KeyNumpadNineGrid -> 39,
+    KeyWubiKeycapRadicals -> 13,
+    KeyCangjieKeycapRadicals -> 14,
+    KeySpaceCommaKey -> 15,
+    KeySwipeUpInput -> 16,
+    KeyLongPressAlternates -> 17,
+    KeyBackspaceSwipeClear -> 18,
+    KeyKeyboardHoldCursor -> 19,
+    KeyTypoEnabled -> 20,
+    KeyTypoSuppressAutoCommit -> 21,
+    KeyTypoMissedSpace -> 22,
+    KeyTypoPromoteThreshold -> 23,
+    KeyTypoSuggestThreshold -> 24,
+    KeyTypoTouchHitboxAdapt -> 25,
+    KeyTouchHitboxMap -> 26,
+    KeyTouchHitboxResetOnly -> 27,
+    KeySmartPunctuation -> 28,
+    KeyAutoSpaceZhEn -> 29,
+    KeyAutoSpaceDigits -> 30,
+    KeyEmojiCandidates -> 31,
+    KeyClipboardSuggestion -> 32,
+    KeyAutoPhrase -> 33,
+    KeyAutoPhraseThreshold -> 34,
+    KeyDynamicWordFreq -> 35,
+    KeyDynamicCharFreq -> 36,
+    KeyEvalLogging -> 37,
+    KeyEvalMetricsAndActions -> 38,
+}
+
+instance Eq IOSSettingKey {
+    def (==)(a: IOSSettingKey, b: IOSSettingKey): Bool = iosSettingKeyTag(a) == iosSettingKeyTag(b)
+}
+
+pub def iosSchemaPageVisibleKeys(cfg: JuxuConfig): Vec IOSSettingKey = {
+    let out: Vec IOSSettingKey = vecWithCap(12);
+    if (iosIsPinyinScheme(cfg)) {
+        vecPush(out, KeyPinyinInitialAbbr)
+    } else {
+        vecPush(out, KeyFourthCodeAutoCommit);
+        vecPush(out, KeyFifthCodePushCommit);
+        vecPush(out, KeyFourthEmptyBehavior);
+        vecPush(out, KeySpaceless);
+        vecPush(out, KeyShortestCodeFirst);
+        vecPush(out, KeyStrictShortcode);
+        vecPush(out, KeyShowShortcodeHint);
+        vecPush(out, KeyShowCompletionHint);
+        if (iosSupportsZOmnipotent(cfg)) vecPush(out, KeyZOmnipotent)
+    };
+    vecPush(out, KeyEnableRareCharset);
+    out
+}
+
+pub def iosKeyboardPageVisibleKeys(cfg: JuxuConfig): Vec IOSSettingKey = {
+    let out: Vec IOSSettingKey = vecWithCap(9);
+    if (iosSupportsT9Layout(cfg)) vecPush(out, KeyPinyinT9Layout);
+    vecPush(out, KeyNumpadNineGrid);
+    if (iosShowsWubiRadicalsOption(cfg)) vecPush(out, KeyWubiKeycapRadicals);
+    if (iosShowsCangjieRadicalsOption(cfg)) vecPush(out, KeyCangjieKeycapRadicals);
+    if (iosShows26KeyOptions(cfg)) {
+        vecPush(out, KeySpaceCommaKey);
+        vecPush(out, KeySwipeUpInput);
+        vecPush(out, KeyLongPressAlternates)
+    };
+    vecPush(out, KeyBackspaceSwipeClear);
+    vecPush(out, KeyKeyboardHoldCursor);
+    out
+}
+
+pub def iosCorrectionPageVisibleKeys(cfg: JuxuConfig, calibratedCount: Int): Vec IOSSettingKey = {
+    let out: Vec IOSSettingKey = vecWithCap(8);
+    vecPush(out, KeyTypoEnabled);
+    if (iosShowsTypoChildren(cfg)) {
+        if (iosShowsTypoSuppressAutoCommit(cfg)) vecPush(out, KeyTypoSuppressAutoCommit);
+        if (iosShowsTypoMissedSpace(cfg)) vecPush(out, KeyTypoMissedSpace);
+        vecPush(out, KeyTypoPromoteThreshold);
+        vecPush(out, KeyTypoSuggestThreshold);
+        vecPush(out, KeyTypoTouchHitboxAdapt);
+        if (iosShowsTouchHitboxMap(cfg)) vecPush(out, KeyTouchHitboxMap)
+        else if (iosShowsTouchHitboxResetOnly(cfg, calibratedCount)) vecPush(out, KeyTouchHitboxResetOnly)
+    };
+    out
+}
+
+pub def iosFormattingPageVisibleKeys(cfg: JuxuConfig): Vec IOSSettingKey = {
+    let out: Vec IOSSettingKey = vecWithCap(6);
+    vecPush(out, KeySmartPunctuation);
+    vecPush(out, KeyAutoSpaceZhEn);
+    if (iosShowsAutoSpaceDigits(cfg)) vecPush(out, KeyAutoSpaceDigits);
+    vecPush(out, KeyEmojiCandidates);
+    vecPush(out, KeyClipboardSuggestion);
+    out
+}
+
+pub def iosLexiconPageVisibleKeys(cfg: JuxuConfig): Vec IOSSettingKey = {
+    let out: Vec IOSSettingKey = vecWithCap(4);
+    vecPush(out, KeyAutoPhrase);
+    if (iosShowsAutoPhraseThreshold(cfg)) vecPush(out, KeyAutoPhraseThreshold);
+    vecPush(out, KeyDynamicWordFreq);
+    vecPush(out, KeyDynamicCharFreq);
+    out
+}
+
+pub def iosDiagnosticsPageVisibleKeys(cfg: JuxuConfig, summary: EvalLogSummary): Vec IOSSettingKey = {
+    let out: Vec IOSSettingKey = vecWithCap(2);
+    vecPush(out, KeyEvalLogging);
+    if (iosShowsEvalMetricsAndActions(cfg, summary)) vecPush(out, KeyEvalMetricsAndActions);
+    out
+}
+
+// ============================================================================
+// 4. Root Page Live Summary Formatters & Plain-Language Copy
+// ============================================================================
+
+pub def iosRootSchemaSummary(cfg: JuxuConfig, fallbackName: String): String =
+    match schemaOptionForId(schemaId(cfg.schema)) {
+        Some(opt) -> opt.isoTitle,
+        None -> fallbackName,
+    }
+
+pub def iosRootKeyboardSummary(cfg: JuxuConfig, prefs: ClientPrefs): String = {
+    let base = if (iosIsT9Active(cfg)) "九宫格" else "26 键";
+    if (prefs.cpNumpadNineGrid) base + " · 数字九宫"
+    else if (!iosIsT9Active(cfg) && iosIsWubiScheme(cfg) && cfg.wubiKeycapRadicals) "26 键 · 字根"
+    else if (!iosIsT9Active(cfg) && iosIsCangjieScheme(cfg) && cfg.cangjieKeycapRadicals) "26 键 · 字根"
+    else if (!iosIsT9Active(cfg) && cfg.spaceCommaKey) "26 键 · 逗号键"
+    else base
+}
+
+pub def iosRootCorrectionSummary(cfg: JuxuConfig): String =
+    if (cfg.typo.enabled) {
+        if (cfg.typo.touchHitboxAdapt) "已开启" else "已开启 · 固定热区"
+    } else "已关闭"
+
+pub def iosRootFormattingSummary(cfg: JuxuConfig): String = {
+    let cnt = cell 0;
+    if (cfg.smartPunctuation) cnt <- @cnt + 1;
+    if (cfg.autoSpaceZhEn) cnt <- @cnt + 1;
+    if (cfg.emojiCandidates) cnt <- @cnt + 1;
+    if (cfg.clipboardSuggestion) cnt <- @cnt + 1;
+    let n = @cnt;
+    if (n == 0) "未开启"
+    else if (cfg.smartPunctuation && cfg.autoSpaceZhEn && n == 2) "配对 · 自动空格"
+    else "已开启 " + intToStr(n) + " 项"
+}
+
+pub def iosRootQuickRepliesSummary(count: Int): String =
+    if (count <= 0) "未添加" else intToStr(count) + " 条"
+
+pub def iosRootLexiconSummary(phraseCount: Int): String =
+    if (phraseCount <= 0) "暂无词条" else intToStr(phraseCount) + " 条"
+
+pub def iosRootDiagnosticsSummary(cfg: JuxuConfig, summary: EvalLogSummary): String =
+    if (cfg.evalLogging) {
+        if (summary.elsCommits > 0) intToStr(summary.elsCommits) + " 次记录"
+        else "记录中"
+    } else if (summary.elsTotalEvents > 0) "已暂停"
+    else "未开启"
+
+pub def iosRootAboutSummary(shortVersion: String): String =
+    if (strLen(shortVersion) > 0) "v" + shortVersion else ""
+
+/// Plain-language diagnostic metrics for iOS host UI (zero internal ML/engine jargon).
+pub def iosPlainEvalLogMetrics(summary: EvalLogSummary): Vec EvalLogMetricItem = {
+    let out: Vec EvalLogMetricItem = vecWithCap(6);
+    vecPush(out, EvalLogMetricItem { elmId: "commits", elmTitle: "总上屏", elmValue: intToStr(summary.elsCommits) });
+    vecPush(out, EvalLogMetricItem { elmId: "top1", elmTitle: "首选命中率", elmValue: formatTop1Rate(summary) });
+    vecPush(out, EvalLogMetricItem { elmId: "manual", elmTitle: "手选候选", elmValue: intToStr(summary.elsManualSelects) });
+    vecPush(out, EvalLogMetricItem { elmId: "lm_overruled", elmTitle: "规则调整", elmValue: intToStr(summary.elsLmOverruled) });
+    vecPush(out, EvalLogMetricItem { elmId: "backspace", elmTitle: "退格重打", elmValue: intToStr(summary.elsBackspaceAfterCommit) });
+    vecPush(out, EvalLogMetricItem { elmId: "typo", elmTitle: "纠错触发", elmValue: intToStr(summary.elsTypoTriggered) });
+    out
+}
+
+/// Plain-language description of the selected scheme shown in the Schema subpage footer.
+pub def iosSchemaPlainDescription(sid: Int): String =
+    if (sid == 20) "支持整句连打、声母简拼与智能误触纠正，可按习惯选择 26 键或九宫格键盘。"
+    else if (sid == 21) "采用小鹤双拼键位，两键一音，支持整句连打与智能误触纠正。"
+    else if (sid == 10) "双拼声韵加鹤形辅助码，兼顾音码直观与形码低重码。"
+    else if (sid == 86) "经典 86 版五笔字型，通用度最广，支持四码自动上屏与简码提示。"
+    else if (sid == 98) "98 版规范码元五笔，字根归类更统一，兼顾手感与拆分规律。"
+    else if (sid == 6) "新世纪（06）规范码表五笔，贴合现代汉字笔顺与拆分标准。"
+    else if (sid == 33) "经典仓颉三代字形码表，适合港澳台传统仓颉输入习惯。"
+    else if (sid == 35) "标准仓颉五代字形码表，字集完整，支持最长五码拆字。"
+    else if (sid == 36) "第六代苍颉检字法码表，覆盖更广的繁体与扩展汉字。"
+    else "纯本地离线运行，切换后立即同步到系统键盘。"

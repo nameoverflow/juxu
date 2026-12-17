@@ -5,7 +5,11 @@ use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGetOr}
 use sys.fs.{mkdirAll, removeFile}
 use std.path.{pathJoin}
 use sys.proc.{exit}
-use juxu_core.{Candidate, emptyCandidate}
+use juxu_core.{
+    Candidate, emptyCandidate,
+    Pinyin, XiaoheShuangpin, Xiaohe, Wubi86, Wubi98, Wubi06, Cangjie3, Cangjie5, Cangjie6,
+}
+use juxu_core.config.{defaultConfig}
 use juxu_shared.{
     bridgeNew, bridgeSwitchSchema, bridgeAddUserPhrase, bridgeHandleKey, bridgePushTouch,
     bridgeCommitPending, bridgeResetQuoteState, bridgeSetContext, bridgeHasPredictionContext,
@@ -35,6 +39,71 @@ use juxu_shared.{
     ClientPrefs, defaultClientPrefs, SetNumpadNineGrid, applyClientPrefsPatch,
     clientPrefsEncodeJson, clientPrefsDecodeJson,
     bridgeGetClientPrefs, bridgeSaveClientPrefs, bridgePatchClientPrefs,
+    EvalLogSummary, emptyEvalLogSummary, EvalLogMetricItem,
+    SetSchema, SetPinyinT9Layout, SetFourthCodeAutoCommit, SetWubiKeycapRadicals,
+    SetCangjieKeycapRadicals, SetSpaceCommaKey, SetAutoSpaceZhEn, SetAutoSpaceDigits,
+    SetSmartPunctuation, SetEmojiCandidates, SetClipboardSuggestion,
+    SetAutoPhrase, SetEvalLogging, PatchTypo, SetTypoEnabled, SetTypoTouchHitboxAdapt,
+    applyConfigPatch, asciiLower,
+    PageRoot, PageSetupGuide, PageSchema, PageKeyboard, PageCorrection,
+    PageFormatting, PageQuickReplies, PageLexicon, PageDiagnostics, PageAbout,
+    iosSettingsPageForRoute, iosSettingsPageTitle,
+    IOSSettingKey,
+    KeyPinyinInitialAbbr, KeyFourthCodeAutoCommit, KeyFifthCodePushCommit, KeyFourthEmptyBehavior,
+    KeySpaceless, KeyShortestCodeFirst, KeyStrictShortcode, KeyShowShortcodeHint, KeyShowCompletionHint,
+    KeyZOmnipotent, KeyEnableRareCharset,
+    KeyPinyinT9Layout, KeyNumpadNineGrid, KeyWubiKeycapRadicals, KeyCangjieKeycapRadicals,
+    KeySpaceCommaKey, KeySwipeUpInput, KeyLongPressAlternates, KeyBackspaceSwipeClear, KeyKeyboardHoldCursor,
+    KeyTypoEnabled, KeyTypoSuppressAutoCommit, KeyTypoMissedSpace,
+    KeyTypoPromoteThreshold, KeyTypoSuggestThreshold, KeyTypoTouchHitboxAdapt,
+    KeyTouchHitboxMap, KeyTouchHitboxResetOnly,
+    KeySmartPunctuation, KeyAutoSpaceZhEn, KeyAutoSpaceDigits, KeyEmojiCandidates, KeyClipboardSuggestion,
+    KeyAutoPhrase, KeyAutoPhraseThreshold, KeyDynamicWordFreq, KeyDynamicCharFreq,
+    KeyEvalLogging, KeyEvalMetricsAndActions,
+    iosSchemaPageVisibleKeys, iosKeyboardPageVisibleKeys, iosCorrectionPageVisibleKeys,
+    iosFormattingPageVisibleKeys, iosLexiconPageVisibleKeys, iosDiagnosticsPageVisibleKeys,
+    iosRootSchemaSummary, iosRootKeyboardSummary, iosRootCorrectionSummary,
+    iosRootFormattingSummary, iosRootQuickRepliesSummary, iosRootLexiconSummary,
+    iosRootDiagnosticsSummary, iosRootAboutSummary,
+    iosPlainEvalLogMetrics, iosSchemaPlainDescription,
+}
+
+def hasSettingKey(keys: Vec IOSSettingKey, target: IOSSettingKey): Bool = {
+    let i = cell 0;
+    let found = cell false;
+    while (@i < vecLen(keys) && !@found) {
+        if (vecGetOr(keys, @i, KeyEnableRareCharset) == target) found <- true;
+        i <- @i + 1
+    };
+    @found
+}
+
+def strContainsSub(hay: String, needle: String): Bool = {
+    let h = asciiLower(hay);
+    let n = asciiLower(needle);
+    let hLen = strLen(h);
+    let nLen = strLen(n);
+    if (nLen == 0) true
+    else if (hLen < nLen) false
+    else {
+        let i = cell 0;
+        let found = cell false;
+        while (@i <= hLen - nLen && !@found) {
+            if (strSlice(h, @i, @i + nLen) == n) found <- true;
+            i <- @i + 1
+        };
+        @found
+    }
+}
+
+def assertNoJargon(label: String, text: String): Void = {
+    assertTrue(!strContainsSub(text, "mmap"), label + " no mmap");
+    assertTrue(!strContainsSub(text, "rwkv"), label + " no rwkv");
+    assertTrue(!strContainsSub(text, "keychain"), label + " no keychain");
+    assertTrue(!strContainsSub(text, "ema"), label + " no ema");
+    assertTrue(!strContainsSub(text, "jsonl"), label + " no jsonl");
+    assertTrue(!strContainsSub(text, "top-1"), label + " no top-1");
+    assertTrue(!strContainsSub(text, "team"), label + " no team")
 }
 
 def assertTrue(cond: Bool, msg: String): Void =
@@ -625,6 +694,234 @@ def main(): Void = {
     let sCp3 = bridgeNew(Some("../resources/dicts"), true);
     sessionLoadPersistence(sCp3, cpTmpDir);
     assertTrue(!bridgeGetClientPrefs(sCp3).cpNumpadNineGrid, "clientPrefs disk persistence roundtrip false");
+
+    // 8. iOS Settings Architecture: Scheme / Layout / Parent-Child Dependencies, Summaries, Deep Links & Copy Hygiene
+    let baseCfg = defaultConfig();
+
+    // 8a. Scheme-level dependencies across all 9 input schemes
+    let cfgPinyin = applyConfigPatch(baseCfg, SetSchema(Pinyin));
+    let cfgShuangpin = applyConfigPatch(baseCfg, SetSchema(XiaoheShuangpin));
+    let cfgXiaohe = applyConfigPatch(baseCfg, SetSchema(Xiaohe));
+    let cfgWubi86 = applyConfigPatch(baseCfg, SetSchema(Wubi86));
+    let cfgWubi98 = applyConfigPatch(baseCfg, SetSchema(Wubi98));
+    let cfgWubi06 = applyConfigPatch(baseCfg, SetSchema(Wubi06));
+    let cfgCangjie3 = applyConfigPatch(baseCfg, SetSchema(Cangjie3));
+    let cfgCangjie5 = applyConfigPatch(baseCfg, SetSchema(Cangjie5));
+    let cfgCangjie6 = applyConfigPatch(baseCfg, SetSchema(Cangjie6));
+
+    // Full Pinyin: shows pinyin abbr + rare charset; hides all fixed-code & z-key; keyboard shows T9 + numpad + 26-key options
+    let pySchemaKeys = iosSchemaPageVisibleKeys(cfgPinyin);
+    assertTrue(hasSettingKey(pySchemaKeys, KeyPinyinInitialAbbr), "pinyin shows initial abbr");
+    assertTrue(hasSettingKey(pySchemaKeys, KeyEnableRareCharset), "pinyin shows rare charset");
+    assertTrue(!hasSettingKey(pySchemaKeys, KeyFourthCodeAutoCommit), "pinyin hides 4-code auto commit");
+    assertTrue(!hasSettingKey(pySchemaKeys, KeyZOmnipotent), "pinyin hides z-key");
+    let pyKbKeys = iosKeyboardPageVisibleKeys(cfgPinyin);
+    assertTrue(hasSettingKey(pyKbKeys, KeyPinyinT9Layout), "full pinyin shows T9 layout option");
+    assertTrue(hasSettingKey(pyKbKeys, KeyNumpadNineGrid), "full pinyin shows universal 9-grid numpad");
+    assertTrue(hasSettingKey(pyKbKeys, KeySpaceCommaKey), "full pinyin 26-key shows space comma");
+    assertTrue(hasSettingKey(pyKbKeys, KeySwipeUpInput), "full pinyin 26-key shows swipe up");
+    assertTrue(hasSettingKey(pyKbKeys, KeyLongPressAlternates), "full pinyin 26-key shows long press");
+    assertTrue(!hasSettingKey(pyKbKeys, KeyWubiKeycapRadicals), "full pinyin hides wubi radicals");
+    assertTrue(!hasSettingKey(pyKbKeys, KeyCangjieKeycapRadicals), "full pinyin hides cangjie radicals");
+
+    // Shuangpin: shows pinyin abbr, hides T9 & fixed-code & radicals
+    let spSchemaKeys = iosSchemaPageVisibleKeys(cfgShuangpin);
+    assertTrue(hasSettingKey(spSchemaKeys, KeyPinyinInitialAbbr), "shuangpin shows initial abbr");
+    assertTrue(!hasSettingKey(spSchemaKeys, KeyFourthCodeAutoCommit), "shuangpin hides fixed-code");
+    let spKbKeys = iosKeyboardPageVisibleKeys(cfgShuangpin);
+    assertTrue(!hasSettingKey(spKbKeys, KeyPinyinT9Layout), "shuangpin hides T9 layout");
+    assertTrue(hasSettingKey(spKbKeys, KeyNumpadNineGrid), "shuangpin shows 9-grid numpad");
+
+    // Xiaohe YinXing: fixed-code rules shown, z-key hidden, radicals hidden
+    let xhSchemaKeys = iosSchemaPageVisibleKeys(cfgXiaohe);
+    assertTrue(!hasSettingKey(xhSchemaKeys, KeyPinyinInitialAbbr), "xiaohe hides pinyin abbr");
+    assertTrue(hasSettingKey(xhSchemaKeys, KeyFourthCodeAutoCommit), "xiaohe shows 4-code auto commit");
+    assertTrue(hasSettingKey(xhSchemaKeys, KeyFifthCodePushCommit), "xiaohe shows 5-code push");
+    assertTrue(hasSettingKey(xhSchemaKeys, KeyFourthEmptyBehavior), "xiaohe shows empty behavior");
+    assertTrue(hasSettingKey(xhSchemaKeys, KeySpaceless), "xiaohe shows spaceless");
+    assertTrue(hasSettingKey(xhSchemaKeys, KeyShortestCodeFirst), "xiaohe shows shortest code");
+    assertTrue(hasSettingKey(xhSchemaKeys, KeyStrictShortcode), "xiaohe shows strict shortcode");
+    assertTrue(hasSettingKey(xhSchemaKeys, KeyShowShortcodeHint), "xiaohe shows shortcode hint");
+    assertTrue(hasSettingKey(xhSchemaKeys, KeyShowCompletionHint), "xiaohe shows completion hint");
+    assertTrue(!hasSettingKey(xhSchemaKeys, KeyZOmnipotent), "xiaohe hides z-key");
+    let xhKbKeys = iosKeyboardPageVisibleKeys(cfgXiaohe);
+    assertTrue(!hasSettingKey(xhKbKeys, KeyWubiKeycapRadicals) && !hasSettingKey(xhKbKeys, KeyCangjieKeycapRadicals), "xiaohe hides radicals");
+    assertTrue(hasSettingKey(xhKbKeys, KeyNumpadNineGrid), "xiaohe shows 9-grid numpad");
+
+    // Wubi 86/98/06: fixed-code + z-key + wubi radicals + numpad; hides cangjie radicals & T9
+    assertTrue(hasSettingKey(iosSchemaPageVisibleKeys(cfgWubi86), KeyZOmnipotent), "wubi86 shows z-key");
+    assertTrue(hasSettingKey(iosSchemaPageVisibleKeys(cfgWubi98), KeyZOmnipotent), "wubi98 shows z-key");
+    assertTrue(hasSettingKey(iosSchemaPageVisibleKeys(cfgWubi06), KeyZOmnipotent), "wubi06 shows z-key");
+    assertTrue(hasSettingKey(iosKeyboardPageVisibleKeys(cfgWubi86), KeyWubiKeycapRadicals), "wubi86 shows wubi radicals");
+    assertTrue(!hasSettingKey(iosKeyboardPageVisibleKeys(cfgWubi86), KeyCangjieKeycapRadicals), "wubi86 hides cangjie radicals");
+    assertTrue(hasSettingKey(iosKeyboardPageVisibleKeys(cfgWubi86), KeyNumpadNineGrid), "wubi86 shows 9-grid numpad");
+
+    // Cangjie 3/5/6: fixed-code + z-key + cangjie radicals + numpad; hides wubi radicals & T9
+    assertTrue(hasSettingKey(iosSchemaPageVisibleKeys(cfgCangjie3), KeyZOmnipotent), "cangjie3 shows z-key");
+    assertTrue(hasSettingKey(iosSchemaPageVisibleKeys(cfgCangjie5), KeyZOmnipotent), "cangjie5 shows z-key");
+    assertTrue(hasSettingKey(iosSchemaPageVisibleKeys(cfgCangjie6), KeyZOmnipotent), "cangjie6 shows z-key");
+    assertTrue(hasSettingKey(iosKeyboardPageVisibleKeys(cfgCangjie5), KeyCangjieKeycapRadicals), "cangjie5 shows cangjie radicals");
+    assertTrue(!hasSettingKey(iosKeyboardPageVisibleKeys(cfgCangjie5), KeyWubiKeycapRadicals), "cangjie5 hides wubi radicals");
+    assertTrue(hasSettingKey(iosKeyboardPageVisibleKeys(cfgCangjie5), KeyNumpadNineGrid), "cangjie5 shows 9-grid numpad");
+
+    // 8b. Layout-level dependencies (T9 vs 26-key)
+    let cfgPinyinT9 = applyConfigPatch(cfgPinyin, SetPinyinT9Layout(true));
+    let t9KbKeys = iosKeyboardPageVisibleKeys(cfgPinyinT9);
+    assertTrue(hasSettingKey(t9KbKeys, KeyPinyinT9Layout), "T9 keeps T9 selector");
+    assertTrue(hasSettingKey(t9KbKeys, KeyNumpadNineGrid), "T9 keeps universal 9-grid numpad");
+    assertTrue(!hasSettingKey(t9KbKeys, KeySpaceCommaKey), "T9 hides 26-key comma key");
+    assertTrue(!hasSettingKey(t9KbKeys, KeySwipeUpInput), "T9 hides 26-key swipe up");
+    assertTrue(!hasSettingKey(t9KbKeys, KeyLongPressAlternates), "T9 hides 26-key long press alternates");
+    assertTrue(hasSettingKey(t9KbKeys, KeyBackspaceSwipeClear), "T9 keeps universal backspace swipe");
+    assertTrue(hasSettingKey(t9KbKeys, KeyKeyboardHoldCursor), "T9 keeps universal cursor hold");
+    // Switching from T9 Full Pinyin to Wubi restores 26-key options even if pinyinT9Layout flag stays true
+    let cfgWubiWithStaleT9 = applyConfigPatch(cfgPinyinT9, SetSchema(Wubi86));
+    assertTrue(hasSettingKey(iosKeyboardPageVisibleKeys(cfgWubiWithStaleT9), KeySpaceCommaKey), "wubi restores 26-key options despite stale T9 flag");
+
+    // 8c. Parent-child toggle dependencies
+    // Typo master off -> hides all typo children, thresholds, touch adapt, and hitbox map
+    let cfgTypoOff = applyConfigPatch(cfgWubi86, PatchTypo(SetTypoEnabled(false)));
+    let corrOffKeys = iosCorrectionPageVisibleKeys(cfgTypoOff, 12);
+    assertTrue(vecLen(corrOffKeys) == 1 && hasSettingKey(corrOffKeys, KeyTypoEnabled), "typo off hides all children");
+
+    // Typo on + fixed-code + fourthCodeAutoCommit on -> shows suppressAutoCommit + missedSpace + thresholds + touchAdapt + map
+    let cfgTypoWubiOn = applyConfigPatch(
+        applyConfigPatch(applyConfigPatch(cfgWubi86, PatchTypo(SetTypoEnabled(true))), SetFourthCodeAutoCommit(true)),
+        PatchTypo(SetTypoTouchHitboxAdapt(true))
+    );
+    let corrWubiOn = iosCorrectionPageVisibleKeys(cfgTypoWubiOn, 5);
+    assertTrue(hasSettingKey(corrWubiOn, KeyTypoSuppressAutoCommit), "wubi + typo + autoCommit shows suppressAutoCommit");
+    assertTrue(hasSettingKey(corrWubiOn, KeyTypoMissedSpace), "wubi + typo shows missedSpace");
+    assertTrue(hasSettingKey(corrWubiOn, KeyTypoPromoteThreshold), "typo on shows promote threshold");
+    assertTrue(hasSettingKey(corrWubiOn, KeyTypoSuggestThreshold), "typo on shows suggest threshold");
+    assertTrue(hasSettingKey(corrWubiOn, KeyTypoTouchHitboxAdapt), "typo on shows touch adapt");
+    assertTrue(hasSettingKey(corrWubiOn, KeyTouchHitboxMap), "typo + adapt + 26-key shows hitbox map");
+    assertTrue(!hasSettingKey(corrWubiOn, KeyTouchHitboxResetOnly), "map visible suppresses reset-only");
+
+    // 3-way dependency: turning off fourthCodeAutoCommit hides suppressAutoCommit while keeping missedSpace
+    let cfgWubiNoAutoCommit = applyConfigPatch(cfgTypoWubiOn, SetFourthCodeAutoCommit(false));
+    let corrNoAutoCommit = iosCorrectionPageVisibleKeys(cfgWubiNoAutoCommit, 5);
+    assertTrue(!hasSettingKey(corrNoAutoCommit, KeyTypoSuppressAutoCommit), "autoCommit off hides suppressAutoCommit");
+    assertTrue(hasSettingKey(corrNoAutoCommit, KeyTypoMissedSpace), "autoCommit off keeps missedSpace");
+
+    // Pinyin + typo on -> hides fixed-code typo options
+    let cfgTypoPyOn = applyConfigPatch(applyConfigPatch(cfgPinyin, PatchTypo(SetTypoEnabled(true))), PatchTypo(SetTypoTouchHitboxAdapt(true)));
+    let corrPyOn = iosCorrectionPageVisibleKeys(cfgTypoPyOn, 0);
+    assertTrue(!hasSettingKey(corrPyOn, KeyTypoSuppressAutoCommit), "pinyin hides suppressAutoCommit");
+    assertTrue(!hasSettingKey(corrPyOn, KeyTypoMissedSpace), "pinyin hides missedSpace");
+    assertTrue(hasSettingKey(corrPyOn, KeyTouchHitboxMap), "pinyin 26-key + adapt shows hitbox map");
+
+    // T9 + typo on + adapt on -> hides 26-key map; shows reset-only when samples > 0
+    let cfgTypoT9 = applyConfigPatch(cfgTypoPyOn, SetPinyinT9Layout(true));
+    assertTrue(!hasSettingKey(iosCorrectionPageVisibleKeys(cfgTypoT9, 0), KeyTouchHitboxMap), "T9 hides 26-key hitbox map");
+    assertTrue(!hasSettingKey(iosCorrectionPageVisibleKeys(cfgTypoT9, 0), KeyTouchHitboxResetOnly), "T9 with 0 samples hides reset-only");
+    assertTrue(hasSettingKey(iosCorrectionPageVisibleKeys(cfgTypoT9, 4), KeyTouchHitboxResetOnly), "T9 with samples shows reset-only");
+
+    // Touch adapt off -> hides hitbox map; shows reset-only only if calibratedCount > 0
+    let cfgAdaptOff = applyConfigPatch(cfgTypoWubiOn, PatchTypo(SetTypoTouchHitboxAdapt(false)));
+    assertTrue(!hasSettingKey(iosCorrectionPageVisibleKeys(cfgAdaptOff, 0), KeyTouchHitboxMap), "adapt off hides map");
+    assertTrue(!hasSettingKey(iosCorrectionPageVisibleKeys(cfgAdaptOff, 0), KeyTouchHitboxResetOnly), "adapt off + 0 samples hides reset");
+    assertTrue(hasSettingKey(iosCorrectionPageVisibleKeys(cfgAdaptOff, 3), KeyTouchHitboxResetOnly), "adapt off + samples shows reset-only");
+
+    // Formatting parent-child: autoSpaceZhEn -> autoSpaceDigits
+    let cfgSpaceOff = applyConfigPatch(baseCfg, SetAutoSpaceZhEn(false));
+    let cfgSpaceOn = applyConfigPatch(baseCfg, SetAutoSpaceZhEn(true));
+    assertTrue(!hasSettingKey(iosFormattingPageVisibleKeys(cfgSpaceOff), KeyAutoSpaceDigits), "autoSpaceZhEn off hides autoSpaceDigits");
+    assertTrue(hasSettingKey(iosFormattingPageVisibleKeys(cfgSpaceOn), KeyAutoSpaceDigits), "autoSpaceZhEn on shows autoSpaceDigits");
+    assertTrue(hasSettingKey(iosFormattingPageVisibleKeys(cfgSpaceOff), KeySmartPunctuation), "smartPunctuation always shown");
+    assertTrue(hasSettingKey(iosFormattingPageVisibleKeys(cfgSpaceOff), KeyEmojiCandidates), "emoji always shown");
+    assertTrue(hasSettingKey(iosFormattingPageVisibleKeys(cfgSpaceOff), KeyClipboardSuggestion), "clipboard always shown");
+
+    // Lexicon parent-child: autoPhrase -> autoPhraseThreshold
+    let cfgAutoPhraseOff = applyConfigPatch(baseCfg, SetAutoPhrase(false));
+    let cfgAutoPhraseOn = applyConfigPatch(baseCfg, SetAutoPhrase(true));
+    assertTrue(!hasSettingKey(iosLexiconPageVisibleKeys(cfgAutoPhraseOff), KeyAutoPhraseThreshold), "autoPhrase off hides threshold");
+    assertTrue(hasSettingKey(iosLexiconPageVisibleKeys(cfgAutoPhraseOn), KeyAutoPhraseThreshold), "autoPhrase on shows threshold");
+    assertTrue(hasSettingKey(iosLexiconPageVisibleKeys(cfgAutoPhraseOff), KeyDynamicWordFreq), "dynamicWordFreq always shown");
+    assertTrue(hasSettingKey(iosLexiconPageVisibleKeys(cfgAutoPhraseOff), KeyDynamicCharFreq), "dynamicCharFreq always shown");
+
+    // Diagnostics parent-child: evalLogging || totalEvents > 0 -> metrics & actions
+    let emptySum = emptyEvalLogSummary();
+    let nonEmptySum = EvalLogSummary { ..emptySum, elsTotalEvents: 12, elsCommits: 10, elsTop1Hits: 9 };
+    let cfgEvalOff = applyConfigPatch(baseCfg, SetEvalLogging(false));
+    let cfgEvalOn = applyConfigPatch(baseCfg, SetEvalLogging(true));
+    assertTrue(!hasSettingKey(iosDiagnosticsPageVisibleKeys(cfgEvalOff, emptySum), KeyEvalMetricsAndActions), "eval off + 0 events hides metrics");
+    assertTrue(hasSettingKey(iosDiagnosticsPageVisibleKeys(cfgEvalOn, emptySum), KeyEvalMetricsAndActions), "eval on shows metrics");
+    assertTrue(hasSettingKey(iosDiagnosticsPageVisibleKeys(cfgEvalOff, nonEmptySum), KeyEvalMetricsAndActions), "eval off + history shows metrics");
+
+    // 8d. Root page live summaries
+    assertTrue(iosRootSchemaSummary(cfgPinyin, "fallback") == "全拼", "root schema summary pinyin");
+    assertTrue(iosRootSchemaSummary(cfgWubi86, "fallback") == "86 版五笔", "root schema summary wubi86");
+    assertTrue(iosRootSchemaSummary(cfgCangjie5, "fallback") == "仓颉五代", "root schema summary cangjie5");
+    assertTrue(iosRootKeyboardSummary(cfgPinyin, defCp) == "26 键", "root kb summary 26-key");
+    assertTrue(iosRootKeyboardSummary(cfgPinyin, cpOn) == "26 键 · 数字九宫", "root kb summary 26-key + numpad");
+    assertTrue(iosRootKeyboardSummary(cfgPinyinT9, defCp) == "九宫格", "root kb summary T9");
+    assertTrue(iosRootKeyboardSummary(cfgPinyinT9, cpOn) == "九宫格 · 数字九宫", "root kb summary T9 + numpad");
+    assertTrue(iosRootKeyboardSummary(applyConfigPatch(cfgWubi86, SetWubiKeycapRadicals(true)), defCp) == "26 键 · 字根", "root kb summary wubi radicals");
+    assertTrue(iosRootKeyboardSummary(applyConfigPatch(cfgCangjie5, SetCangjieKeycapRadicals(true)), defCp) == "26 键 · 字根", "root kb summary cangjie radicals");
+    assertTrue(iosRootKeyboardSummary(applyConfigPatch(cfgPinyin, SetSpaceCommaKey(true)), defCp) == "26 键 · 逗号键", "root kb summary comma key");
+    assertTrue(iosRootCorrectionSummary(cfgTypoOff) == "已关闭", "root corr summary off");
+    assertTrue(iosRootCorrectionSummary(cfgTypoWubiOn) == "已开启", "root corr summary on");
+    assertTrue(iosRootCorrectionSummary(cfgAdaptOff) == "已开启 · 固定热区", "root corr summary fixed hitbox");
+    let cfgFmtNone = applyConfigPatch(applyConfigPatch(applyConfigPatch(applyConfigPatch(baseCfg,
+        SetSmartPunctuation(false)), SetAutoSpaceZhEn(false)), SetEmojiCandidates(false)), SetClipboardSuggestion(false));
+    assertTrue(iosRootFormattingSummary(cfgFmtNone) == "未开启", "root fmt summary none");
+    let cfgFmtPairSpace = applyConfigPatch(applyConfigPatch(cfgFmtNone, SetSmartPunctuation(true)), SetAutoSpaceZhEn(true));
+    assertTrue(iosRootFormattingSummary(cfgFmtPairSpace) == "配对 · 自动空格", "root fmt summary pair+space");
+    assertTrue(iosRootQuickRepliesSummary(0) == "未添加" && iosRootQuickRepliesSummary(3) == "3 条", "root qr summary");
+    assertTrue(iosRootLexiconSummary(0) == "暂无词条" && iosRootLexiconSummary(7) == "7 条", "root lex summary");
+    assertTrue(iosRootDiagnosticsSummary(cfgEvalOff, emptySum) == "未开启", "root diag summary off");
+    assertTrue(iosRootDiagnosticsSummary(cfgEvalOff, nonEmptySum) == "已暂停", "root diag summary paused");
+    assertTrue(iosRootDiagnosticsSummary(cfgEvalOn, emptySum) == "记录中", "root diag summary recording");
+    assertTrue(iosRootDiagnosticsSummary(cfgEvalOn, nonEmptySum) == "10 次记录", "root diag summary count");
+    assertTrue(iosRootAboutSummary("0.2.9") == "v0.2.9", "root about summary");
+
+    // 8e. Deep-link routing (legacy + new semantic routes)
+    assertTrue(iosSettingsPageForRoute("") == PageRoot, "route empty -> root");
+    assertTrue(iosSettingsPageForRoute("/home/") == PageRoot, "route home -> root");
+    assertTrue(iosSettingsPageForRoute("settings") == PageRoot, "route settings -> root");
+    assertTrue(iosSettingsPageForRoute("setup") == PageSetupGuide, "route setup -> setup");
+    assertTrue(iosSettingsPageForRoute("typing") == PageSchema, "route legacy typing -> schema");
+    assertTrue(iosSettingsPageForRoute("SCHEMA") == PageSchema, "route uppercase schema -> schema");
+    assertTrue(iosSettingsPageForRoute("keyboard") == PageKeyboard, "route keyboard -> keyboard");
+    assertTrue(iosSettingsPageForRoute("typo") == PageCorrection, "route legacy typo -> correction");
+    assertTrue(iosSettingsPageForRoute("hitbox") == PageCorrection, "route legacy hitbox -> correction");
+    assertTrue(iosSettingsPageForRoute("formatting") == PageFormatting, "route formatting -> formatting");
+    assertTrue(iosSettingsPageForRoute("quick-replies") == PageQuickReplies, "route quick-replies -> qr");
+    assertTrue(iosSettingsPageForRoute("quick_replies") == PageQuickReplies, "route quick_replies -> qr");
+    assertTrue(iosSettingsPageForRoute("lexicon") == PageLexicon, "route lexicon -> lexicon");
+    assertTrue(iosSettingsPageForRoute("phrases") == PageLexicon, "route phrases -> lexicon");
+    assertTrue(iosSettingsPageForRoute("diagnostics") == PageDiagnostics, "route diagnostics -> diagnostics");
+    assertTrue(iosSettingsPageForRoute("about") == PageAbout, "route about -> about");
+
+    // 8f. Plain-language zero-jargon invariants
+    let plainMetrics = iosPlainEvalLogMetrics(nonEmptySum);
+    assertTrue(vecLen(plainMetrics) == 6, "plain metrics count 6");
+    let dummyMetric = EvalLogMetricItem { elmId: "", elmTitle: "", elmValue: "" };
+    let mi = cell 0;
+    while (@mi < vecLen(plainMetrics)) {
+        assertNoJargon("plain metric", vecGetOr(plainMetrics, @mi, dummyMetric).elmTitle);
+        mi <- @mi + 1
+    };
+    let sids: Vec Int = vecWithCap(9);
+    vecPush(sids, 20); vecPush(sids, 21); vecPush(sids, 10);
+    vecPush(sids, 86); vecPush(sids, 98); vecPush(sids, 6);
+    vecPush(sids, 33); vecPush(sids, 35); vecPush(sids, 36);
+    let si = cell 0;
+    while (@si < vecLen(sids)) {
+        let desc = iosSchemaPlainDescription(vecGetOr(sids, @si, 20));
+        assertTrue(strLen(desc) > 0, "schema desc non-empty");
+        assertNoJargon("schema desc", desc);
+        si <- @si + 1
+    };
+    assertNoJargon("title root", iosSettingsPageTitle(PageRoot));
+    assertNoJargon("title schema", iosSettingsPageTitle(PageSchema));
+    assertNoJargon("title keyboard", iosSettingsPageTitle(PageKeyboard));
+    assertNoJargon("title correction", iosSettingsPageTitle(PageCorrection));
+    assertNoJargon("title formatting", iosSettingsPageTitle(PageFormatting));
+    assertNoJargon("title diagnostics", iosSettingsPageTitle(PageDiagnostics));
+    assertNoJargon("title about", iosSettingsPageTitle(PageAbout));
+    let _ = SetAutoSpaceDigits;
 
     printLn("shared_test: ALL PARITY CHECKS PASSED!")
 }

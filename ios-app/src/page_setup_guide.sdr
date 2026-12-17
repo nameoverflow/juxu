@@ -1,0 +1,166 @@
+/// Subpage: System Keyboard Setup & Permissions Guide (`JuxuSetupGuideVC`).
+
+use std.option.{Option, Some, None}
+use juxu_shared.{cgSize, cgRect, ptrEq}
+use uikit_kit.{
+    ViewHandle, VCHandle,
+    vhCreateDivider, vhCreateLabel, vhCreateSymbolImageView,
+    vhAddOwnedSubview, vhSetFrame, vhBounds, vhSetBackgroundColor, vhSetCornerRadius,
+    vhSetLabelText, vhSetLabelTextColor, vhSetTintColor, vhSetTextAlignment,
+    vhMeasureSize, vhSetScrollContentSize, vcView,
+    HostedVCCallbacks, registerHostedVCClass,
+    isSystemKeyboardEnabled, openSystemKeyboardSettings, roundPx,
+    chLabel, chSecondaryLabel, chAccent, chGreen, chOrange, chWhite,
+    fontWeightRegular, fontWeightMedium, fontWeightSemibold, fontWeightBold,
+    fhSystem, fhRounded,
+}
+use custom_views.{
+    pageOuterPad, initPageScrollView, makeSectionHeaderLabel, makeSectionFooterLabel,
+    layoutSectionHeader, layoutSectionFooter, layoutHairline, makeIconTextButton,
+}
+
+data SetupGuideUi {
+    sguVc: VCHandle,
+    sguScroll: ViewHandle,
+    sguStatusSym: ViewHandle,
+    sguStatusTitle: ViewHandle,
+    sguStatusSub: ViewHandle,
+    sguStatusDiv: ViewHandle,
+    sguStepsHdr: ViewHandle,
+    sguS1Num: ViewHandle, sguS1Txt: ViewHandle,
+    sguS2Num: ViewHandle, sguS2Txt: ViewHandle,
+    sguS3Num: ViewHandle, sguS3Txt: ViewHandle,
+    sguStepsDiv: ViewHandle,
+    sguOpenBtn: ViewHandle, sguOpenSym: ViewHandle, sguOpenLbl: ViewHandle,
+    sguFooter: ViewHandle,
+}
+
+def gSetupGuideUi: Cell (Option SetupGuideUi) = cell None
+
+def makeStep(parent: ViewHandle, numStr: String, text: String): (ViewHandle, ViewHandle) = {
+    let c = vhCreateLabel(numStr, fhRounded(12.0, fontWeightBold()), chWhite(), 1);
+    vhSetBackgroundColor(c, chAccent());
+    vhSetTextAlignment(c, 1);
+    vhSetCornerRadius(c, 10.5, true);
+    let t = vhCreateLabel(text, fhSystem(14.5, fontWeightRegular()), chLabel(), 0);
+    vhAddOwnedSubview(parent, c);
+    vhAddOwnedSubview(parent, t);
+    (c, t)
+}
+
+def layoutStep(numV: ViewHandle, txtV: ViewHandle, x: Float, y: Float, w: Float): Float = {
+    let tSz = vhMeasureSize(txtV, w - 32.0);
+    vhSetFrame(numV, cgRect(x, y + 1.0, 21.0, 21.0));
+    vhSetFrame(txtV, cgRect(x + 32.0, y, w - 32.0, tSz.height));
+    y + (if (tSz.height > 22.0) tSz.height else 22.0)
+}
+
+def syncSetupGuide(ui: SetupGuideUi): Void = {
+    let enabled = isSystemKeyboardEnabled();
+    if (enabled) {
+        vhSetTintColor(ui.sguStatusSym, chGreen());
+        vhSetLabelText(ui.sguStatusTitle, "系统键盘已启用");
+        vhSetLabelTextColor(ui.sguStatusTitle, chLabel());
+        vhSetLabelText(ui.sguStatusSub, "可在任意输入框按左下角地球键切换到「句序」。")
+    } else {
+        vhSetTintColor(ui.sguStatusSym, chOrange());
+        vhSetLabelText(ui.sguStatusTitle, "尚未启用系统键盘");
+        vhSetLabelTextColor(ui.sguStatusTitle, chLabel());
+        vhSetLabelText(ui.sguStatusSub, "请按下方步骤在系统设置中添加「句序」。")
+    };
+    layoutSetupGuide(ui)
+}
+
+def layoutSetupGuide(ui: SetupGuideUi): Void = {
+    let viewW = (vhBounds(vcView(ui.sguVc))).size.width;
+    if (viewW > 40.0) {
+        let pad = pageOuterPad();
+        let w = viewW - pad * 2.0;
+        let y = cell 20.0;
+
+        let stW = w - 36.0;
+        let tSz = vhMeasureSize(ui.sguStatusTitle, stW);
+        let sSz = vhMeasureSize(ui.sguStatusSub, stW);
+        let stH = tSz.height + 4.0 + sSz.height;
+        let hdrH = if (stH > 28.0) stH else 28.0;
+        vhSetFrame(ui.sguStatusSym, cgRect(pad, @y + roundPx((hdrH - 24.0) * 0.5), 24.0, 24.0));
+        vhSetFrame(ui.sguStatusTitle, cgRect(pad + 36.0, @y, stW, tSz.height));
+        vhSetFrame(ui.sguStatusSub, cgRect(pad + 36.0, @y + tSz.height + 4.0, stW, sSz.height));
+        y <- @y + hdrH + 20.0;
+
+        y <- layoutHairline(ui.sguStatusDiv, pad, @y, w) + 22.0;
+        y <- layoutSectionHeader(ui.sguStepsHdr, pad, @y, w) + 6.0;
+
+        y <- layoutStep(ui.sguS1Num, ui.sguS1Txt, pad, @y, w) + 16.0;
+        y <- layoutStep(ui.sguS2Num, ui.sguS2Txt, pad, @y, w) + 16.0;
+        y <- layoutStep(ui.sguS3Num, ui.sguS3Txt, pad, @y, w) + 22.0;
+
+        y <- layoutHairline(ui.sguStepsDiv, pad, @y, w) + 20.0;
+
+        let btnH = 48.0;
+        vhSetFrame(ui.sguOpenBtn, cgRect(pad, @y, w, btnH));
+        let lblSz = vhMeasureSize(ui.sguOpenLbl, w - 44.0);
+        let comboX = roundPx((w - (22.0 + lblSz.width)) * 0.5);
+        vhSetFrame(ui.sguOpenSym, cgRect(comboX, roundPx((btnH - 16.0) * 0.5), 16.0, 16.0));
+        vhSetFrame(ui.sguOpenLbl, cgRect(comboX + 22.0, roundPx((btnH - lblSz.height) * 0.5), lblSz.width, lblSz.height));
+        y <- @y + btnH + 14.0;
+
+        y <- layoutSectionFooter(ui.sguFooter, pad, @y, w) + 28.0;
+        vhSetScrollContentSize(ui.sguScroll, cgSize(viewW, @y))
+    }
+}
+
+pub def refreshSetupGuidePage(): Void = match @gSetupGuideUi {
+    Some(ui) -> syncSetupGuide(ui),
+    None -> (),
+}
+
+def setupGuideViewDidLoad(vc: VCHandle): Void = {
+    let (_, sv) = initPageScrollView(vc, false);
+    let stSym = vhCreateSymbolImageView("checkmark.circle.fill", 22.0, 5, chGreen());
+    let stTitle = vhCreateLabel("", fhSystem(17.0, fontWeightSemibold()), chLabel(), 1);
+    let stSub = vhCreateLabel("", fhSystem(13.5, fontWeightRegular()), chSecondaryLabel(), 0);
+    let stDiv = vhCreateDivider();
+    vhAddOwnedSubview(sv, stSym);
+    vhAddOwnedSubview(sv, stTitle);
+    vhAddOwnedSubview(sv, stSub);
+    vhAddOwnedSubview(sv, stDiv);
+
+    let stepsHdr = makeSectionHeaderLabel("启用步骤");
+    vhAddOwnedSubview(sv, stepsHdr);
+    let (s1n, s1t) = makeStep(sv, "1", "打开系统「设置 → 通用 → 键盘 → 键盘 → 添加新键盘」");
+    let (s2n, s2t) = makeStep(sv, "2", "在第三方键盘列表中选择「句序」即可离线打字");
+    let (s3n, s3t) = makeStep(sv, "3", "如需按键触感反馈或剪贴板快捷提示，可在「句序」键盘页开启「允许完全访问」");
+    let stepsDiv = vhCreateDivider();
+    vhAddOwnedSubview(sv, stepsDiv);
+
+    let (openBtn, openSym, openLbl) = makeIconTextButton(
+        "gearshape.fill", 15.0, "前往系统键盘设置",
+        fhSystem(16.0, fontWeightSemibold()), chWhite(), chAccent(), 11.0,
+        openSystemKeyboardSettings
+    );
+    vhAddOwnedSubview(sv, openBtn);
+
+    let footer = makeSectionFooterLabel("句序默认完全离线运行，不申请网络权限。即使不开启「允许完全访问」，所有输入方案、智能纠错与个人词库均可正常使用。");
+    vhAddOwnedSubview(sv, footer);
+
+    let ui = SetupGuideUi {
+        sguVc: vc, sguScroll: sv,
+        sguStatusSym: stSym, sguStatusTitle: stTitle, sguStatusSub: stSub, sguStatusDiv: stDiv,
+        sguStepsHdr: stepsHdr,
+        sguS1Num: s1n, sguS1Txt: s1t, sguS2Num: s2n, sguS2Txt: s2t, sguS3Num: s3n, sguS3Txt: s3t,
+        sguStepsDiv: stepsDiv,
+        sguOpenBtn: openBtn, sguOpenSym: openSym, sguOpenLbl: openLbl,
+        sguFooter: footer,
+    };
+    gSetupGuideUi <- Some(ui);
+    syncSetupGuide(ui)
+}
+
+pub def registerSetupGuidePageClass(): Void = registerHostedVCClass("JuxuSetupGuideVC", HostedVCCallbacks {
+    vcOnDidLoad: setupGuideViewDidLoad,
+    vcOnWillAppear: (vc) -> match @gSetupGuideUi { Some(ui) if (ptrEq(ui.sguVc.raw, vc.raw)) -> syncSetupGuide(ui), _ -> () },
+    vcOnDidAppear: (_vc) -> (),
+    vcOnDidLayout: (vc) -> match @gSetupGuideUi { Some(ui) if (ptrEq(ui.sguVc.raw, vc.raw)) -> layoutSetupGuide(ui), _ -> () },
+    vcOnTraitChanged: (_vc) -> (),
+})

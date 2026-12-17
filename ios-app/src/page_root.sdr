@@ -1,0 +1,478 @@
+/// Root Settings & Quick Sandbox Page (`JuxuRootVC`).
+/// Frameless flat native iOS layout:
+/// - Compact hero & live status
+/// - Dynamic system keyboard status (expanded guide when not enabled; compact single row when enabled)
+/// - Live typing sandbox (`--dual-sandbox` & `--autofocus` preserved)
+/// - 5 clean grouped navigation sections pushing into modular secondary pages
+
+use std.option.{Option, Some, None}
+use std.vec.{vecLen}
+use juxu_shared.{
+    cgSize, cgRect, ptrEq, dispatchMainAfterMs, hasProcessArgument, bundleInfoString,
+    iosSettingsPageTitle, PageSetupGuide, PageSchema, PageKeyboard, PageCorrection,
+    PageFormatting, PageQuickReplies, PageLexicon, PageDiagnostics, PageAbout,
+    iosRootSchemaSummary, iosRootKeyboardSummary, iosRootCorrectionSummary,
+    iosRootFormattingSummary, iosRootQuickRepliesSummary, iosRootLexiconSummary,
+    iosRootDiagnosticsSummary, iosRootAboutSummary,
+    bridgeShared, bridgeGetClientPrefs, bridgeGetQuickReplies, bridgeReloadEvalLogSummary,
+}
+use uikit_kit.{
+    ViewHandle, VCHandle,
+    vhNull, vhCreatePlainView, vhCreateDivider, vhCreateLabel,
+    vhCreatePlainButton, vhCreateActionButton, vhCreateWebView,
+    vhCreateTextField, TextFieldCallbacks, vhCreateTextView, TextViewCallbacks,
+    vhGetText, vhSetText, vhBecomeFirstResponder, vhSetScrollContentSize,
+    vhAddTapGesture, observeKeyboardForScroll, vhAddOwnedSubview, vhSetFrame, vhBounds,
+    vhSetBackgroundColor, vhApplyContinuousCorner, vhSetBorder, vhUpdateBorderColor,
+    vhSetHidden, vhMeasureSize, vhSetLabelText, vhSetButtonTitle, vhSetAccessibility,
+    vcView, vcPushClass, HostedVCCallbacks, registerHostedVCClass,
+    dismissAllKeyboards, isSystemKeyboardEnabled, openSystemKeyboardSettings, roundPx,
+    chLabel, chSecondaryLabel, chAccent, chGreen, chWhite, chWithAlpha, chSubtleAccentBg,
+    fontWeightRegular, fontWeightMedium, fontWeightSemibold,
+    fhSystem,
+}
+use custom_views.{
+    pageOuterPad, initPageScrollView, makeHeroIconView, makeIconTextButton,
+    makeSectionHeaderLabel, layoutSectionHeader, layoutHairline,
+    NavRowViews, buildNavRow, updateNavRowValue, layoutNavRow,
+}
+
+data RootPageUi {
+    rpuVc: VCHandle,
+    rpuScroll: ViewHandle,
+    // Compact hero header
+    rpuHeroIcon: ViewHandle,
+    rpuHeroTitle: ViewHandle,
+    rpuHeroSub: ViewHandle,
+    // Dynamic system keyboard status (mode A: not enabled banner; mode B: compact enabled row)
+    rpuBannerBox: ViewHandle,
+    rpuBannerTopDiv: ViewHandle,
+    rpuBannerTitle: ViewHandle,
+    rpuBannerSub: ViewHandle,
+    rpuBannerOpenBtn: ViewHandle,
+    rpuBannerOpenSym: ViewHandle,
+    rpuBannerOpenLbl: ViewHandle,
+    rpuBannerGuideBtn: ViewHandle,
+    rpuBannerBotDiv: ViewHandle,
+    rpuStatusTopDiv: ViewHandle,
+    rpuStatusRow: NavRowViews,
+    rpuStatusBotDiv: ViewHandle,
+    rpuKeyboardEnabled: Cell Bool,
+    // Live typing sandbox
+    rpuSbHdr: ViewHandle,
+    rpuSbClearBtn: ViewHandle,
+    rpuSbDoneBtn: ViewHandle,
+    rpuPrimaryField: ViewHandle,
+    rpuDualSandbox: Bool,
+    rpuSecondaryField: ViewHandle,
+    rpuEditorView: ViewHandle,
+    rpuWebView: ViewHandle,
+    rpuPrimaryFocused: Cell Bool,
+    rpuSecondaryFocused: Cell Bool,
+    rpuEditorFocused: Cell Bool,
+    rpuAutofocusFired: Cell Bool,
+    // Section 1: 输入方案
+    rpuSec1Hdr: ViewHandle, rpuSec1Top: ViewHandle, rpuRowSchema: NavRowViews, rpuSec1Bot: ViewHandle,
+    // Section 2: 键盘与布局
+    rpuSec2Hdr: ViewHandle, rpuSec2Top: ViewHandle, rpuRowKeyboard: NavRowViews, rpuSec2Bot: ViewHandle,
+    // Section 3: 输入与辅助
+    rpuSec3Hdr: ViewHandle, rpuSec3Top: ViewHandle,
+    rpuRowCorrection: NavRowViews, rpuSec3Div1: ViewHandle,
+    rpuRowFormatting: NavRowViews, rpuSec3Div2: ViewHandle,
+    rpuRowQuickReplies: NavRowViews, rpuSec3Bot: ViewHandle,
+    // Section 4: 词库与数据
+    rpuSec4Hdr: ViewHandle, rpuSec4Top: ViewHandle,
+    rpuRowLexicon: NavRowViews, rpuSec4Div1: ViewHandle,
+    rpuRowDiagnostics: NavRowViews, rpuSec4Bot: ViewHandle,
+    // Section 5: 关于
+    rpuSec5Hdr: ViewHandle, rpuSec5Top: ViewHandle, rpuRowAbout: NavRowViews, rpuSec5Bot: ViewHandle,
+}
+
+def gRootUi: Cell (Option RootPageUi) = cell None
+
+def sandboxHtmlString(): String =
+    "<!doctype html><html><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n"
+    + "<body style=\"margin:0;padding:4px\">\n"
+    + "<textarea id=\"wta\" aria-label=\"WebBox\" style=\"width:95%;height:44px;font-size:16px\"></textarea>\n</body></html>"
+
+def anySandboxFocused(ui: RootPageUi): Bool =
+    @(ui.rpuPrimaryFocused) || @(ui.rpuSecondaryFocused) || @(ui.rpuEditorFocused)
+
+def anySandboxText(ui: RootPageUi): Bool =
+    strLen(vhGetText(ui.rpuPrimaryField)) > 0
+    || strLen(vhGetText(ui.rpuSecondaryField)) > 0
+    || strLen(vhGetText(ui.rpuEditorView)) > 0
+
+def syncSandboxHeaderButtons(ui: RootPageUi): Void = {
+    vhSetHidden(ui.rpuSbClearBtn, !anySandboxText(ui));
+    vhSetHidden(ui.rpuSbDoneBtn, !(anySandboxFocused(ui) || ui.rpuDualSandbox))
+}
+
+pub def dismissRootKeyboardState(): Void = {
+    match @gRootUi {
+        Some(ui) -> {
+            ui.rpuPrimaryFocused <- false;
+            ui.rpuSecondaryFocused <- false;
+            ui.rpuEditorFocused <- false;
+            syncSandboxHeaderButtons(ui);
+            layoutRootPage(ui)
+        },
+        None -> (),
+    };
+    dismissAllKeyboards()
+}
+
+def shortVersionString(): String =
+    match bundleInfoString("CFBundleShortVersionString") { Some(v) -> v, None -> "0.2.9" }
+
+def syncRootSummaries(ui: RootPageUi): Void = {
+    let s = bridgeShared();
+    let cfg = @(s.jsConfig);
+    let st = @(s.jsState);
+    let prefs = bridgeGetClientPrefs(s);
+    let qrCount = vecLen((bridgeGetQuickReplies(s)).qrcItems);
+    let phraseCount = vecLen(@(s.userPhrases));
+    let evalSum = @(s.evalLogSummary);
+    let schemaName = iosRootSchemaSummary(cfg, st.asSchemaName);
+
+    vhSetLabelText(ui.rpuHeroTitle, "当前方案：" + schemaName);
+    let kbEnabled = isSystemKeyboardEnabled();
+    ui.rpuKeyboardEnabled <- kbEnabled;
+
+    vhSetHidden(ui.rpuBannerBox, kbEnabled);
+    vhSetHidden(ui.rpuBannerTopDiv, kbEnabled);
+    vhSetHidden(ui.rpuBannerBotDiv, kbEnabled);
+    vhSetHidden(ui.rpuStatusTopDiv, !kbEnabled);
+    vhSetHidden(ui.rpuStatusRow.nrBtn, !kbEnabled);
+    vhSetHidden(ui.rpuStatusBotDiv, !kbEnabled);
+
+    updateNavRowValue(ui.rpuRowSchema, schemaName);
+    updateNavRowValue(ui.rpuRowKeyboard, iosRootKeyboardSummary(cfg, prefs));
+    updateNavRowValue(ui.rpuRowCorrection, iosRootCorrectionSummary(cfg));
+    updateNavRowValue(ui.rpuRowFormatting, iosRootFormattingSummary(cfg));
+    updateNavRowValue(ui.rpuRowQuickReplies, iosRootQuickRepliesSummary(qrCount));
+    updateNavRowValue(ui.rpuRowLexicon, iosRootLexiconSummary(phraseCount));
+    updateNavRowValue(ui.rpuRowDiagnostics, iosRootDiagnosticsSummary(cfg, evalSum));
+    updateNavRowValue(ui.rpuRowAbout, iosRootAboutSummary(shortVersionString()));
+
+    syncSandboxHeaderButtons(ui);
+    layoutRootPage(ui)
+}
+
+pub def refreshRootPage(): Void = match @gRootUi {
+    Some(ui) -> {
+        let _ = bridgeReloadEvalLogSummary(bridgeShared());
+        syncRootSummaries(ui)
+    },
+    None -> (),
+}
+
+def onSandboxChanged(): Void = match @gRootUi {
+    Some(ui) -> { syncSandboxHeaderButtons(ui); layoutRootPage(ui) },
+    None -> (),
+}
+
+def layoutRootPage(ui: RootPageUi): Void = {
+    let viewW = (vhBounds(vcView(ui.rpuVc))).size.width;
+    if (viewW > 40.0) {
+        let pad = pageOuterPad();
+        let w = viewW - pad * 2.0;
+        let y = cell 16.0;
+
+        // 1. Compact Hero Strip
+        let iconSz = 44.0;
+        vhSetFrame(ui.rpuHeroIcon, cgRect(pad, @y, iconSz, iconSz));
+        let txtX = pad + iconSz + 14.0;
+        let txtW = w - iconSz - 14.0;
+        let htSz = vhMeasureSize(ui.rpuHeroTitle, txtW);
+        let hsSz = vhMeasureSize(ui.rpuHeroSub, txtW);
+        let heroTxtH = htSz.height + 3.0 + hsSz.height;
+        let heroH = if (heroTxtH > iconSz) heroTxtH else iconSz;
+        let heroTxtTop = @y + roundPx((heroH - heroTxtH) * 0.5);
+        vhSetFrame(ui.rpuHeroTitle, cgRect(txtX, heroTxtTop, txtW, htSz.height));
+        vhSetFrame(ui.rpuHeroSub, cgRect(txtX, heroTxtTop + htSz.height + 3.0, txtW, hsSz.height));
+        y <- @y + heroH + 18.0;
+
+        // 2. Dynamic System Keyboard Status
+        if (@(ui.rpuKeyboardEnabled)) {
+            y <- layoutHairline(ui.rpuStatusTopDiv, 0.0, @y, viewW);
+            y <- layoutNavRow(ui.rpuStatusRow, viewW, @y, pad);
+            y <- layoutHairline(ui.rpuStatusBotDiv, 0.0, @y, viewW) + 22.0
+        } else {
+            y <- layoutHairline(ui.rpuBannerTopDiv, 0.0, @y, viewW);
+            let bStart = @y;
+            let bCur = cell 16.0;
+            let btSz = vhMeasureSize(ui.rpuBannerTitle, w);
+            vhSetFrame(ui.rpuBannerTitle, cgRect(pad, @bCur, w, btSz.height));
+            bCur <- @bCur + btSz.height + 5.0;
+            let bsSz = vhMeasureSize(ui.rpuBannerSub, w);
+            vhSetFrame(ui.rpuBannerSub, cgRect(pad, @bCur, w, bsSz.height));
+            bCur <- @bCur + bsSz.height + 14.0;
+            let btnH = 44.0;
+            vhSetFrame(ui.rpuBannerOpenBtn, cgRect(pad, @bCur, w, btnH));
+            let olSz = vhMeasureSize(ui.rpuBannerOpenLbl, w - 40.0);
+            let comboX = roundPx((w - (22.0 + olSz.width)) * 0.5);
+            vhSetFrame(ui.rpuBannerOpenSym, cgRect(comboX, roundPx((btnH - 16.0) * 0.5), 16.0, 16.0));
+            vhSetFrame(ui.rpuBannerOpenLbl, cgRect(comboX + 22.0, roundPx((btnH - olSz.height) * 0.5), olSz.width, olSz.height));
+            bCur <- @bCur + btnH + 4.0;
+            vhSetFrame(ui.rpuBannerGuideBtn, cgRect(pad, @bCur, w, 44.0));
+            bCur <- @bCur + 44.0 + 4.0;
+            vhSetFrame(ui.rpuBannerBox, cgRect(0.0, bStart, viewW, @bCur));
+            y <- bStart + @bCur;
+            y <- layoutHairline(ui.rpuBannerBotDiv, 0.0, @y, viewW) + 22.0
+        };
+
+        // 3. Live Typing Sandbox
+        let sbHdrSz = vhMeasureSize(ui.rpuSbHdr, w - 108.0);
+        let sbHdrH = if (sbHdrSz.height > 24.0) sbHdrSz.height else 24.0;
+        vhSetFrame(ui.rpuSbHdr, cgRect(pad, @y + roundPx((sbHdrH - sbHdrSz.height) * 0.5), sbHdrSz.width, sbHdrSz.height));
+        let rightX = cell (pad + w);
+        if (anySandboxFocused(ui) || ui.rpuDualSandbox) {
+            rightX <- @rightX - 44.0;
+            vhSetFrame(ui.rpuSbDoneBtn, cgRect(@rightX, @y - 10.0, 44.0, 44.0));
+            rightX <- @rightX - 6.0
+        };
+        if (anySandboxText(ui)) {
+            rightX <- @rightX - 44.0;
+            vhSetFrame(ui.rpuSbClearBtn, cgRect(@rightX, @y - 10.0, 44.0, 44.0))
+        };
+        y <- @y + sbHdrH + 10.0;
+        vhSetFrame(ui.rpuPrimaryField, cgRect(pad, @y, w, 44.0));
+        y <- @y + 44.0;
+        if (ui.rpuDualSandbox) {
+            vhSetFrame(ui.rpuSecondaryField, cgRect(pad, @y + 8.0, w, 44.0));
+            vhSetFrame(ui.rpuEditorView, cgRect(pad, @y + 60.0, w, 56.0));
+            vhSetFrame(ui.rpuWebView, cgRect(pad, @y + 124.0, w, 60.0));
+            y <- @y + 184.0
+        };
+        y <- @y + 24.0;
+
+        // 4. Section 1: 输入方案
+        y <- layoutSectionHeader(ui.rpuSec1Hdr, pad, @y, w);
+        y <- layoutHairline(ui.rpuSec1Top, 0.0, @y, viewW);
+        y <- layoutNavRow(ui.rpuRowSchema, viewW, @y, pad);
+        y <- layoutHairline(ui.rpuSec1Bot, 0.0, @y, viewW) + 24.0;
+
+        // 5. Section 2: 键盘与布局
+        y <- layoutSectionHeader(ui.rpuSec2Hdr, pad, @y, w);
+        y <- layoutHairline(ui.rpuSec2Top, 0.0, @y, viewW);
+        y <- layoutNavRow(ui.rpuRowKeyboard, viewW, @y, pad);
+        y <- layoutHairline(ui.rpuSec2Bot, 0.0, @y, viewW) + 24.0;
+
+        // 6. Section 3: 输入与辅助
+        y <- layoutSectionHeader(ui.rpuSec3Hdr, pad, @y, w);
+        y <- layoutHairline(ui.rpuSec3Top, 0.0, @y, viewW);
+        y <- layoutNavRow(ui.rpuRowCorrection, viewW, @y, pad);
+        y <- layoutHairline(ui.rpuSec3Div1, pad + 32.0, @y, viewW - pad - 32.0);
+        y <- layoutNavRow(ui.rpuRowFormatting, viewW, @y, pad);
+        y <- layoutHairline(ui.rpuSec3Div2, pad + 32.0, @y, viewW - pad - 32.0);
+        y <- layoutNavRow(ui.rpuRowQuickReplies, viewW, @y, pad);
+        y <- layoutHairline(ui.rpuSec3Bot, 0.0, @y, viewW) + 24.0;
+
+        // 7. Section 4: 词库与数据
+        y <- layoutSectionHeader(ui.rpuSec4Hdr, pad, @y, w);
+        y <- layoutHairline(ui.rpuSec4Top, 0.0, @y, viewW);
+        y <- layoutNavRow(ui.rpuRowLexicon, viewW, @y, pad);
+        y <- layoutHairline(ui.rpuSec4Div1, pad + 32.0, @y, viewW - pad - 32.0);
+        y <- layoutNavRow(ui.rpuRowDiagnostics, viewW, @y, pad);
+        y <- layoutHairline(ui.rpuSec4Bot, 0.0, @y, viewW) + 24.0;
+
+        // 8. Section 5: 关于
+        y <- layoutSectionHeader(ui.rpuSec5Hdr, pad, @y, w);
+        y <- layoutHairline(ui.rpuSec5Top, 0.0, @y, viewW);
+        y <- layoutNavRow(ui.rpuRowAbout, viewW, @y, pad);
+        y <- layoutHairline(ui.rpuSec5Bot, 0.0, @y, viewW) + 32.0;
+
+        vhSetScrollContentSize(ui.rpuScroll, cgSize(viewW, @y))
+    }
+}
+
+def makeSandboxCallbacks(getFocusCell: RootPageUi -> Cell Bool): TextFieldCallbacks = TextFieldCallbacks {
+    tfOnBeginEditing: (_v) -> match @gRootUi { Some(ui) -> { getFocusCell(ui) <- true; onSandboxChanged() }, None -> () },
+    tfOnEndEditing: (_v) -> match @gRootUi { Some(ui) -> { getFocusCell(ui) <- false; onSandboxChanged() }, None -> () },
+    tfOnChanged: (_v) -> onSandboxChanged(),
+    tfOnShouldReturn: (_v) -> { dismissRootKeyboardState(); true },
+}
+
+def pushFromRoot(vc: VCHandle, clsName: String, title: String): Void = {
+    dismissRootKeyboardState();
+    vcPushClass(vc, clsName, title)
+}
+
+def rootPageViewDidLoad(vc: VCHandle): Void = {
+    let (view, sv) = initPageScrollView(vc, true);
+    vhAddTapGesture(sv, false, () -> match @gRootUi { Some(ui) -> if (anySandboxFocused(ui)) dismissRootKeyboardState(), None -> () });
+
+    // 1. Compact Hero Strip
+    let heroIcon = makeHeroIconView(44.0, 10.0);
+    let heroTitle = vhCreateLabel("当前方案：全拼", fhSystem(16.5, fontWeightSemibold()), chLabel(), 1);
+    let heroSub = vhCreateLabel("纯本地离线运行 · 修改即自动同步", fhSystem(12.5, fontWeightRegular()), chSecondaryLabel(), 0);
+    vhAddOwnedSubview(sv, heroIcon); vhAddOwnedSubview(sv, heroTitle); vhAddOwnedSubview(sv, heroSub);
+
+    // 2A. Expanded Setup Banner (shown when system keyboard is not yet enabled)
+    let bannerTop = vhCreateDivider();
+    let bannerBox = vhCreatePlainView(cgRect(0.0, 0.0, 320.0, 160.0));
+    vhSetBackgroundColor(bannerBox, chSubtleAccentBg());
+    let bannerTitle = vhCreateLabel("启用句序系统键盘", fhSystem(16.0, fontWeightSemibold()), chLabel(), 1);
+    let bannerSub = vhCreateLabel("前往系统「设置 → 通用 → 键盘 → 键盘 → 添加新键盘」，选择「句序」即可离线使用。", fhSystem(13.5, fontWeightRegular()), chSecondaryLabel(), 0);
+    let (openBtn, openSym, openLbl) = makeIconTextButton(
+        "gearshape.fill", 14.5, "前往系统键盘设置",
+        fhSystem(15.5, fontWeightSemibold()), chWhite(), chAccent(), 10.0,
+        openSystemKeyboardSettings
+    );
+    let guideBtn = vhCreateActionButton("查看完整启用与权限指南", fhSystem(14.0, fontWeightMedium()), chAccent(), () ->
+        pushFromRoot(vc, "JuxuSetupGuideVC", iosSettingsPageTitle(PageSetupGuide))
+    );
+    let bannerBot = vhCreateDivider();
+    vhAddOwnedSubview(bannerBox, bannerTitle); vhAddOwnedSubview(bannerBox, bannerSub);
+    vhAddOwnedSubview(bannerBox, openBtn); vhAddOwnedSubview(bannerBox, guideBtn);
+    vhAddOwnedSubview(sv, bannerTop); vhAddOwnedSubview(sv, bannerBox); vhAddOwnedSubview(sv, bannerBot);
+
+    // 2B. Compact Enabled Status Row (shown when system keyboard is already enabled)
+    let stTop = vhCreateDivider();
+    let stRow = buildNavRow(sv, Some("checkmark.circle.fill"), chGreen(), "系统键盘已启用", None, "指南", () ->
+        pushFromRoot(vc, "JuxuSetupGuideVC", iosSettingsPageTitle(PageSetupGuide))
+    );
+    let stBot = vhCreateDivider();
+    vhAddOwnedSubview(sv, stTop); vhAddOwnedSubview(sv, stBot);
+
+    // 3. Live Typing Sandbox
+    let sbHdr = makeSectionHeaderLabel("打字体验区");
+    let clearBtn = vhCreatePlainButton(cgRect(0.0, 0.0, 44.0, 44.0), () -> match @gRootUi {
+        Some(ui) -> {
+            vhSetText(ui.rpuPrimaryField, "");
+            vhSetText(ui.rpuSecondaryField, "");
+            vhSetText(ui.rpuEditorView, "");
+            onSandboxChanged()
+        },
+        None -> (),
+    });
+    vhSetButtonTitle(clearBtn, "清空", fhSystem(13.5, fontWeightRegular()), chSecondaryLabel());
+    vhSetHidden(clearBtn, true);
+
+    let doneBtn = vhCreatePlainButton(cgRect(0.0, 0.0, 44.0, 44.0), dismissRootKeyboardState);
+    vhSetButtonTitle(doneBtn, "完成", fhSystem(14.0, fontWeightSemibold()), chAccent());
+    vhSetAccessibility(doneBtn, true, "JuxuSandboxDone", "完成", "");
+
+    let primaryField = vhCreateTextField("点此唤起键盘试打文字、体验长按移动光标…", Some("JuxuSandboxPrimary"),
+        makeSandboxCallbacks((ui) -> ui.rpuPrimaryFocused));
+    vhAddOwnedSubview(sv, sbHdr); vhAddOwnedSubview(sv, clearBtn);
+    vhAddOwnedSubview(sv, doneBtn); vhAddOwnedSubview(sv, primaryField);
+
+    let isDual = hasProcessArgument("--dual-sandbox");
+    vhSetHidden(doneBtn, !isDual);
+    let (secField, edView, webView) = if (isDual) {
+        let f2 = vhCreateTextField("第二个输入框", Some("JuxuSandboxSecondary"), makeSandboxCallbacks((ui) -> ui.rpuSecondaryFocused));
+        let tv = vhCreateTextView(cgRect(0.0, 0.0, 240.0, 56.0), fhSystem(15.0, fontWeightRegular()), "JuxuSandboxEditor", TextViewCallbacks {
+            tvOnBeginEditing: (_v) -> match @gRootUi { Some(ui) -> { ui.rpuEditorFocused <- true; onSandboxChanged() }, None -> () },
+            tvOnEndEditing: (_v) -> match @gRootUi { Some(ui) -> { ui.rpuEditorFocused <- false; onSandboxChanged() }, None -> () },
+            tvOnChanged: (_v) -> onSandboxChanged(),
+        });
+        vhApplyContinuousCorner(tv, 7.0);
+        vhSetBorder(tv, 1.0, chWithAlpha(chSecondaryLabel(), 0.3), false);
+        let wv = vhCreateWebView(cgRect(0.0, 0.0, 240.0, 60.0), sandboxHtmlString(), "JuxuSandboxWeb");
+        vhAddOwnedSubview(sv, f2); vhAddOwnedSubview(sv, tv); vhAddOwnedSubview(sv, wv);
+        (f2, tv, wv)
+    } else (vhNull(), vhNull(), vhNull());
+
+    // 4. Grouped Settings Navigation Sections
+    let s1Hdr = makeSectionHeaderLabel("输入方案");
+    let s1Top = vhCreateDivider();
+    let rowSchema = buildNavRow(sv, Some("character.phonetic"), chAccent(), "输入方案与编码规则", None, "", () ->
+        pushFromRoot(vc, "JuxuSchemaSettingsVC", iosSettingsPageTitle(PageSchema))
+    );
+    let s1Bot = vhCreateDivider();
+    vhAddOwnedSubview(sv, s1Hdr); vhAddOwnedSubview(sv, s1Top); vhAddOwnedSubview(sv, s1Bot);
+
+    let s2Hdr = makeSectionHeaderLabel("键盘与布局");
+    let s2Top = vhCreateDivider();
+    let rowKeyboard = buildNavRow(sv, Some("keyboard"), chAccent(), "键盘布局与手势", None, "", () ->
+        pushFromRoot(vc, "JuxuKeyboardSettingsVC", iosSettingsPageTitle(PageKeyboard))
+    );
+    let s2Bot = vhCreateDivider();
+    vhAddOwnedSubview(sv, s2Hdr); vhAddOwnedSubview(sv, s2Top); vhAddOwnedSubview(sv, s2Bot);
+
+    let s3Hdr = makeSectionHeaderLabel("输入与辅助");
+    let s3Top = vhCreateDivider();
+    let rowCorrection = buildNavRow(sv, Some("hand.point.up.left"), chAccent(), "智能纠错与触控", None, "", () ->
+        pushFromRoot(vc, "JuxuCorrectionSettingsVC", iosSettingsPageTitle(PageCorrection))
+    );
+    let s3Div1 = vhCreateDivider();
+    let rowFormatting = buildNavRow(sv, Some("textformat"), chAccent(), "标点与输入辅助", None, "", () ->
+        pushFromRoot(vc, "JuxuFormattingSettingsVC", iosSettingsPageTitle(PageFormatting))
+    );
+    let s3Div2 = vhCreateDivider();
+    let rowQuickReplies = buildNavRow(sv, Some("text.bubble"), chAccent(), "快捷回复", None, "", () ->
+        pushFromRoot(vc, "JuxuQuickRepliesVC", iosSettingsPageTitle(PageQuickReplies))
+    );
+    let s3Bot = vhCreateDivider();
+    vhAddOwnedSubview(sv, s3Hdr); vhAddOwnedSubview(sv, s3Top);
+    vhAddOwnedSubview(sv, s3Div1); vhAddOwnedSubview(sv, s3Div2); vhAddOwnedSubview(sv, s3Bot);
+
+    let s4Hdr = makeSectionHeaderLabel("词库与数据");
+    let s4Top = vhCreateDivider();
+    let rowLexicon = buildNavRow(sv, Some("text.book.closed"), chAccent(), "个人词库与学习", None, "", () ->
+        pushFromRoot(vc, "JuxuLexiconVC", iosSettingsPageTitle(PageLexicon))
+    );
+    let s4Div1 = vhCreateDivider();
+    let rowDiagnostics = buildNavRow(sv, Some("chart.bar"), chAccent(), "输入统计与诊断", None, "", () ->
+        pushFromRoot(vc, "JuxuDiagnosticsVC", iosSettingsPageTitle(PageDiagnostics))
+    );
+    let s4Bot = vhCreateDivider();
+    vhAddOwnedSubview(sv, s4Hdr); vhAddOwnedSubview(sv, s4Top);
+    vhAddOwnedSubview(sv, s4Div1); vhAddOwnedSubview(sv, s4Bot);
+
+    let s5Hdr = makeSectionHeaderLabel("关于");
+    let s5Top = vhCreateDivider();
+    let rowAbout = buildNavRow(sv, Some("info.circle"), chSecondaryLabel(), "关于句序", None, "", () ->
+        pushFromRoot(vc, "JuxuAboutVC", iosSettingsPageTitle(PageAbout))
+    );
+    let s5Bot = vhCreateDivider();
+    vhAddOwnedSubview(sv, s5Hdr); vhAddOwnedSubview(sv, s5Top); vhAddOwnedSubview(sv, s5Bot);
+
+    observeKeyboardForScroll(sv, view, () -> ());
+
+    let ui = RootPageUi {
+        rpuVc: vc, rpuScroll: sv,
+        rpuHeroIcon: heroIcon, rpuHeroTitle: heroTitle, rpuHeroSub: heroSub,
+        rpuBannerBox: bannerBox, rpuBannerTopDiv: bannerTop, rpuBannerTitle: bannerTitle, rpuBannerSub: bannerSub,
+        rpuBannerOpenBtn: openBtn, rpuBannerOpenSym: openSym, rpuBannerOpenLbl: openLbl,
+        rpuBannerGuideBtn: guideBtn, rpuBannerBotDiv: bannerBot,
+        rpuStatusTopDiv: stTop, rpuStatusRow: stRow, rpuStatusBotDiv: stBot,
+        rpuKeyboardEnabled: cell false,
+        rpuSbHdr: sbHdr, rpuSbClearBtn: clearBtn, rpuSbDoneBtn: doneBtn,
+        rpuPrimaryField: primaryField, rpuDualSandbox: isDual, rpuSecondaryField: secField,
+        rpuEditorView: edView, rpuWebView: webView,
+        rpuPrimaryFocused: cell false, rpuSecondaryFocused: cell false,
+        rpuEditorFocused: cell false, rpuAutofocusFired: cell false,
+        rpuSec1Hdr: s1Hdr, rpuSec1Top: s1Top, rpuRowSchema: rowSchema, rpuSec1Bot: s1Bot,
+        rpuSec2Hdr: s2Hdr, rpuSec2Top: s2Top, rpuRowKeyboard: rowKeyboard, rpuSec2Bot: s2Bot,
+        rpuSec3Hdr: s3Hdr, rpuSec3Top: s3Top,
+        rpuRowCorrection: rowCorrection, rpuSec3Div1: s3Div1,
+        rpuRowFormatting: rowFormatting, rpuSec3Div2: s3Div2,
+        rpuRowQuickReplies: rowQuickReplies, rpuSec3Bot: s3Bot,
+        rpuSec4Hdr: s4Hdr, rpuSec4Top: s4Top,
+        rpuRowLexicon: rowLexicon, rpuSec4Div1: s4Div1,
+        rpuRowDiagnostics: rowDiagnostics, rpuSec4Bot: s4Bot,
+        rpuSec5Hdr: s5Hdr, rpuSec5Top: s5Top, rpuRowAbout: rowAbout, rpuSec5Bot: s5Bot,
+    };
+    gRootUi <- Some(ui);
+    refreshRootPage()
+}
+
+pub def registerRootPageClass(): Void = registerHostedVCClass("JuxuRootVC", HostedVCCallbacks {
+    vcOnDidLoad: rootPageViewDidLoad,
+    vcOnWillAppear: (vc) -> match @gRootUi { Some(ui) if (ptrEq(ui.rpuVc.raw, vc.raw)) -> refreshRootPage(), _ -> () },
+    vcOnDidAppear: (_vc) -> match @gRootUi {
+        Some(ui) -> if (hasProcessArgument("--autofocus") && !@(ui.rpuAutofocusFired)) {
+            ui.rpuAutofocusFired <- true;
+            dispatchMainAfterMs(500, () -> vhBecomeFirstResponder(ui.rpuPrimaryField))
+        },
+        None -> (),
+    },
+    vcOnDidLayout: (vc) -> match @gRootUi { Some(ui) if (ptrEq(ui.rpuVc.raw, vc.raw)) -> layoutRootPage(ui), _ -> () },
+    vcOnTraitChanged: (_vc) -> match @gRootUi {
+        Some(ui) -> vhUpdateBorderColor(ui.rpuEditorView, chWithAlpha(chSecondaryLabel(), 0.3)),
+        None -> (),
+    },
+})

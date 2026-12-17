@@ -1,0 +1,354 @@
+/// Subpage: Personal Lexicon & Learning (`JuxuLexiconVC`).
+/// Strictly enforces parent-child dependency: `autoPhrase` -> `autoPhraseThreshold`.
+/// Frameless flat layout, >=44pt touch targets, cross-scheme personal phrases CRUD.
+
+use std.option.{Option, Some, None}
+use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGetOr, vecClear}
+use std.str.{intToStr}
+use juxu_core.{UserPhraseInfo}
+use juxu_core.user_data.{MkUserPhrase}
+use juxu_shared.{
+    ConfigPatch, SetAutoPhrase, SetAutoPhraseThreshold, SetDynamicWordFreq, SetDynamicCharFreq,
+    cgSize, cgRect, utf8ScalarCount, ptrEq,
+    iosShowsAutoPhraseThreshold,
+    bridgeShared, bridgeLoadConfigAndUser, bridgePatchConfig,
+    bridgeAddUserPhrase, bridgeRemoveUserPhrase,
+}
+use uikit_kit.{
+    ViewHandle, VCHandle,
+    vhNull, vhIsNull, vhCreatePlainView, vhCreateDivider, vhCreateLabel,
+    vhCreateSymbolImageView, vhCreatePlainButton,
+    vhCreateTextField, TextFieldCallbacks, vhGetText, vhSetText,
+    vhSetScrollContentSize,
+    vhAddTapGesture, vhAddSwipeLeftGesture, observeKeyboardForScroll,
+    vhAddOwnedSubview, vhRemoveAllSubviews, vhSetFrame, vhBounds,
+    vhSetBackgroundColor, vhApplyContinuousCorner, vhSetCornerRadius,
+    vhSetHidden, vhMeasureSize, vhSetLabelText, vhSetTextAlignment,
+    vhSetButtonTitle, vhSetButtonDisabledColor, vhSetButtonEnabled,
+    vhSetAccessibility, vcView, HostedVCCallbacks, registerHostedVCClass,
+    dismissAllKeyboards, trimUnicodeWhitespace,
+    chLabel, chSecondaryLabel, chTertiaryLabel, chAccent, chTeal, chWhite, chClear, chPrimary06, chPrimary08,
+    fontWeightRegular, fontWeightMedium, fontWeightSemibold,
+    fhSystem, fhTabular, hairlineHeight, roundPx,
+}
+use custom_views.{
+    pageOuterPad, minRowHeight, initPageScrollView,
+    ToggleRowViews, addToggleRow, layoutToggleRow,
+    SegmentedRowViews, addSegmentedRow, layoutSegmentedRow,
+    makeSectionHeaderLabel, layoutSectionHeader, layoutHairline, makeNonInteractiveChild,
+}
+
+data LexStrategyRow {
+    LsrToggle(ToggleRowViews),
+    LsrSegmented(SegmentedRowViews),
+    LsrDivider(ViewHandle),
+}
+
+data PhraseRowViews {
+    prvDiv: ViewHandle, prvRowBox: ViewHandle, prvTextLbl: ViewHandle,
+    prvCodePillBox: ViewHandle, prvCodeLbl: ViewHandle, prvAutoLbl: ViewHandle, prvHasAuto: Bool,
+    prvCountLbl: ViewHandle, prvDelBtn: ViewHandle, prvDelSym: ViewHandle,
+}
+
+data LexiconPageUi {
+    lxuVc: VCHandle, lxuScroll: ViewHandle,
+    lxuSec1Hdr: ViewHandle, lxuSec1TopDiv: ViewHandle, lxuSec1Box: ViewHandle, lxuSec1Rows: Vec LexStrategyRow, lxuSec1BotDiv: ViewHandle,
+    lxuSec2Hdr: ViewHandle, lxuHintLbl: ViewHandle, lxuWordField: ViewHandle, lxuAddBtn: ViewHandle,
+    lxuFeedbackLbl: ViewHandle, lxuEmptyLbl: ViewHandle, lxuRowsContainer: ViewHandle, lxuRowsBotDiv: ViewHandle,
+    lxuPhraseRows: Vec PhraseRowViews,
+    lxuWordFocused: Cell Bool, lxuFeedbackText: Cell String,
+}
+
+def gLexiconUi: Cell (Option LexiconPageUi) = cell None
+
+def syncAddButtonState(ui: LexiconPageUi): Void = {
+    let canAdd = utf8ScalarCount(trimUnicodeWhitespace(vhGetText(ui.lxuWordField))) >= 2;
+    vhSetButtonEnabled(ui.lxuAddBtn, canAdd);
+    vhSetBackgroundColor(ui.lxuAddBtn, if (canAdd) chAccent() else chPrimary08())
+}
+
+pub def dismissLexiconKeyboardState(): Void = {
+    match @gLexiconUi { Some(ui) -> ui.lxuWordFocused <- false, None -> () };
+    dismissAllKeyboards()
+}
+
+def deletePhraseByText(ui: LexiconPageUi, phraseText: String): Void =
+    if (strLen(phraseText) > 0) {
+        bridgeRemoveUserPhrase(bridgeShared(), phraseText, true);
+        rebuildPhraseRows(ui);
+        layoutLexiconPage(ui)
+    }
+
+def rebuildStrategySection(ui: LexiconPageUi): Void = {
+    let cfg = @((bridgeShared()).jsConfig);
+    let box = ui.lxuSec1Box;
+    let rows = ui.lxuSec1Rows;
+    vhRemoveAllSubviews(box);
+    vecClear(rows);
+
+    let pushStratToggle = (title: String, sub: String, isOn: Bool, onCh: Bool -> Void) -> {
+        if (vecLen(rows) > 0) {
+            let d = vhCreateDivider();
+            vhAddOwnedSubview(box, d);
+            vecPush(rows, LsrDivider(d))
+        };
+        vecPush(rows, LsrToggle(addToggleRow(box, title, sub, isOn, onCh)))
+    };
+
+    pushStratToggle("连打单字自动组词", "重复连打双字或三字组合后自动加入个人词库", cfg.autoPhrase, (v) -> {
+        bridgePatchConfig(bridgeShared(), SetAutoPhrase(v), true);
+        rebuildStrategySection(ui);
+        layoutLexiconPage(ui)
+    });
+    if (iosShowsAutoPhraseThreshold(cfg)) {
+        let d = vhCreateDivider();
+        vhAddOwnedSubview(box, d);
+        vecPush(rows, LsrDivider(d));
+        let thItems: Vec String = vecWithCap(3);
+        vecPush(thItems, "1 次"); vecPush(thItems, "2 次"); vecPush(thItems, "3 次");
+        let sel = if (cfg.autoPhraseThreshold <= 1) 0 else if (cfg.autoPhraseThreshold >= 3) 2 else 1;
+        vecPush(rows, LsrSegmented(addSegmentedRow(
+            box, "自动成词触发次数", "推荐 2 次，避免偶然相邻的单字误加入词库",
+            thItems, sel, false,
+            (idx) -> bridgePatchConfig(bridgeShared(), SetAutoPhraseThreshold(if (idx == 0) 1 else if (idx == 2) 3 else 2), true)
+        )))
+    };
+    pushStratToggle("词组动态调频", "常用词组与高频上下文搭配自动前移", cfg.dynamicWordFreq, (v) ->
+        bridgePatchConfig(bridgeShared(), SetDynamicWordFreq(v), true));
+    pushStratToggle("单字动态调频", "默认关闭以保持单字重码顺序稳定", cfg.dynamicCharFreq, (v) ->
+        bridgePatchConfig(bridgeShared(), SetDynamicCharFreq(v), true))
+}
+
+def rebuildPhraseRows(ui: LexiconPageUi): Void = {
+    vhRemoveAllSubviews(ui.lxuRowsContainer);
+    vecClear(ui.lxuPhraseRows);
+    let phrases = @((bridgeShared()).userPhrases);
+    let totalN = vecLen(phrases);
+    vhSetLabelText(ui.lxuSec2Hdr, "个人词条（" + intToStr(totalN) + "）");
+    vhSetHidden(ui.lxuEmptyLbl, totalN > 0);
+    vhSetHidden(ui.lxuRowsBotDiv, totalN == 0);
+    let limit = if (totalN < 30) totalN else 30;
+    let dummy = UserPhraseInfo { phrase: MkUserPhrase { text: "", count: 0, lastSeq: 0, autoComposed: false }, encodedCode: "" };
+    let i = cell 0;
+    while (@i < limit) {
+        let info = vecGetOr(phrases, @i, dummy);
+        let pText = info.phrase.text;
+        let div = vhCreateDivider();
+        let rowBox = vhCreatePlainView(cgRect(0.0, 0.0, 260.0, minRowHeight()));
+        vhSetBackgroundColor(rowBox, chClear());
+        vhAddSwipeLeftGesture(rowBox, () -> deletePhraseByText(ui, pText));
+        let textLbl = vhCreateLabel(pText, fhSystem(15.5, fontWeightRegular()), chLabel(), 1);
+        let codePillBox = vhCreatePlainView(cgRect(0.0, 0.0, 44.0, 20.0));
+        vhSetBackgroundColor(codePillBox, chPrimary06());
+        let codeLbl = vhCreateLabel(info.encodedCode, fhTabular(12.0, fontWeightRegular()), chSecondaryLabel(), 1);
+        vhAddOwnedSubview(codePillBox, codeLbl);
+        let autoLbl = if (info.phrase.autoComposed) {
+            let al = vhCreateLabel("自动", fhSystem(11.0, fontWeightMedium()), chTeal(), 1);
+            vhAddOwnedSubview(rowBox, al); al
+        } else vhNull();
+        let countLbl = vhCreateLabel(intToStr(info.phrase.count) + " 次", fhTabular(13.0, fontWeightRegular()), chSecondaryLabel(), 1);
+        vhSetTextAlignment(countLbl, 2);
+        let delBtn = vhCreatePlainButton(cgRect(0.0, 0.0, 44.0, 44.0), () -> deletePhraseByText(ui, pText));
+        vhSetAccessibility(delBtn, true, "", "删除 " + pText, "");
+        let delSym = makeNonInteractiveChild(vhCreateSymbolImageView("xmark.circle.fill", 16.0, 4, chTertiaryLabel()));
+        vhAddOwnedSubview(delBtn, delSym);
+        vhAddOwnedSubview(rowBox, textLbl); vhAddOwnedSubview(rowBox, codePillBox);
+        vhAddOwnedSubview(rowBox, countLbl); vhAddOwnedSubview(rowBox, delBtn);
+        vhAddOwnedSubview(ui.lxuRowsContainer, div); vhAddOwnedSubview(ui.lxuRowsContainer, rowBox);
+        vecPush(ui.lxuPhraseRows, PhraseRowViews {
+            prvDiv: div, prvRowBox: rowBox, prvTextLbl: textLbl, prvCodePillBox: codePillBox, prvCodeLbl: codeLbl,
+            prvAutoLbl: autoLbl, prvHasAuto: info.phrase.autoComposed, prvCountLbl: countLbl, prvDelBtn: delBtn, prvDelSym: delSym,
+        });
+        i <- @i + 1
+    }
+}
+
+def syncLexiconFromSession(ui: LexiconPageUi): Void = {
+    rebuildStrategySection(ui);
+    syncAddButtonState(ui);
+    let fb = @(ui.lxuFeedbackText);
+    vhSetLabelText(ui.lxuFeedbackLbl, fb);
+    vhSetHidden(ui.lxuFeedbackLbl, strLen(fb) == 0);
+    rebuildPhraseRows(ui);
+    layoutLexiconPage(ui)
+}
+
+pub def syncLexiconPageUiOnly(): Void = match @gLexiconUi { Some(ui) -> syncLexiconFromSession(ui), None -> () }
+pub def refreshLexiconPage(): Void = match @gLexiconUi {
+    Some(ui) -> { bridgeLoadConfigAndUser(bridgeShared(), true); syncLexiconFromSession(ui) },
+    None -> (),
+}
+
+def layoutStrategySection(ui: LexiconPageUi, viewW: Float, y: Float, pad: Float): Float = {
+    let innerW = viewW - pad * 2.0;
+    let curY = cell 0.0;
+    let dummy = LsrDivider(vhNull());
+    let i = cell 0;
+    while (@i < vecLen(ui.lxuSec1Rows)) {
+        match vecGetOr(ui.lxuSec1Rows, @i, dummy) {
+            LsrToggle(r) -> curY <- layoutToggleRow(r, pad, @curY, innerW),
+            LsrSegmented(r) -> curY <- layoutSegmentedRow(r, pad, @curY, innerW, 138.0),
+            LsrDivider(d) -> curY <- layoutHairline(d, pad, @curY, viewW - pad),
+        };
+        i <- @i + 1
+    };
+    vhSetFrame(ui.lxuSec1Box, cgRect(0.0, y, viewW, @curY));
+    y + @curY
+}
+
+def layoutLexiconPage(ui: LexiconPageUi): Void = {
+    let viewW = (vhBounds(vcView(ui.lxuVc))).size.width;
+    if (viewW > 40.0) {
+        let pad = pageOuterPad();
+        let w = viewW - pad * 2.0;
+        let hh = hairlineHeight();
+        let y = cell 16.0;
+
+        y <- layoutSectionHeader(ui.lxuSec1Hdr, pad, @y, w);
+        y <- layoutHairline(ui.lxuSec1TopDiv, 0.0, @y, viewW);
+        y <- layoutStrategySection(ui, viewW, @y, pad);
+        y <- layoutHairline(ui.lxuSec1BotDiv, 0.0, @y, viewW) + 26.0;
+
+        y <- layoutSectionHeader(ui.lxuSec2Hdr, pad, @y, w);
+        let hintSz = vhMeasureSize(ui.lxuHintLbl, w);
+        vhSetFrame(ui.lxuHintLbl, cgRect(pad, @y, w, hintSz.height));
+        y <- @y + hintSz.height + 10.0;
+
+        let tfW = w - 76.0;
+        vhSetFrame(ui.lxuWordField, cgRect(pad, @y, if (tfW > 120.0) tfW else 120.0, 44.0));
+        vhSetFrame(ui.lxuAddBtn, cgRect(pad + (if (tfW > 120.0) tfW else 120.0) + 8.0, @y, 68.0, 44.0));
+        y <- @y + 44.0;
+
+        if (strLen(@(ui.lxuFeedbackText)) > 0) {
+            let fbSz = vhMeasureSize(ui.lxuFeedbackLbl, w);
+            vhSetFrame(ui.lxuFeedbackLbl, cgRect(pad, @y + 8.0, w, fbSz.height));
+            y <- @y + 8.0 + fbSz.height
+        };
+        y <- @y + 14.0;
+
+        let rowsN = vecLen(ui.lxuPhraseRows);
+        vhSetHidden(ui.lxuRowsContainer, rowsN == 0);
+        if (rowsN == 0) {
+            let eSz = vhMeasureSize(ui.lxuEmptyLbl, w);
+            vhSetFrame(ui.lxuEmptyLbl, cgRect(pad, @y + 4.0, w, eSz.height));
+            y <- @y + 4.0 + eSz.height + 32.0
+        } else {
+            let rCurY = cell 0.0;
+            let dummy = PhraseRowViews {
+                prvDiv: vhNull(), prvRowBox: vhNull(), prvTextLbl: vhNull(), prvCodePillBox: vhNull(),
+                prvCodeLbl: vhNull(), prvAutoLbl: vhNull(), prvHasAuto: false, prvCountLbl: vhNull(), prvDelBtn: vhNull(), prvDelSym: vhNull(),
+            };
+            let i = cell 0;
+            while (@i < rowsN) {
+                let idx = @i;
+                let r = vecGetOr(ui.lxuPhraseRows, idx, dummy);
+                let divX = if (idx == 0) 0.0 else pad;
+                vhSetFrame(r.prvDiv, cgRect(divX, @rCurY, viewW - divX, hh));
+                let rowTop = @rCurY + hh;
+                let rowH = minRowHeight();
+                vhSetFrame(r.prvRowBox, cgRect(0.0, rowTop, viewW, rowH));
+                let delW = 44.0;
+                vhSetFrame(r.prvDelBtn, cgRect(viewW - pad - delW + 10.0, roundPx((rowH - 44.0) * 0.5), delW, 44.0));
+                vhSetFrame(r.prvDelSym, cgRect(13.0, 13.0, 18.0, 18.0));
+                let cntSz = vhMeasureSize(r.prvCountLbl, 72.0);
+                let cntX = viewW - pad - delW - cntSz.width;
+                vhSetFrame(r.prvCountLbl, cgRect(cntX, roundPx((rowH - cntSz.height) * 0.5), cntSz.width, cntSz.height));
+                let codeSz = vhMeasureSize(r.prvCodeLbl, 100.0);
+                let pillW = codeSz.width + 12.0;
+                let pillH = codeSz.height + 4.0;
+                let autoW = if (r.prvHasAuto && !vhIsNull(r.prvAutoLbl)) vhMeasureSize(r.prvAutoLbl, 56.0).width + 6.0 else 0.0;
+                let maxW = cntX - pad - pillW - autoW - 14.0;
+                let safeMaxW = if (maxW > 40.0) maxW else 40.0;
+                let rawSz = vhMeasureSize(r.prvTextLbl, safeMaxW);
+                let txtW = if (rawSz.width < safeMaxW) rawSz.width else safeMaxW;
+                vhSetFrame(r.prvTextLbl, cgRect(pad, roundPx((rowH - rawSz.height) * 0.5), txtW, rawSz.height));
+                let pillX = pad + txtW + 8.0;
+                vhSetFrame(r.prvCodePillBox, cgRect(pillX, roundPx((rowH - pillH) * 0.5), pillW, pillH));
+                vhSetCornerRadius(r.prvCodePillBox, pillH * 0.5, false);
+                vhSetFrame(r.prvCodeLbl, cgRect(6.0, 2.0, codeSz.width, codeSz.height));
+                if (r.prvHasAuto && !vhIsNull(r.prvAutoLbl)) {
+                    let aSz = vhMeasureSize(r.prvAutoLbl, 56.0);
+                    vhSetFrame(r.prvAutoLbl, cgRect(pillX + pillW + 6.0, roundPx((rowH - aSz.height) * 0.5), aSz.width, aSz.height))
+                };
+                rCurY <- rowTop + rowH;
+                i <- idx + 1
+            };
+            vhSetFrame(ui.lxuRowsContainer, cgRect(0.0, @y, viewW, @rCurY));
+            y <- @y + @rCurY;
+            y <- layoutHairline(ui.lxuRowsBotDiv, 0.0, @y, viewW) + 32.0
+        };
+        vhSetScrollContentSize(ui.lxuScroll, cgSize(viewW, @y))
+    }
+}
+
+def lexiconPageViewDidLoad(vc: VCHandle): Void = {
+    let (view, sv) = initPageScrollView(vc, true);
+    vhAddTapGesture(sv, false, () -> match @gLexiconUi { Some(ui) -> if (@(ui.lxuWordFocused)) dismissLexiconKeyboardState(), None -> () });
+
+    let sec1Hdr = makeSectionHeaderLabel("自动组词与调频");
+    let sec1Top = vhCreateDivider();
+    let sec1Box = vhCreatePlainView(cgRect(0.0, 0.0, 320.0, 40.0));
+    vhSetBackgroundColor(sec1Box, chClear());
+    let sec1Bot = vhCreateDivider();
+    vhAddOwnedSubview(sv, sec1Hdr); vhAddOwnedSubview(sv, sec1Top);
+    vhAddOwnedSubview(sv, sec1Box); vhAddOwnedSubview(sv, sec1Bot);
+
+    let sec2Hdr = makeSectionHeaderLabel("个人词条（0）");
+    let hintLbl = vhCreateLabel("添加自定义词条后，切换拼音、双拼、五笔或仓颉时均会自动互通。", fhSystem(13.0, fontWeightRegular()), chSecondaryLabel(), 0);
+    let wordField = vhCreateTextField("输入新词条（至少两个字），如：句序", None, TextFieldCallbacks {
+        tfOnBeginEditing: (_v) -> match @gLexiconUi { Some(ui) -> { ui.lxuWordFocused <- true }, None -> () },
+        tfOnEndEditing: (_v) -> match @gLexiconUi { Some(ui) -> { ui.lxuWordFocused <- false }, None -> () },
+        tfOnChanged: (_v) -> match @gLexiconUi { Some(ui) -> syncAddButtonState(ui), None -> () },
+        tfOnShouldReturn: (_v) -> { dismissLexiconKeyboardState(); true },
+    });
+    let addBtn = vhCreatePlainButton(cgRect(0.0, 0.0, 68.0, 44.0), () -> match @gLexiconUi {
+        Some(ui) -> {
+            let raw = trimUnicodeWhitespace(vhGetText(ui.lxuWordField));
+            let code = bridgeAddUserPhrase(bridgeShared(), raw, true);
+            if (strLen(code) > 0) {
+                ui.lxuFeedbackText <- "已添加「" + raw + "」(" + code + ")";
+                vhSetLabelText(ui.lxuFeedbackLbl, @(ui.lxuFeedbackText));
+                vhSetHidden(ui.lxuFeedbackLbl, false);
+                vhSetText(ui.lxuWordField, "");
+                syncAddButtonState(ui);
+                dismissLexiconKeyboardState();
+                rebuildPhraseRows(ui);
+                layoutLexiconPage(ui)
+            }
+        },
+        None -> (),
+    });
+    vhApplyContinuousCorner(addBtn, 9.0);
+    vhSetButtonTitle(addBtn, "添加", fhSystem(15.0, fontWeightSemibold()), chWhite());
+    vhSetButtonDisabledColor(addBtn, chTertiaryLabel());
+    let fbLbl = vhCreateLabel("", fhSystem(12.5, fontWeightRegular()), chAccent(), 0);
+    vhSetHidden(fbLbl, true);
+    let emptyLbl = vhCreateLabel("暂无个人词条。你手动添加的词汇或系统自动学习的新词都会显示在这里，支持左滑删除。", fhSystem(13.5, fontWeightRegular()), chSecondaryLabel(), 0);
+    let rowsCont = vhCreatePlainView(cgRect(0.0, 0.0, 300.0, 40.0));
+    vhSetBackgroundColor(rowsCont, chClear());
+    let rowsBot = vhCreateDivider();
+
+    vhAddOwnedSubview(sv, sec2Hdr); vhAddOwnedSubview(sv, hintLbl);
+    vhAddOwnedSubview(sv, wordField); vhAddOwnedSubview(sv, addBtn);
+    vhAddOwnedSubview(sv, fbLbl); vhAddOwnedSubview(sv, emptyLbl);
+    vhAddOwnedSubview(sv, rowsCont); vhAddOwnedSubview(sv, rowsBot);
+    observeKeyboardForScroll(sv, view, () -> ());
+
+    let ui = LexiconPageUi {
+        lxuVc: vc, lxuScroll: sv,
+        lxuSec1Hdr: sec1Hdr, lxuSec1TopDiv: sec1Top, lxuSec1Box: sec1Box, lxuSec1Rows: vecNew(), lxuSec1BotDiv: sec1Bot,
+        lxuSec2Hdr: sec2Hdr, lxuHintLbl: hintLbl, lxuWordField: wordField, lxuAddBtn: addBtn,
+        lxuFeedbackLbl: fbLbl, lxuEmptyLbl: emptyLbl, lxuRowsContainer: rowsCont, lxuRowsBotDiv: rowsBot,
+        lxuPhraseRows: vecNew(), lxuWordFocused: cell false, lxuFeedbackText: cell "",
+    };
+    gLexiconUi <- Some(ui);
+    syncLexiconFromSession(ui)
+}
+
+pub def registerLexiconPageClass(): Void = registerHostedVCClass("JuxuLexiconVC", HostedVCCallbacks {
+    vcOnDidLoad: lexiconPageViewDidLoad,
+    vcOnWillAppear: (vc) -> match @gLexiconUi { Some(ui) if (ptrEq(ui.lxuVc.raw, vc.raw)) -> { bridgeLoadConfigAndUser(bridgeShared(), true); syncLexiconFromSession(ui) }, _ -> () },
+    vcOnDidAppear: (_vc) -> (),
+    vcOnDidLayout: (vc) -> match @gLexiconUi { Some(ui) if (ptrEq(ui.lxuVc.raw, vc.raw)) -> layoutLexiconPage(ui), _ -> () },
+    vcOnTraitChanged: (_vc) -> (),
+})

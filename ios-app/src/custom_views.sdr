@@ -1,120 +1,48 @@
-/// Shared UI builders & custom CoreGraphics views for Juxu iOS HostApp:
-/// - Shared card row / toggle / slider / icon-button / scroll-tab helpers
-/// - `JuxuHeroIconView`: 54x54 continuous rounded tile with fountain pen nib
-/// - `JuxuTouchKeyCellView` + `HitboxMapCard`: 26-key learned thumb-offset visualizer
-/// - `EvalMetricCell`: `SharedEvalMetricCell`
+/// Shared frameless flat native iOS UI builders & custom CoreGraphics views for Juxu HostApp:
+/// - Frameless row primitives (NavRow, CheckRow, ToggleRow, SegmentedRow, SliderRow, ActionRow, InfoRow)
+/// - Open whitespace, hairline horizontal dividers, clear typography hierarchy, >=44pt touch targets
+/// - `JuxuHeroIconView`: continuous rounded tile with fountain pen nib
+/// - `HitboxMapSection`: frameless 26-key learned thumb-offset visualizer
+/// - `EvalMetricStrip`: frameless 2x3 hairline-divided diagnostic metric strip
 
 use std.option.{Option, Some, None}
 use std.vec.{Vec, vecWithCap, vecLen, vecPush, vecGetOr}
 use std.str.{intToStr}
-use std.buf.{bufWithCap, bufPushByte, bufToString}
+use std.bytes.{bytesWithCap, bytesPushByte, bytesToString}
 use juxu_core.{KeyTouchSample, touchKeyOffsetZero}
 use juxu_shared.{CGPoint, CGRect, cgPoint, cgRect, rectInset, EvalLogMetricItem}
 use uikit_kit.{
     ViewHandle, VCHandle, ColorHandle, FontHandle,
-    vhNull, vhIsNull, vhCreatePlainView, vhCreateSettingsCard, vhCreateDivider, vhCreateLabel,
-    vhCreateSymbolImageView, vhCreatePlainButton, vhCreateActionButton, vhCreateSwitch,
+    vhNull, vhIsNull, vhCreatePlainView, vhCreateDivider, vhCreateLabel,
+    vhCreateSymbolImageView, vhCreatePlainButton, vhCreateRowButton, vhCreateSwitch,
     vhCreateSlider, vhCreateSegmentedControl, vhCreateScrollContainer, vhCreateHostedDrawView,
-    vhAddSubview, vhSetFrame, vhBounds, vhSetBackgroundColor, vhSetClipsToBounds,
+    vhAddSubview, vhAddOwnedSubview, vhSetFrame, vhBounds, vhSetBackgroundColor, vhSetClipsToBounds,
     vhApplyContinuousCorner, vhSetBorder, vhSetAccessibility, vhSetAccessibilityValue,
-    vhSetNeedsDisplay, vhMeasureSize, vhSetLabelText, vhSetTextAlignment,
-    vhSetUserInteractionEnabled, vhLayoutToggleRow, vcView,
-    chSystemBackground, chLabel, chSecondaryLabel, chAccent, chOrange, chClear, chRgba, chWithAlpha,
-    chPrimary08, chEvalCellFill,
+    vhSetNeedsDisplay, vhMeasureSize, vhSetLabelText, vhSetLabelTextColor, vhSetTextAlignment,
+    vhSetTintColor, vhSetHidden, vhSetAlpha, vhSetButtonEnabled,
+    vhSetUserInteractionEnabled, vcView,
+    chSystemBackground, chLabel, chSecondaryLabel, chTertiaryLabel, chAccent, chOrange,
+    chClear, chRgba, chWithAlpha,
     fontWeightRegular, fontWeightMedium, fontWeightSemibold,
-    fhSystem, fhRounded, fhMonospaced, hairlineHeight, roundPx,
+    fhSystem, fhTabular, fhRounded, hairlineHeight, roundPx,
     drawFillRoundedRect, drawStrokeRoundedRect,
     drawFillOval, drawFillPolygon, drawStrokeLine, drawTextCenteredAt,
 }
 
 // ============================================================================
-// 0. Shared HostApp Card / Row / Button Builders
+// 0. Layout Constants & Scroll Container
 // ============================================================================
 
-pub def initTabScrollView(vc: VCHandle, dismissKeyboard: Bool): (ViewHandle, ViewHandle) = {
+pub def pageOuterPad(): Float = 20.0
+pub def minRowHeight(): Float = 48.0
+
+pub def initPageScrollView(vc: VCHandle, dismissKeyboard: Bool): (ViewHandle, ViewHandle) = {
     let view = vcView(vc);
     vhSetBackgroundColor(view, chSystemBackground());
     let sv = vhCreateScrollContainer(dismissKeyboard);
     vhSetFrame(sv, vhBounds(view));
-    vhAddSubview(view, sv);
+    vhAddOwnedSubview(view, sv);
     (view, sv)
-}
-
-pub data ToggleRowViews { trTitle: ViewHandle, trSub: ViewHandle, trSwitch: ViewHandle }
-
-pub def addToggleRowToCard(card: ViewHandle, title: String, sub: String, isOn: Bool, onChange: Bool -> Void): ToggleRowViews = {
-    let t = vhCreateLabel(title, fhSystem(14.5, fontWeightMedium()), chLabel(), 0);
-    let s = vhCreateLabel(sub, fhSystem(11.5, fontWeightRegular()), chSecondaryLabel(), 0);
-    let sw = vhCreateSwitch(title, isOn, onChange);
-    vhAddSubview(card, t); vhAddSubview(card, s); vhAddSubview(card, sw);
-    ToggleRowViews { trTitle: t, trSub: s, trSwitch: sw }
-}
-
-pub def addDividerToCard(card: ViewHandle): ViewHandle = { let d = vhCreateDivider(); vhAddSubview(card, d); d }
-
-pub def layoutToggleAndDiv(r: ToggleRowViews, div: ViewHandle, x: Float, y: Float, w: Float, gap: Float): Float = {
-    let nextY = vhLayoutToggleRow(r.trTitle, r.trSub, r.trSwitch, x, y, w) + gap;
-    let hh = hairlineHeight();
-    vhSetFrame(div, cgRect(x, nextY, w, hh));
-    nextY + hh + gap
-}
-
-pub data SliderRowViews { srTitle: ViewHandle, srVal: ViewHandle, srSlider: ViewHandle }
-
-pub def addSliderRowToCard(card: ViewHandle, title: String, valText: String, lo: Float, hi: Float, init: Float, onChange: Float -> Void): SliderRowViews = {
-    let t = vhCreateLabel(title, fhSystem(14.0, fontWeightMedium()), chLabel(), 0);
-    let v = vhCreateLabel(valText, fhMonospaced(13.0, fontWeightSemibold()), chAccent(), 1);
-    vhSetTextAlignment(v, 2);
-    let sl = vhCreateSlider(title, lo, hi, init, onChange);
-    vhAddSubview(card, t); vhAddSubview(card, v); vhAddSubview(card, sl);
-    SliderRowViews { srTitle: t, srVal: v, srSlider: sl }
-}
-
-pub def layoutSliderRow(r: SliderRowViews, x: Float, y: Float, w: Float): Float = {
-    let vSz = vhMeasureSize(r.srVal, 70.0);
-    let vW = if (vSz.width > 36.0) vSz.width else 36.0;
-    let tW = w - vW - 8.0;
-    let tSz = vhMeasureSize(r.srTitle, tW);
-    let hdrH = if (tSz.height > vSz.height) tSz.height else vSz.height;
-    vhSetFrame(r.srTitle, cgRect(x, y, tW, hdrH));
-    vhSetFrame(r.srVal, cgRect(x + w - vW, y, vW, hdrH));
-    vhSetFrame(r.srSlider, cgRect(x, y + hdrH + 4.0, w, 30.0));
-    y + hdrH + 34.0
-}
-
-pub def makeSectionHeaderLabel(title: String): ViewHandle =
-    vhCreateLabel(title, fhSystem(12.5, fontWeightSemibold()), chSecondaryLabel(), 1)
-
-pub def layoutSectionHeader(lbl: ViewHandle, x: Float, y: Float, w: Float): Float = {
-    let sz = vhMeasureSize(lbl, w);
-    vhSetFrame(lbl, cgRect(x + 4.0, y, w - 8.0, sz.height));
-    y + sz.height + 7.0
-}
-
-pub data SegmentedRowViews { sgrTitle: ViewHandle, sgrSub: ViewHandle, sgrSeg: ViewHandle }
-
-pub def addSegmentedRowToCard(card: ViewHandle, title: String, sub: String, items: Vec String, selectedIdx: Int, onChange: Int -> Void): SegmentedRowViews = {
-    let t = vhCreateLabel(title, fhSystem(14.5, fontWeightMedium()), chLabel(), 0);
-    let s = vhCreateLabel(sub, fhSystem(11.5, fontWeightRegular()), chSecondaryLabel(), 0);
-    let seg = vhCreateSegmentedControl(items, selectedIdx, onChange);
-    vhAddSubview(card, t); vhAddSubview(card, s); vhAddSubview(card, seg);
-    SegmentedRowViews { sgrTitle: t, sgrSub: s, sgrSeg: seg }
-}
-
-pub def layoutSegmentedRow(r: SegmentedRowViews, x: Float, y: Float, w: Float, minSegW: Float): Float = {
-    let segSz = vhMeasureSize(r.sgrSeg, 180.0);
-    let segW = if (segSz.width > minSegW) segSz.width else minSegW;
-    let segH = if (segSz.height > 28.0) segSz.height else 30.0;
-    let txtW = w - segW - 10.0;
-    let tSz = vhMeasureSize(r.sgrTitle, txtW);
-    let sSz = vhMeasureSize(r.sgrSub, txtW);
-    let txtH = tSz.height + 2.0 + sSz.height;
-    let rowH = if (txtH > segH) txtH else segH;
-    let txtTop = y + roundPx((rowH - txtH) * 0.5);
-    vhSetFrame(r.sgrTitle, cgRect(x, txtTop, txtW, tSz.height));
-    vhSetFrame(r.sgrSub, cgRect(x, txtTop + tSz.height + 2.0, txtW, sSz.height));
-    vhSetFrame(r.sgrSeg, cgRect(x + w - segW, y + roundPx((rowH - segH) * 0.5), segW, segH));
-    y + rowH
 }
 
 pub def makeNonInteractiveChild(v: ViewHandle): ViewHandle = {
@@ -123,21 +51,397 @@ pub def makeNonInteractiveChild(v: ViewHandle): ViewHandle = {
     v
 }
 
+pub def makeSectionHeaderLabel(title: String): ViewHandle =
+    vhCreateLabel(title, fhSystem(12.5, fontWeightSemibold()), chSecondaryLabel(), 1)
+
+pub def makeSectionFooterLabel(text: String): ViewHandle =
+    vhCreateLabel(text, fhSystem(12.5, fontWeightRegular()), chSecondaryLabel(), 0)
+
+pub def layoutSectionHeader(lbl: ViewHandle, x: Float, y: Float, w: Float): Float = {
+    let sz = vhMeasureSize(lbl, w);
+    vhSetFrame(lbl, cgRect(x, y, w, sz.height));
+    y + sz.height + 8.0
+}
+
+pub def layoutSectionFooter(lbl: ViewHandle, x: Float, y: Float, w: Float): Float = {
+    let sz = vhMeasureSize(lbl, w);
+    vhSetFrame(lbl, cgRect(x, y, w, sz.height));
+    y + sz.height
+}
+
+pub def layoutHairline(div: ViewHandle, x: Float, y: Float, w: Float): Float = {
+    let hh = hairlineHeight();
+    vhSetFrame(div, cgRect(x, y, w, hh));
+    y + hh
+}
+
 pub def makeIconTextButton(
     symName: String, symSize: Float, title: String, font: FontHandle, fg: ColorHandle, bg: ColorHandle, radius: Float, onTap: () -> Void
 ): (ViewHandle, ViewHandle, ViewHandle) = {
-    let btn = vhCreatePlainButton(cgRect(0.0, 0.0, 120.0, 34.0), onTap);
+    let btn = vhCreatePlainButton(cgRect(0.0, 0.0, 120.0, 44.0), onTap);
     vhSetBackgroundColor(btn, bg);
     vhApplyContinuousCorner(btn, radius);
     vhSetAccessibility(btn, true, "", title, "");
     let sym = makeNonInteractiveChild(vhCreateSymbolImageView(symName, symSize, 6, fg));
     let lbl = makeNonInteractiveChild(vhCreateLabel(title, font, fg, 1));
-    vhAddSubview(btn, sym); vhAddSubview(btn, lbl);
+    vhAddOwnedSubview(btn, sym);
+    vhAddOwnedSubview(btn, lbl);
     (btn, sym, lbl)
 }
 
 // ============================================================================
-// 1. `JuxuHeroIconView`
+// 1. Frameless Navigation Disclosure Row (`NavRowViews`)
+// ============================================================================
+
+pub data NavRowViews {
+    nrBtn: ViewHandle,
+    nrIcon: ViewHandle,
+    nrHasIcon: Bool,
+    nrTitle: ViewHandle,
+    nrSub: ViewHandle,
+    nrHasSub: Bool,
+    nrValue: ViewHandle,
+    nrChevron: ViewHandle,
+}
+
+pub def buildNavRow(
+    parent: ViewHandle, iconNameOpt: Option String, iconTint: ColorHandle,
+    title: String, subOpt: Option String, valueText: String, onTap: () -> Void
+): NavRowViews = {
+    let btn = vhCreateRowButton(onTap);
+    vhSetAccessibility(btn, true, "", title, valueText);
+    let (icon, hasIcon) = match iconNameOpt {
+        Some(name) -> {
+            let iv = makeNonInteractiveChild(vhCreateSymbolImageView(name, 17.0, 5, iconTint));
+            vhAddOwnedSubview(btn, iv);
+            (iv, true)
+        },
+        None -> (vhNull(), false),
+    };
+    let titleLbl = makeNonInteractiveChild(vhCreateLabel(title, fhSystem(16.0, fontWeightRegular()), chLabel(), 1));
+    vhAddOwnedSubview(btn, titleLbl);
+    let (subLbl, hasSub) = match subOpt {
+        Some(sub) if (strLen(sub) > 0) -> {
+            let sl = makeNonInteractiveChild(vhCreateLabel(sub, fhSystem(12.5, fontWeightRegular()), chSecondaryLabel(), 0));
+            vhAddOwnedSubview(btn, sl);
+            (sl, true)
+        },
+        _ -> (vhNull(), false),
+    };
+    let valLbl = makeNonInteractiveChild(vhCreateLabel(valueText, fhSystem(15.0, fontWeightRegular()), chSecondaryLabel(), 1));
+    vhSetTextAlignment(valLbl, 2);
+    vhAddOwnedSubview(btn, valLbl);
+    let chev = makeNonInteractiveChild(vhCreateSymbolImageView("chevron.right", 12.5, 6, chTertiaryLabel()));
+    vhAddOwnedSubview(btn, chev);
+    vhAddOwnedSubview(parent, btn);
+    NavRowViews {
+        nrBtn: btn, nrIcon: icon, nrHasIcon: hasIcon,
+        nrTitle: titleLbl, nrSub: subLbl, nrHasSub: hasSub,
+        nrValue: valLbl, nrChevron: chev,
+    }
+}
+
+pub def updateNavRowValue(r: NavRowViews, valueText: String): Void = {
+    vhSetLabelText(r.nrValue, valueText);
+    vhSetAccessibilityValue(r.nrBtn, valueText)
+}
+
+pub def layoutNavRow(r: NavRowViews, viewW: Float, y: Float, pad: Float): Float = {
+    let innerW = viewW - pad * 2.0;
+    let chevW = 10.0;
+    let chevX = pad + innerW - chevW;
+    let valSz = vhMeasureSize(r.nrValue, innerW * 0.44);
+    let valW = if (valSz.width > 1.0) valSz.width else 0.0;
+    let valGap = if (valW > 0.0) 8.0 else 0.0;
+    let iconSpace = if (r.nrHasIcon) 32.0 else 0.0;
+    let textX = pad + iconSpace;
+    let textMaxW = innerW - iconSpace - chevW - valW - valGap - 12.0;
+    let safeTextW = if (textMaxW > 80.0) textMaxW else 80.0;
+    let tSz = vhMeasureSize(r.nrTitle, safeTextW);
+    let (sH, txtStackH) = if (r.nrHasSub) {
+        let sSz = vhMeasureSize(r.nrSub, safeTextW);
+        (sSz.height, tSz.height + 3.0 + sSz.height)
+    } else (0.0, tSz.height);
+    let rawH = txtStackH + 22.0;
+    let rowH = if (rawH > minRowHeight()) rawH else minRowHeight();
+    vhSetFrame(r.nrBtn, cgRect(0.0, y, viewW, rowH));
+    if (r.nrHasIcon) vhSetFrame(r.nrIcon, cgRect(pad, roundPx((rowH - 22.0) * 0.5), 22.0, 22.0));
+    let txtTop = roundPx((rowH - txtStackH) * 0.5);
+    vhSetFrame(r.nrTitle, cgRect(textX, txtTop, safeTextW, tSz.height));
+    if (r.nrHasSub) vhSetFrame(r.nrSub, cgRect(textX, txtTop + tSz.height + 3.0, safeTextW, sH));
+    if (valW > 0.0) vhSetFrame(r.nrValue, cgRect(chevX - valGap - valW, roundPx((rowH - valSz.height) * 0.5), valW, valSz.height));
+    vhSetFrame(r.nrChevron, cgRect(chevX, roundPx((rowH - 14.0) * 0.5), chevW, 14.0));
+    y + rowH
+}
+
+// ============================================================================
+// 2. Frameless Checkmark Selection Row (`CheckRowViews`)
+// ============================================================================
+
+pub data CheckRowViews {
+    crBtn: ViewHandle,
+    crTitle: ViewHandle,
+    crSub: ViewHandle,
+    crCheck: ViewHandle,
+}
+
+pub def buildCheckRow(parent: ViewHandle, title: String, sub: String, selected: Bool, onTap: () -> Void): CheckRowViews = {
+    let btn = vhCreateRowButton(onTap);
+    vhSetAccessibility(btn, true, "", title, if (selected) "已选中" else "");
+    let t = makeNonInteractiveChild(vhCreateLabel(title, fhSystem(16.0, if (selected) fontWeightSemibold() else fontWeightRegular()), chLabel(), 1));
+    let s = makeNonInteractiveChild(vhCreateLabel(sub, fhSystem(12.5, fontWeightRegular()), chSecondaryLabel(), 0));
+    let ck = makeNonInteractiveChild(vhCreateSymbolImageView("checkmark", 15.0, 6, chAccent()));
+    vhSetHidden(ck, !selected);
+    vhAddOwnedSubview(btn, t);
+    vhAddOwnedSubview(btn, s);
+    vhAddOwnedSubview(btn, ck);
+    vhAddOwnedSubview(parent, btn);
+    CheckRowViews { crBtn: btn, crTitle: t, crSub: s, crCheck: ck }
+}
+
+pub def updateCheckRowSelected(r: CheckRowViews, title: String, sub: String, selected: Bool): Void = {
+    vhSetLabelText(r.crTitle, title);
+    vhSetLabelText(r.crSub, sub);
+    vhSetLabelTextColor(r.crTitle, if (selected) chAccent() else chLabel());
+    vhSetHidden(r.crCheck, !selected);
+    vhSetAccessibility(r.crBtn, true, "", title, if (selected) "已选中" else "")
+}
+
+pub def layoutCheckRow(r: CheckRowViews, viewW: Float, y: Float, pad: Float): Float = {
+    let innerW = viewW - pad * 2.0;
+    let ckW = 20.0;
+    let txtW = innerW - ckW - 12.0;
+    let tSz = vhMeasureSize(r.crTitle, txtW);
+    let sSz = vhMeasureSize(r.crSub, txtW);
+    let stackH = tSz.height + 3.0 + sSz.height;
+    let rawH = stackH + 20.0;
+    let rowH = if (rawH > 54.0) rawH else 54.0;
+    vhSetFrame(r.crBtn, cgRect(0.0, y, viewW, rowH));
+    let top = roundPx((rowH - stackH) * 0.5);
+    vhSetFrame(r.crTitle, cgRect(pad, top, txtW, tSz.height));
+    vhSetFrame(r.crSub, cgRect(pad, top + tSz.height + 3.0, txtW, sSz.height));
+    vhSetFrame(r.crCheck, cgRect(pad + innerW - ckW, roundPx((rowH - 18.0) * 0.5), ckW, 18.0));
+    y + rowH
+}
+
+// ============================================================================
+// 3. Frameless Toggle, Segmented, Slider, Action & Info Rows
+// ============================================================================
+
+pub data ToggleRowViews {
+    trTitle: ViewHandle,
+    trSub: ViewHandle,
+    trHasSub: Bool,
+    trSwitch: ViewHandle,
+}
+
+pub def addToggleRow(parent: ViewHandle, title: String, sub: String, isOn: Bool, onChange: Bool -> Void): ToggleRowViews = {
+    let t = vhCreateLabel(title, fhSystem(15.5, fontWeightRegular()), chLabel(), 0);
+    let hasSub = strLen(sub) > 0;
+    let s = if (hasSub) vhCreateLabel(sub, fhSystem(12.5, fontWeightRegular()), chSecondaryLabel(), 0) else vhNull();
+    let sw = vhCreateSwitch(title, isOn, onChange);
+    vhAddOwnedSubview(parent, t);
+    if (hasSub) vhAddOwnedSubview(parent, s);
+    vhAddOwnedSubview(parent, sw);
+    ToggleRowViews { trTitle: t, trSub: s, trHasSub: hasSub, trSwitch: sw }
+}
+
+pub def layoutToggleRow(r: ToggleRowViews, x: Float, y: Float, w: Float): Float = {
+    let swSz = vhMeasureSize(r.trSwitch, 80.0);
+    let swW = if (swSz.width > 1.0) swSz.width else 51.0;
+    let swH = if (swSz.height > 1.0) swSz.height else 31.0;
+    let textW = w - swW - 14.0;
+    let tSz = vhMeasureSize(r.trTitle, textW);
+    let (sH, textStackH) = if (r.trHasSub) {
+        let sSz = vhMeasureSize(r.trSub, textW);
+        (sSz.height, tSz.height + 3.0 + sSz.height)
+    } else (0.0, tSz.height);
+    let contentH = if (textStackH > swH) textStackH else swH;
+    let rawH = contentH + 22.0;
+    let rowH = if (rawH > minRowHeight()) rawH else minRowHeight();
+    let textTop = y + roundPx((rowH - textStackH) * 0.5);
+    vhSetFrame(r.trTitle, cgRect(x, textTop, textW, tSz.height));
+    if (r.trHasSub) vhSetFrame(r.trSub, cgRect(x, textTop + tSz.height + 3.0, textW, sH));
+    vhSetFrame(r.trSwitch, cgRect(x + w - swW, y + roundPx((rowH - swH) * 0.5), swW, swH));
+    y + rowH
+}
+
+pub data SegmentedRowViews {
+    sgrTitle: ViewHandle,
+    sgrSub: ViewHandle,
+    sgrHasSub: Bool,
+    sgrSeg: ViewHandle,
+    sgrStacked: Bool,
+}
+
+pub def addSegmentedRow(parent: ViewHandle, title: String, sub: String, items: Vec String, selectedIdx: Int, stacked: Bool, onChange: Int -> Void): SegmentedRowViews = {
+    let t = vhCreateLabel(title, fhSystem(15.5, fontWeightRegular()), chLabel(), 0);
+    let hasSub = strLen(sub) > 0;
+    let s = if (hasSub) vhCreateLabel(sub, fhSystem(12.5, fontWeightRegular()), chSecondaryLabel(), 0) else vhNull();
+    let seg = vhCreateSegmentedControl(items, selectedIdx, onChange);
+    vhAddOwnedSubview(parent, t);
+    if (hasSub) vhAddOwnedSubview(parent, s);
+    vhAddOwnedSubview(parent, seg);
+    SegmentedRowViews { sgrTitle: t, sgrSub: s, sgrHasSub: hasSub, sgrSeg: seg, sgrStacked: stacked }
+}
+
+pub def layoutSegmentedRow(r: SegmentedRowViews, x: Float, y: Float, w: Float, minSegW: Float): Float =
+    if (r.sgrStacked) {
+        let curY = cell (y + 11.0);
+        let tSz = vhMeasureSize(r.sgrTitle, w);
+        vhSetFrame(r.sgrTitle, cgRect(x, @curY, w, tSz.height));
+        curY <- @curY + tSz.height;
+        if (r.sgrHasSub) {
+            let sSz = vhMeasureSize(r.sgrSub, w);
+            vhSetFrame(r.sgrSub, cgRect(x, @curY + 3.0, w, sSz.height));
+            curY <- @curY + 3.0 + sSz.height
+        };
+        vhSetFrame(r.sgrSeg, cgRect(x, @curY + 10.0, w, 32.0));
+        @curY + 10.0 + 32.0 + 12.0
+    } else {
+        let segSz = vhMeasureSize(r.sgrSeg, 180.0);
+        let segW = if (segSz.width > minSegW) segSz.width else minSegW;
+        let segH = if (segSz.height > 30.0) segSz.height else 32.0;
+        let txtW = w - segW - 12.0;
+        let tSz = vhMeasureSize(r.sgrTitle, txtW);
+        let (sH, txtH) = if (r.sgrHasSub) {
+            let sSz = vhMeasureSize(r.sgrSub, txtW);
+            (sSz.height, tSz.height + 3.0 + sSz.height)
+        } else (0.0, tSz.height);
+        let contentH = if (txtH > segH) txtH else segH;
+        let rawH = contentH + 22.0;
+        let rowH = if (rawH > 52.0) rawH else 52.0;
+        let txtTop = y + roundPx((rowH - txtH) * 0.5);
+        vhSetFrame(r.sgrTitle, cgRect(x, txtTop, txtW, tSz.height));
+        if (r.sgrHasSub) vhSetFrame(r.sgrSub, cgRect(x, txtTop + tSz.height + 3.0, txtW, sH));
+        vhSetFrame(r.sgrSeg, cgRect(x + w - segW, y + roundPx((rowH - segH) * 0.5), segW, segH));
+        y + rowH
+    }
+
+pub data SliderRowViews {
+    srTitle: ViewHandle,
+    srSub: ViewHandle,
+    srHasSub: Bool,
+    srVal: ViewHandle,
+    srSlider: ViewHandle,
+}
+
+pub def addSliderRow(parent: ViewHandle, title: String, sub: String, valText: String, lo: Float, hi: Float, init: Float, onChange: Float -> Void): SliderRowViews = {
+    let t = vhCreateLabel(title, fhSystem(15.0, fontWeightRegular()), chLabel(), 0);
+    let hasSub = strLen(sub) > 0;
+    let s = if (hasSub) vhCreateLabel(sub, fhSystem(12.0, fontWeightRegular()), chSecondaryLabel(), 0) else vhNull();
+    let v = vhCreateLabel(valText, fhTabular(14.5, fontWeightMedium()), chAccent(), 1);
+    vhSetTextAlignment(v, 2);
+    let sl = vhCreateSlider(title, lo, hi, init, onChange);
+    vhAddOwnedSubview(parent, t);
+    if (hasSub) vhAddOwnedSubview(parent, s);
+    vhAddOwnedSubview(parent, v);
+    vhAddOwnedSubview(parent, sl);
+    SliderRowViews { srTitle: t, srSub: s, srHasSub: hasSub, srVal: v, srSlider: sl }
+}
+
+pub def layoutSliderRow(r: SliderRowViews, x: Float, y: Float, w: Float): Float = {
+    let curY = cell (y + 11.0);
+    let vSz = vhMeasureSize(r.srVal, 72.0);
+    let vW = if (vSz.width > 42.0) vSz.width else 42.0;
+    let tW = w - vW - 10.0;
+    let tSz = vhMeasureSize(r.srTitle, tW);
+    let hdrH = if (tSz.height > vSz.height) tSz.height else vSz.height;
+    vhSetFrame(r.srTitle, cgRect(x, @curY, tW, hdrH));
+    vhSetFrame(r.srVal, cgRect(x + w - vW, @curY, vW, hdrH));
+    curY <- @curY + hdrH;
+    if (r.srHasSub) {
+        let sSz = vhMeasureSize(r.srSub, w);
+        vhSetFrame(r.srSub, cgRect(x, @curY + 3.0, w, sSz.height));
+        curY <- @curY + 3.0 + sSz.height
+    };
+    vhSetFrame(r.srSlider, cgRect(x, @curY + 6.0, w, 32.0));
+    @curY + 6.0 + 32.0 + 10.0
+}
+
+pub data ActionRowViews {
+    arBtn: ViewHandle,
+    arTitle: ViewHandle,
+    arDetail: ViewHandle,
+    arHasDetail: Bool,
+}
+
+pub def addActionRow(parent: ViewHandle, title: String, detail: String, color: ColorHandle, enabled: Bool, onTap: () -> Void): ActionRowViews = {
+    let btn = vhCreateRowButton(onTap);
+    vhSetButtonEnabled(btn, enabled);
+    vhSetAccessibility(btn, true, "", title, detail);
+    let t = makeNonInteractiveChild(vhCreateLabel(title, fhSystem(15.5, fontWeightMedium()), if (enabled) color else chTertiaryLabel(), 1));
+    vhAddOwnedSubview(btn, t);
+    let hasDetail = strLen(detail) > 0;
+    let d = if (hasDetail) {
+        let dl = makeNonInteractiveChild(vhCreateLabel(detail, fhSystem(14.0, fontWeightRegular()), chSecondaryLabel(), 1));
+        vhSetTextAlignment(dl, 2);
+        vhAddOwnedSubview(btn, dl);
+        dl
+    } else vhNull();
+    vhAddOwnedSubview(parent, btn);
+    ActionRowViews { arBtn: btn, arTitle: t, arDetail: d, arHasDetail: hasDetail }
+}
+
+pub def updateActionRowState(r: ActionRowViews, detail: String, color: ColorHandle, enabled: Bool): Void = {
+    vhSetButtonEnabled(r.arBtn, enabled);
+    vhSetLabelTextColor(r.arTitle, if (enabled) color else chTertiaryLabel());
+    vhSetAlpha(r.arBtn, if (enabled) 1.0 else 0.7);
+    if (r.arHasDetail) vhSetLabelText(r.arDetail, detail)
+}
+
+pub def layoutActionRow(r: ActionRowViews, viewW: Float, y: Float, pad: Float): Float = {
+    let innerW = viewW - pad * 2.0;
+    let rowH = minRowHeight();
+    vhSetFrame(r.arBtn, cgRect(0.0, y, viewW, rowH));
+    let dW = if (r.arHasDetail) {
+        let dSz = vhMeasureSize(r.arDetail, innerW * 0.45);
+        vhSetFrame(r.arDetail, cgRect(pad + innerW - dSz.width, roundPx((rowH - dSz.height) * 0.5), dSz.width, dSz.height));
+        dSz.width + 10.0
+    } else 0.0;
+    let tW = innerW - dW;
+    let tSz = vhMeasureSize(r.arTitle, tW);
+    vhSetFrame(r.arTitle, cgRect(pad, roundPx((rowH - tSz.height) * 0.5), tW, tSz.height));
+    y + rowH
+}
+
+pub data InfoRowViews {
+    irTitle: ViewHandle,
+    irValue: ViewHandle,
+    irMultilineBody: Bool,
+}
+
+pub def addInfoRow(parent: ViewHandle, title: String, value: String, multilineBody: Bool): InfoRowViews = {
+    let t = vhCreateLabel(title, fhSystem(15.5, if (multilineBody) fontWeightMedium() else fontWeightRegular()), chLabel(), if (multilineBody) 0 else 1);
+    let v = vhCreateLabel(value, fhSystem(if (multilineBody) 13.5 else 15.0, fontWeightRegular()), chSecondaryLabel(), if (multilineBody) 0 else 1);
+    if (!multilineBody) vhSetTextAlignment(v, 2);
+    vhAddOwnedSubview(parent, t);
+    vhAddOwnedSubview(parent, v);
+    InfoRowViews { irTitle: t, irValue: v, irMultilineBody: multilineBody }
+}
+
+pub def layoutInfoRow(r: InfoRowViews, x: Float, y: Float, w: Float): Float =
+    if (r.irMultilineBody) {
+        let tSz = vhMeasureSize(r.irTitle, w);
+        let vSz = vhMeasureSize(r.irValue, w);
+        let top = y + 12.0;
+        vhSetFrame(r.irTitle, cgRect(x, top, w, tSz.height));
+        vhSetFrame(r.irValue, cgRect(x, top + tSz.height + 4.0, w, vSz.height));
+        top + tSz.height + 4.0 + vSz.height + 12.0
+    } else {
+        let vSz = vhMeasureSize(r.irValue, w * 0.55);
+        let tW = w - vSz.width - 12.0;
+        let tSz = vhMeasureSize(r.irTitle, if (tW > 60.0) tW else 60.0);
+        let contentH = if (tSz.height > vSz.height) tSz.height else vSz.height;
+        let rawH = contentH + 22.0;
+        let rowH = if (rawH > 44.0) rawH else 44.0;
+        vhSetFrame(r.irTitle, cgRect(x, y + roundPx((rowH - tSz.height) * 0.5), if (tW > 60.0) tW else 60.0, tSz.height));
+        vhSetFrame(r.irValue, cgRect(x + w - vSz.width, y + roundPx((rowH - vSz.height) * 0.5), vSz.width, vSz.height));
+        y + rowH
+    }
+
+// ============================================================================
+// 4. `JuxuHeroIconView` (Flat Continuous Rounded App Icon)
 // ============================================================================
 
 def drawHeroIcon(_v: ViewHandle, bounds: CGRect): Void = {
@@ -164,16 +468,16 @@ def drawHeroIcon(_v: ViewHandle, bounds: CGRect): Void = {
     }
 }
 
-pub def makeHeroIconView(): ViewHandle = {
-    let v = vhCreateHostedDrawView(cgRect(0.0, 0.0, 54.0, 54.0), drawHeroIcon);
-    vhApplyContinuousCorner(v, 13.0);
-    vhSetBorder(v, 0.7, chRgba(0.0, 0.0, 0.0, 0.08), true);
+pub def makeHeroIconView(size: Float, cornerRadius: Float): ViewHandle = {
+    let v = vhCreateHostedDrawView(cgRect(0.0, 0.0, size, size), drawHeroIcon);
+    vhApplyContinuousCorner(v, cornerRadius);
+    vhSetBorder(v, hairlineHeight(), chRgba(0.0, 0.0, 0.0, 0.10), true);
     vhSetAccessibility(v, false, "", "", "");
     v
 }
 
 // ============================================================================
-// 2. `JuxuTouchKeyCellView` + `HitboxMapCard`
+// 5. Frameless 26-Key Touch Offset Map (`HitboxMapView`)
 // ============================================================================
 
 pub data TouchKeyCellData {
@@ -187,166 +491,215 @@ def drawTouchKeyCell(d: TouchKeyCellData, bounds: CGRect): Void = {
     let keyW = bounds.size.width;
     let keyH = bounds.size.height;
     if (keyW > 2.0 && keyH > 2.0) {
-        let hasSamples = cellGet(d.tkdSamples) > 0;
-        drawFillRoundedRect(bounds, 5.0, chWithAlpha(chLabel(), if (hasSamples) 0.11 else 0.05));
-        let lineW = if (hasSamples) 1.0 else 0.5;
-        drawStrokeRoundedRect(rectInset(bounds, lineW * 0.5, lineW * 0.5), 5.0 - lineW * 0.5, lineW,
-            if (hasSamples) chWithAlpha(chOrange(), 0.65) else chWithAlpha(chLabel(), 0.10));
+        let hasSamples = @(d.tkdSamples) > 0;
+        drawFillRoundedRect(bounds, 5.5, chWithAlpha(chLabel(), if (hasSamples) 0.09 else 0.04));
+        let lineW = if (hasSamples) 1.0 else hairlineHeight();
+        drawStrokeRoundedRect(rectInset(bounds, lineW * 0.5, lineW * 0.5), 5.5 - lineW * 0.5, lineW,
+            if (hasSamples) chWithAlpha(chOrange(), 0.70) else chWithAlpha(chLabel(), 0.12));
         drawTextCenteredAt(d.tkdKeyUpper, keyW * 0.5, keyH * 0.5 - 7.0, fhRounded(11.0, fontWeightSemibold()),
             if (hasSamples) chLabel() else chSecondaryLabel());
         let startPt = cgPoint(keyW * 0.5, keyH * 0.5 + 6.0);
         drawFillOval(cgRect(startPt.x - 1.75, startPt.y - 1.75, 3.5, 3.5), chWithAlpha(chSecondaryLabel(), 0.45));
         if (hasSamples) {
-            let endPt = cgPoint(startPt.x + cellGet(d.tkdDx) * cellGet(d.tkdPitchX) * 3.0, startPt.y + cellGet(d.tkdDy) * cellGet(d.tkdPitchY) * 3.0);
+            let endPt = cgPoint(startPt.x + @(d.tkdDx) * @(d.tkdPitchX) * 3.0, startPt.y + @(d.tkdDy) * @(d.tkdPitchY) * 3.0);
             drawStrokeLine(startPt, endPt, 1.4, false, chWithAlpha(chOrange(), 0.85));
             drawFillOval(cgRect(endPt.x - 3.0, endPt.y - 3.0, 6.0, 6.0), chOrange())
         }
     }
 }
 
-pub data HitboxMapCard {
-    hmcCardView: ViewHandle, hmcTitleLbl: ViewHandle, hmcSubLbl: ViewHandle,
-    hmcResetBtn: ViewHandle, hmcMapContainer: ViewHandle, hmcCells: Vec TouchKeyCellData,
+pub data HitboxMapView {
+    hmvContainer: ViewHandle,
+    hmvCaptionLbl: ViewHandle,
+    hmvGridContainer: ViewHandle,
+    hmvCells: Vec TouchKeyCellData,
 }
 
-def singleAsciiChar(b: Int): String = { let buf = bufWithCap(1); bufPushByte(buf, b); bufToString(buf) }
+def singleAsciiChar(b: Int): String = {
+    let buf = bytesWithCap(1);
+    bytesPushByte(buf, b);
+    bytesToString(buf)
+}
 
-pub def buildHitboxMapCard(onReset: () -> Void): HitboxMapCard = {
-    let card = vhCreateSettingsCard();
-    let titleLbl = vhCreateLabel("26 键个人触控热区偏移图", fhSystem(14.5, fontWeightSemibold()), chLabel(), 0);
-    let subLbl = vhCreateLabel("用句序键盘选词后自动采样。橙点表示已学习的触点中心，偏移会参与误触纠正。", fhSystem(11.0, fontWeightRegular()), chSecondaryLabel(), 0);
-    let resetBtn = vhCreateActionButton("重置", fhSystem(12.0, fontWeightSemibold()), chAccent(), onReset);
-    vhSetBackgroundColor(resetBtn, chPrimary08());
-    vhApplyContinuousCorner(resetBtn, 7.0);
-    let mapContainer = vhCreatePlainView(cgRect(0.0, 0.0, 320.0, 124.0));
-    vhSetBackgroundColor(mapContainer, chClear());
-    vhSetClipsToBounds(mapContainer, false);
-    vhAddSubview(card, titleLbl); vhAddSubview(card, subLbl); vhAddSubview(card, resetBtn); vhAddSubview(card, mapContainer);
+pub def buildHitboxMapView(parent: ViewHandle): HitboxMapView = {
+    let container = vhCreatePlainView(cgRect(0.0, 0.0, 320.0, 160.0));
+    vhSetBackgroundColor(container, chClear());
+    let captionLbl = vhCreateLabel("已学习的按键落点中心（橙点）会参与误触纠正。", fhSystem(12.5, fontWeightRegular()), chSecondaryLabel(), 0);
+    let gridContainer = vhCreatePlainView(cgRect(0.0, 0.0, 320.0, 124.0));
+    vhSetBackgroundColor(gridContainer, chClear());
+    vhSetClipsToBounds(gridContainer, false);
+    vhAddOwnedSubview(container, captionLbl);
+    vhAddOwnedSubview(container, gridContainer);
 
     let cells: Vec TouchKeyCellData = vecWithCap(26);
     let addRow = (ri: Int, chars: String, indent: Float) -> {
-        let c = cellNew(0);
-        while (cellGet(c) < strLen(chars)) {
-            let ci = cellGet(c);
+        let c = cell 0;
+        while (@c < strLen(chars)) {
+            let ci = @c;
             let chByte = strByteAt(chars, ci);
             let lower = singleAsciiChar(chByte);
             let upper = singleAsciiChar(chByte - 32);
             let d = TouchKeyCellData {
                 tkdView: vhNull(), tkdKeyLower: lower, tkdKeyUpper: upper, tkdRow: ri, tkdCol: ci, tkdIndent: indent,
-                tkdSamples: cellNew(0), tkdDx: cellNew(0.0), tkdDy: cellNew(0.0), tkdPitchX: cellNew(32.0), tkdPitchY: cellNew(40.0),
+                tkdSamples: cell 0, tkdDx: cell 0.0, tkdDy: cell 0.0, tkdPitchX: cell 32.0, tkdPitchY: cell 40.0,
             };
             let kv = vhCreateHostedDrawView(cgRect(0.0, 0.0, 28.0, 34.0), (_v, b) -> drawTouchKeyCell(d, b));
             vhSetClipsToBounds(kv, false);
             vhSetAccessibility(kv, true, "TouchCalibration-" + lower, upper, "尚未采样");
-            vhAddSubview(mapContainer, kv);
+            vhAddOwnedSubview(gridContainer, kv);
             vecPush(cells, TouchKeyCellData {
                 tkdView: kv, tkdKeyLower: lower, tkdKeyUpper: upper, tkdRow: ri, tkdCol: ci, tkdIndent: indent,
                 tkdSamples: d.tkdSamples, tkdDx: d.tkdDx, tkdDy: d.tkdDy, tkdPitchX: d.tkdPitchX, tkdPitchY: d.tkdPitchY,
             });
-            cellSet(c, ci + 1)
+            c <- ci + 1
         }
     };
     addRow(0, "qwertyuiop", 0.0);
     addRow(1, "asdfghjkl", 0.5);
     addRow(2, "zxcvbnm", 1.5);
-    HitboxMapCard { hmcCardView: card, hmcTitleLbl: titleLbl, hmcSubLbl: subLbl, hmcResetBtn: resetBtn, hmcMapContainer: mapContainer, hmcCells: cells }
+    vhAddOwnedSubview(parent, container);
+    HitboxMapView { hmvContainer: container, hmvCaptionLbl: captionLbl, hmvGridContainer: gridContainer, hmvCells: cells }
 }
 
 def findCalibrationForKey(samples: Vec KeyTouchSample, keyLower: String): Option KeyTouchSample = {
     let dummy = KeyTouchSample { keyLabel: "a", offset: touchKeyOffsetZero() };
-    let i = cellNew(0);
-    let found: Cell (Option KeyTouchSample) = cellNew(None);
-    while (cellGet(i) < vecLen(samples)) {
-        let item = vecGetOr(samples, cellGet(i), dummy);
-        if (item.keyLabel == keyLower) cellSet(found, Some(item));
-        cellSet(i, cellGet(i) + 1)
+    let i = cell 0;
+    let found: Cell (Option KeyTouchSample) = cell None;
+    while (@i < vecLen(samples)) {
+        let item = vecGetOr(samples, @i, dummy);
+        if (item.keyLabel == keyLower) found <- Some(item);
+        i <- @i + 1
     };
-    cellGet(found)
+    @found
 }
 
 def dummyTouchKeyCell(): TouchKeyCellData = TouchKeyCellData {
     tkdView: vhNull(), tkdKeyLower: "a", tkdKeyUpper: "A", tkdRow: 0, tkdCol: 0, tkdIndent: 0.0,
-    tkdSamples: cellNew(0), tkdDx: cellNew(0.0), tkdDy: cellNew(0.0), tkdPitchX: cellNew(32.0), tkdPitchY: cellNew(40.0),
+    tkdSamples: cell 0, tkdDx: cell 0.0, tkdDy: cell 0.0, tkdPitchX: cell 32.0, tkdPitchY: cell 40.0,
 }
 
-pub def updateHitboxMapCard(hmc: HitboxMapCard, samples: Vec KeyTouchSample): Void = {
-    let dummy = vecGetOr(hmc.hmcCells, 0, dummyTouchKeyCell());
-    let i = cellNew(0);
-    while (cellGet(i) < vecLen(hmc.hmcCells)) {
-        let tk = vecGetOr(hmc.hmcCells, cellGet(i), dummy);
+pub def updateHitboxMapView(hmv: HitboxMapView, samples: Vec KeyTouchSample): Void = {
+    let dummy = vecGetOr(hmv.hmvCells, 0, dummyTouchKeyCell());
+    let i = cell 0;
+    while (@i < vecLen(hmv.hmvCells)) {
+        let tk = vecGetOr(hmv.hmvCells, @i, dummy);
         let (cnt, dx, dy) = match findCalibrationForKey(samples, tk.tkdKeyLower) {
-            Some(cal) -> (cal.offset.samples, cal.offset.dx, cal.offset.dy), None -> (0, 0.0, 0.0),
+            Some(cal) -> (cal.offset.samples, cal.offset.dx, cal.offset.dy),
+            None -> (0, 0.0, 0.0),
         };
-        cellSet(tk.tkdSamples, cnt); cellSet(tk.tkdDx, dx); cellSet(tk.tkdDy, dy);
+        tk.tkdSamples <- cnt;
+        tk.tkdDx <- dx;
+        tk.tkdDy <- dy;
         if (!vhIsNull(tk.tkdView)) {
             vhSetAccessibilityValue(tk.tkdView, if (cnt > 0) intToStr(cnt) + " 次采样" else "尚未采样");
             vhSetNeedsDisplay(tk.tkdView)
         };
-        cellSet(i, cellGet(i) + 1)
+        i <- @i + 1
     }
 }
 
-pub def layoutHitboxMapCard(hmc: HitboxMapCard, cardX: Float, cardY: Float, cardW: Float): Float = {
-    let pad = 14.0;
-    let innerW = cardW - pad * 2.0;
-    let textW = innerW - 60.0;
-    let tSz = vhMeasureSize(hmc.hmcTitleLbl, textW);
-    let sSz = vhMeasureSize(hmc.hmcSubLbl, textW);
-    let textH = tSz.height + 2.0 + sSz.height;
-    let hdrH = if (textH > 28.0) textH else 28.0;
-    let textTop = pad + roundPx((hdrH - textH) * 0.5);
-    vhSetFrame(hmc.hmcTitleLbl, cgRect(pad, textTop, textW, tSz.height));
-    vhSetFrame(hmc.hmcSubLbl, cgRect(pad, textTop + tSz.height + 2.0, textW, sSz.height));
-    vhSetFrame(hmc.hmcResetBtn, cgRect(pad + innerW - 50.0, pad + roundPx((hdrH - 28.0) * 0.5), 50.0, 28.0));
-    let mapY = pad + hdrH + 10.0;
-    vhSetFrame(hmc.hmcMapContainer, cgRect(pad, mapY, innerW, 124.0));
-    let pitchX = innerW / 10.0;
+pub def layoutHitboxMapView(hmv: HitboxMapView, x: Float, y: Float, w: Float): Float = {
+    let capSz = vhMeasureSize(hmv.hmvCaptionLbl, w);
+    vhSetFrame(hmv.hmvCaptionLbl, cgRect(0.0, 10.0, w, capSz.height));
+    let mapY = 10.0 + capSz.height + 10.0;
+    vhSetFrame(hmv.hmvGridContainer, cgRect(0.0, mapY, w, 124.0));
+    let pitchX = w / 10.0;
     let keyW = if (pitchX - 4.0 > 4.0) pitchX - 4.0 else 4.0;
-    let dummy = vecGetOr(hmc.hmcCells, 0, dummyTouchKeyCell());
-    let i = cellNew(0);
-    while (cellGet(i) < vecLen(hmc.hmcCells)) {
-        let tk = vecGetOr(hmc.hmcCells, cellGet(i), dummy);
-        cellSet(tk.tkdPitchX, pitchX); cellSet(tk.tkdPitchY, 40.0);
+    let dummy = vecGetOr(hmv.hmvCells, 0, dummyTouchKeyCell());
+    let i = cell 0;
+    while (@i < vecLen(hmv.hmvCells)) {
+        let tk = vecGetOr(hmv.hmvCells, @i, dummy);
+        tk.tkdPitchX <- pitchX;
+        tk.tkdPitchY <- 40.0;
         if (!vhIsNull(tk.tkdView)) {
             vhSetFrame(tk.tkdView, cgRect((intToFloat(tk.tkdCol) + tk.tkdIndent + 0.5) * pitchX - keyW * 0.5, 4.0 + intToFloat(tk.tkdRow) * 40.0, keyW, 34.0));
             vhSetNeedsDisplay(tk.tkdView)
         };
-        cellSet(i, cellGet(i) + 1)
+        i <- @i + 1
     };
-    let cardH = mapY + 124.0 + pad;
-    vhSetFrame(hmc.hmcCardView, cgRect(cardX, cardY, cardW, cardH));
-    cardH
+    let totalH = mapY + 124.0 + 10.0;
+    vhSetFrame(hmv.hmvContainer, cgRect(x, y, w, totalH));
+    y + totalH
 }
 
 // ============================================================================
-// 3. `EvalMetricCell`
+// 6. Frameless 2x3 Metric Strip (`EvalMetricStrip`)
 // ============================================================================
 
-pub data EvalMetricCell { emcBox: ViewHandle, emcTitleLbl: ViewHandle, emcValueLbl: ViewHandle }
-pub def emptyEvalMetricCell(): EvalMetricCell = EvalMetricCell { emcBox: vhNull(), emcTitleLbl: vhNull(), emcValueLbl: vhNull() }
-
-pub def buildEvalMetricCell(title: String, val: String): EvalMetricCell = {
-    let box = vhCreatePlainView(cgRect(0.0, 0.0, 90.0, 46.0));
-    vhSetBackgroundColor(box, chEvalCellFill());
-    vhApplyContinuousCorner(box, 8.0);
-    let tLbl = vhCreateLabel(title, fhSystem(10.5, fontWeightRegular()), chSecondaryLabel(), 1);
-    let vLbl = vhCreateLabel(val, fhMonospaced(15.0, fontWeightSemibold()), chLabel(), 1);
-    vhAddSubview(box, tLbl); vhAddSubview(box, vLbl);
-    EvalMetricCell { emcBox: box, emcTitleLbl: tLbl, emcValueLbl: vLbl }
+pub data EvalMetricCell {
+    emcTitleLbl: ViewHandle,
+    emcValueLbl: ViewHandle,
 }
 
-pub def updateEvalMetricCell(mc: EvalMetricCell, item: EvalLogMetricItem): Void = {
-    vhSetLabelText(mc.emcTitleLbl, item.elmTitle);
-    vhSetLabelText(mc.emcValueLbl, item.elmValue)
+pub def emptyEvalMetricCell(): EvalMetricCell =
+    EvalMetricCell { emcTitleLbl: vhNull(), emcValueLbl: vhNull() }
+
+pub data EvalMetricStrip {
+    emsContainer: ViewHandle,
+    emsCells: Vec EvalMetricCell,
+    emsMidDiv: ViewHandle,
 }
 
-pub def layoutEvalMetricCell(mc: EvalMetricCell, x: Float, y: Float, w: Float): Float = {
-    let innerW = if (w - 16.0 > 4.0) w - 16.0 else 4.0;
-    let tSz = vhMeasureSize(mc.emcTitleLbl, innerW);
-    let vSz = vhMeasureSize(mc.emcValueLbl, innerW);
-    vhSetFrame(mc.emcTitleLbl, cgRect(8.0, 6.0, innerW, tSz.height));
-    vhSetFrame(mc.emcValueLbl, cgRect(8.0, 8.0 + tSz.height, innerW, vSz.height));
-    let h = 14.0 + tSz.height + vSz.height;
-    vhSetFrame(mc.emcBox, cgRect(x, y, w, h));
-    h
+pub def buildEvalMetricStrip(parent: ViewHandle, items: Vec EvalLogMetricItem): EvalMetricStrip = {
+    let cont = vhCreatePlainView(cgRect(0.0, 0.0, 320.0, 110.0));
+    vhSetBackgroundColor(cont, chClear());
+    let cells: Vec EvalMetricCell = vecWithCap(6);
+    let dummy = EvalLogMetricItem { elmId: "", elmTitle: "", elmValue: "0" };
+    let i = cell 0;
+    while (@i < 6) {
+        let it = vecGetOr(items, @i, dummy);
+        let tLbl = vhCreateLabel(it.elmTitle, fhSystem(12.0, fontWeightRegular()), chSecondaryLabel(), 1);
+        let vLbl = vhCreateLabel(it.elmValue, fhTabular(19.0, fontWeightSemibold()), chLabel(), 1);
+        vhAddOwnedSubview(cont, tLbl);
+        vhAddOwnedSubview(cont, vLbl);
+        vecPush(cells, EvalMetricCell { emcTitleLbl: tLbl, emcValueLbl: vLbl });
+        i <- @i + 1
+    };
+    let midDiv = vhCreateDivider();
+    vhAddOwnedSubview(cont, midDiv);
+    vhAddOwnedSubview(parent, cont);
+    EvalMetricStrip { emsContainer: cont, emsCells: cells, emsMidDiv: midDiv }
+}
+
+pub def updateEvalMetricStrip(strip: EvalMetricStrip, items: Vec EvalLogMetricItem): Void = {
+    let dummyM = EvalLogMetricItem { elmId: "", elmTitle: "", elmValue: "0" };
+    let dummyC = emptyEvalMetricCell();
+    let i = cell 0;
+    while (@i < 6 && @i < vecLen(strip.emsCells)) {
+        let mc = vecGetOr(strip.emsCells, @i, dummyC);
+        let it = vecGetOr(items, @i, dummyM);
+        vhSetLabelText(mc.emcTitleLbl, it.elmTitle);
+        vhSetLabelText(mc.emcValueLbl, it.elmValue);
+        i <- @i + 1
+    }
+}
+
+pub def layoutEvalMetricStrip(strip: EvalMetricStrip, x: Float, y: Float, w: Float): Float = {
+    let colW = (w - 16.0) / 3.0;
+    let dummyC = emptyEvalMetricCell();
+    let layoutRow = (baseIdx: Int, rowY: Float) -> {
+        let maxH = cell 0.0;
+        let c = cell 0;
+        while (@c < 3) {
+            let mc = vecGetOr(strip.emsCells, baseIdx + @c, dummyC);
+            let cx = intToFloat(@c) * (colW + 8.0);
+            let vSz = vhMeasureSize(mc.emcValueLbl, colW);
+            let tSz = vhMeasureSize(mc.emcTitleLbl, colW);
+            vhSetFrame(mc.emcValueLbl, cgRect(cx, rowY, colW, vSz.height));
+            vhSetFrame(mc.emcTitleLbl, cgRect(cx, rowY + vSz.height + 3.0, colW, tSz.height));
+            let cellH = vSz.height + 3.0 + tSz.height;
+            if (cellH > @maxH) maxH <- cellH;
+            c <- @c + 1
+        };
+        @maxH
+    };
+    let r0H = layoutRow(0, 12.0);
+    let divY = 12.0 + r0H + 12.0;
+    let hh = hairlineHeight();
+    vhSetFrame(strip.emsMidDiv, cgRect(0.0, divY, w, hh));
+    let r1Y = divY + hh + 12.0;
+    let r1H = layoutRow(3, r1Y);
+    let totalH = r1Y + r1H + 12.0;
+    vhSetFrame(strip.emsContainer, cgRect(x, y, w, totalH));
+    y + totalH
 }

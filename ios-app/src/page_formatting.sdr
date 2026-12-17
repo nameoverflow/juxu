@@ -1,0 +1,162 @@
+/// Subpage: Punctuation, Spacing, Candidates & Feedback (`JuxuFormattingSettingsVC`).
+/// Enforces parent-child dependency: `autoSpaceZhEn` -> `autoSpaceDigits`.
+
+use std.option.{Option, Some, None}
+use std.vec.{Vec, vecNew, vecLen, vecPush, vecGetOr, vecClear}
+use juxu_shared.{
+    ConfigPatch, SetSmartPunctuation, SetAutoSpaceZhEn, SetAutoSpaceDigits,
+    SetEmojiCandidates, SetClipboardSuggestion,
+    cgSize, cgRect, ptrEq,
+    iosShowsAutoSpaceDigits,
+    bridgeShared, bridgePatchConfig,
+}
+use uikit_kit.{
+    ViewHandle, VCHandle,
+    vhNull, vhCreatePlainView, vhCreateDivider,
+    vhAddOwnedSubview, vhRemoveAllSubviews, vhSetFrame, vhBounds, vhSetBackgroundColor,
+    vhSetScrollContentSize, vcView, HostedVCCallbacks, registerHostedVCClass,
+    chClear,
+}
+use custom_views.{
+    pageOuterPad, initPageScrollView,
+    makeSectionHeaderLabel, makeSectionFooterLabel,
+    layoutSectionHeader, layoutSectionFooter, layoutHairline,
+    ToggleRowViews, addToggleRow, layoutToggleRow,
+}
+
+data FmtRowItem {
+    FriToggle(ToggleRowViews),
+    FriDivider(ViewHandle),
+}
+
+data FormattingPageUi {
+    fpuVc: VCHandle,
+    fpuScroll: ViewHandle,
+    fpuSec1Hdr: ViewHandle,
+    fpuSec1TopDiv: ViewHandle,
+    fpuSec1Box: ViewHandle,
+    fpuSec1Rows: Vec FmtRowItem,
+    fpuSec1BotDiv: ViewHandle,
+    fpuSec2Hdr: ViewHandle,
+    fpuSec2TopDiv: ViewHandle,
+    fpuSec2Box: ViewHandle,
+    fpuSec2Rows: Vec FmtRowItem,
+    fpuSec2BotDiv: ViewHandle,
+    fpuFeedbackFooter: ViewHandle,
+}
+
+def gFormattingPageUi: Cell (Option FormattingPageUi) = cell None
+
+def pushFmtToggle(box: ViewHandle, rows: Vec FmtRowItem, title: String, sub: String, isOn: Bool, mkPatch: Bool -> ConfigPatch, rebuild: Bool): Void = {
+    if (vecLen(rows) > 0) {
+        let d = vhCreateDivider();
+        vhAddOwnedSubview(box, d);
+        vecPush(rows, FriDivider(d))
+    };
+    vecPush(rows, FriToggle(addToggleRow(box, title, sub, isOn, (v) -> {
+        bridgePatchConfig(bridgeShared(), mkPatch(v), true);
+        if (rebuild) match @gFormattingPageUi { Some(cur) -> rebuildFormattingPage(cur), None -> () }
+    })))
+}
+
+def rebuildFormattingPage(ui: FormattingPageUi): Void = {
+    let cfg = @((bridgeShared()).jsConfig);
+
+    // 1. Punctuation & Auto Spacing (parent-child: autoSpaceZhEn -> autoSpaceDigits)
+    vhRemoveAllSubviews(ui.fpuSec1Box);
+    vecClear(ui.fpuSec1Rows);
+    pushFmtToggle(ui.fpuSec1Box, ui.fpuSec1Rows, "中文标点与引号智能配对", "输入左引号、括号或书名号时自动补全右半边，并将光标留在中间", cfg.smartPunctuation, SetSmartPunctuation, false);
+    pushFmtToggle(ui.fpuSec1Box, ui.fpuSec1Rows, "中英文之间自动加空格", "中英混输、直接输入英文或粘贴插入时自动补全空格", cfg.autoSpaceZhEn, SetAutoSpaceZhEn, true);
+    if (iosShowsAutoSpaceDigits(cfg)) {
+        pushFmtToggle(ui.fpuSec1Box, ui.fpuSec1Rows, "数字与中文之间也加空格", "在汉字与数字交界处自动补全空格（如「iOS 26 版」）", cfg.autoSpaceDigits, SetAutoSpaceDigits, false)
+    };
+
+    // 2. Candidate Bar Enhancements
+    vhRemoveAllSubviews(ui.fpuSec2Box);
+    vecClear(ui.fpuSec2Rows);
+    pushFmtToggle(ui.fpuSec2Box, ui.fpuSec2Rows, "表情符号候选", "输入匹配词语时在候选栏展示对应表情（如 思考 → 🤔）", cfg.emojiCandidates, SetEmojiCandidates, false);
+    pushFmtToggle(ui.fpuSec2Box, ui.fpuSec2Rows, "候选栏剪贴板提示", "空闲时展示最近复制的内容并自动识别验证码（需在系统设置中开启完全访问）", cfg.clipboardSuggestion, SetClipboardSuggestion, false);
+
+    layoutFormattingPage(ui)
+}
+
+def layoutFmtContainer(box: ViewHandle, rows: Vec FmtRowItem, viewW: Float, y: Float, pad: Float): Float = {
+    let innerW = viewW - pad * 2.0;
+    let curY = cell 0.0;
+    let dummy = FriDivider(vhNull());
+    let i = cell 0;
+    while (@i < vecLen(rows)) {
+        match vecGetOr(rows, @i, dummy) {
+            FriToggle(r) -> curY <- layoutToggleRow(r, pad, @curY, innerW),
+            FriDivider(d) -> curY <- layoutHairline(d, pad, @curY, viewW - pad),
+        };
+        i <- @i + 1
+    };
+    vhSetFrame(box, cgRect(0.0, y, viewW, @curY));
+    y + @curY
+}
+
+def layoutFormattingPage(ui: FormattingPageUi): Void = {
+    let viewW = (vhBounds(vcView(ui.fpuVc))).size.width;
+    if (viewW > 40.0) {
+        let pad = pageOuterPad();
+        let w = viewW - pad * 2.0;
+        let y = cell 16.0;
+
+        y <- layoutSectionHeader(ui.fpuSec1Hdr, pad, @y, w);
+        y <- layoutHairline(ui.fpuSec1TopDiv, 0.0, @y, viewW);
+        y <- layoutFmtContainer(ui.fpuSec1Box, ui.fpuSec1Rows, viewW, @y, pad);
+        y <- layoutHairline(ui.fpuSec1BotDiv, 0.0, @y, viewW) + 24.0;
+
+        y <- layoutSectionHeader(ui.fpuSec2Hdr, pad, @y, w);
+        y <- layoutHairline(ui.fpuSec2TopDiv, 0.0, @y, viewW);
+        y <- layoutFmtContainer(ui.fpuSec2Box, ui.fpuSec2Rows, viewW, @y, pad);
+        y <- layoutHairline(ui.fpuSec2BotDiv, 0.0, @y, viewW) + 10.0;
+
+        y <- layoutSectionFooter(ui.fpuFeedbackFooter, pad, @y, w) + 32.0;
+        vhSetScrollContentSize(ui.fpuScroll, cgSize(viewW, @y))
+    }
+}
+
+pub def refreshFormattingPage(): Void = match @gFormattingPageUi {
+    Some(ui) -> rebuildFormattingPage(ui),
+    None -> (),
+}
+
+def formattingPageViewDidLoad(vc: VCHandle): Void = {
+    let (_, sv) = initPageScrollView(vc, false);
+
+    let s1Hdr = makeSectionHeaderLabel("标点与空格");
+    let s1Top = vhCreateDivider();
+    let s1Box = vhCreatePlainView(cgRect(0.0, 0.0, 320.0, 40.0));
+    vhSetBackgroundColor(s1Box, chClear());
+    let s1Bot = vhCreateDivider();
+    vhAddOwnedSubview(sv, s1Hdr); vhAddOwnedSubview(sv, s1Top); vhAddOwnedSubview(sv, s1Box); vhAddOwnedSubview(sv, s1Bot);
+
+    let s2Hdr = makeSectionHeaderLabel("候选栏增强");
+    let s2Top = vhCreateDivider();
+    let s2Box = vhCreatePlainView(cgRect(0.0, 0.0, 320.0, 40.0));
+    vhSetBackgroundColor(s2Box, chClear());
+    let s2Bot = vhCreateDivider();
+    vhAddOwnedSubview(sv, s2Hdr); vhAddOwnedSubview(sv, s2Top); vhAddOwnedSubview(sv, s2Box); vhAddOwnedSubview(sv, s2Bot);
+
+    let fbFooter = makeSectionFooterLabel("按键音与触感反馈跟随系统「声音与触感 → 键盘反馈」设置，开启「允许完全访问」后自动生效。");
+    vhAddOwnedSubview(sv, fbFooter);
+
+    let ui = FormattingPageUi {
+        fpuVc: vc, fpuScroll: sv,
+        fpuSec1Hdr: s1Hdr, fpuSec1TopDiv: s1Top, fpuSec1Box: s1Box, fpuSec1Rows: vecNew(), fpuSec1BotDiv: s1Bot,
+        fpuSec2Hdr: s2Hdr, fpuSec2TopDiv: s2Top, fpuSec2Box: s2Box, fpuSec2Rows: vecNew(), fpuSec2BotDiv: s2Bot,
+        fpuFeedbackFooter: fbFooter,
+    };
+    gFormattingPageUi <- Some(ui);
+    rebuildFormattingPage(ui)
+}
+
+pub def registerFormattingPageClass(): Void = registerHostedVCClass("JuxuFormattingSettingsVC", HostedVCCallbacks {
+    vcOnDidLoad: formattingPageViewDidLoad,
+    vcOnWillAppear: (vc) -> match @gFormattingPageUi { Some(ui) if (ptrEq(ui.fpuVc.raw, vc.raw)) -> rebuildFormattingPage(ui), _ -> () },
+    vcOnDidAppear: (_vc) -> (),
+    vcOnDidLayout: (vc) -> match @gFormattingPageUi { Some(ui) if (ptrEq(ui.fpuVc.raw, vc.raw)) -> layoutFormattingPage(ui), _ -> () },
+    vcOnTraitChanged: (_vc) -> (),
+})

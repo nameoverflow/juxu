@@ -1,0 +1,351 @@
+/// Subpage: Smart Correction & Touch Adaptation (`JuxuCorrectionSettingsVC`).
+/// Strictly enforces:
+/// - Parent toggle `typo.enabled` -> hides all tuning, strategy, and touch-adaptation controls when off
+/// - 3-way dependency: `typo.suppressAutoCommitOnCorrection` shown ONLY when `typo.enabled && !isPinyin && fourthCodeAutoCommit`
+/// - Scheme dependency: `typo.missedSpaceCorrection` shown ONLY when `typo.enabled && !isPinyin`
+/// - Parent + Layout dependency: 26-key touch offset map shown ONLY when `typo.enabled && typo.touchHitboxAdapt && !isT9Active`
+
+use std.option.{Option, Some, None}
+use std.vec.{Vec, vecNew, vecLen, vecPush, vecGetOr, vecClear}
+use std.str.{intToStr}
+use std.math.{abs}
+use juxu_shared.{
+    cgSize, cgRect, clampFloat, ptrEq,
+    ConfigPatch, PatchTypo,
+    SetTypoEnabled, SetTypoTouchHitboxAdapt, SetTypoPromoteThreshold,
+    SetTypoSuggestThreshold, SetTypoSuppressAutoCommit, SetTypoMissedSpace,
+    iosIsCangjieScheme, iosShowsTypoChildren, iosShowsTypoSuppressAutoCommit,
+    iosShowsTypoMissedSpace, iosShowsTouchHitboxMap, iosShowsTouchHitboxResetOnly,
+    activeCalibratedCount, calibratedProgressText,
+    maxCodeChineseNumeral, pushCodeDigits,
+    bridgeShared, bridgePatchConfig,
+    bridgeReloadTouchCalibration, bridgeResetTouchCalibration,
+}
+use uikit_kit.{
+    ViewHandle, VCHandle,
+    vhNull, vhCreatePlainView, vhCreateDivider,
+    vhAddOwnedSubview, vhRemoveAllSubviews, vhSetFrame, vhBounds, vhSetBackgroundColor,
+    vhSetHidden, vhSetLabelText, vhSetSliderValue, vhSetScrollContentSize,
+    vcView, HostedVCCallbacks, registerHostedVCClass,
+    chClear, chRed,
+}
+use custom_views.{
+    pageOuterPad, initPageScrollView,
+    makeSectionHeaderLabel, makeSectionFooterLabel,
+    layoutSectionHeader, layoutSectionFooter, layoutHairline,
+    ToggleRowViews, addToggleRow, layoutToggleRow,
+    SliderRowViews, addSliderRow, layoutSliderRow,
+    ActionRowViews, addActionRow, layoutActionRow,
+    HitboxMapView, buildHitboxMapView, updateHitboxMapView, layoutHitboxMapView,
+}
+
+data CorrRowItem {
+    CriToggle(ToggleRowViews),
+    CriSlider(SliderRowViews),
+    CriAction(ActionRowViews),
+    CriDivider(ViewHandle),
+}
+
+data CorrectionPageUi {
+    cpuVc: VCHandle,
+    cpuScroll: ViewHandle,
+    // Group 1: Smart Typo Correction
+    cpuSec1Hdr: ViewHandle,
+    cpuSec1TopDiv: ViewHandle,
+    cpuSec1Box: ViewHandle,
+    cpuSec1Rows: Vec CorrRowItem,
+    cpuSec1BotDiv: ViewHandle,
+    cpuSec1Footer: ViewHandle,
+    // Group 2: Personal Touch Hitbox Adaptation (hidden when typo.enabled == false)
+    cpuSec2Hdr: ViewHandle,
+    cpuSec2TopDiv: ViewHandle,
+    cpuSec2Box: ViewHandle,
+    cpuSec2Rows: Vec CorrRowItem,
+    cpuHitboxMap: HitboxMapView,
+    cpuMapTopDiv: ViewHandle,
+    cpuResetTopDiv: ViewHandle,
+    cpuResetBox: ViewHandle,
+    cpuResetRows: Vec CorrRowItem,
+    cpuSec2BotDiv: ViewHandle,
+    cpuSec2Footer: ViewHandle,
+    cpuShowSec2: Cell Bool,
+    cpuShowMap: Cell Bool,
+    cpuShowReset: Cell Bool,
+}
+
+def gCorrectionPageUi: Cell (Option CorrectionPageUi) = cell None
+
+def snapStep(raw: Float, lo: Float, hi: Float, stepSz: Float): Float = {
+    let clamped = clampFloat(raw, lo, hi);
+    clampFloat(lo + intToFloat(floatToInt((clamped - lo) / stepSz + 0.5)) * stepSz, lo, hi)
+}
+
+def pctLabelText(v: Float): String =
+    intToStr(floatToInt(v * 100.0 + 0.5)) + "%"
+
+def rebuildCorrectionPage(ui: CorrectionPageUi): Void = {
+    let s = bridgeShared();
+    let cfg = @(s.jsConfig);
+    let t = cfg.typo;
+    let samples = @(s.touchCalibrations);
+    let calCount = activeCalibratedCount(samples);
+    let isCangjie = iosIsCangjieScheme(cfg);
+    let maxL = maxCodeChineseNumeral(isCangjie);
+    let pushD = intToStr(pushCodeDigits(isCangjie));
+
+    // 1. Smart Typo Correction section
+    let box1 = ui.cpuSec1Box;
+    let rows1 = ui.cpuSec1Rows;
+    vhRemoveAllSubviews(box1);
+    vecClear(rows1);
+
+    let pushToggle1 = (title: String, sub: String, isOn: Bool, onCh: Bool -> Void) -> {
+        if (vecLen(rows1) > 0) {
+            let d = vhCreateDivider();
+            vhAddOwnedSubview(box1, d);
+            vecPush(rows1, CriDivider(d))
+        };
+        vecPush(rows1, CriToggle(addToggleRow(box1, title, sub, isOn, onCh)))
+    };
+
+    pushToggle1(
+        "开启智能误触纠正",
+        "结合按键落点、上下文语境与个人输入习惯自动修正误触",
+        t.enabled,
+        (v) -> {
+            bridgePatchConfig(bridgeShared(), PatchTypo(SetTypoEnabled(v)), true);
+            match @gCorrectionPageUi { Some(cur) -> rebuildCorrectionPage(cur), None -> () }
+        }
+    );
+
+    if (iosShowsTypoChildren(cfg)) {
+        if (iosShowsTypoSuppressAutoCommit(cfg)) {
+            pushToggle1(
+                "纠错项不自动上屏",
+                "纠错救回的候选留待空格或第 " + pushD + " 码确认，避免" + maxL + "码直接顶错字",
+                t.suppressAutoCommitOnCorrection,
+                (v) -> bridgePatchConfig(bridgeShared(), PatchTypo(SetTypoSuppressAutoCommit(v)), true)
+            )
+        };
+        if (iosShowsTypoMissedSpace(cfg)) {
+            pushToggle1(
+                "漏按空格智能切分",
+                "简码或短码字漏按空格继续打字时自动切分顶屏，减少空码中断",
+                t.missedSpaceCorrection,
+                (v) -> bridgePatchConfig(bridgeShared(), PatchTypo(SetTypoMissedSpace(v)), true)
+            )
+        };
+
+        let d1 = vhCreateDivider();
+        vhAddOwnedSubview(box1, d1);
+        vecPush(rows1, CriDivider(d1));
+        let promRef: Cell (Option SliderRowViews) = cell None;
+        let prom = addSliderRow(
+            box1, "自动纠正为首选阈值", "数值越高越保守，仅在把握更高时直接替换首选",
+            pctLabelText(t.promoteThreshold), 0.60, 0.96, t.promoteThreshold,
+            (raw) -> {
+                let sn = snapStep(raw, 0.60, 0.96, 0.02);
+                match @promRef {
+                    Some(r) -> { vhSetSliderValue(r.srSlider, sn); vhSetLabelText(r.srVal, pctLabelText(sn)) },
+                    None -> (),
+                };
+                if (abs((@((bridgeShared()).jsConfig)).typo.promoteThreshold - sn) > 0.001) {
+                    bridgePatchConfig(bridgeShared(), PatchTypo(SetTypoPromoteThreshold(sn)), true)
+                }
+            }
+        );
+        promRef <- Some(prom);
+        vecPush(rows1, CriSlider(prom));
+
+        let d2 = vhCreateDivider();
+        vhAddOwnedSubview(box1, d2);
+        vecPush(rows1, CriDivider(d2));
+        let suggRef: Cell (Option SliderRowViews) = cell None;
+        let sugg = addSliderRow(
+            box1, "备选纠错提示阈值", "控制次选位置出现纠错候选的宽松程度",
+            pctLabelText(t.suggestThreshold), 0.15, 0.70, t.suggestThreshold,
+            (raw) -> {
+                let sn = snapStep(raw, 0.15, 0.70, 0.05);
+                match @suggRef {
+                    Some(r) -> { vhSetSliderValue(r.srSlider, sn); vhSetLabelText(r.srVal, pctLabelText(sn)) },
+                    None -> (),
+                };
+                if (abs((@((bridgeShared()).jsConfig)).typo.suggestThreshold - sn) > 0.001) {
+                    bridgePatchConfig(bridgeShared(), PatchTypo(SetTypoSuggestThreshold(sn)), true)
+                }
+            }
+        );
+        suggRef <- Some(sugg);
+        vecPush(rows1, CriSlider(sugg));
+
+        vhSetLabelText(ui.cpuSec1Footer, "")
+    } else {
+        vhSetLabelText(ui.cpuSec1Footer, "关闭后仅按精确按键匹配候选，同时暂停个人触控落点自适应。")
+    };
+
+    // 2. Touch Hitbox Adaptation section (strict child of typo.enabled)
+    let showSec2 = iosShowsTypoChildren(cfg);
+    let showMap = iosShowsTouchHitboxMap(cfg);
+    let showResetOnly = iosShowsTouchHitboxResetOnly(cfg, calCount);
+    let showReset = showMap || showResetOnly;
+    ui.cpuShowSec2 <- showSec2;
+    ui.cpuShowMap <- showMap;
+    ui.cpuShowReset <- showReset;
+
+    vhSetHidden(ui.cpuSec2Hdr, !showSec2);
+    vhSetHidden(ui.cpuSec2TopDiv, !showSec2);
+    vhSetHidden(ui.cpuSec2Box, !showSec2);
+    vhSetHidden(ui.cpuMapTopDiv, !showMap);
+    vhSetHidden(ui.cpuHitboxMap.hmvContainer, !showMap);
+    vhSetHidden(ui.cpuResetTopDiv, !showReset);
+    vhSetHidden(ui.cpuResetBox, !showReset);
+    vhSetHidden(ui.cpuSec2BotDiv, !showSec2);
+    vhSetHidden(ui.cpuSec2Footer, !showSec2);
+
+    vhRemoveAllSubviews(ui.cpuSec2Box);
+    vecClear(ui.cpuSec2Rows);
+    vhRemoveAllSubviews(ui.cpuResetBox);
+    vecClear(ui.cpuResetRows);
+
+    if (showSec2) {
+        vecPush(ui.cpuSec2Rows, CriToggle(addToggleRow(
+            ui.cpuSec2Box,
+            "个人按键落点自适应",
+            "随日常选词逐步微调每个按键的触控中心，更贴合你的握持与点击习惯",
+            t.touchHitboxAdapt,
+            (v) -> {
+                bridgePatchConfig(bridgeShared(), PatchTypo(SetTypoTouchHitboxAdapt(v)), true);
+                match @gCorrectionPageUi { Some(cur) -> rebuildCorrectionPage(cur), None -> () }
+            }
+        )));
+        if (showMap) updateHitboxMapView(ui.cpuHitboxMap, samples);
+        if (showReset) {
+            let detail = if (calCount > 0) "已校准 " + calibratedProgressText(calCount, 26) + " 键" else "尚未采样";
+            vecPush(ui.cpuResetRows, CriAction(addActionRow(
+                ui.cpuResetBox, "重置触控校准数据", detail, chRed(), calCount > 0,
+                () -> {
+                    bridgeResetTouchCalibration(bridgeShared(), true);
+                    match @gCorrectionPageUi { Some(cur) -> rebuildCorrectionPage(cur), None -> () }
+                }
+            )))
+        };
+        let footer2 =
+            if (!t.touchHitboxAdapt) "关闭后所有按键按标准几何中心判定。"
+            else if (!showMap) "当前为九宫格模式，按键落点仍在后台持续适配；切回 26 键后可查看完整按键偏移图。"
+            else "在任意 App 使用句序键盘选词后将自动采样更新，数据仅保存在本机。";
+        vhSetLabelText(ui.cpuSec2Footer, footer2)
+    };
+
+    layoutCorrectionPage(ui)
+}
+
+def layoutCorrContainer(box: ViewHandle, rows: Vec CorrRowItem, viewW: Float, y: Float, pad: Float): Float = {
+    let innerW = viewW - pad * 2.0;
+    let curY = cell 0.0;
+    let dummy = CriDivider(vhNull());
+    let i = cell 0;
+    while (@i < vecLen(rows)) {
+        match vecGetOr(rows, @i, dummy) {
+            CriToggle(r) -> curY <- layoutToggleRow(r, pad, @curY, innerW),
+            CriSlider(r) -> curY <- layoutSliderRow(r, pad, @curY, innerW),
+            CriAction(r) -> curY <- layoutActionRow(r, viewW, @curY, pad),
+            CriDivider(d) -> curY <- layoutHairline(d, pad, @curY, viewW - pad),
+        };
+        i <- @i + 1
+    };
+    vhSetFrame(box, cgRect(0.0, y, viewW, @curY));
+    y + @curY
+}
+
+def layoutCorrectionPage(ui: CorrectionPageUi): Void = {
+    let viewW = (vhBounds(vcView(ui.cpuVc))).size.width;
+    if (viewW > 40.0) {
+        let pad = pageOuterPad();
+        let w = viewW - pad * 2.0;
+        let y = cell 16.0;
+
+        y <- layoutSectionHeader(ui.cpuSec1Hdr, pad, @y, w);
+        y <- layoutHairline(ui.cpuSec1TopDiv, 0.0, @y, viewW);
+        y <- layoutCorrContainer(ui.cpuSec1Box, ui.cpuSec1Rows, viewW, @y, pad);
+        y <- layoutHairline(ui.cpuSec1BotDiv, 0.0, @y, viewW);
+        if (!@(ui.cpuShowSec2)) {
+            vhSetHidden(ui.cpuSec1Footer, false);
+            y <- @y + 8.0;
+            y <- layoutSectionFooter(ui.cpuSec1Footer, pad, @y, w) + 32.0
+        } else {
+            vhSetHidden(ui.cpuSec1Footer, true);
+            y <- @y + 26.0;
+            y <- layoutSectionHeader(ui.cpuSec2Hdr, pad, @y, w);
+            y <- layoutHairline(ui.cpuSec2TopDiv, 0.0, @y, viewW);
+            y <- layoutCorrContainer(ui.cpuSec2Box, ui.cpuSec2Rows, viewW, @y, pad);
+            if (@(ui.cpuShowMap)) {
+                y <- layoutHairline(ui.cpuMapTopDiv, pad, @y, viewW - pad);
+                y <- layoutHitboxMapView(ui.cpuHitboxMap, pad, @y, w)
+            };
+            if (@(ui.cpuShowReset)) {
+                y <- layoutHairline(ui.cpuResetTopDiv, pad, @y, viewW - pad);
+                y <- layoutCorrContainer(ui.cpuResetBox, ui.cpuResetRows, viewW, @y, pad)
+            };
+            y <- layoutHairline(ui.cpuSec2BotDiv, 0.0, @y, viewW) + 8.0;
+            y <- layoutSectionFooter(ui.cpuSec2Footer, pad, @y, w) + 32.0
+        };
+        vhSetScrollContentSize(ui.cpuScroll, cgSize(viewW, @y))
+    }
+}
+
+pub def refreshCorrectionPage(): Void = match @gCorrectionPageUi {
+    Some(ui) -> {
+        bridgeReloadTouchCalibration(bridgeShared());
+        rebuildCorrectionPage(ui)
+    },
+    None -> (),
+}
+
+def correctionPageViewDidLoad(vc: VCHandle): Void = {
+    let (_, sv) = initPageScrollView(vc, false);
+
+    let s1Hdr = makeSectionHeaderLabel("智能误触纠正");
+    let s1Top = vhCreateDivider();
+    let s1Box = vhCreatePlainView(cgRect(0.0, 0.0, 320.0, 40.0));
+    vhSetBackgroundColor(s1Box, chClear());
+    let s1Bot = vhCreateDivider();
+    let s1Footer = makeSectionFooterLabel("");
+    vhAddOwnedSubview(sv, s1Hdr); vhAddOwnedSubview(sv, s1Top); vhAddOwnedSubview(sv, s1Box);
+    vhAddOwnedSubview(sv, s1Bot); vhAddOwnedSubview(sv, s1Footer);
+
+    let s2Hdr = makeSectionHeaderLabel("个人触控热区");
+    let s2Top = vhCreateDivider();
+    let s2Box = vhCreatePlainView(cgRect(0.0, 0.0, 320.0, 40.0));
+    vhSetBackgroundColor(s2Box, chClear());
+    let mapTop = vhCreateDivider();
+    let hmv = buildHitboxMapView(sv);
+    let resetTop = vhCreateDivider();
+    let resetBox = vhCreatePlainView(cgRect(0.0, 0.0, 320.0, 48.0));
+    vhSetBackgroundColor(resetBox, chClear());
+    let s2Bot = vhCreateDivider();
+    let s2Footer = makeSectionFooterLabel("");
+    vhAddOwnedSubview(sv, s2Hdr); vhAddOwnedSubview(sv, s2Top); vhAddOwnedSubview(sv, s2Box);
+    vhAddOwnedSubview(sv, mapTop); vhAddOwnedSubview(sv, resetTop); vhAddOwnedSubview(sv, resetBox);
+    vhAddOwnedSubview(sv, s2Bot); vhAddOwnedSubview(sv, s2Footer);
+
+    let ui = CorrectionPageUi {
+        cpuVc: vc, cpuScroll: sv,
+        cpuSec1Hdr: s1Hdr, cpuSec1TopDiv: s1Top, cpuSec1Box: s1Box, cpuSec1Rows: vecNew(),
+        cpuSec1BotDiv: s1Bot, cpuSec1Footer: s1Footer,
+        cpuSec2Hdr: s2Hdr, cpuSec2TopDiv: s2Top, cpuSec2Box: s2Box, cpuSec2Rows: vecNew(),
+        cpuHitboxMap: hmv, cpuMapTopDiv: mapTop, cpuResetTopDiv: resetTop,
+        cpuResetBox: resetBox, cpuResetRows: vecNew(),
+        cpuSec2BotDiv: s2Bot, cpuSec2Footer: s2Footer,
+        cpuShowSec2: cell false, cpuShowMap: cell false, cpuShowReset: cell false,
+    };
+    gCorrectionPageUi <- Some(ui);
+    refreshCorrectionPage()
+}
+
+pub def registerCorrectionPageClass(): Void = registerHostedVCClass("JuxuCorrectionSettingsVC", HostedVCCallbacks {
+    vcOnDidLoad: correctionPageViewDidLoad,
+    vcOnWillAppear: (vc) -> match @gCorrectionPageUi { Some(ui) if (ptrEq(ui.cpuVc.raw, vc.raw)) -> { bridgeReloadTouchCalibration(bridgeShared()); rebuildCorrectionPage(ui) }, _ -> () },
+    vcOnDidAppear: (_vc) -> (),
+    vcOnDidLayout: (vc) -> match @gCorrectionPageUi { Some(ui) if (ptrEq(ui.cpuVc.raw, vc.raw)) -> layoutCorrectionPage(ui), _ -> () },
+    vcOnTraitChanged: (_vc) -> (),
+})

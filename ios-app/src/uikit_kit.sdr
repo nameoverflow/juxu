@@ -3,12 +3,13 @@
 
 use std.option.{Option, Some, None}
 use std.vec.{Vec, vecWithCap, vecLen, vecGetOr, vecPush}
+use std.str.{strEndsWith}
 use sys.env.{argCount}
 use objc.{
     Id, Ref, NSObject, NSString,
     sel, nsString, fromNSString, withId, withRefFromRaw, idRetain,
     objcClass, objcSel, objcAddProtocol, objcSetAssocHandle, objcGetAssocPinned, objcMethodEncoding,
-    objcReleaseRaw, msgSend0, msgSendVoid1I64,
+    objcReleaseRaw, msgSend0, msgSend1Ptr, msgSendI64_0, msgSendVoid1I64,
 }
 use sdk.types.{
     CGPoint as SdkPoint, CGSize as SdkSize, CGRect as SdkRect, UIEdgeInsets as SdkInsets,
@@ -17,7 +18,9 @@ use sdk.types.{
     uiViewAutoresizingFlexibleWidth, uiViewAutoresizingFlexibleHeight,
     uiScrollViewKeyboardDismissModeInteractive,
     uiControlStateNormal, uiControlStateDisabled,
-    uiControlEventTouchUpInside, uiControlEventValueChanged, uiControlEventEditingChanged,
+    uiControlEventTouchDown, uiControlEventTouchUpInside, uiControlEventTouchUpOutside,
+    uiControlEventTouchCancel, uiControlEventTouchDragExit,
+    uiControlEventValueChanged, uiControlEventEditingChanged,
     uiTextBorderStyleRoundedRect,
     uiSwipeGestureRecognizerDirectionLeft, kCGLineCapRound,
 }
@@ -55,7 +58,7 @@ use sdk.uikit.{
     uiViewConvertRectFromView, uiViewSafeAreaInsets, uiViewLayer, uiViewTraitCollection,
     uiViewRemoveFromSuperview, uiViewSubviews, uiViewSetUserInteractionEnabled,
     uiViewSetTintColor, uiViewSetContentMode, uiViewSetAutoresizingMask,
-    uiViewAddGestureRecognizer, uiViewSetOpaque, uiViewSetAccessibilityIdentifier,
+    uiViewAddGestureRecognizer, uiViewSetOpaque, uiViewSetAccessibilityIdentifier, uiViewSetAlpha,
     uiLabelSetText, uiLabelSetTextColor, uiLabelSetFont, uiLabelSetNumberOfLines, uiLabelSetTextAlignment,
     uiImageViewSetImage, uiImageSystemImageNamed, uiImageSystemImageNamedWithConfiguration,
     uiImageSymbolConfigurationConfigurationWithPointSizeWeight,
@@ -65,7 +68,7 @@ use sdk.uikit.{
     uiColorWhiteColor, uiColorClearColor, uiColorSeparatorColor,
     uiColorColorWithRedGreenBlueAlpha, uiColorColorWithAlphaComponent,
     uiColorCGColor, uiColorResolvedColorWithTraitCollection, uiColorSetFill, uiColorSetStroke,
-    uiFontSystemFontOfSizeWeight, uiFontMonospacedSystemFontOfSizeWeight,
+    uiFontSystemFontOfSizeWeight, uiFontMonospacedSystemFontOfSizeWeight, uiFontMonospacedDigitSystemFontOfSizeWeight,
     uiFontFontDescriptor, uiFontFontWithDescriptorSize, uiFontDescriptorFontDescriptorWithDesign,
     uiScreenMainScreen, uiScreenScale,
     uiScrollViewSetContentSize, uiScrollViewSetContentInset, uiScrollViewSetScrollIndicatorInsets,
@@ -87,11 +90,10 @@ use sdk.uikit.{
     uiGestureRecognizerAddTargetAction, uiGestureRecognizerSetCancelsTouchesInView,
     uiSwipeGestureRecognizerSetDirection,
     uiViewControllerPresentViewControllerAnimatedCompletion, uiViewControllerView, uiViewControllerSetTitle,
-    uiViewControllerSetTabBarItem, uiViewControllerPopoverPresentationController,
+    uiViewControllerNavigationController, uiViewControllerPopoverPresentationController,
     uiNavigationControllerInitWithRootViewController, uiNavigationControllerSetNavigationBarHidden,
     uiNavigationControllerNavigationBar, uiNavigationBarSetPrefersLargeTitles,
-    uiTabBarControllerSetViewControllers, uiTabBarControllerSetSelectedIndex,
-    uiTabBarItemInitWithTitleImageTag,
+    uiNavigationControllerPushViewControllerAnimated, uiNavigationControllerPopToRootViewControllerAnimated,
     uiActivityViewControllerInitWithActivityItemsApplicationActivities,
     uiPopoverPresentationControllerSetSourceView, uiPopoverPresentationControllerSetSourceRect,
 }
@@ -101,7 +103,9 @@ use juxu_shared.{
     i64ToPtr, ptrNull, ptrIsNull, ptrEq, ensureAssocKey, objcAddMethodVoid, objcRegisterClassWith,
     dlSymObjVal, dlSymF64Val,
     objcSendSuperVoid0, objcSendSuperVoid1Bool, objcSendSuperVoid1Ptr, objcSetAssocRetained,
-    uiDynamicColor, nsStr, objcAllocInit, objcAllocInitFrame,
+    uiDynamicColor, nsStr, nsStrPtrToString, objcAllocInit, objcAllocInitFrame,
+    msgSend1I64_1Ptr,
+    mainBundleIdentifier, hasProcessArgument,
     asciiLower, trimUnicodeWhitespace,
 }
 pub use juxu_shared.{asciiLower, trimUnicodeWhitespace}
@@ -172,6 +176,8 @@ pub def chWithAlpha(col: ColorHandle, alpha: Float): ColorHandle =
 pub def chPrimary06(): ColorHandle = ColorHandle { raw: uiDynamicColor(0.0, 0.0, 0.0, 0.06, 1.0, 1.0, 1.0, 0.085) }
 pub def chPrimary08(): ColorHandle = ColorHandle { raw: uiDynamicColor(0.0, 0.0, 0.0, 0.08, 1.0, 1.0, 1.0, 0.12) }
 pub def chEvalCellFill(): ColorHandle = ColorHandle { raw: uiDynamicColor(0.0, 0.0, 0.0, 0.045, 1.0, 1.0, 1.0, 0.065) }
+pub def chSeparator(): ColorHandle = ColorHandle { raw: rawAutoreleasedOpt(uiColorSeparatorColor()) }
+pub def chSubtleAccentBg(): ColorHandle = ColorHandle { raw: uiDynamicColor(0.0, 0.48, 1.0, 0.065, 0.25, 0.62, 1.0, 0.12) }
 
 def resolveCgColor(uiCol: Ptr, view: Ptr): Option Ptr =
     if (ptrIsNull(uiCol)) None
@@ -186,6 +192,8 @@ def resolveCgColor(uiCol: Ptr, view: Ptr): Option Ptr =
 
 pub def fhSystem(size: Float, weight: Float): FontHandle =
     FontHandle { raw: rawAutoreleased(uiFontSystemFontOfSizeWeight(size, weight)) }
+pub def fhTabular(size: Float, weight: Float): FontHandle =
+    FontHandle { raw: rawAutoreleased(uiFontMonospacedDigitSystemFontOfSizeWeight(size, weight)) }
 pub def fhMonospaced(size: Float, weight: Float): FontHandle =
     FontHandle { raw: rawAutoreleased(uiFontMonospacedSystemFontOfSizeWeight(size, weight)) }
 pub def fhRounded(size: Float, weight: Float): FontHandle = {
@@ -305,6 +313,8 @@ pub def vhSetClipsToBounds(v: ViewHandle, clips: Bool): Void =
     if (!vhIsNull(v)) withRefFromRaw(v.raw, (vr: Ref UIView) -> uiViewSetClipsToBounds(vr, clips))
 pub def vhSetHidden(v: ViewHandle, hidden: Bool): Void =
     if (!vhIsNull(v)) withRefFromRaw(v.raw, (vr: Ref UIView) -> uiViewSetHidden(vr, hidden))
+pub def vhSetAlpha(v: ViewHandle, alpha: Float): Void =
+    if (!vhIsNull(v)) withRefFromRaw(v.raw, (vr: Ref UIView) -> uiViewSetAlpha(vr, alpha))
 pub def vhSetNeedsDisplay(v: ViewHandle): Void =
     if (!vhIsNull(v)) withRefFromRaw(v.raw, (vr: Ref UIView) -> uiViewSetNeedsDisplay(vr))
 pub def vhSetLabelText(v: ViewHandle, text: String): Void =
@@ -327,6 +337,8 @@ pub def vhSetSwitchOn(v: ViewHandle, isOn: Bool): Void =
     if (!vhIsNull(v)) withRefFromRaw(v.raw, (sw: Ref UISwitch) -> uiSwitchSetOn(sw, isOn))
 pub def vhSetSliderValue(v: ViewHandle, val: Float): Void =
     if (!vhIsNull(v)) withRefFromRaw(v.raw, (sl: Ref UISlider) -> uiSliderSetValue(sl, floatToF32(val)))
+pub def vhSetSegmentedIndex(v: ViewHandle, idx: Int): Void =
+    if (!vhIsNull(v)) withRefFromRaw(v.raw, (seg: Ref UISegmentedControl) -> uiSegmentedControlSetSelectedSegmentIndex(seg, idx))
 pub def vhGetText(v: ViewHandle): String =
     if (vhIsNull(v)) "" else withRefFromRaw(v.raw, (tf: Ref UITextField) -> optStrText(uiTextFieldText(tf)))
 pub def vhSetText(v: ViewHandle, text: String): Void =
@@ -446,6 +458,42 @@ pub def openSystemKeyboardSettings(): Void = {
         }
     }
 }
+
+/// Detect whether the Juxu system keyboard extension is enabled in iOS Settings (`AppleKeyboards`).
+pub def isSystemKeyboardEnabled(): Bool =
+    if (hasProcessArgument("--force-keyboard-enabled")) true
+    else if (hasProcessArgument("--force-keyboard-disabled")) false
+    else {
+        let udCls = objcClass("NSUserDefaults");
+        if (ptrIsNull(udCls)) false
+        else {
+            let ud = msgSend0(udCls, objcSel("standardUserDefaults"));
+            if (ptrIsNull(ud)) false
+            else {
+                let arr = msgSend1Ptr(ud, objcSel("objectForKey:"), nsStr("AppleKeyboards"));
+                if (ptrIsNull(arr)) false
+                else {
+                    let expectedId = mainBundleIdentifier("im.juxu.app") + ".keyboard";
+                    let n = msgSendI64_0(arr, objcSel("count"));
+                    let i = cell 0;
+                    let found = cell false;
+                    while (@i < n && !@found) {
+                        let obj = msgSend1I64_1Ptr(arr, objcSel("objectAtIndex:"), @i, ptrNull());
+                        if (!ptrIsNull(obj)) {
+                            let kbId = asciiLower(nsStrPtrToString(obj));
+                            if (kbId == asciiLower(expectedId)
+                                || strEndsWith(kbId, ".juxu.keyboard")
+                                || strEndsWith(kbId, ".juxu.app.keyboard")) {
+                                found <- true
+                            }
+                        };
+                        i <- @i + 1
+                    };
+                    @found
+                }
+            }
+        }
+    }
 
 // ============================================================================
 // CoreGraphics / UIBezierPath Drawing Primitives
@@ -590,6 +638,28 @@ pub def vhCreatePlainButton(frame: CGRect, onTap: () -> Void): ViewHandle = {
 pub def vhCreateActionButton(title: String, font: FontHandle, color: ColorHandle, onTap: () -> Void): ViewHandle = {
     let btn = vhCreatePlainButton(cgRect(0.0, 0.0, 60.0, 30.0), onTap);
     vhSetButtonTitle(btn, title, font, color);
+    btn
+}
+
+def gRowPressDownKey: Cell Ptr = cell ptrNull()
+def gRowPressUpKey: Cell Ptr = cell ptrNull()
+
+pub def vhCreateRowButton(onTap: () -> Void): ViewHandle = {
+    let btn = vhCreatePlainButton(cgRect(0.0, 0.0, 320.0, 48.0), onTap);
+    let btnHandle = btn;
+    let downT = makeActionTarget(() -> vhSetBackgroundColor(btnHandle, chPrimary06()));
+    let upT = makeActionTarget(() -> vhSetBackgroundColor(btnHandle, chClear()));
+    withRefFromRaw(btn.raw, (br: Ref UIControl) -> {
+        uiControlAddTargetActionForControlEvents(br, Some(idRetain(downT)), sel("onAction:"), uiControlEventTouchDown());
+        uiControlAddTargetActionForControlEvents(br, Some(idRetain(upT)), sel("onAction:"), uiControlEventTouchUpInside());
+        uiControlAddTargetActionForControlEvents(br, Some(idRetain(upT)), sel("onAction:"), uiControlEventTouchUpOutside());
+        uiControlAddTargetActionForControlEvents(br, Some(idRetain(upT)), sel("onAction:"), uiControlEventTouchCancel());
+        uiControlAddTargetActionForControlEvents(br, Some(idRetain(upT)), sel("onAction:"), uiControlEventTouchDragExit())
+    });
+    objcSetAssocRetained(btn.raw, ensureAssocKey(gRowPressDownKey, 0x4A585244), downT);
+    objcReleaseRaw(downT);
+    objcSetAssocRetained(btn.raw, ensureAssocKey(gRowPressUpKey, 0x4A585255), upT);
+    objcReleaseRaw(upT);
     btn
 }
 
@@ -876,22 +946,59 @@ pub def observeKeyboardForScroll(scrollView: ViewHandle, hostView: ViewHandle, o
     })
 }
 
-pub data IOSTabSpec { tabClassName: String, tabTitle: String, tabIconName: String, tabTag: Int, tabHideNavBar: Bool }
-pub data IOSAppCallbacks {
-    onMakeTabs: () -> Vec IOSTabSpec, onForegroundSync: () -> Void,
-    onBackgroundFlush: () -> Void, onMemoryWarning: () -> Void, onOpenUrl: (String, String) -> Bool,
+pub data IOSNavAppCallbacks {
+    navRootClassName: String,
+    navRootTitle: String,
+    navOnForegroundSync: () -> Void,
+    navOnBackgroundFlush: () -> Void,
+    navOnMemoryWarning: () -> Void,
+    navOnOpenUrl: (String, String) -> Bool,
 }
 
 extern "UIApplicationMain" def c_UIApplicationMain(argc: Int, argv: Ptr, principal: Ptr, delegate: Ptr): Int
 extern "_NSGetArgv" def c_NSGetArgv(): Ptr
 
 def gAppWindow: Cell Ptr = cell ptrNull()
-def gMainTabs: Cell Ptr = cell ptrNull()
-def gAppCallbacks: Cell (Option IOSAppCallbacks) = cell None
+def gRootNav: Cell Ptr = cell ptrNull()
+def gAppCallbacks: Cell (Option IOSNavAppCallbacks) = cell None
 
-pub def appSelectTab(idx: Int): Void = {
-    let tabs = @gMainTabs;
-    if (!ptrIsNull(tabs)) withRefFromRaw(tabs, (tr: Ref UITabBarController) -> uiTabBarControllerSetSelectedIndex(tr, idx))
+pub def vcPushClass(fromVc: VCHandle, className: String, title: String): Void =
+    if (!vcIsNull(fromVc)) {
+        withRefFromRaw(fromVc.raw, (vcr: Ref UIViewController) -> match uiViewControllerNavigationController(vcr) {
+            Some(nav) -> {
+                let childRaw = objcAllocInit(className);
+                if (!ptrIsNull(childRaw)) {
+                    withRefFromRaw(childRaw, (cvr: Ref UIViewController) -> {
+                        uiViewControllerSetTitle(cvr, Some(nsString(title)));
+                        uiNavigationControllerPushViewControllerAnimated(nav, cvr, true)
+                    });
+                    objcReleaseRaw(childRaw)
+                }
+            },
+            None -> (),
+        })
+    }
+
+pub def appNavigateToClass(classNameOpt: Option (String, String), animated: Bool): Void = {
+    let navRaw = @gRootNav;
+    if (!ptrIsNull(navRaw)) {
+        withRefFromRaw(navRaw, (nav: Ref UINavigationController) -> {
+            let _ = uiNavigationControllerPopToRootViewControllerAnimated(nav, false);
+            match classNameOpt {
+                Some((clsName, title)) -> {
+                    let childRaw = objcAllocInit(clsName);
+                    if (!ptrIsNull(childRaw)) {
+                        withRefFromRaw(childRaw, (cvr: Ref UIViewController) -> {
+                            uiViewControllerSetTitle(cvr, Some(nsString(title)));
+                            uiNavigationControllerPushViewControllerAnimated(nav, cvr, animated)
+                        });
+                        objcReleaseRaw(childRaw)
+                    }
+                },
+                None -> (),
+            }
+        })
+    }
 }
 
 def dispatchDeepLinkUrlRef(ur: Ref NSURL): Bool =
@@ -899,7 +1006,7 @@ def dispatchDeepLinkUrlRef(ur: Ref NSURL): Bool =
         Some(cb) -> {
             let host = optStrText(nsurlHost(ur));
             let scheme = asciiLower(optStrText(nsurlScheme(ur)));
-            cb.onOpenUrl(scheme, if (strLen(host) > 0) host else optStrText(nsurlPath(ur)))
+            cb.navOnOpenUrl(scheme, if (strLen(host) > 0) host else optStrText(nsurlPath(ur)))
         },
         None -> false,
     }
@@ -932,48 +1039,28 @@ def dispatchOpenUrlContexts(urlContextsSet: Ptr): Void =
 def appSceneGetWindow(_s: Ptr, _c: Ptr): Ptr = @gAppWindow
 def appSceneSetWindow(_s: Ptr, _c: Ptr, w: Ptr): Void = { gAppWindow <- w }
 def appSceneOpenUrlContexts(_s: Ptr, _c: Ptr, _sc: Ptr, urls: Ptr): Void = dispatchOpenUrlContexts(urls)
-def appOnFg(_s: Ptr, _c: Ptr, _a: Ptr): Void = match @gAppCallbacks { Some(cb) -> cb.onForegroundSync(), None -> () }
-def appOnBg(_s: Ptr, _c: Ptr, _a: Ptr): Void = match @gAppCallbacks { Some(cb) -> cb.onBackgroundFlush(), None -> () }
-def appOnMemWarn(_s: Ptr, _c: Ptr, _a: Ptr): Void = match @gAppCallbacks { Some(cb) -> cb.onMemoryWarning(), None -> () }
+def appOnFg(_s: Ptr, _c: Ptr, _a: Ptr): Void = match @gAppCallbacks { Some(cb) -> cb.navOnForegroundSync(), None -> () }
+def appOnBg(_s: Ptr, _c: Ptr, _a: Ptr): Void = match @gAppCallbacks { Some(cb) -> cb.navOnBackgroundFlush(), None -> () }
+def appOnMemWarn(_s: Ptr, _c: Ptr, _a: Ptr): Void = match @gAppCallbacks { Some(cb) -> cb.navOnMemoryWarning(), None -> () }
 def appDelegateOpenUrl(_s: Ptr, _c: Ptr, _a: Ptr, url: Ptr, _o: Ptr): Bool = dispatchDeepLinkUrl(url)
 
 def appSceneWillConnect(_s: Ptr, _c: Ptr, scene: Ptr, _sess: Ptr, opts: Ptr): Void = {
     let win = withRefFromRaw(scene, (sc: Ref UIWindowScene) -> uiWindowInitWithWindowScene(sc));
-    let arr = nsMutableArrayArrayWithCapacity(4);
     match @gAppCallbacks {
         Some(cb) -> {
-            let specs = cb.onMakeTabs();
-            let dummy = IOSTabSpec { tabClassName: "UIViewController", tabTitle: "", tabIconName: "", tabTag: 0, tabHideNavBar: false };
-            let i = cell 0;
-            while (@i < vecLen(specs)) {
-                let sp = vecGetOr(specs, @i, dummy);
-                let vcRaw = objcAllocInit(sp.tabClassName);
-                withRefFromRaw(vcRaw, (vcr: Ref UIViewController) -> {
-                    if (!sp.tabHideNavBar) uiViewControllerSetTitle(vcr, Some(nsString(sp.tabTitle)));
-                    let nav = uiNavigationControllerInitWithRootViewController(vcr);
-                    if (sp.tabHideNavBar) uiNavigationControllerSetNavigationBarHidden(nav, true)
-                    else {
-                        let nb = uiNavigationControllerNavigationBar(nav);
-                        uiNavigationBarSetPrefersLargeTitles(nb, true)
-                    };
-                    let img = uiImageSystemImageNamed(nsString(sp.tabIconName));
-                    let tabItem = uiTabBarItemInitWithTitleImageTag(Some(nsString(sp.tabTitle)), img, sp.tabTag);
-                    uiViewControllerSetTabBarItem(nav, Some(tabItem));
-                    nsMutableArrayAddObject(arr, nav)
-                });
-                if (!ptrIsNull(vcRaw)) objcReleaseRaw(vcRaw);
-                i <- @i + 1
-            }
+            let rootRaw = objcAllocInit(cb.navRootClassName);
+            withRefFromRaw(rootRaw, (vcr: Ref UIViewController) -> {
+                uiViewControllerSetTitle(vcr, Some(nsString(cb.navRootTitle)));
+                let nav = uiNavigationControllerInitWithRootViewController(vcr);
+                let nb = uiNavigationControllerNavigationBar(nav);
+                uiNavigationBarSetPrefersLargeTitles(nb, false);
+                gRootNav <- rawRetained(nav);
+                uiWindowSetRootViewController(win, Some(asUIViewController(nav)))
+            });
+            if (!ptrIsNull(rootRaw)) objcReleaseRaw(rootRaw)
         },
         None -> (),
     };
-    let tabs = objcAllocInit("UITabBarController");
-    withRefFromRaw(tabs, (tr: Ref UITabBarController) -> {
-        uiTabBarControllerSetViewControllers(tr, Some(asNSArray(arr)));
-        uiTabBarControllerSetSelectedIndex(tr, 0)
-    });
-    gMainTabs <- tabs;
-    uiWindowSetRootViewController(win, Some(idRetain(tabs)));
     uiWindowMakeKeyAndVisible(win);
     gAppWindow <- rawRetained(win);
     if (!ptrIsNull(opts)) {
@@ -995,7 +1082,7 @@ def appDelegateDidFinishLaunching(self: Ptr, _cmd: Ptr, _app: Ptr, _opts: Ptr): 
     true
 }
 
-pub def runIOSApp(cb: IOSAppCallbacks): Void = {
+pub def runIOSNavApp(cb: IOSNavAppCallbacks): Void = {
     gAppCallbacks <- Some(cb);
     objcRegisterClassWith("UIResponder", "JuxuIOSSceneDelegate", (scCls) -> {
         let _ = objcAddProtocol(scCls, "UIWindowSceneDelegate");
