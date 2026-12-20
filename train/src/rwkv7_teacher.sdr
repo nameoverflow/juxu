@@ -94,8 +94,8 @@ data StIndex {
 }
 
 def readU64Le(ptr: Ptr, off: Int): Int64 = {
-    let lo = intToI64(ptrReadU32Le(ptr, off)) & 4294967295i64;
-    let hi = intToI64(ptrReadU32Le(ptr, off + 4)) & 4294967295i64;
+    let lo = intToI64(ptrReadU32Le(ptr, off)) & 4294967295;
+    let hi = intToI64(ptrReadU32Le(ptr, off + 4)) & 4294967295;
     lo | (hi << 32)
 }
 
@@ -158,7 +158,7 @@ def indexOneShard(path: String, shardIdx: Int, shards: Vec Mmap, entries: Map St
                                         };
                                         let off0 = match objGet(meta, "data_offsets") {
                                             Some(VArr(Cons(VInt(o0), _))) -> o0,
-                                            _ -> 0i64,
+                                            _ -> 0,
                                         };
                                         mapInsert(entries, tName, StEntry {
                                             shardIdx: shardIdx,
@@ -889,7 +889,7 @@ def gpuTopKSoftmax(
 }
 
 def readU16LePtr(ptr: Ptr, tokIdx: Int): Int = {
-    let p = ptrOffset64(ptr, intToI64(tokIdx) * 2i64);
+    let p = ptrOffset64(ptr, intToI64(tokIdx) * 2);
     (ptrByteAt(p, 0) & 255) | ((ptrByteAt(p, 1) & 255) << 8)
 }
 
@@ -1020,7 +1020,7 @@ pub def generateTeacherCache(
     match mmapOpen(tokensBinPath) {
         Err(e) -> Err("mmap tokens.bin failed: " + e),
         Ok(mm) -> {
-            let fileToks = i64ToInt(mm.len / 2i64);
+            let fileToks = i64ToInt(mm.len / 2);
             let sTok = if (startToken > 0 && startToken < fileToks) startToken else 0;
             let availToks = fileToks - sTok;
             let nToks = if (maxTokens > 0 && maxTokens < availToks) maxTokens else availToks;

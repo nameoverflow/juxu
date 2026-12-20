@@ -148,13 +148,13 @@ pub def voicePrefsPatchMany(patches: List VoicePrefsPatch, persist: Bool): Void 
 // 2. macOS HUD & Cross-Layer Hooks
 // ---------------------------------------------------------------------------
 
-pub data VoiceHUDState : Eq {
+pub data VoiceHUDState {
     VhsHidden,
     VhsRecording(Float, Float, String, String, Int),
     VhsTranscribing(String),
     VhsPolishing(String),
     VhsNotice(String, Bool),
-}
+} : Eq
 
 pub def gVoiceHUDShowHook: Cell ((VoiceHUDState, CGRect, Option Int64, Float) -> Void) = cellNew((_st, _rect, _lvl, _autoHide) -> ())
 pub def gVoiceHUDHideHook: Cell (() -> Void) = cellNew(() -> ())
@@ -167,7 +167,7 @@ pub def voiceHUDHide(): Void = (cellGet(gVoiceHUDHideHook))()
 pub def voiceHUDUnload(): Void = (cellGet(gVoiceHUDUnloadHook))()
 pub def voiceHUDEnqueueSpectrum(frames: Vec (Vec Float)): Void = (cellGet(gVoiceHUDEnqueueSpectrumHook))(frames)
 
-pub data VoiceGlobalPermStatus : Eq { vgpInputMonitoring: Bool, vgpAccessibility: Bool }
+pub data VoiceGlobalPermStatus { vgpInputMonitoring: Bool, vgpAccessibility: Bool } : Eq
 
 pub def gVoiceAsrStatusHook: Cell (VoiceLocalASRModelPreset -> VoiceLocalComponentStatus) = cellNew((_p) -> emptyCompStatus())
 pub def gVoiceLlmStatusHook: Cell (VoiceLocalLLMPreset -> VoiceLocalComponentStatus) = cellNew((_p) -> emptyCompStatus())

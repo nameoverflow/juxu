@@ -19,7 +19,7 @@ pub use apple_geom.{isUnicodeWhitespaceScalar}
 // Unicode Whitespace & Character Classification
 // ============================================================================
 
-data CharClass : Eq { CCjk, CAsciiLetter, CAsciiDigit, CWhitespace, COther }
+data CharClass { CCjk, CAsciiLetter, CAsciiDigit, CWhitespace, COther } : Eq
 
 def classifyScalar(v: Int): CharClass =
     if (isUnicodeWhitespaceScalar(v) || v == 0x200B || v == 0x200C || v == 0x200D || v == 0xFEFF) CWhitespace
@@ -39,7 +39,7 @@ def classifyScalar(v: Int): CharClass =
 // Chinese Punctuation Pairing & Tracker
 // ============================================================================
 
-pub data PunctuationAction : Eq { Plain, InsertPair(String), SkipClose }
+pub data PunctuationAction { Plain, InsertPair(String), SkipClose } : Eq
 
 pub def closerForOpen(openSym: String): Option String =
     if (openSym == "“") Some("”")
@@ -163,7 +163,7 @@ pub def punctuationTrackerConsumeBackspacePair(t: PunctuationPairingTracker, bef
 // Chinese / English Auto-Spacing Engine (`AutoSpaceFormatter`)
 // ============================================================================
 
-pub data AutoSpaceOptions : Eq { asoEnabled: Bool, asoSpaceDigits: Bool }
+pub data AutoSpaceOptions { asoEnabled: Bool, asoSpaceDigits: Bool } : Eq
 
 pub def defaultAutoSpaceOptions(): AutoSpaceOptions =
     AutoSpaceOptions { asoEnabled: true, asoSpaceDigits: true }
@@ -405,13 +405,13 @@ def shouldCollapseRightBoundarySpace(afterCommitBefore: String, afterRest: Strin
 // AutoSpaceContextTracker
 // ============================================================================
 
-pub data AutoSpaceHostCapabilities : Eq {
+pub data AutoSpaceHostCapabilities {
     AutoSpaceHostCapabilities {
         ashcAllowInsertTrailingSpace: Bool,
         ashcAllowDeleteTrailingSpace: Bool,
         ashcAllowDeleteLeadingSpace: Bool,
     },
-}
+} : Eq
 
 pub def autoSpaceHostCapabilitiesNone(): AutoSpaceHostCapabilities =
     AutoSpaceHostCapabilities {
@@ -427,23 +427,23 @@ pub def autoSpaceHostCapabilitiesFull(): AutoSpaceHostCapabilities =
         ashcAllowDeleteLeadingSpace: true,
     }
 
-pub data AutoSpaceCommitPlan : Eq {
+pub data AutoSpaceCommitPlan {
     AutoSpaceCommitPlan {
         ascpText: String,
         ascpInsertTrailingSpace: Bool,
         ascpDeleteExistingTrailingSpace: Bool,
         ascpDeleteExistingLeadingSpace: Bool,
     },
-}
+} : Eq
 
-pub data AutoSpacePassthroughAction : Eq {
+pub data AutoSpacePassthroughAction {
     PassthroughPlain,
     PassthroughSkipTrailingSpace,
     PassthroughSpaceAlreadyAccepted,
     PassthroughVerifyTrailingSpace(String, String),
     PassthroughDeleteTrailingSpace,
     PassthroughDeleteLeadingSpace,
-}
+} : Eq
 
 pub data AutoSpaceContextTracker {
     shadowBefore: Cell String,
@@ -636,7 +636,7 @@ pub def autoSpaceTrackerEffectiveBefore(
         }
     }
 
-data TrailingSpacePosition : Eq { NoTrailingSpace, SpaceOnRight, SpaceOnLeft }
+data TrailingSpacePosition { NoTrailingSpace, SpaceOnRight, SpaceOnLeft } : Eq
 
 def resolveEffectiveAfter(
     t: AutoSpaceContextTracker,

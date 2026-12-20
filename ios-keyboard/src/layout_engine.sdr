@@ -17,13 +17,13 @@ pub use juxu_shared.{optEq as optStrEq, optEq as optBoolEq}
 // Core Algebraic Types
 // ============================================================================
 
-pub data IOSKeyPlane : Eq { PlaneLetters, PlaneNumbers, PlaneSymbols }
-pub data IOSShiftState : Eq { ShiftLower, ShiftUpperOnce, ShiftCapsLocked }
+pub data IOSKeyPlane { PlaneLetters, PlaneNumbers, PlaneSymbols } : Eq
+pub data IOSShiftState { ShiftLower, ShiftUpperOnce, ShiftCapsLocked } : Eq
 pub def shiftIsUppercase(s: IOSShiftState): Bool = s != ShiftLower
 
-pub data IOSReturnKeyRole : Eq {
+pub data IOSReturnKeyRole {
     ReturnNormal, ReturnGo, ReturnSearch, ReturnSend, ReturnNext, ReturnDone, ReturnJoin, ReturnContinue,
-}
+} : Eq
 
 pub def returnRoleTitle(r: IOSReturnKeyRole): String = match r {
     ReturnNormal -> "", ReturnGo -> "前往", ReturnSearch -> "搜索", ReturnSend -> "发送",
@@ -37,11 +37,11 @@ pub def mapUIReturnKeyType(rawType: Int64): IOSReturnKeyRole = match i64ToInt(ra
     _ -> ReturnNormal,
 }
 
-pub data IOSKeyKind : Eq {
+pub data IOSKeyKind {
     KeyLetter(Int), KeyT9(Int), KeyT9Clear, KeySymbol(String), KeyShift, KeyBackspace,
     KeyPlaneSwitch { targetPlane: IOSKeyPlane, switchLabel: String },
     KeyGlobe, KeyModeToggle, KeySpace, KeyReturn,
-}
+} : Eq
 
 pub data IOSKeySpec {
     ksId: String, ksKind: IOSKeyKind, ksFrame: CGRect, ksPrimaryLabel: String,
@@ -86,7 +86,7 @@ pub def keySpecEq(a: IOSKeySpec, b: IOSKeySpec): Bool =
     && a.ksIsBlueAccent == b.ksIsBlueAccent && optEq(a.ksSwipeUpSymbol, b.ksSwipeUpSymbol)
     && a.ksUsesFunctionFill == b.ksUsesFunctionFill
 
-pub instance Eq IOSKeySpec {
+instance Eq IOSKeySpec {
     def (==)(a: IOSKeySpec, b: IOSKeySpec): Bool = keySpecEq(a, b)
 }
 

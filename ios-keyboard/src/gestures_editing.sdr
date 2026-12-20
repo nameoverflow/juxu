@@ -22,7 +22,7 @@ pub def isSingleNewlineString(s: String): Bool =
 // IOSLineClear & IOSLineClearUndo
 // ============================================================================
 
-pub data LineClearPlan : Eq { lcpDeleteCount: Int, lcpReachesLineStart: Bool }
+pub data LineClearPlan { lcpDeleteCount: Int, lcpReachesLineStart: Bool } : Eq
 
 pub def lineClearPlan(before: String, maxBatch: Int): LineClearPlan = {
     let scs = utf8ToScalars(before);
@@ -37,13 +37,13 @@ pub def lineClearPlan(before: String, maxBatch: Int): LineClearPlan = {
     else LineClearPlan { lcpDeleteCount: ll, lcpReachesLineStart: ll < n }
 }
 
-pub data LineClearExpected : Eq { lcePrevious: String, lceRemaining: String }
+pub data LineClearExpected { lcePrevious: String, lceRemaining: String } : Eq
 pub def lineClearExpectedNew(previous: String, removed: Int): LineClearExpected =
     LineClearExpected { lcePrevious: previous, lceRemaining: dropLastScalars(previous, removed) }
 pub def lineClearExpectedIsSatisfied(exp: LineClearExpected, before: String): Bool =
     if (strLen(exp.lceRemaining) == 0) !strStartsWith(exp.lcePrevious, before) else strEndsWith(before, exp.lceRemaining)
 
-pub data LineClearRecord : Eq { lcrText: String, lcrContextAfter: String, lcrDocumentId: String }
+pub data LineClearRecord { lcrText: String, lcrContextAfter: String, lcrDocumentId: String } : Eq
 pub def lineClearUndoMaxRecords(): Int = 8
 pub data IOSLineClearUndo { lcuRecords: Vec LineClearRecord }
 pub def lineClearUndoNew(): IOSLineClearUndo = IOSLineClearUndo { lcuRecords: vecNew() }
@@ -154,11 +154,11 @@ pub def backspaceRepeatInvariantHolds(
 ): Bool =
     isPresentingOrVisible && canvasVisible && hasActiveBackspaceTouch
 
-pub data BackspaceRepeatTickDecision : Eq {
+pub data BackspaceRepeatTickDecision {
     BackspaceTickStop,
     BackspaceTickWait,
     BackspaceTickDelete(Bool),
-}
+} : Eq
 
 /// Pure state-machine step for a Backspace repeat timer tick.
 /// Enforces the liveness invariant before firing any deletion or rescheduling.

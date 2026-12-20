@@ -285,7 +285,7 @@ pub def openTeacherCache(path: String): Result TeacherCache String =
     match mmapOpen(path) {
         Err(e) -> Err("failed to mmap teacher cache: " + e),
         Ok(mm) -> {
-            if (mm.len < 32i64) {
+            if (mm.len < 32) {
                 mmapClose(mm);
                 Err("teacher cache too short")
             } else {
@@ -360,7 +360,7 @@ pub def gatherTeacherBatch(
                     let pos = st + tv + shift;
                     let validPos = yTarget >= 0 && pos >= 0 && pos < tc.nTokens;
                     let recPtr = if (validPos) {
-                        ptrOffset64(tc.mm.ptr, 32i64 + intToI64(pos) * intToI64(recBytes))
+                        ptrOffset64(tc.mm.ptr, 32 + intToI64(pos) * intToI64(recBytes))
                     } else tc.mm.ptr;
                     let outBase = flatIdx * k;
                     let ki = cellNew(0);
