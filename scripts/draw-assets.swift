@@ -5,14 +5,24 @@ import UniformTypeIdentifiers
 
 let args = CommandLine.arguments
 guard args.count >= 3 else {
-    fputs("Usage: draw-assets.swift <app-icon-png> <menu-icon-pdf> [ios-icon-png]\n", stderr)
+    fputs("Usage: draw-assets.swift <app-icon-png> <menu-icon-pdf> [ios-icon-png] [favicon-svg]\n", stderr)
     exit(1)
 }
 
 let iconOut = URL(fileURLWithPath: args[1])
 let menuOut = URL(fileURLWithPath: args[2])
 
+// Single source of truth: flat warm-paper palette matching JuxuHeroIconView & hero-light.svg
+private let paperRGB: (CGFloat, CGFloat, CGFloat) = (0.95, 0.94, 0.91) // #F2F0E8
+private let inkRGB: (CGFloat, CGFloat, CGFloat) = (0.11, 0.12, 0.15)   // #1C1F26
+private let vermilionRGB: (CGFloat, CGFloat, CGFloat) = (0.86, 0.27, 0.21) // #DC4535
+private let macBorderAlpha: CGFloat = 0.12
+private let glyphInsetFraction: CGFloat = 0.15
+
 func continuousSquirclePath(in rect: CGRect, radius: CGFloat) -> CGPath {
+    if radius <= 0 {
+        return CGPath(rect: rect, transform: nil)
+    }
     let p = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
     let path = CGMutablePath()
     var points = [NSPoint](repeating: .zero, count: 3)
@@ -93,94 +103,82 @@ func drawNibEmblem(in ctx: CGContext, rect: CGRect, primary: CGColor, accent: CG
     ctx.restoreGState()
 }
 
-// iOS supplies its own mask. Use the same emblem on an opaque, full-bleed tile.
+// Pure flat icon (zero gradients, zero drop shadows, zero specular rims).
+// iOS supplies its own mask, so emit an opaque full-bleed 24-bit RGB tile (color_type=2).
 func renderIcon(to output: URL, forIOS: Bool) throws {
     let size = 1024
-    let rep = NSBitmapImageRep(
-        bitmapDataPlanes: nil,
-        pixelsWide: size,
-        pixelsHigh: size,
-        bitsPerSample: 8,
-        samplesPerPixel: 4,
-        hasAlpha: true,
-        isPlanar: false,
-        colorSpaceName: .deviceRGB,
-        bytesPerRow: 0,
-        bitsPerPixel: 0
-    )!
-    NSGraphicsContext.saveGraphicsState()
-    let nsCtx = NSGraphicsContext(bitmapImageRep: rep)!
-    NSGraphicsContext.current = nsCtx
-    let ctx = nsCtx.cgContext
-    let cs = CGColorSpaceCreateDeviceRGB()
-
-    let rect = forIOS ? CGRect(x: 0, y: 0, width: size, height: size) : CGRect(x: 96, y: 96, width: 832, height: 832)
-    let squircle = continuousSquirclePath(in: rect, radius: forIOS ? 0 : rect.width * 0.225)
-
-    // Subtle macOS icon drop shadow
-    ctx.saveGState()
-    ctx.setShadow(offset: CGSize(width: 0, height: -18), blur: 34, color: CGColor(gray: 0, alpha: 0.18))
-    ctx.addPath(squircle)
-    ctx.setFillColor(CGColor(gray: 0.95, alpha: 1))
-    ctx.fillPath()
-    ctx.restoreGState()
-
-    ctx.saveGState()
-    ctx.addPath(squircle)
-    ctx.clip()
-
-    let colors = [
-        CGColor(red: 0.98, green: 0.97, blue: 0.94, alpha: 1.0),
-        CGColor(red: 0.91, green: 0.89, blue: 0.85, alpha: 1.0),
-    ] as CFArray
-    let grad = CGGradient(colorsSpace: cs, colors: colors, locations: [0, 1])!
-    ctx.drawLinearGradient(
-        grad,
-        start: CGPoint(x: rect.midX, y: rect.maxY),
-        end: CGPoint(x: rect.midX, y: rect.minY),
-        options: []
-    )
-
-    let glyphRect = rect.insetBy(dx: rect.width * 0.17, dy: rect.height * 0.17)
-    drawNibEmblem(
-        in: ctx,
-        rect: glyphRect,
-        primary: CGColor(red: 0.11, green: 0.12, blue: 0.15, alpha: 1.0),
-        accent: CGColor(red: 0.86, green: 0.27, blue: 0.21, alpha: 1.0),
-        isMenu: false
-    )
-
-    // Crisp inner specular rim
-    ctx.addPath(squircle)
-    ctx.setStrokeColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.72))
-    ctx.setLineWidth(6.0)
-    if !forIOS { ctx.strokePath() }
-
-    ctx.restoreGState()
-    NSGraphicsContext.restoreGraphicsState()
-
-    if forIOS {
-        let opaque = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8,
-                               bytesPerRow: size * 4, space: cs,
-                               bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
-        opaque.draw(rep.cgImage!, in: rect)
-        let opaqueImg = opaque.makeImage()!
-        guard let dest = CGImageDestinationCreateWithURL(output as CFURL, UTType.png.identifier as CFString, 1, nil) else {
-            throw NSError(domain: "draw-assets", code: 1, userInfo: [NSLocalizedDescriptionKey: "Failed to create PNG destination"])
-        }
-        // Write opaque 24-bit RGB PNG (color_type=2, no alpha channel) for App Store Connect compliance.
-        CGImageDestinationAddImage(dest, opaqueImg, [kCGImagePropertyHasAlpha: false] as CFDictionary)
-        guard CGImageDestinationFinalize(dest) else {
-            throw NSError(domain: "draw-assets", code: 2, userInfo: [NSLocalizedDescriptionKey: "Failed to finalize opaque PNG"])
-        }
-    } else {
-        let png = rep.representation(using: .png, properties: [:])!
-        try png.write(to: output)
+    let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+    let bitmapInfo = forIOS ? CGImageAlphaInfo.noneSkipLast.rawValue : CGImageAlphaInfo.premultipliedLast.rawValue
+    guard let ctx = CGContext(
+        data: nil,
+        width: size,
+        height: size,
+        bitsPerComponent: 8,
+        bytesPerRow: size * 4,
+        space: cs,
+        bitmapInfo: bitmapInfo
+    ) else {
+        throw NSError(domain: "draw-assets", code: 3, userInfo: [NSLocalizedDescriptionKey: "Failed to create CGContext"])
     }
+
+    let paper = CGColor(red: paperRGB.0, green: paperRGB.1, blue: paperRGB.2, alpha: 1.0)
+    let ink = CGColor(red: inkRGB.0, green: inkRGB.1, blue: inkRGB.2, alpha: 1.0)
+    let vermilion = CGColor(red: vermilionRGB.0, green: vermilionRGB.1, blue: vermilionRGB.2, alpha: 1.0)
+
+    // Apple HIG macOS grid: 824x824 squircle inside 1024x1024 canvas
+    let rect = forIOS ? CGRect(x: 0, y: 0, width: size, height: size) : CGRect(x: 100, y: 100, width: 824, height: 824)
+    let shape = continuousSquirclePath(in: rect, radius: forIOS ? 0 : rect.width * 0.225)
+
+    ctx.addPath(shape)
+    ctx.setFillColor(paper)
+    ctx.fillPath()
+
+    let glyphRect = rect.insetBy(dx: rect.width * glyphInsetFraction, dy: rect.height * glyphInsetFraction)
+    drawNibEmblem(in: ctx, rect: glyphRect, primary: ink, accent: vermilion, isMenu: false)
+
+    // Subtle hairline edge for macOS only so the flat paper tile remains crisp on light surfaces
+    if !forIOS {
+        let bw: CGFloat = 4.0
+        let borderRect = rect.insetBy(dx: bw * 0.5, dy: bw * 0.5)
+        ctx.addPath(continuousSquirclePath(in: borderRect, radius: borderRect.width * 0.225))
+        ctx.setStrokeColor(CGColor(red: inkRGB.0, green: inkRGB.1, blue: inkRGB.2, alpha: macBorderAlpha))
+        ctx.setLineWidth(bw)
+        ctx.strokePath()
+    }
+
+    guard let img = ctx.makeImage() else {
+        throw NSError(domain: "draw-assets", code: 4, userInfo: [NSLocalizedDescriptionKey: "Failed to create CGImage"])
+    }
+    guard let dest = CGImageDestinationCreateWithURL(output as CFURL, UTType.png.identifier as CFString, 1, nil) else {
+        throw NSError(domain: "draw-assets", code: 1, userInfo: [NSLocalizedDescriptionKey: "Failed to create PNG destination"])
+    }
+    let props: CFDictionary = forIOS ? [kCGImagePropertyHasAlpha: false] as CFDictionary : [:] as CFDictionary
+    CGImageDestinationAddImage(dest, img, props)
+    guard CGImageDestinationFinalize(dest) else {
+        throw NSError(domain: "draw-assets", code: 2, userInfo: [NSLocalizedDescriptionKey: "Failed to finalize PNG"])
+    }
+}
+
+func renderFaviconSVG(to output: URL) throws {
+    // 64x64 rounded flat tile matching the exact macOS/iOS nib geometry & palette
+    // Emblem sits inside inset 15% box => scale = 0.70 * 64 / 100 = 0.448, offset = 9.6
+    let svg = """
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+      <rect x="0.5" y="0.5" width="63" height="63" rx="14" fill="#F2F0E8" stroke="#1C1F26" stroke-opacity="0.12" stroke-width="1"/>
+      <g transform="translate(9.6, 9.6) scale(0.448)">
+        <path d="M50 14 L78 54 L68 78 L32 78 L22 54 Z" fill="#1C1F26"/>
+        <line x1="50" y1="15" x2="50" y2="49" stroke="#DC4535" stroke-width="4.5" stroke-linecap="round"/>
+        <circle cx="50" cy="52" r="6.5" fill="#DC4535"/>
+        <rect x="30" y="82" width="40" height="7" rx="3.5" fill="#1C1F26"/>
+      </g>
+    </svg>
+    """
+    try svg.write(to: output, atomically: true, encoding: .utf8)
 }
 
 try renderIcon(to: iconOut, forIOS: false)
 if args.count > 3 { try renderIcon(to: URL(fileURLWithPath: args[3]), forIOS: true) }
+if args.count > 4 { try renderFaviconSVG(to: URL(fileURLWithPath: args[4])) }
 
 // 2. Render 18x18 Vector Template PDF for macOS Menu Bar
 do {
