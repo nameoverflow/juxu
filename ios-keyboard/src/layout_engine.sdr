@@ -17,7 +17,7 @@ pub use juxu_shared.{optEq as optStrEq, optEq as optBoolEq}
 // Core Algebraic Types
 // ============================================================================
 
-pub data IOSKeyPlane { PlaneLetters, PlaneNumbers, PlaneSymbols } : Eq
+pub data IOSKeyPlane { PlaneLetters, PlaneNumbers, PlaneSymbols, PlaneSymbolsMore } : Eq
 pub data IOSShiftState { ShiftLower, ShiftUpperOnce, ShiftCapsLocked } : Eq
 pub def shiftIsUppercase(s: IOSShiftState): Bool = s != ShiftLower
 
@@ -259,6 +259,7 @@ pub def shouldReturnToLettersAfterSymbol(sym: String, plane: IOSKeyPlane): Bool 
     else match plane {
         PlaneNumbers -> !(sym == "+" || sym == "-" || sym == "*" || sym == "/" || sym == ":" || sym == "：" || sym == "." || sym == "=" || sym == "%" || sym == "￥" || sym == "¥" || sym == "$"),
         PlaneSymbols -> !(sym == "~" || sym == "～" || sym == "…"),
+        PlaneSymbolsMore -> !(sym == "~" || sym == "～" || sym == "…"),
         PlaneLetters -> false,
     }
 
@@ -531,6 +532,36 @@ def appendNonLetterPlaneRows(isNum: Bool, w: Float, outerX: Float, gapX: Float, 
     vecPush(specs, iconKeySpec("K_backspace", KeyBackspace, cgRect(w - outerX - sideKeyW, row2Y, sideKeyW, keyH), "delete.backward", trackpad))
 }
 
+def appendNumpadSymbolPlaneRows(isMore: Bool, w: Float, outerX: Float, gapX: Float, pitchX: Float, stdKeyW: Float, keyH: Float, row0Y: Float, row1Y: Float, row2Y: Float, ascii: Bool, trackpad: Bool, specs: Vec IOSKeySpec): Void = {
+    let r0 = if (!isMore) {
+        if (ascii) vecFrom10("-", "/", ":", ";", "(", ")", "$", "&", "@", "\"")
+        else vecFrom10("-", "/", "：", "；", "（", "）", "￥", "@", "“", "”")
+    } else {
+        vecFrom10("[", "]", "{", "}", "#", "%", "^", "*", "+", "=")
+    };
+    let r1 = if (!isMore) {
+        if (ascii) vecFrom10(".", ",", "?", "!", "'", "_", "~", "<", ">", "\\")
+        else vecFrom10("。", "，", "、", "？", "！", ".", "《", "》", "【", "】")
+    } else {
+        if (ascii) vecFrom10("_", "\\", "|", "~", "<", ">", "€", "£", "¥", "•")
+        else vecFrom10("——", "\\", "|", "～", "《", "》", "【", "】", "…", "·")
+    };
+    appendTenRow(r0, 0, row0Y, outerX, pitchX, stdKeyW, keyH, trackpad, specs);
+    appendTenRow(r1, 1, row1Y, outerX, pitchX, stdKeyW, keyH, trackpad, specs);
+    let sideKeyW = stdKeyW * 1.342;
+    vecPush(specs, keySpecSimple("P_numbers", KeyPlaneSwitch { targetPlane: PlaneNumbers, switchLabel: "123" }, cgRect(outerX, row2Y, sideKeyW, keyH), if (trackpad) "" else "123"));
+    let (pageId, pageTarget, pageLbl) = if (!isMore) ("P_symbols_more", PlaneSymbolsMore, "更多") else ("P_symbols_common", PlaneSymbols, "常用");
+    let pageX = outerX + sideKeyW + gapX;
+    vecPush(specs, keySpecSimple(pageId, KeyPlaneSwitch { targetPlane: pageTarget, switchLabel: pageLbl }, cgRect(pageX, row2Y, sideKeyW, keyH), if (trackpad) "" else pageLbl));
+    let mid = if (!isMore) {
+        if (ascii) vecFrom5("+", "=", "%", "*", "#") else vecFrom5("～", "…", "——", "‘", "’")
+    } else {
+        vecFrom5("…", "‘", "’", "〈", "〉")
+    };
+    appendSpanSymbols(mid, row2Y, pageX + sideKeyW + gapX, w - outerX - sideKeyW - gapX, gapX, keyH, trackpad, specs);
+    vecPush(specs, iconKeySpec("K_backspace", KeyBackspace, cgRect(w - outerX - sideKeyW, row2Y, sideKeyW, keyH), "delete.backward", trackpad))
+}
+
 def appendStandardBottomRow(eng: IOSKeyboardLayoutEngine, plane: IOSKeyPlane, w: Float, outerX: Float, gapX: Float, pitchX: Float, stdKeyW: Float, keyH: Float, row3Y: Float, row1StartX: Float, ascii: Bool, trackpad: Bool, specs: Vec IOSKeySpec): Void =
     if (cellGet(eng.leSpaceCommaKeyEnabled)) appendCommaBottomRow(eng, w, outerX, gapX, pitchX, stdKeyW, keyH, row3Y, specs)
     else {
@@ -604,7 +635,12 @@ pub def computeLayout(eng: IOSKeyboardLayoutEngine, size: CGSize): LayoutSnapsho
                 vecPush(specs, iconKeySpec("K_backspace", KeyBackspace, cgRect(w - outerX - sideKeyW, row2Y, sideKeyW, keyH), "delete.backward", trackpad))
             },
             PlaneNumbers -> appendNonLetterPlaneRows(true, w, outerX, gapX, pitchX, stdKeyW, keyH, row0Y, row1Y, row2Y, row1StartX, ascii, trackpad, specs),
-            PlaneSymbols -> appendNonLetterPlaneRows(false, w, outerX, gapX, pitchX, stdKeyW, keyH, row0Y, row1Y, row2Y, row1StartX, ascii, trackpad, specs),
+            PlaneSymbols ->
+                if (cellGet(eng.leNumpadNineGrid)) appendNumpadSymbolPlaneRows(false, w, outerX, gapX, pitchX, stdKeyW, keyH, row0Y, row1Y, row2Y, ascii, trackpad, specs)
+                else appendNonLetterPlaneRows(false, w, outerX, gapX, pitchX, stdKeyW, keyH, row0Y, row1Y, row2Y, row1StartX, ascii, trackpad, specs),
+            PlaneSymbolsMore ->
+                if (cellGet(eng.leNumpadNineGrid)) appendNumpadSymbolPlaneRows(true, w, outerX, gapX, pitchX, stdKeyW, keyH, row0Y, row1Y, row2Y, ascii, trackpad, specs)
+                else appendNonLetterPlaneRows(false, w, outerX, gapX, pitchX, stdKeyW, keyH, row0Y, row1Y, row2Y, row1StartX, ascii, trackpad, specs),
         };
         appendStandardBottomRow(eng, plane, w, outerX, gapX, pitchX, stdKeyW, keyH, row3Y, row1StartX, ascii, trackpad, specs);
         LayoutSnapshot {

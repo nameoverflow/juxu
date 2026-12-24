@@ -19,7 +19,7 @@ use juxu_shared.{
     maxFloat, hypot2, optEq, asciiUpperSingle,
 }
 use layout_engine.{
-    IOSKeyPlane, PlaneNumbers, PlaneSymbols,
+    IOSKeyPlane, PlaneNumbers, PlaneSymbols, PlaneSymbolsMore,
     IOSKeyKind, KeyLetter, KeyT9, KeyT9Clear, KeySymbol, KeyShift, KeyBackspace,
     KeyPlaneSwitch, KeyGlobe, KeyModeToggle, KeySpace, KeyReturn,
     IOSKeySpec, keySpecSimple, keySpecEq, rectOffset,
@@ -284,7 +284,10 @@ def keycapUpdateContent(node: IOSKeycapNode, spec: IOSKeySpec, dark: Bool): Void
                                 if (isWideSingleDigit) (23.0, 0)
                                 else (if (utf8ScalarCount(s) > 1) 16.5 else 21.5, 0)
                             },
-                            KeyPlaneSwitch { targetPlane: _, switchLabel: _ } -> (18.0, 0),
+                            KeyPlaneSwitch { targetPlane: _, switchLabel: _ } -> {
+                                let (cp, len) = utf8FirstScalar(spec.ksPrimaryLabel);
+                                if (len > 0 && cp >= 128) (15.0, 0) else (18.0, 0)
+                            },
                             KeySpace -> (15.5, 0),
                             KeyReturn ->
                                 (16.0, if (spec.ksIsBlueAccent) 2 else 0),
@@ -1491,7 +1494,8 @@ def kcTouchesEnded(kc: IOSKeyCanvasView, samples: Vec TouchSample, event: UIEven
                                             Some(hit) -> match hit.ksKind {
                                                 KeySymbol(sym) -> {
                                                     let activePlane: IOSKeyPlane =
-                                                        if (snapshotHasKeyId(snap, "P_numbers")) PlaneSymbols
+                                                        if (snapshotHasKeyId(snap, "P_symbols_common")) PlaneSymbolsMore
+                                                        else if (snapshotHasKeyId(snap, "P_numbers")) PlaneSymbols
                                                         else PlaneNumbers;
                                                     match cellGet(kc.kcOnKeyTouchUp) {
                                                         Some(cb) -> cb(hit, pt),

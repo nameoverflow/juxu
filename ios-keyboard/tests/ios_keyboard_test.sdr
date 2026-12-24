@@ -41,7 +41,7 @@ use juxu_shared.{
     QuickReplyConfig, defaultQuickReplyConfig, quickReplyAddItem,
 }
 use layout_engine.{
-    IOSKeyPlane, PlaneLetters, PlaneNumbers, PlaneSymbols,
+    IOSKeyPlane, PlaneLetters, PlaneNumbers, PlaneSymbols, PlaneSymbolsMore,
     IOSShiftState, ShiftLower, ShiftUpperOnce, ShiftCapsLocked,
     IOSReturnKeyRole, ReturnNormal, ReturnSend, ReturnSearch,
     IOSKeyKind, KeyLetter, KeyT9, KeyT9Clear, KeySymbol, KeyShift, KeyBackspace,
@@ -3106,5 +3106,150 @@ def main(): Void = {
         szIdx <- @szIdx + 1
     };
 
-    printLn("✓ All 33 iOS Keyboard Sidra parity test suites passed!")
+    // 34. Numpad Nine-Grid Full Two-Page Symbol Keyboard Parity & Navigation
+    // 34a. Complete symbol parity: every KeySymbol reachable when numpadNineGrid == false
+    //      must remain reachable when numpadNineGrid == true (ZH & EN).
+    let collectSymbols = (snap: LayoutSnapshot, out: Vec String) -> {
+        let idx = cell 0;
+        while (@idx < vecLen(snap.lsKeys)) {
+            let k = vecGetOr(snap.lsKeys, @idx, dummyKey());
+            match k.ksKind {
+                KeySymbol(s) -> vecPush(out, s),
+                _ -> (),
+            };
+            idx <- @idx + 1
+        }
+    };
+    let collectSidebar = (syms: Vec String, out: Vec String) -> {
+        let idx = cell 0;
+        while (@idx < vecLen(syms)) {
+            vecPush(out, vecGetOr(syms, @idx, ""));
+            idx <- @idx + 1
+        }
+    };
+    let asciiModes: Vec Bool = vecWithCap(2);
+    vecPush(asciiModes, false);
+    vecPush(asciiModes, true);
+    let ami = cell 0;
+    while (@ami < vecLen(asciiModes)) {
+        let isAscii = vecGetOr(asciiModes, @ami, false);
+        let stdSyms: Vec String = vecNew();
+        let npSyms: Vec String = vecNew();
+
+        let stdE = layoutEngineNew();
+        stdE.leAsciiMode <- isAscii;
+        stdE.leNumpadNineGrid <- false;
+        layoutSwitchPlane(stdE, PlaneNumbers);
+        collectSymbols(computeLayout(stdE, cgSize(393.0, 220.0)), stdSyms);
+        layoutSwitchPlane(stdE, PlaneSymbols);
+        collectSymbols(computeLayout(stdE, cgSize(393.0, 220.0)), stdSyms);
+
+        let npE = layoutEngineNew();
+        npE.leAsciiMode <- isAscii;
+        npE.leNumpadNineGrid <- true;
+        layoutSwitchPlane(npE, PlaneNumbers);
+        collectSymbols(computeLayout(npE, cgSize(393.0, 220.0)), npSyms);
+        collectSidebar(numpadSidebarSymbols(isAscii), npSyms);
+        layoutSwitchPlane(npE, PlaneSymbols);
+        let p1Snap = computeLayout(npE, cgSize(393.0, 220.0));
+        collectSymbols(p1Snap, npSyms);
+        layoutSwitchPlane(npE, PlaneSymbolsMore);
+        let p2Snap = computeLayout(npE, cgSize(393.0, 220.0));
+        collectSymbols(p2Snap, npSyms);
+
+        let ci = cell 0;
+        while (@ci < vecLen(stdSyms)) {
+            let sym = vecGetOr(stdSyms, @ci, "");
+            check(vecContainsStr(npSyms, sym), "34a numpad+2-page symbols missing standard symbol: " + sym);
+            ci <- @ci + 1
+        };
+        check(findKeyById(p1Snap, "P_numbers").ksPrimaryLabel == "123", "34a page 1 has 123");
+        check(findKeyById(p1Snap, "P_symbols_more").ksPrimaryLabel == "更多", "34a page 1 has 更多");
+        check(findKeyById(p2Snap, "P_numbers").ksPrimaryLabel == "123", "34a page 2 has 123");
+        check(findKeyById(p2Snap, "P_symbols_common").ksPrimaryLabel == "常用", "34a page 2 has 常用");
+        ami <- @ami + 1
+    };
+
+    // 34b. Geometry checks across SE (320), portrait (393, 440), landscape (700), iPad (1024)
+    let symSizes: Vec (Float, Float) = vecWithCap(5);
+    vecPush(symSizes, (320.0, 220.0));
+    vecPush(symSizes, (393.0, 220.0));
+    vecPush(symSizes, (440.0, 220.0));
+    vecPush(symSizes, (700.0, 168.0));
+    vecPush(symSizes, (1024.0, 204.0));
+    let ssi = cell 0;
+    while (@ssi < vecLen(symSizes)) {
+        let (sw, sh) = vecGetOr(symSizes, @ssi, (393.0, 220.0));
+        let pIdx = cell 0;
+        while (@pIdx < 2) {
+            let gEng = layoutEngineNew();
+            gEng.leNumpadNineGrid <- true;
+            layoutSwitchPlane(gEng, if (@pIdx == 0) PlaneSymbols else PlaneSymbolsMore);
+            let gSnap = computeLayout(gEng, cgSize(sw, sh));
+            check(!gSnap.lsIsNumpadNineGrid && !gSnap.lsIsT9Layout, "34b symbol page hides sidebar");
+            check(vecLen(gSnap.lsKeys) == 32, "34b numpad symbol page has 32 keys");
+            let ai = cell 0;
+            while (@ai < vecLen(gSnap.lsKeys)) {
+                let ka = vecGetOr(gSnap.lsKeys, @ai, dummyKey());
+                check(!ka.ksUsesFunctionFill, "34b flat symbol key has usesFunctionFill == false");
+                check(ka.ksFrame.origin.x >= 0.0 && rectMaxX(ka.ksFrame) <= sw + 0.01 && ka.ksFrame.origin.y >= 0.0 && rectMaxY(ka.ksFrame) <= sh + 0.01, "34b symbol key inside bounds");
+                let bi = cell (@ai + 1);
+                while (@bi < vecLen(gSnap.lsKeys)) {
+                    let kb = vecGetOr(gSnap.lsKeys, @bi, dummyKey());
+                    check(!rectIntersectsRect(ka.ksFrame, kb.ksFrame), "34b symbol keys pairwise disjoint");
+                    bi <- @bi + 1
+                };
+                ai <- @ai + 1
+            };
+            pIdx <- @pIdx + 1
+        };
+        ssi <- @ssi + 1
+    };
+
+    // 34c. Interactive navigation: Numpad -> #+= (Page 1) -> 更多 (Page 2) -> 常用 (Page 1) -> 更多 -> 123 (Numpad) -> ABC
+    tapKeyId(900, "B_plane", 90.0);
+    check(@(npFlowEng.lePlane) == PlaneNumbers && (@npFlowSnap).lsIsNumpadNineGrid, "34c ABC->123 opens numpad");
+    tapKeyId(901, "P_symbols", 90.2);
+    check(@(npFlowEng.lePlane) == PlaneSymbols && hasPrimaryLabel(@npFlowSnap, "；") && hasPrimaryLabel(@npFlowSnap, "（") && hasPrimaryLabel(@npFlowSnap, "”"), "34c #+= opens page 1 with missing ZH punctuation");
+    tapKeyId(902, "P_symbols_more", 90.4);
+    check(@(npFlowEng.lePlane) == PlaneSymbolsMore && hasPrimaryLabel(@npFlowSnap, "[") && hasPrimaryLabel(@npFlowSnap, "〈"), "34c 更多 opens page 2 extended symbols");
+    tapKeyId(903, "P_symbols_common", 90.6);
+    check(@(npFlowEng.lePlane) == PlaneSymbols && hasPrimaryLabel(@npFlowSnap, "；"), "34c 常用 returns to page 1");
+    tapKeyId(904, "P_symbols_more", 90.8);
+    tapKeyId(905, "P_numbers", 91.0);
+    check(@(npFlowEng.lePlane) == PlaneNumbers && (@npFlowSnap).lsIsNumpadNineGrid, "34c 123 from page 2 returns to numpad");
+    tapKeyId(906, "P_symbols", 91.2);
+    tapKeyId(907, "B_plane", 91.4);
+    check(@(npFlowEng.lePlane) == PlaneLetters, "34c ABC from page 1 returns to letters");
+
+    // 34d. Symbol stay-vs-return & fallback safety when numpadNineGrid disabled on PlaneSymbolsMore
+    check(!shouldReturnToLettersAfterSymbol("～", PlaneSymbolsMore), "34d ～ stays on PlaneSymbolsMore");
+    check(!shouldReturnToLettersAfterSymbol("…", PlaneSymbolsMore), "34d … stays on PlaneSymbolsMore");
+    check(shouldReturnToLettersAfterSymbol("〈", PlaneSymbolsMore), "34d 〈 returns from PlaneSymbolsMore");
+    check(shouldReturnToLettersAfterSymbol("；", PlaneSymbols), "34d ； returns from PlaneSymbols");
+    let fbEng = layoutEngineNew();
+    fbEng.leNumpadNineGrid <- false;
+    layoutSwitchPlane(fbEng, PlaneSymbolsMore);
+    let fbSnap = computeLayout(fbEng, cgSize(393.0, 220.0));
+    check(findKeyById(fbSnap, "P_numbers").ksPrimaryLabel == "123" && !hasPrimaryLabel(fbSnap, "常用"), "34d PlaneSymbolsMore falls back cleanly when numpad toggle off");
+
+    // 34e. Hold-and-slide from 更多 onto … commits … and restores PlaneSymbols
+    tapKeyId(910, "B_plane", 92.0);
+    tapKeyId(911, "P_symbols", 92.2);
+    check(@(npFlowEng.lePlane) == PlaneSymbols, "34e setup on PlaneSymbols");
+    let moreKey = findKeyById(@npFlowSnap, "P_symbols_more");
+    let morePt = cgPoint(rectMidX(moreKey.ksFrame), rectMidY(moreKey.ksFrame));
+    let prevTypedLen = strLen(@typedDigits);
+    mapInsert(npPhases, 920, 0);
+    keyCanvasHandleTouchesBegan(kcNp, mkTouchVec(920, morePt, 92.4), nullEv);
+    check(@(npFlowEng.lePlane) == PlaneSymbolsMore, "34e hold 更多 previews PlaneSymbolsMore");
+    let ellKey = findKeyById(@npFlowSnap, "SM_0");
+    let ellPt = cgPoint(rectMidX(ellKey.ksFrame), rectMidY(ellKey.ksFrame));
+    mapInsert(npPhases, 920, 1);
+    keyCanvasHandleTouchesMoved(kcNp, mkTouchVec(920, ellPt, 92.55), nullEv);
+    mapInsert(npPhases, 920, 3);
+    keyCanvasHandleTouchesEnded(kcNp, mkTouchVec(920, ellPt, 92.62), nullEv);
+    check(strLen(@typedDigits) > prevTypedLen && @(npFlowEng.lePlane) == PlaneSymbols, "34e hold-slide 更多 onto … commits … and restores PlaneSymbols");
+
+    printLn("✓ All 34 iOS Keyboard Sidra parity test suites passed!")
 }
