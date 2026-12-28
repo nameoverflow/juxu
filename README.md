@@ -103,11 +103,7 @@ curl -fsSL https://raw.githubusercontent.com/nameoverflow/juxu/main/scripts/inst
 
 ## 构建与验证
 
-本仓库面向开发者提供完整构建与测试脚本，使用 [Sidra](https://github.com/sidra-lang/sidra.sdr) 编写，包含 `shared/`、`macos/`、`ios-keyboard/`、`ios-app/`、`train/` 与 `web/` 六个包（核心引擎来自 [`juxu-core`](https://github.com/nameoverflow/juxu-core)）。
-
-CI 和发布流程使用 [`.sidra-revision`](.sidra-revision) 指定的 Sidra 提交。安装 Xcode 和 `xz` 后，在 Sidra 源码仓库检出该提交，运行 `make runtime runtime-ios runtime-ios-sim bootstrap install` 安装编译器和运行库。编译器默认位于 `~/.sidra/bin/sidra`。
-
-以下命令在句序仓库根目录按需执行。
+本仓库面向开发者提供完整构建与测试脚本，使用 [Sidra](https://github.com/sidra-lang/sidra.sdr) 编写，包含 `shared/`、`macos/`、`ios-keyboard/`、`ios-app/`、`train/` 与 `web/` 六个包（核心引擎来自 [`juxu-core`](https://github.com/nameoverflow/juxu-core)）。确保本机已安装 Sidra 编译器（默认路径 `~/.sidra/bin/sidra`）与 Apple Command Line Tools / Xcode：
 
 ```sh
 make check        # 对 shared、macos、ios-keyboard、ios-app、train、web 全部包执行类型检查
