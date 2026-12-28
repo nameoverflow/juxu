@@ -6,6 +6,7 @@ use std.option.{Option, Some, None}
 use std.result.{Result, Ok, Err}
 use std.list.{listRev}
 use std.vec.{Vec, vecNew, vecLen, vecGetOr}
+use sys.ffi
 use juxu_core.util.{Mmap, mmapOpen, mmapClose}
 use tensor.backend.{Device as TDev, Cpu as TCpu, Metal as TMetal, Cuda as TCuda}
 use tensor.cuda.{cudaAllocBuf, cudaH2d}
@@ -38,7 +39,7 @@ def intTensorFieldI(it: IntTensor): FieldI = {
             withForeignPtr(it.buf, (sp) -> {
                 let i = cellNew(0);
                 while (cellGet(i) < it.numel) {
-                    fieldSet1I(f, cellGet(i), scopedPtrReadI32Le(sp, cellGet(i) * 4));
+                    fieldSet1I(f, cellGet(i), sys.ffi.readI32Le(sp, cellGet(i) * 4));
                     cellSet(i, cellGet(i) + 1)
                 }
             });
@@ -372,11 +373,11 @@ pub def gatherTeacherBatch(
                             let rawP = readU16At(recPtr, k * 2 + kv * 2);
                             let sid = if (rawId == 65535 || rawId >= tc.vocabSize) -1 else rawId;
                             let pf = if (sid >= 0) intToFloat(rawP) * inv65535 else 0.0;
-                            scopedPtrWriteI32Le(spId, byteOff, sid);
-                            scopedPtrWriteF32Le(spP, byteOff, floatToF32(pf))
+                            sys.ffi.writeI32Le(spId, byteOff, sid);
+                            sys.ffi.writeF32Le(spP, byteOff, floatToF32(pf))
                         } else {
-                            scopedPtrWriteI32Le(spId, byteOff, -1);
-                            scopedPtrWriteF32Le(spP, byteOff, floatToF32(0.0))
+                            sys.ffi.writeI32Le(spId, byteOff, -1);
+                            sys.ffi.writeF32Le(spP, byteOff, floatToF32(0.0))
                         };
                         cellSet(ki, kv + 1)
                     };

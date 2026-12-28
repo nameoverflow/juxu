@@ -3,6 +3,7 @@
 use std.option.{Option, Some, None}
 use std.vec.{Vec, vecLen, vecGet, vecGetOr}
 use std.str.{strEndsWith}
+use sys.rc
 use juxu_shared.{
     CGPoint, cgRect, serialQueueNew, serialQueueRunAsync,
     systemUptimeSeconds, dispatchMainAsync, dispatchMainAfterMs,
@@ -90,7 +91,7 @@ use ios_ui_kit.{
     vhSetTranslatesAutoresizingMask, vhSetUserInteraction, vhLayer, vhIsHidden, vhSetHidden, vhBounds,
     vhLayoutIfNeeded, vhSetAccessibilityId, vhConvertRect, vhConvertPoint,
     lhSetContinuousCorner, lhSetTopMaskedCorners,
-    chPinHeight, chPinEdges, chPinTopLeadingTrailing, chPinBelow, nowSeconds1970, gcSetMemLimit,
+    chPinHeight, chPinEdges, chPinTopLeadingTrailing, chPinBelow, nowSeconds1970,
 }
 use vc_state.{
     KeyboardVCState, nowMs, vcProxy, vcInputView, vcHasFullAccess, vcProxySink, vcIsDark,
@@ -948,6 +949,6 @@ def makeKeyboardVCCallbacks(vc: InputVCHandle): KeyboardVCCallbacks = {
 }
 
 extern init(102) def registerKeyboardViewControllerClass(): Void = {
-    gcSetMemLimit(intToI64(12 * 1024 * 1024));
+    sys.rc.setExternalSoftLimit(12 * 1024 * 1024);
     registerKeyboardVCClass("KeyboardViewController", makeKeyboardVCCallbacks)
 }

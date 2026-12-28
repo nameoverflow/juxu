@@ -3,10 +3,11 @@
 
 use std.option.{Option, Some, None}
 use std.result.{Result, Ok, Err}
+use sys.ffi
 use kernel.device.{f32ToBits as kF32ToBits, bitsToF32 as kBitsToF32}
 
 extern "fopen" def c_fopen(path: String, mode: String): Option Ptr
-extern "fwrite" def c_fwrite(buf: ScopedPtr, size: Int64, count: Int64, fp: Ptr): Int64
+extern "fwrite" def c_fwrite(buf: local Ptr, size: Int64, count: Int64, fp: Ptr): Int64
 extern "fwrite" def c_fwrite_ptr(buf: Ptr, size: Int64, count: Int64, fp: Ptr): Int64
 extern "fwrite" def c_fwrite_str(buf: String, size: Int64, count: Int64, fp: Ptr): Int64
 extern "ftell" def c_ftell(fp: Ptr): Int64
@@ -34,22 +35,22 @@ pub def binFlush(fp: Ptr): Void = {
 }
 
 pub def binU8(fp: Ptr, v: Int): Void =
-    withAlloca(4, (sp) -> {
-        scopedPtrWriteI32Le(sp, 0, v & 255);
+    sys.ffi.withStack(4, (sp) -> {
+        sys.ffi.writeI32Le(sp, 0, v & 255);
         let _ = c_fwrite(sp, intToI64(1), intToI64(1), fp);
         ()
     })
 
 pub def binU16(fp: Ptr, v: Int): Void =
-    withAlloca(4, (sp) -> {
-        scopedPtrWriteI32Le(sp, 0, v & 65535);
+    sys.ffi.withStack(4, (sp) -> {
+        sys.ffi.writeI32Le(sp, 0, v & 65535);
         let _ = c_fwrite(sp, intToI64(1), intToI64(2), fp);
         ()
     })
 
 pub def binU32(fp: Ptr, v: Int): Void =
-    withAlloca(4, (sp) -> {
-        scopedPtrWriteI32Le(sp, 0, v);
+    sys.ffi.withStack(4, (sp) -> {
+        sys.ffi.writeI32Le(sp, 0, v);
         let _ = c_fwrite(sp, intToI64(1), intToI64(4), fp);
         ()
     })
@@ -88,8 +89,8 @@ pub def binAlign4(fp: Ptr): Void = {
     let pos = binTell(fp);
     let pad = (4 - (pos % 4)) % 4;
     if (pad > 0) {
-        withAlloca(4, (sp) -> {
-            scopedPtrWriteI32Le(sp, 0, 0);
+        sys.ffi.withStack(4, (sp) -> {
+            sys.ffi.writeI32Le(sp, 0, 0);
             let _ = c_fwrite(sp, intToI64(1), intToI64(pad), fp);
             ()
         })

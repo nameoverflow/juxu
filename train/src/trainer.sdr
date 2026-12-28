@@ -12,6 +12,7 @@ use std.list.{listRev, listLen}
 use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGet, vecGetOr}
 use std.math.{exp}
 use std.str.{intToStr, floatToStr}
+use sys.ffi
 use sys.fs.{mkdirAll, fileExists}
 use juxu_core.util.{Mmap, mmapOpen, mmapClose}
 use sys.time.{nowMs}
@@ -228,11 +229,11 @@ def sampleBatchRange(
                                 let kl2Masked = if (xTok == tokBos()) -100 else y2Masked;
 
                                 let byteOff = (bv * seqLen + tv) * 4;
-                                scopedPtrWriteI32Le(spX, byteOff, xTok);
-                                scopedPtrWriteI32Le(spY1, byteOff, y1Masked);
-                                scopedPtrWriteI32Le(spY2, byteOff, y2Masked);
-                                scopedPtrWriteI32Le(spY1S, byteOff, y1Safe);
-                                scopedPtrWriteF32Le(spBos, byteOff, floatToF32(isBos));
+                                sys.ffi.writeI32Le(spX, byteOff, xTok);
+                                sys.ffi.writeI32Le(spY1, byteOff, y1Masked);
+                                sys.ffi.writeI32Le(spY2, byteOff, y2Masked);
+                                sys.ffi.writeI32Le(spY1S, byteOff, y1Safe);
+                                sys.ffi.writeF32Le(spBos, byteOff, floatToF32(isBos));
                                 vecPush(kl1MaskFlat, kl1Masked);
                                 vecPush(kl2MaskFlat, kl2Masked);
                                 cellSet(t, tv + 1)

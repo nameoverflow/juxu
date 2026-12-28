@@ -9,12 +9,14 @@ use std.option.{Option, Some, None}
 use std.result.{Result, Ok, Err}
 use std.vec.{Vec, vecNew, vecLen, vecPush, vecGetOr}
 use std.str.{intToStr, floatToStr}
+use sys.ffi
 use sys.fs.{mkdirAll, fileExists, writeFile}
 use sys.proc.{exit}
 use tensor.backend.{Cpu}
 use tensor.tensor.{Tensor, randnOn, zerosOn, fromList, fromI32ListOn, getAt}
 use tensor.ops.{sumAll, sigmoid, l2NormLast, mul}
 use tensor.ad.{valueAndGrad}
+use bin_io
 use rwkv7_scan.{rwkv7DeltaScan, headDim}
 use distill.{klDistillTopK, createTeacherCacheHeader, writeTeacherCacheRecord, finishTeacherCache}
 use model.{ModelConfig, smokeConfig}
@@ -22,6 +24,7 @@ use corpus.{PackedCorpusInfo, tokBos, tokUnk, tokComma, tokPeriod, cleanText, sp
 use vocab_align.{buildRwkvVocabAlign, saveVocabAlign, loadVocabAlign}
 use export_wblm.{inspectWblmFile, patchWbaux}
 use trainer.{TrainConfig, TrainResult, runTraining}
+use juxu_core.util
 use juxu_core.{engineNew, loadDict, AuxModel}
 
 def fail(msg: String): Void = {
@@ -35,7 +38,7 @@ def assertTrue(cond: Bool, msg: String): Void =
 def absF(x: Float): Float = if (x < 0.0) 0.0 - x else x
 
 def setTensorF32(t: Tensor, idx: Int, v: Float): Void =
-    withForeignPtr(t.buf, (sp) -> scopedPtrWriteF32Le(sp, idx * 4, floatToF32(v)))
+    withForeignPtr(t.buf, (sp) -> sys.ffi.writeF32Le(sp, idx * 4, floatToF32(v)))
 
 def testScanGradcheck(): Void = {
     let sh = Cons(1, Cons(4, Cons(1, Cons(headDim(), Nil))));
