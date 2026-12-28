@@ -36,7 +36,7 @@ use marked_text.{
     markedSessionRecordFocusLoss, markedSessionRecordKeyboardDisappear,
     markedSessionSweepOrphanedMarkedText, markedSessionRestoreCaretAfterOrphanedSweepIfNeeded,
     markedSessionReconcileExternalContext, markedSessionCancelMarkedCode,
-    markedSessionInsertTextWithAutoSpace, markedSessionInsertPassthroughWithOpts,
+    markedSessionInsertTextWithAutoSpace, markedSessionInsertPassthroughWithOpts, markedSessionInsertPairedCloser,
     markedSessionCommitPendingFirst, markedSessionApplyEngineState,
     markedSessionPerformIdleBackspace,
     ProxyObservation, ExternalCallbackAction,
@@ -333,7 +333,7 @@ def insertSymbolRaw(st: KeyboardVCState, sym: String, allowNumericPunct: Bool): 
         else scheduleTurnBoundaryFlushIfNeeded(st, markedSessionInsertPassthroughWithOpts(st.vcInlineSession, resolvedSym, currentAutoSpaceOpts(st), true, vcProxySink(st)));
         match cellGet(pairCloserOpt) {
             Some(closer) -> {
-                textProxyInsertText(proxy, closer); textProxyAdjustPosition(proxy, -1);
+                scheduleTurnBoundaryFlushIfNeeded(st, markedSessionInsertPairedCloser(st.vcInlineSession, closer, vcProxySink(st)));
                 autoSpaceTrackerInvalidate(st.vcInlineSession.msAutoSpaceTracker); bridgeSetContext(st.vcBridge, "")
             },
             None -> syncContextFromProxyIfIdle(st),

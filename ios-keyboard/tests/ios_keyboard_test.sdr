@@ -12,7 +12,7 @@
 /// 22. `IOSKeyboardTrackpadHold` & `spaceCommaKeyEnabled` WeChat bottom row (`1.85 / 1.0 / 3.6 / 1.15 / 1.85` pitches, `usesFunctionFill`).
 
 use std.option.{Option, Some, None}
-use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGet, vecGetOr, vecSet}
+use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGet, vecGetOr, vecSet, vecClear}
 use std.map.{Map, mapNew, mapGet, mapInsert}
 use std.str.{intToStr, strContains, strStartsWith, strEndsWith}
 use std.math.{abs}
@@ -89,7 +89,7 @@ use marked_text.{
     markedSessionSweepOrphanedMarkedText, markedSessionRestoreCaretAfterOrphanedSweepIfNeeded,
     markedSessionReconcileExternalContext, markedSessionFlushTurnBoundary,
     markedSessionInsertTextWithAutoSpace, markedSessionInsertPassthrough,
-    markedSessionInsertPassthroughWithOpts,
+    markedSessionInsertPassthroughWithOpts, markedSessionInsertPairedCloser,
     markedSessionCommitPendingFirst, markedSessionApplyEngineState,
     markedSessionPerformIdleBackspace,
     IOSActiveVCOwner, activeVCOwnerNew, activeVCOwnerClaim, activeVCOwnerIsCurrent,
@@ -469,22 +469,42 @@ def hostMockSink(m: HostTextMock): IOSMarkedTextSink =
         },
     }
 
+data KeyboardOutputOp {
+    KoAdjust(Int),
+    KoDelete,
+    KoInsert(String),
+} : Eq
+
+/// Faithful model of iOS `_UIInputViewControllerOutput`:
+/// - `insertText:`, `deleteBackward`, and `adjustTextPositionByCharacterOffset:` append into
+///   ordered `_keyboardOutputs` (executed FIRST on the host when the RunLoop turn flushes).
+/// - `setMarkedText:selectedRange:` and `unmarkText` overwrite top-level fields executed AFTER
+///   all `_keyboardOutputs`.
+/// - `tiReorderedAfterMarkedCount` catches any call that emits a `_keyboardOutputs` operation
+///   after `setMarkedText` / `unmarkText` in the same RunLoop turn.
 data TIKeyboardOutputMock {
     tiHost: IOSMarkedTextSink,
+    tiOutputs: Vec KeyboardOutputOp,
     tiDeleteCount: Cell Int,
     tiInsertion: Cell (Option String),
     tiMarked: Cell (Option (String, NSRange)),
     tiUnmark: Cell Bool,
+    tiReorderedAfterMarkedCount: Cell Int,
 }
 
 def tiOutputMockNew(host: IOSMarkedTextSink): TIKeyboardOutputMock =
     TIKeyboardOutputMock {
         tiHost: host,
-        tiDeleteCount: cellNew(0),
+        tiOutputs: vecNew(),
+        tiDeleteCount: cell 0,
         tiInsertion: cell None,
-        tiMarked: cellNew(None),
-        tiUnmark: cellNew(false),
+        tiMarked: cell None,
+        tiUnmark: cell false,
+        tiReorderedAfterMarkedCount: cell 0,
     }
+
+def tiHasPendingMarkedInTurn(ti: TIKeyboardOutputMock): Bool =
+    match @(ti.tiMarked) { Some(_) -> true, None -> @(ti.tiUnmark) }
 
 def tiOutputSink(ti: TIKeyboardOutputMock): IOSMarkedTextSink =
     IOSMarkedTextSink {
@@ -492,31 +512,52 @@ def tiOutputSink(ti: TIKeyboardOutputMock): IOSMarkedTextSink =
         sinkGetAfter: () -> ti.tiHost.sinkGetAfter(),
         sinkGetSelected: () -> ti.tiHost.sinkGetSelected(),
         sinkGetHasText: () -> ti.tiHost.sinkGetHasText(),
-        sinkSetMarkedText: (txt: String, rng: NSRange) -> cellSet(ti.tiMarked, Some((txt, rng))),
-        sinkUnmarkText: () -> cellSet(ti.tiUnmark, true),
-        sinkInsertText: (txt: String) ->
-            ti.tiInsertion <- match @(ti.tiInsertion) { Some(prev) -> Some(prev + txt), None -> Some(txt) },
-        sinkAdjustTextPosition: (off: Int) -> { tiFlushXPCBatch(ti); ti.tiHost.sinkAdjustTextPosition(off) },
-        sinkDeleteBackward: () -> cellSet(ti.tiDeleteCount, cellGet(ti.tiDeleteCount) + 1),
+        sinkSetMarkedText: (txt: String, rng: NSRange) -> ti.tiMarked <- Some((txt, rng)),
+        sinkUnmarkText: () -> ti.tiUnmark <- true,
+        sinkInsertText: (txt: String) -> {
+            if (tiHasPendingMarkedInTurn(ti)) ti.tiReorderedAfterMarkedCount <- @(ti.tiReorderedAfterMarkedCount) + 1;
+            ti.tiInsertion <- match @(ti.tiInsertion) { Some(prev) -> Some(prev + txt), None -> Some(txt) };
+            vecPush(ti.tiOutputs, KoInsert(txt))
+        },
+        sinkAdjustTextPosition: (off: Int) -> {
+            if (tiHasPendingMarkedInTurn(ti)) ti.tiReorderedAfterMarkedCount <- @(ti.tiReorderedAfterMarkedCount) + 1;
+            vecPush(ti.tiOutputs, KoAdjust(off))
+        },
+        sinkDeleteBackward: () -> {
+            if (tiHasPendingMarkedInTurn(ti)) ti.tiReorderedAfterMarkedCount <- @(ti.tiReorderedAfterMarkedCount) + 1;
+            ti.tiDeleteCount <- @(ti.tiDeleteCount) + 1;
+            vecPush(ti.tiOutputs, KoDelete)
+        },
     }
 
 def tiFlushXPCBatch(ti: TIKeyboardOutputMock): Void = {
-    let dels = cellGet(ti.tiDeleteCount);
-    let insOpt = @(ti.tiInsertion);
-    let mkOpt = cellGet(ti.tiMarked);
-    let unm = cellGet(ti.tiUnmark);
-    cellSet(ti.tiDeleteCount, 0);
-    ti.tiInsertion <- None;
-    cellSet(ti.tiMarked, None);
-    cellSet(ti.tiUnmark, false);
-    let di = cellNew(0);
-    while (cellGet(di) < dels) {
-        ti.tiHost.sinkDeleteBackward();
-        cellSet(di, cellGet(di) + 1)
+    check(@(ti.tiReorderedAfterMarkedCount) == 0,
+        "XPC batch invariant violated: emitted keyboardOutputs after setMarkedText/unmarkText in same RunLoop turn");
+    let ops: Vec KeyboardOutputOp = vecWithCap(vecLen(ti.tiOutputs));
+    let oi = cell 0;
+    while (@oi < vecLen(ti.tiOutputs)) {
+        match vecGet(ti.tiOutputs, @oi) {
+            Some(op) -> vecPush(ops, op),
+            None -> (),
+        };
+        oi <- @oi + 1
     };
-    match insOpt {
-        Some(ins) -> ti.tiHost.sinkInsertText(ins),
-        None -> (),
+    vecClear(ti.tiOutputs);
+    ti.tiDeleteCount <- 0;
+    ti.tiInsertion <- None;
+    let mkOpt = @(ti.tiMarked);
+    let unm = @(ti.tiUnmark);
+    ti.tiMarked <- None;
+    ti.tiUnmark <- false;
+    let i = cell 0;
+    while (@i < vecLen(ops)) {
+        match vecGet(ops, @i) {
+            Some(KoAdjust(off)) -> ti.tiHost.sinkAdjustTextPosition(off),
+            Some(KoDelete) -> ti.tiHost.sinkDeleteBackward(),
+            Some(KoInsert(ins)) -> ti.tiHost.sinkInsertText(ins),
+            None -> (),
+        };
+        i <- @i + 1
     };
     match mkOpt {
         Some((txt, rng)) -> ti.tiHost.sinkSetMarkedText(txt, rng),
@@ -1364,6 +1405,7 @@ def main(): Void = {
         check(needsFlush && expTail == "我们", "Sweep outcome tail == '我们'");
         tiDrainTurn(ti, reopenedSess);
         markedSessionRestoreCaretAfterOrphanedSweepIfNeeded(reopenedSess, expTail, proxy);
+        tiFlushXPCBatch(ti);
 
         check(
             cellGet(host.hmStorage) == "我们"
@@ -3251,5 +3293,222 @@ def main(): Void = {
     keyCanvasHandleTouchesEnded(kcNp, mkTouchVec(920, ellPt, 92.62), nullEv);
     check(strLen(@typedDigits) > prevTypedLen && @(npFlowEng.lePlane) == PlaneSymbols, "34e hold-slide 更多 onto … commits … and restores PlaneSymbols");
 
-    printLn("✓ All 34 iOS Keyboard Sidra parity test suites passed!")
+    // 35. Mid-text Chinese insertion XPC channel safety (exact `这 |delta` -> `这两个| delta` regression)
+    //     Verifies across Standard UITextView, YYTextView, WKWebView (unmarkText collapses caret to end),
+    //     and hosts ignoring negative adjustTextPosition that:
+    //     - Turn 1 never mixes `_keyboardOutputs` after `setMarkedText` / `unmarkText`
+    //     - `delta` is NEVER split into `de两个 lta`
+    //     - Partial commits with remaining preedit, trailing-space deletion, emoji boundaries, and
+    //       paired punctuation closers all land at the exact cursor position.
+    let midHostMode = cell 0;
+    while (@midHostMode < 4) {
+        let mode = @midHostMode;
+        let isYY = mode == 1;
+        let collapsesOnUnmark = mode == 2;
+        let ignoresNegMove = mode == 3;
+        let modeLabel =
+            if (mode == 0) "UITextView"
+            else if (mode == 1) "YYTextView"
+            else if (mode == 2) "WKWebView-collapse"
+            else "IgnoreNegMove";
+
+        let makeHostSink = (h: HostTextMock) -> {
+            let base = hostMockSink(h);
+            IOSMarkedTextSink {
+                ..base,
+                sinkUnmarkText: () -> {
+                    if (collapsesOnUnmark && @(h.hmHasMarked)) {
+                        h.hmSelLoc <- @(h.hmMarkedLoc) + @(h.hmMarkedLen);
+                        h.hmSelLen <- 0
+                    };
+                    base.sinkUnmarkText()
+                },
+                sinkAdjustTextPosition: (delta: Int) ->
+                    if (!ignoresNegMove || delta > 0) base.sinkAdjustTextPosition(delta),
+            }
+        };
+
+        // 35a. Exact screen-recording repro: `这 |delta` + Wubi `gmww·wh` -> commit `两个`
+        let hRepro = hostMockNew(isYY, "这 delta", Some(2));
+        let traceOps: Vec String = vecNew();
+        let rawSink = makeHostSink(hRepro);
+        let tracedSink = IOSMarkedTextSink {
+            ..rawSink,
+            sinkSetMarkedText: (t, r) -> { vecPush(traceOps, "setMarked(" + t + "," + intToStr(r.location) + ")"); rawSink.sinkSetMarkedText(t, r) },
+            sinkUnmarkText: () -> { vecPush(traceOps, "unmark"); rawSink.sinkUnmarkText() },
+            sinkInsertText: (t) -> { vecPush(traceOps, "insert(" + t + ")"); rawSink.sinkInsertText(t) },
+            sinkDeleteBackward: () -> { vecPush(traceOps, "delete"); rawSink.sinkDeleteBackward() },
+            sinkAdjustTextPosition: (o) -> { vecPush(traceOps, "adjust(" + intToStr(o) + ")"); rawSink.sinkAdjustTextPosition(o) },
+        };
+        let tiRepro = tiOutputMockNew(tracedSink);
+        let pRepro = tiOutputSink(tiRepro);
+        let sRepro = markedSessionNew();
+        let _ = markedSessionApplyEngineState(sRepro, "", "gmww·wh", onOpts, pRepro);
+        tiDrainTurn(tiRepro, sRepro);
+        check(@(hRepro.hmStorage) == "这 gmww·whdelta" && @(hRepro.hmHasMarked), "35a " + modeLabel + " preedit setup");
+        vecClear(traceOps);
+
+        let (didC, needsFlush) = markedSessionApplyEngineState(sRepro, "两个", "", onOpts, pRepro);
+        check(didC && needsFlush, "35a " + modeLabel + " leading-space reanchor schedules Turn 2 flush");
+        // Flush Turn 1 ONLY and inspect exact Turn 1 proxy sequence
+        tiFlushXPCBatch(tiRepro);
+        check(@(hRepro.hmStorage) == "这 delta" && !(@(hRepro.hmHasMarked)) && @(hRepro.hmSelLoc) == 2,
+            "35a " + modeLabel + " Turn 1 cleanly clears marked text at cursor: " + @(hRepro.hmStorage));
+        check(vecLen(traceOps) == 2
+            && vecGetOr(traceOps, 0, "") == "setMarked(,0)"
+            && vecGetOr(traceOps, 1, "") == "unmark",
+            "35a " + modeLabel + " Turn 1 emits ONLY setMarked('',0)+unmark");
+        vecClear(traceOps);
+
+        // Flush Turn 2 ONLY and inspect exact Turn 2 proxy sequence
+        markedSessionFlushTurnBoundary(sRepro, pRepro);
+        tiFlushXPCBatch(tiRepro);
+        let expectedCaret = if (ignoresNegMove) 4 else 3;
+        check(@(hRepro.hmStorage) == "这两个 delta" && @(hRepro.hmSelLoc) == expectedCaret && !(@(hRepro.hmHasMarked)),
+            "35a " + modeLabel + " Turn 2 produces '这两个| delta' without splitting 'delta': got '"
+            + @(hRepro.hmStorage) + "' caret=" + intToStr(@(hRepro.hmSelLoc)));
+        check(vecLen(traceOps) == 3
+            && vecGetOr(traceOps, 0, "") == "delete"
+            && vecGetOr(traceOps, 1, "") == "insert(两个 )"
+            && vecGetOr(traceOps, 2, "") == "adjust(-1)",
+            "35a " + modeLabel + " Turn 2 emits ONLY delete + insert('两个 ') + adjust(-1)");
+
+        // Consecutive follow-up word `新` right after `这两个| delta`
+        let _ = markedSessionApplyEngineState(sRepro, "", "us", onOpts, pRepro);
+        tiDrainTurn(tiRepro, sRepro);
+        let _ = markedSessionApplyEngineState(sRepro, "新", "", onOpts, pRepro);
+        tiDrainTurn(tiRepro, sRepro);
+        let expectedCaret2 = if (ignoresNegMove) 5 else 4;
+        check(@(hRepro.hmStorage) == "这两个新 delta" && @(hRepro.hmSelLoc) == expectedCaret2,
+            "35a " + modeLabel + " consecutive word stays before delta: " + @(hRepro.hmStorage));
+
+        // 35b. Partial commit + remaining inline preedit while deleting existing leading space
+        //      (`这 |delta` + partial `两a` + remaining `wh` triggers deleteLeading=true + deferredInlinePreedit="wh" in Turn 2!)
+        let hPart = hostMockNew(isYY, "这 delta", Some(2));
+        let tiPart = tiOutputMockNew(makeHostSink(hPart));
+        let pPart = tiOutputSink(tiPart);
+        let sPart = markedSessionNew();
+        let _ = markedSessionApplyEngineState(sPart, "", "gmww·wh", onOpts, pPart);
+        tiDrainTurn(tiPart, sPart);
+        let _ = markedSessionApplyEngineState(sPart, "两a", "wh", onOpts, pPart);
+        tiDrainTurn(tiPart, sPart);
+        check(@(hPart.hmStorage) == "这两 awhdelta" && @(hPart.hmHasMarked) && @(hPart.hmMarkedLoc) == 4 && @(hPart.hmMarkedLen) == 2,
+            "35b " + modeLabel + " partial commit with deleteLeading + remaining preedit: " + @(hPart.hmStorage));
+        let _ = markedSessionApplyEngineState(sPart, "个", "", onOpts, pPart);
+        tiDrainTurn(tiPart, sPart);
+        check(@(hPart.hmStorage) == "这两 a 个 delta" && !(@(hPart.hmHasMarked)),
+            "35b " + modeLabel + " completing partial commit never splits delta: " + @(hPart.hmStorage));
+
+        // 35b2. Explicit manual space between two Chinese words is preserved on partial commit (`这 |中文`)
+        let hPartZh = hostMockNew(isYY, "这 中文", Some(2));
+        let tiPartZh = tiOutputMockNew(makeHostSink(hPartZh));
+        let pPartZh = tiOutputSink(tiPartZh);
+        let sPartZh = markedSessionNew();
+        let _ = markedSessionApplyEngineState(sPartZh, "", "gmww·wh", onOpts, pPartZh);
+        tiDrainTurn(tiPartZh, sPartZh);
+        let _ = markedSessionApplyEngineState(sPartZh, "两", "wh", onOpts, pPartZh);
+        tiDrainTurn(tiPartZh, sPartZh);
+        check(@(hPartZh.hmStorage) == "这 两wh中文" && @(hPartZh.hmHasMarked) && @(hPartZh.hmMarkedLoc) == 3 && @(hPartZh.hmMarkedLen) == 2,
+            "35b2 " + modeLabel + " explicit CJK space preserved on partial commit: " + @(hPartZh.hmStorage));
+        let _ = markedSessionApplyEngineState(sPartZh, "个", "", onOpts, pPartZh);
+        tiDrainTurn(tiPartZh, sPartZh);
+        check(@(hPartZh.hmStorage) == "这 两个中文" && !(@(hPartZh.hmHasMarked)) && @(hPartZh.hmSelLoc) == 4,
+            "35b2 " + modeLabel + " completing CJK partial commit: " + @(hPartZh.hmStorage));
+
+        // 35c. Partial commit + remaining preedit before English (`这 |delta` -> `两` + `wh` -> `个`)
+        let hPartEn = hostMockNew(isYY, "这 delta", Some(2));
+        let tiPartEn = tiOutputMockNew(makeHostSink(hPartEn));
+        let pPartEn = tiOutputSink(tiPartEn);
+        let sPartEn = markedSessionNew();
+        let _ = markedSessionApplyEngineState(sPartEn, "", "gmww·wh", onOpts, pPartEn);
+        tiDrainTurn(tiPartEn, sPartEn);
+        let _ = markedSessionApplyEngineState(sPartEn, "两", "wh", onOpts, pPartEn);
+        tiDrainTurn(tiPartEn, sPartEn);
+        check(@(hPartEn.hmStorage) == "这 两whdelta" && @(hPartEn.hmHasMarked),
+            "35c " + modeLabel + " partial commit before English keeps preedit intact: " + @(hPartEn.hmStorage));
+        let _ = markedSessionApplyEngineState(sPartEn, "个", "", onOpts, pPartEn);
+        tiDrainTurn(tiPartEn, sPartEn);
+        check(@(hPartEn.hmStorage) == "这 两个 delta" && !(@(hPartEn.hmHasMarked)),
+            "35c " + modeLabel + " finishing partial commit before English never splits delta: " + @(hPartEn.hmStorage));
+
+        // 35d. Trailing space deletion on marked commit (`abc| 中文` -> `测试` and partial `测` + `ui`)
+        let hTr = hostMockNew(isYY, "abc 中文", Some(3));
+        let tiTr = tiOutputMockNew(makeHostSink(hTr));
+        let pTr = tiOutputSink(tiTr);
+        let sTr = markedSessionNew();
+        let _ = markedSessionApplyEngineState(sTr, "", "ceui", onOpts, pTr);
+        tiDrainTurn(tiTr, sTr);
+        let _ = markedSessionApplyEngineState(sTr, "测", "ui", onOpts, pTr);
+        tiDrainTurn(tiTr, sTr);
+        check(@(hTr.hmStorage) == "abc 测ui中文" && @(hTr.hmHasMarked) && @(hTr.hmMarkedLoc) == 5 && @(hTr.hmMarkedLen) == 2,
+            "35d " + modeLabel + " partial commit with trailing space deletion: " + @(hTr.hmStorage));
+        let _ = markedSessionApplyEngineState(sTr, "试", "", onOpts, pTr);
+        tiDrainTurn(tiTr, sTr);
+        check(@(hTr.hmStorage) == "abc 测试中文" && !(@(hTr.hmHasMarked)) && @(hTr.hmSelLoc) == 6,
+            "35d " + modeLabel + " final commit after trailing space deletion: " + @(hTr.hmStorage));
+
+        // 35e. Same-turn commitPendingFirst + paired punctuation closer (`这 [gmww·wh]|delta` + `（` -> `这两个（|）delta`)
+        let hPair = hostMockNew(isYY, "这 delta", Some(2));
+        let tiPair = tiOutputMockNew(makeHostSink(hPair));
+        let pPair = tiOutputSink(tiPair);
+        let sPair = markedSessionNew();
+        let _ = markedSessionApplyEngineState(sPair, "", "gmww·wh", onOpts, pPair);
+        tiDrainTurn(tiPair, sPair);
+        let _ = markedSessionCommitPendingFirst(sPair, "两个", onOpts, pPair);
+        let _ = markedSessionInsertPassthroughWithOpts(sPair, "（", onOpts, true, pPair);
+        let _ = markedSessionInsertPairedCloser(sPair, "）", pPair);
+        tiDrainTurn(tiPair, sPair);
+        let expectedPairCaret = if (ignoresNegMove) 5 else 4;
+        check(@(hPair.hmStorage) == "这两个（）delta" && @(hPair.hmSelLoc) == expectedPairCaret && !(@(hPair.hmHasMarked)),
+            "35e " + modeLabel + " commit + paired closer never reorders XPC: " + @(hPair.hmStorage));
+
+        // 35f. Boundary positions: start (`|delta`), mid-English (`de|lta`), emoji (`这 |delta` committing `两😀`), end (`这 |`)
+        let hStart = hostMockNew(isYY, "delta", Some(0));
+        let tiStart = tiOutputMockNew(makeHostSink(hStart));
+        let pStart = tiOutputSink(tiStart);
+        let sStart = markedSessionNew();
+        let _ = markedSessionApplyEngineState(sStart, "", "gmww·wh", onOpts, pStart);
+        tiDrainTurn(tiStart, sStart);
+        let _ = markedSessionApplyEngineState(sStart, "两个", "", onOpts, pStart);
+        tiDrainTurn(tiStart, sStart);
+        check(@(hStart.hmStorage) == "两个 delta" && !(@(hStart.hmHasMarked)),
+            "35f " + modeLabel + " start-of-text insert before English: " + @(hStart.hmStorage));
+
+        let hMidEn = hostMockNew(isYY, "delta", Some(2));
+        let tiMidEn = tiOutputMockNew(makeHostSink(hMidEn));
+        let pMidEn = tiOutputSink(tiMidEn);
+        let sMidEn = markedSessionNew();
+        let _ = markedSessionApplyEngineState(sMidEn, "", "gmww·wh", onOpts, pMidEn);
+        tiDrainTurn(tiMidEn, sMidEn);
+        let _ = markedSessionApplyEngineState(sMidEn, "两个", "", onOpts, pMidEn);
+        tiDrainTurn(tiMidEn, sMidEn);
+        check(@(hMidEn.hmStorage) == "de 两个 lta" && !(@(hMidEn.hmHasMarked)),
+            "35f " + modeLabel + " explicit mid-English insert: " + @(hMidEn.hmStorage));
+
+        let hEmoji = hostMockNew(isYY, "这 delta", Some(2));
+        let tiEmoji = tiOutputMockNew(makeHostSink(hEmoji));
+        let pEmoji = tiOutputSink(tiEmoji);
+        let sEmoji = markedSessionNew();
+        let _ = markedSessionApplyEngineState(sEmoji, "", "gmww", onOpts, pEmoji);
+        tiDrainTurn(tiEmoji, sEmoji);
+        let _ = markedSessionApplyEngineState(sEmoji, "两😀", "", onOpts, pEmoji);
+        tiDrainTurn(tiEmoji, sEmoji);
+        check(@(hEmoji.hmStorage) == "这两😀delta" && @(hEmoji.hmSelLoc) == 4 && !(@(hEmoji.hmHasMarked)),
+            "35f " + modeLabel + " surrogate-pair emoji commit after leading space: " + @(hEmoji.hmStorage));
+
+        let hEnd = hostMockNew(isYY, "这 ", Some(2));
+        let tiEnd = tiOutputMockNew(makeHostSink(hEnd));
+        let pEnd = tiOutputSink(tiEnd);
+        let sEnd = markedSessionNew();
+        let _ = markedSessionApplyEngineState(sEnd, "", "gmww·wh", onOpts, pEnd);
+        tiDrainTurn(tiEnd, sEnd);
+        let _ = markedSessionApplyEngineState(sEnd, "两个", "", onOpts, pEnd);
+        tiDrainTurn(tiEnd, sEnd);
+        check(@(hEnd.hmStorage) == "这 两个" && @(hEnd.hmSelLoc) == 4 && !(@(hEnd.hmHasMarked)),
+            "35f " + modeLabel + " end-of-text insert: " + @(hEnd.hmStorage));
+
+        midHostMode <- @midHostMode + 1
+    };
+
+    printLn("✓ All 35 iOS Keyboard Sidra parity test suites passed!")
 }
