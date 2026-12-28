@@ -21,10 +21,11 @@ jobs:
           HOMEBREW_NO_INSTALL_CLEANUP: "1"
         run: command -v xz >/dev/null 2>&1 || brew install xz
 
-      - name: Resolve Sidra compiler commit
+      - name: Read pinned Sidra compiler commit
         id: sidra-rev
         run: |
-          SHA="$(git ls-remote https://github.com/sidra-lang/sidra.sdr.git refs/heads/main | awk '{print $1}')"
+          SHA="$(cat .sidra-revision)"
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "Invalid commit in .sidra-revision" >&2; exit 1; }
           echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
 
       - name: Cache Sidra toolchain (macOS + iOS + iOS Simulator)

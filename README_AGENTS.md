@@ -18,7 +18,7 @@ This document is the fast-start technical reference for AI coding agents working
 
 Juxu is written in **[Sidra](https://github.com/sidra-lang/sidra.sdr)** (`.sdr`), a statically typed functional-systems language not present in LLM pretraining corpora. **Do not guess syntax or stdlib APIs.** Before editing any `.sdr` file:
 
-1. **Ensure Sidra is installed** (default `~/.sidra/bin/sidra`; see `https://github.com/sidra-lang/sidra.sdr` to build/install if missing).
+1. **Use the pinned Sidra toolchain** (default `~/.sidra/bin/sidra`). Follow the [build instructions](README.md#构建与验证) to build the compiler and Apple runtimes from the commit in [`.sidra-revision`](.sidra-revision).
 2. **Read the language guide**: run `sidra guide` — built into the compiler and always synced with the installed version.
 3. **Check exact module signatures**: run `sidra doc` (lists modules) and `sidra doc <module>` (e.g. `sidra doc std.str`, `sidra doc juxu_core`) before writing code.
 4. **Iterate with fast typechecking**: run `sidra check` (frontend-only, compact 1D errors) inside a package directory, and verify with `make check && make test` across all packages.
