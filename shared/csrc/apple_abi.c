@@ -11,7 +11,7 @@
 #include <fcntl.h>
 #include <unistd.h>
 
-extern void gc_handle_free(int64_t handle);
+extern void rc_unpin(int64_t handle);
 
 bool juxu_append_file_mode(const char *path, const char *data, int64_t len, int32_t mode)
 {
@@ -74,7 +74,7 @@ static void juxu_gcd_invoke_and_free(void *ctx)
     }
     objc_autoreleasePoolPop(pool);
     if (h != 0) {
-        gc_handle_free(h);
+        rc_unpin(h);
     }
 }
 
@@ -82,7 +82,7 @@ void juxu_dispatch_main_async(void *trampoline, int64_t gc_handle)
 {
     juxu_gcd_task_t *t = (juxu_gcd_task_t *)malloc(sizeof(juxu_gcd_task_t));
     if (t == NULL) {
-        if (gc_handle != 0) gc_handle_free(gc_handle);
+        if (gc_handle != 0) rc_unpin(gc_handle);
         return;
     }
     t->trampoline = (void (*)(int64_t))trampoline;
@@ -94,7 +94,7 @@ void juxu_dispatch_main_after_ms(int64_t delay_ms, void *trampoline, int64_t gc_
 {
     juxu_gcd_task_t *t = (juxu_gcd_task_t *)malloc(sizeof(juxu_gcd_task_t));
     if (t == NULL) {
-        if (gc_handle != 0) gc_handle_free(gc_handle);
+        if (gc_handle != 0) rc_unpin(gc_handle);
         return;
     }
     t->trampoline = (void (*)(int64_t))trampoline;
@@ -120,7 +120,7 @@ void juxu_dispatch_async_on(void *queue, void *trampoline, int64_t gc_handle)
     }
     juxu_gcd_task_t *t = (juxu_gcd_task_t *)malloc(sizeof(juxu_gcd_task_t));
     if (t == NULL) {
-        if (gc_handle != 0) gc_handle_free(gc_handle);
+        if (gc_handle != 0) rc_unpin(gc_handle);
         return;
     }
     t->trampoline = (void (*)(int64_t))trampoline;
@@ -132,12 +132,12 @@ void juxu_dispatch_sync_on(void *queue, void *trampoline, int64_t gc_handle)
 {
     if (queue == NULL) {
         if (trampoline != NULL) ((void (*)(int64_t))trampoline)(gc_handle);
-        if (gc_handle != 0) gc_handle_free(gc_handle);
+        if (gc_handle != 0) rc_unpin(gc_handle);
         return;
     }
     juxu_gcd_task_t *t = (juxu_gcd_task_t *)malloc(sizeof(juxu_gcd_task_t));
     if (t == NULL) {
-        if (gc_handle != 0) gc_handle_free(gc_handle);
+        if (gc_handle != 0) rc_unpin(gc_handle);
         return;
     }
     t->trampoline = (void (*)(int64_t))trampoline;
@@ -288,7 +288,7 @@ static void juxu_gc_box_dealloc(id self, SEL _cmd)
     if (iv != NULL) {
         int64_t h = *(int64_t *)((char *)(void *)self + ivar_getOffset(iv));
         if (h != 0) {
-            gc_handle_free(h);
+            rc_unpin(h);
         }
     }
     struct objc_super sup = { self, objc_getClass("NSObject") };
@@ -313,7 +313,7 @@ static void ensure_gc_box_class(void)
 void juxu_objc_set_assoc_gc_handle(void *obj, const void *key, int64_t handle)
 {
     if (obj == NULL || key == NULL) {
-        if (handle != 0) gc_handle_free(handle);
+        if (handle != 0) rc_unpin(handle);
         return;
     }
     if (handle == 0) {
@@ -322,7 +322,7 @@ void juxu_objc_set_assoc_gc_handle(void *obj, const void *key, int64_t handle)
     }
     ensure_gc_box_class();
     if (g_gc_box_cls == Nil) {
-        gc_handle_free(handle);
+        rc_unpin(handle);
         return;
     }
     typedef id (*alloc_fn)(Class, SEL);

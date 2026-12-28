@@ -378,17 +378,17 @@ pub extern "objc_msgSend" def msgSendVoid1Ptr1Sel(obj: Ptr, sel: Ptr, target: Pt
 pub extern "objc_msgSend" def msgSendVoid1Ptr1Sel1U64(obj: Ptr, sel: Ptr, target: Ptr, action: Ptr, events: Int64): Void
 pub extern "objc_msgSend" def msgSendVoid1Ptr1Sel1Ptr(obj: Ptr, sel: Ptr, obs: Ptr, action: Ptr, name: Ptr): Void
 pub extern "objc_msgSend" def msgSendVoid1Ptr1Sel2Ptr(obj: Ptr, sel: Ptr, obs: Ptr, action: Ptr, name: Ptr, obj2: Ptr): Void
-pub extern "objc_msgSend" def msgSend1Float1Bool1Ptr(obj: Ptr, sel: Ptr, secs: Float, repeats: Bool, blk: ScopedPtr): Ptr
+pub extern "objc_msgSend" def msgSend1Float1Bool1Ptr(obj: Ptr, sel: Ptr, secs: Float, repeats: Bool, blk: local Ptr): Ptr
 pub extern "objc_msgSend" def msgSend1Float2Ptr1Ptr1Bool(obj: Ptr, sel: Ptr, secs: Float, target: Ptr, sel2: Ptr, info: Ptr, repeats: Bool): Ptr
-pub extern "objc_msgSend" def msgSendVoid1Float2Ptr(obj: Ptr, sel: Ptr, dur: Float, animBlk: ScopedPtr, compBlk: ScopedPtr): Void
-pub extern "objc_msgSend" def msgSendVoid1Float1Ptr(obj: Ptr, sel: Ptr, dur: Float, animBlk: ScopedPtr): Void
+pub extern "objc_msgSend" def msgSendVoid1Float2Ptr(obj: Ptr, sel: Ptr, dur: Float, animBlk: local Ptr, compBlk: local Ptr): Void
+pub extern "objc_msgSend" def msgSendVoid1Float1Ptr(obj: Ptr, sel: Ptr, dur: Float, animBlk: local Ptr): Void
 pub extern "objc_msgSend" def msgSend1Str(obj: Ptr, sel: Ptr, a0: String): Ptr
 
-extern "objc_msgSendSuper" def c_super_void0(sup: ScopedPtr, sel: Ptr): Void
-extern "objc_msgSendSuper" def c_super_void1ptr(sup: ScopedPtr, sel: Ptr, a0: Ptr): Void
-extern "objc_msgSendSuper" def c_super_void1bool(sup: ScopedPtr, sel: Ptr, a0: Bool): Void
-extern "objc_msgSendSuper" def c_super_bool1ptr(sup: ScopedPtr, sel: Ptr, a0: Ptr): Bool
-extern "objc_msgSendSuper" def c_super_id0(sup: ScopedPtr, sel: Ptr): Ptr
+extern "objc_msgSendSuper" def c_super_void0(sup: local Ptr, sel: Ptr): Void
+extern "objc_msgSendSuper" def c_super_void1ptr(sup: local Ptr, sel: Ptr, a0: Ptr): Void
+extern "objc_msgSendSuper" def c_super_void1bool(sup: local Ptr, sel: Ptr, a0: Bool): Void
+extern "objc_msgSendSuper" def c_super_bool1ptr(sup: local Ptr, sel: Ptr, a0: Ptr): Bool
+extern "objc_msgSendSuper" def c_super_id0(sup: local Ptr, sel: Ptr): Ptr
 
 /// Pure-Sidra `objc_msgSendSuper` wrappers via `objc.withObjcSuper` (zero C shims).
 pub def objcSendSuperVoid0(receiver: Ptr, superClassName: String, sel: Ptr): Void =
@@ -480,7 +480,7 @@ pub extern "juxu_nscolor_dynamic" def nsDynamicColor(
 pub extern "juxu_objc_set_assoc_retained" def objcSetAssocRetained(obj: Ptr, key: Ptr, val: Ptr): Void
 /// Read back a retained associated Objective-C pointer.
 pub extern "juxu_objc_get_assoc_ptr" def objcGetAssocPtr(obj: Ptr, key: Ptr): Ptr
-/// Associate a Sidra GC handle via `JuxuGCHandleBox` (`dealloc` calls `gc_handle_free` automatically).
+/// Associate a Sidra GC handle via `JuxuGCHandleBox` (`dealloc` calls `rc_unpin` automatically).
 pub extern "juxu_objc_set_assoc_gc_handle" def objcSetAssocGCHandle(obj: Ptr, key: Ptr, handle: Int64): Void
 /// Read back a Sidra GC handle stored via `objcSetAssocGCHandle`.
 pub extern "juxu_objc_get_assoc_gc_handle" def objcGetAssocGCHandle(obj: Ptr, key: Ptr): Int64
@@ -947,12 +947,12 @@ pub def iosAppGroupDir(groupId: String): Option String = {
     }
 }
 
-extern "SecItemCopyMatching" def c_SecItemCopyMatching(query: Ptr, resultOut: ScopedPtr): Int32
+extern "SecItemCopyMatching" def c_SecItemCopyMatching(query: Ptr, resultOut: local Ptr): Int32
 extern "SecItemAdd" def c_SecItemAdd(attrs: Ptr, resultOut: Ptr): Int32
 extern "SecItemUpdate" def c_SecItemUpdate(query: Ptr, attrsToUpdate: Ptr): Int32
 extern "objc_msgSend" def msgSendCompressShared(nsData: Ptr, sel: Ptr, algo: Int64, errOut: Ptr): Ptr
-extern "objc_msgSend" def msgSendCompressScoped(nsData: ScopedPtr, sel: Ptr, algo: Int64, errOut: Ptr): Ptr
-extern "objc_msgSend" def msgSendDictSetScopedObj(dict: Ptr, sel: Ptr, val: ScopedPtr, key: Ptr): Void
+extern "objc_msgSend" def msgSendCompressScoped(nsData: local Ptr, sel: Ptr, algo: Int64, errOut: Ptr): Ptr
+extern "objc_msgSend" def msgSendDictSetScopedObj(dict: Ptr, sel: Ptr, val: local Ptr, key: Ptr): Void
 
 pub data KeychainBlob {
     kbData: Id NSData,
