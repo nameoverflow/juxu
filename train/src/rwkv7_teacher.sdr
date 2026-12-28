@@ -10,6 +10,7 @@ use std.map.{Map, mapNew, mapGet, mapInsert}
 use std.math.{exp as mathExp, floor}
 use std.str.{intToStr}
 use std.codec.{Value, VObj, VArr, VStr, VInt}
+use sys.ffi
 use sys.fs.{readFile, fileExists}
 use juxu_core.util.{Mmap, mmapOpen, mmapClose}
 use sys.time.{nowMs}
@@ -278,7 +279,7 @@ def loadStTensor(idx: StIndex, name: String, dev: TDev): Result Tensor String =
                                 let hi = ptrByteAt(srcPtr, idxI * 2 + 1) & 255;
                                 f16BitsToFloat(lo | (hi << 8))
                             };
-                            scopedPtrWriteF32Le(dst, idxI * 4, floatToF32(v));
+                            sys.ffi.writeF32Le(dst, idxI * 4, floatToF32(v));
                             cellSet(i, idxI + 1)
                         }
                     });
@@ -320,7 +321,7 @@ def loadStTensorTransposed(idx: StIndex, name: String, dev: TDev): Result Tensor
                                     let hi = ptrByteAt(srcPtr, srcIdx * 2 + 1) & 255;
                                     f16BitsToFloat(lo | (hi << 8))
                                 };
-                                scopedPtrWriteF32Le(dst, (cv * rows + rv) * 4, floatToF32(v));
+                                sys.ffi.writeF32Le(dst, (cv * rows + rv) * 4, floatToF32(v));
                                 cellSet(c, cv + 1)
                             };
                             cellSet(r, rv + 1)
@@ -961,8 +962,8 @@ def writeGpuTopkBatch(
                             let kv = cellGet(k);
                             let idx0 = (inBase + kv) * 4;
                             let idx1 = (inBase + kv + 1) * 4;
-                            let idF0 = bitsToF32(scopedPtrReadI32Le(spIds, idx0));
-                            let pF0 = bitsToF32(scopedPtrReadI32Le(spProbs, idx0));
+                            let idF0 = bitsToF32(sys.ffi.readI32Le(spIds, idx0));
+                            let pF0 = bitsToF32(sys.ffi.readI32Le(spProbs, idx0));
                             let (uId0, uQ0) = if (idF0 >= -0.5) {
                                 let id = floatToInt(floor(idF0 + 0.5));
                                 let qr = floatToInt(floor(pF0 * 65535.0 + 0.5));
@@ -971,8 +972,8 @@ def writeGpuTopkBatch(
                                 (id, q)
                             } else (65535, 0);
 
-                            let idF1 = bitsToF32(scopedPtrReadI32Le(spIds, idx1));
-                            let pF1 = bitsToF32(scopedPtrReadI32Le(spProbs, idx1));
+                            let idF1 = bitsToF32(sys.ffi.readI32Le(spIds, idx1));
+                            let pF1 = bitsToF32(sys.ffi.readI32Le(spProbs, idx1));
                             let (uId1, uQ1) = if (idF1 >= -0.5) {
                                 let id = floatToInt(floor(idF1 + 0.5));
                                 let qr = floatToInt(floor(pF1 * 65535.0 + 0.5));
@@ -987,13 +988,13 @@ def writeGpuTopkBatch(
                                 cellSet(q1, uQ1)
                             } else ();
 
-                            scopedPtrWriteI32Le(spOut, outBase + kv * 2, (uId0 & 65535) | ((uId1 & 65535) << 16));
-                            scopedPtrWriteI32Le(spOut, outBase + idsBytes + kv * 2, (uQ0 & 65535) | ((uQ1 & 65535) << 16));
+                            sys.ffi.writeI32Le(spOut, outBase + kv * 2, (uId0 & 65535) | ((uId1 & 65535) << 16));
+                            sys.ffi.writeI32Le(spOut, outBase + idsBytes + kv * 2, (uQ0 & 65535) | ((uQ1 & 65535) << 16));
                             cellSet(k, kv + 2)
                         };
                         if (cellGet(rem) > 0 && topK > 0 && cellGet(id0) != 65535) {
                             let newQ0 = cellGet(q0) + cellGet(rem);
-                            scopedPtrWriteI32Le(spOut, outBase + idsBytes, (newQ0 & 65535) | ((cellGet(q1) & 65535) << 16))
+                            sys.ffi.writeI32Le(spOut, outBase + idsBytes, (newQ0 & 65535) | ((cellGet(q1) & 65535) << 16))
                         } else ();
                         cellSet(r, rv + 1)
                     }
@@ -1072,8 +1073,8 @@ pub def generateTeacherCache(
                                         vecGetOr(align.studentToTeacher, sid, 0)
                                     } else 0;
                                     let tid = if (tidRaw >= 0 && tidRaw < vt) tidRaw else 0;
-                                    scopedPtrWriteI32Le(spX, iv * 4, tid);
-                                    scopedPtrWriteF32Le(spBos, iv * 4, floatToF32(if (sid == 0) 1.0 else 0.0));
+                                    sys.ffi.writeI32Le(spX, iv * 4, tid);
+                                    sys.ffi.writeF32Le(spBos, iv * 4, floatToF32(if (sid == 0) 1.0 else 0.0));
                                     cellSet(i, iv + 1)
                                 }
                             })
