@@ -9,7 +9,7 @@
 #import <Carbon/Carbon.h>
 #import <Foundation/Foundation.h>
 
-extern void gc_handle_free(int64_t handle);
+extern void rc_unpin(int64_t handle);
 typedef void (*juxu_voice_ax_cb_t)(
     int64_t handle,
     void *nsAppName, void *nsAppId, void *nsAppType,
@@ -299,7 +299,7 @@ void juxu_voice_capture_context_async(bool respectBlacklist, void *fnPtr, int64_
                    jv2_ret(beforeArea), jv2_ret(afterArea), visText ? jv2_ret(visText) : NULL,
                    elapsedMs, jv2_ret(prettyJson));
             }
-            gc_handle_free(cbHandle);
+            rc_unpin(cbHandle);
         });
     });
 }
@@ -385,7 +385,7 @@ void juxu_voice_committer_commit(void *nsText, void *cbFnPtr, int64_t cbHandle) 
     void (^done)(NSString *) = ^(NSString *notice) {
         if (origEl) CFRelease(origEl);
         if (cb) cb(cbHandle, notice ? jv2_ret(notice) : NULL);
-        gc_handle_free(cbHandle);
+        rc_unpin(cbHandle);
     };
     void (^copyOnly)(NSString *) = ^(NSString *notice) {
         NSPasteboard *pb = NSPasteboard.generalPasteboard;

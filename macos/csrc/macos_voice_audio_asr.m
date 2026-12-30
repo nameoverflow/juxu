@@ -18,7 +18,7 @@
 #include <signal.h>
 #include <sys/socket.h>
 
-extern void gc_handle_free(int64_t handle);
+extern void rc_unpin(int64_t handle);
 typedef void (*juxu_voice_cb0_t)(int64_t handle);
 typedef void (*juxu_voice_cb_str_t)(int64_t handle, void *nsStr);
 typedef void (*juxu_voice_cb_ok_str_t)(int64_t handle, bool ok, void *nsStr);
@@ -288,7 +288,7 @@ void juxu_voice_request_mic_speech(bool needSpeech, void *fnPtr, int64_t cbHandl
     void (^finish)(bool, NSString *) = ^(bool ok, NSString *msg) {
         dispatch_async(dispatch_get_main_queue(), ^{
             if (cb) cb(cbHandle, ok, jv_ret_ns(msg));
-            gc_handle_free(cbHandle);
+            rc_unpin(cbHandle);
         });
     };
     void (^afterMic)(BOOL) = ^(BOOL micGranted) {
@@ -495,7 +495,7 @@ void juxu_voice_recorder_start(
         if (inFmt.sampleRate <= 0 || inFmt.channelCount == 0) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 if (startCb) startCb(startHandle, false, jv_ret_ns(@"请在「系统设置 → 隐私与安全性 → 麦克风」中允许句序访问麦克风"));
-                gc_handle_free(startHandle);
+                rc_unpin(startHandle);
             });
             return;
         }
@@ -510,7 +510,7 @@ void juxu_voice_recorder_start(
             if (!rec || !rec.isAvailable) {
                 dispatch_async(dispatch_get_main_queue(), ^{
                     if (startCb) startCb(startHandle, false, jv_ret_ns(@"Apple 本地语音识别当前不可用"));
-                    gc_handle_free(startHandle);
+                    rc_unpin(startHandle);
                 });
                 return;
             }
@@ -522,7 +522,7 @@ void juxu_voice_recorder_start(
                 if (!rec.supportsOnDeviceRecognition) {
                     dispatch_async(dispatch_get_main_queue(), ^{
                         if (startCb) startCb(startHandle, false, jv_ret_ns(@"未检测到离线语音模型，请在系统设置 → 键盘 → 听写中下载，或取消勾选「仅离线」"));
-                        gc_handle_free(startHandle);
+                        rc_unpin(startHandle);
                     });
                     return;
                 }
@@ -617,7 +617,7 @@ void juxu_voice_recorder_start(
             } else {
                 if (startCb) startCb(startHandle, true, jv_ret_ns(@""));
             }
-            gc_handle_free(startHandle);
+            rc_unpin(startHandle);
         });
     });
 }
@@ -969,7 +969,7 @@ void juxu_voice_stop_and_transcribe(
     juxu_voice_cb_ok_str_t cb = (juxu_voice_cb_ok_str_t)fnPtr;
     if (!box) {
         if (cb) cb(cbHandle, false, jv_ret_ns(@"已取消语音输入"));
-        gc_handle_free(cbHandle);
+        rc_unpin(cbHandle);
         return;
     }
     NSString *preset = jv_ns(nsLocalPreset);
@@ -998,14 +998,14 @@ void juxu_voice_stop_and_transcribe(
         if (isShortPress && voiced <= 0.0) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 if (cb) cb(cbHandle, false, jv_ret_ns(@"SILENT_TAP"));
-                gc_handle_free(cbHandle);
+                rc_unpin(cbHandle);
             });
             return;
         }
         if (!isShortPress && nSamples < 3200 && voiced <= 0.0) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 if (cb) cb(cbHandle, false, jv_ret_ns(@"录音过短，已忽略"));
-                gc_handle_free(cbHandle);
+                rc_unpin(cbHandle);
             });
             return;
         }
@@ -1023,7 +1023,7 @@ void juxu_voice_stop_and_transcribe(
             [t cancel];
             dispatch_async(dispatch_get_main_queue(), ^{
                 if (cb) cb(cbHandle, true, jv_ret_ns(res));
-                gc_handle_free(cbHandle);
+                rc_unpin(cbHandle);
             });
             return;
         }
@@ -1031,7 +1031,7 @@ void juxu_voice_stop_and_transcribe(
         if (usesLocalEngine && voiced <= 0.0) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 if (cb) cb(cbHandle, false, jv_ret_ns(@"没听清"));
-                gc_handle_free(cbHandle);
+                rc_unpin(cbHandle);
             });
             return;
         }
@@ -1093,7 +1093,7 @@ void juxu_voice_stop_and_transcribe(
             } else {
                 if (cb) cb(cbHandle, false, jv_ret_ns(errStr ?: @"未识别到有效语音内容"));
             }
-            gc_handle_free(cbHandle);
+            rc_unpin(cbHandle);
         });
     });
 }
@@ -1140,7 +1140,7 @@ void juxu_voice_polish_async(
                 dispatch_async(dispatch_get_main_queue(), ^{
                     if (ec == 0) { if (cb) cb(cbHandle, true, jv_ret_ns(clean)); }
                     else { if (cb) cb(cbHandle, false, jv_ret_ns(se ?: @"本地 LLM 执行失败")); }
-                    gc_handle_free(cbHandle);
+                    rc_unpin(cbHandle);
                 });
                 return;
             }
@@ -1151,7 +1151,7 @@ void juxu_voice_polish_async(
         if (!url) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 if (cb) cb(cbHandle, false, jv_ret_ns(@"接口地址无效"));
-                gc_handle_free(cbHandle);
+                rc_unpin(cbHandle);
             });
             return;
         }
@@ -1181,7 +1181,7 @@ void juxu_voice_polish_async(
             dispatch_async(dispatch_get_main_queue(), ^{
                 if (content) { if (cb) cb(cbHandle, true, jv_ret_ns([content stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet])); }
                 else { if (cb) cb(cbHandle, false, jv_ret_ns(errMsg ?: @"整理接口返回格式无法解析")); }
-                gc_handle_free(cbHandle);
+                rc_unpin(cbHandle);
             });
         }] resume];
     });
@@ -1226,7 +1226,7 @@ void juxu_voice_install_component(
     void (^report)(int32_t, double, NSString *, NSString *, BOOL) = ^(int32_t k, double p, NSString *nm, NSString *dt, BOOL terminal) {
         dispatch_async(dispatch_get_main_queue(), ^{
             if (cb) cb(progHandle, k, p, jv_ret_ns(nm), jv_ret_ns(dt));
-            if (terminal) gc_handle_free(progHandle);
+            if (terminal) rc_unpin(progHandle);
         });
     };
 

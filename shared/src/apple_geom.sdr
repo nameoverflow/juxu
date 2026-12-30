@@ -378,17 +378,17 @@ pub extern "objc_msgSend" def msgSendVoid1Ptr1Sel(obj: Ptr, sel: Ptr, target: Pt
 pub extern "objc_msgSend" def msgSendVoid1Ptr1Sel1U64(obj: Ptr, sel: Ptr, target: Ptr, action: Ptr, events: Int64): Void
 pub extern "objc_msgSend" def msgSendVoid1Ptr1Sel1Ptr(obj: Ptr, sel: Ptr, obs: Ptr, action: Ptr, name: Ptr): Void
 pub extern "objc_msgSend" def msgSendVoid1Ptr1Sel2Ptr(obj: Ptr, sel: Ptr, obs: Ptr, action: Ptr, name: Ptr, obj2: Ptr): Void
-pub extern "objc_msgSend" def msgSend1Float1Bool1Ptr(obj: Ptr, sel: Ptr, secs: Float, repeats: Bool, blk: ScopedPtr): Ptr
+pub extern "objc_msgSend" def msgSend1Float1Bool1Ptr(obj: Ptr, sel: Ptr, secs: Float, repeats: Bool, blk: local Ptr): Ptr
 pub extern "objc_msgSend" def msgSend1Float2Ptr1Ptr1Bool(obj: Ptr, sel: Ptr, secs: Float, target: Ptr, sel2: Ptr, info: Ptr, repeats: Bool): Ptr
-pub extern "objc_msgSend" def msgSendVoid1Float2Ptr(obj: Ptr, sel: Ptr, dur: Float, animBlk: ScopedPtr, compBlk: ScopedPtr): Void
-pub extern "objc_msgSend" def msgSendVoid1Float1Ptr(obj: Ptr, sel: Ptr, dur: Float, animBlk: ScopedPtr): Void
+pub extern "objc_msgSend" def msgSendVoid1Float2Ptr(obj: Ptr, sel: Ptr, dur: Float, animBlk: local Ptr, compBlk: local Ptr): Void
+pub extern "objc_msgSend" def msgSendVoid1Float1Ptr(obj: Ptr, sel: Ptr, dur: Float, animBlk: local Ptr): Void
 pub extern "objc_msgSend" def msgSend1Str(obj: Ptr, sel: Ptr, a0: String): Ptr
 
-extern "objc_msgSendSuper" def c_super_void0(sup: ScopedPtr, sel: Ptr): Void
-extern "objc_msgSendSuper" def c_super_void1ptr(sup: ScopedPtr, sel: Ptr, a0: Ptr): Void
-extern "objc_msgSendSuper" def c_super_void1bool(sup: ScopedPtr, sel: Ptr, a0: Bool): Void
-extern "objc_msgSendSuper" def c_super_bool1ptr(sup: ScopedPtr, sel: Ptr, a0: Ptr): Bool
-extern "objc_msgSendSuper" def c_super_id0(sup: ScopedPtr, sel: Ptr): Ptr
+extern "objc_msgSendSuper" def c_super_void0(sup: local Ptr, sel: Ptr): Void
+extern "objc_msgSendSuper" def c_super_void1ptr(sup: local Ptr, sel: Ptr, a0: Ptr): Void
+extern "objc_msgSendSuper" def c_super_void1bool(sup: local Ptr, sel: Ptr, a0: Bool): Void
+extern "objc_msgSendSuper" def c_super_bool1ptr(sup: local Ptr, sel: Ptr, a0: Ptr): Bool
+extern "objc_msgSendSuper" def c_super_id0(sup: local Ptr, sel: Ptr): Ptr
 
 /// Pure-Sidra `objc_msgSendSuper` wrappers via `objc.withObjcSuper` (zero C shims).
 pub def objcSendSuperVoid0(receiver: Ptr, superClassName: String, sel: Ptr): Void =
@@ -947,12 +947,12 @@ pub def iosAppGroupDir(groupId: String): Option String = {
     }
 }
 
-extern "SecItemCopyMatching" def c_SecItemCopyMatching(query: Ptr, resultOut: ScopedPtr): Int32
+extern "SecItemCopyMatching" def c_SecItemCopyMatching(query: Ptr, resultOut: local Ptr): Int32
 extern "SecItemAdd" def c_SecItemAdd(attrs: Ptr, resultOut: Ptr): Int32
 extern "SecItemUpdate" def c_SecItemUpdate(query: Ptr, attrsToUpdate: Ptr): Int32
 extern "objc_msgSend" def msgSendCompressShared(nsData: Ptr, sel: Ptr, algo: Int64, errOut: Ptr): Ptr
-extern "objc_msgSend" def msgSendCompressScoped(nsData: ScopedPtr, sel: Ptr, algo: Int64, errOut: Ptr): Ptr
-extern "objc_msgSend" def msgSendDictSetScopedObj(dict: Ptr, sel: Ptr, val: ScopedPtr, key: Ptr): Void
+extern "objc_msgSend" def msgSendCompressScoped(nsData: local Ptr, sel: Ptr, algo: Int64, errOut: Ptr): Ptr
+extern "objc_msgSend" def msgSendDictSetScopedObj(dict: Ptr, sel: Ptr, val: local Ptr, key: Ptr): Void
 
 pub data KeychainBlob {
     kbData: Id NSData,
@@ -987,7 +987,7 @@ pub def keychainBlobFromString(s: String, compressZlib: Bool): Option KeychainBl
 pub def keychainBlobToString(blob: KeychainBlob, decompressZlib: Bool): Option String = withAutoreleasePool(() ->
     if (!decompressZlib) fromNSDataUtf8(blob.kbData)
     else {
-        let decomp = msgSendCompressScoped(blob.kbData, objcSel("decompressedDataUsingAlgorithm:error:"), 3, ptrNull());
+        let decomp = withId(blob.kbData, (p) -> msgSendCompressScoped(p, objcSel("decompressedDataUsingAlgorithm:error:"), 3, ptrNull()));
         if (!ptrIsNull(decomp)) fromNSDataUtf8(idRetainData(decomp))
         else fromNSDataUtf8(blob.kbData)
     }
@@ -1012,11 +1012,11 @@ pub def appleKeychainReadBlob(account: String, groupOpt: Option String, service:
 pub def appleKeychainWriteBlob(account: String, groupOpt: Option String, service: String, blob: KeychainBlob): Bool = withAutoreleasePool(() -> {
     let q = makeKeychainQuery(account, groupOpt, service);
     let upd = msgSend0(objcClass("NSMutableDictionary"), objcSel("dictionary"));
-    msgSendDictSetScopedObj(upd, objcSel("setObject:forKey:"), blob.kbData, nsStr("v_Data"));
+    withId(blob.kbData, (p) -> msgSendDictSetScopedObj(upd, objcSel("setObject:forKey:"), p, nsStr("v_Data")));
     let status = i32ToInt(c_SecItemUpdate(q, upd));
     if (status == 0) true
     else {
-        msgSendDictSetScopedObj(q, objcSel("setObject:forKey:"), blob.kbData, nsStr("v_Data"));
+        withId(blob.kbData, (p) -> msgSendDictSetScopedObj(q, objcSel("setObject:forKey:"), p, nsStr("v_Data")));
         let _ = msgSend2Ptr(q, objcSel("setObject:forKey:"), nsStr("dku"), nsStr("pdmn"));
         i32ToInt(c_SecItemAdd(q, ptrNull())) == 0
     }

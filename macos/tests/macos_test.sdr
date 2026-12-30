@@ -10,6 +10,7 @@
 ///   `cmdNonLatinW`, `cmdShiftW`, `cmdOptW`, `cmdCtrlW`, `plainW`, `cmdA`, `cmdWKeyUp`) + live `CloseSpy` window close test!
 
 use std.option.{Option, Some, None}
+use std.str.{intToStr}
 use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGetOr}
 use sys.proc.{exit}
 use sys.ffi
@@ -24,7 +25,7 @@ use juxu_shared.{
     JuxuActionState, emptyActionState, macOSPreedit,
     QuickReplyConfig, defaultQuickReplyConfig, quickReplyAddItem,
     quickReplyAddEnabledGlobalApp, quickReplySetSingleDirectCommit,
-    bridgeNew, bridgeApplyAndSaveConfig, bridgeSaveQuickReplies, bridgeHandleKey, bridgeSetContext,
+    bridgeNew, bridgeApplyAndSaveConfig, bridgeSaveQuickReplies, bridgeHandleKey, bridgeSetContext, bridgeClearComposition,
     CGPoint, CGRect, NSRange, cgPoint, cgSize, cgRect, nsRange, nsNotFound,
     ptrNull, ptrIsNull, objcRegisterClassWith, nsStr, nsStrPtrToString, strUtf16Len, objcAllocInit,
     utf8ToScalars, scalarsToUtf8,
@@ -339,6 +340,28 @@ def testCandidateViewAndPanelPositioning(): Void = {
     assertTrue(liveSt.asPreedit == "我感觉" && macOSPreedit(liveSt) == "q·dgip", "qdgip preedit & macOSPreedit");
     let subviews = msgSend0(candView.raw, objcSel("subviews"));
     assertTrue(liveSz.height == candidateBarHeight() && msgSendI64_0(subviews, objcSel("count")) == intToI64(0), "NativeCandidateContentView subviews empty");
+
+    // Wubi98 spaceless mid-sentence 'z' regression through macOS bridge (never forcibly commits on 'z')
+    bridgeClearComposition(bridge);
+    bridgeSetContext(bridge, "");
+    let typeBridgeNoCommit = (seq: String, t0: Int, label: String) -> {
+        let i = cell 0;
+        while (@i < strLen(seq)) {
+            let st = bridgeHandleKey(bridge, 0, strByteAt(seq, @i), false, t0 + @i * 20);
+            assertTrue(strLen(st.asCommitText) == 0, label + " key[" + intToStr(@i) + "] must not forcibly commit");
+            i <- @i + 1
+        };
+        @bridge.jsState
+    };
+    let stSize = typeBridgeNoCommit("qetsize", 700, "macos wubi98 qetsize");
+    assertTrue(stSize.asPreedit == "我用size", "macos wubi98 spaceless qetsize -> 我用size");
+    bridgeClearComposition(bridge);
+    let stWc = typeBridgeNoCommit("qettrzu", 900, "macos wubi98 qettrzu");
+    assertTrue(stWc.asPreedit == "我用我们", "macos wubi98 spaceless wildcard qettrzu -> 我用我们");
+    bridgeClearComposition(bridge);
+    let _ = typeBridgeNoCommit("qetz", 1100, "macos wubi98 qetz");
+    let stBs = bridgeHandleKey(bridge, 0x33, 0, false, 1200);
+    assertTrue(stBs.asPreedit == "我用", "macos wubi98 backspace after mid-sentence z restores 我用");
 }
 
 def testSettingsWindowCloseShortcutAll9Cases(): Void = {
