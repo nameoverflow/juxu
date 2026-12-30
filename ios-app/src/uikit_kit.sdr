@@ -503,26 +503,25 @@ pub def isSystemKeyboardEnabled(): Bool =
 extern "UIGraphicsGetCurrentContext" def c_UIGraphicsGetCurrentContext(): Ptr
 extern "CGColorSpaceCreateDeviceRGB" def c_CGColorSpaceCreateDeviceRGB(): Ptr
 extern "CGColorSpaceRelease" def c_CGColorSpaceRelease(cs: Ptr): Void
-extern "CGGradientCreateWithColorComponents" def c_CGGradientCreateWithColorComponents(space: Ptr, components: Ptr, locations: Ptr, count: Int64): Ptr
+extern "CGGradientCreateWithColorComponents" def c_CGGradientCreateWithColorComponents(space: Ptr, components: local Ptr, locations: Ptr, count: Int64): Ptr
 extern "CGGradientRelease" def c_CGGradientRelease(grad: Ptr): Void
 extern "CGContextDrawLinearGradient" def c_CGContextDrawLinearGradient(ctx: Ptr, grad: Ptr, startPt: CGPoint, endPt: CGPoint, options: Int): Void
-
-def gGradCompsBuf: Cell Ptr = cell ptrNull()
 
 pub def drawLinearGradientV(rect: CGRect, r0: Float, g0: Float, b0: Float, a0: Float, r1: Float, g1: Float, b1: Float, a1: Float): Void = {
     let ctx = c_UIGraphicsGetCurrentContext();
     if (!ptrIsNull(ctx)) {
         let space = c_CGColorSpaceCreateDeviceRGB();
         if (!ptrIsNull(space)) {
-            let comps = { let cur = @gGradCompsBuf; if (!ptrIsNull(cur)) cur else { let b = sys.ffi.allocBytes(64); gGradCompsBuf <- b; b } };
-            sys.ffi.writeF64Le(comps, 0, r0); sys.ffi.writeF64Le(comps, 8, g0); sys.ffi.writeF64Le(comps, 16, b0); sys.ffi.writeF64Le(comps, 24, a0);
-            sys.ffi.writeF64Le(comps, 32, r1); sys.ffi.writeF64Le(comps, 40, g1); sys.ffi.writeF64Le(comps, 48, b1); sys.ffi.writeF64Le(comps, 56, a1);
-            let grad = c_CGGradientCreateWithColorComponents(space, comps, ptrNull(), 2);
-            if (!ptrIsNull(grad)) {
-                let cx = rect.origin.x + rect.size.width * 0.5;
-                c_CGContextDrawLinearGradient(ctx, grad, cgPoint(cx, rect.origin.y), cgPoint(cx, rect.origin.y + rect.size.height), 0);
-                c_CGGradientRelease(grad)
-            };
+            sys.ffi.withStack(64, (comps) -> {
+                sys.ffi.writeF64Le(comps, 0, r0); sys.ffi.writeF64Le(comps, 8, g0); sys.ffi.writeF64Le(comps, 16, b0); sys.ffi.writeF64Le(comps, 24, a0);
+                sys.ffi.writeF64Le(comps, 32, r1); sys.ffi.writeF64Le(comps, 40, g1); sys.ffi.writeF64Le(comps, 48, b1); sys.ffi.writeF64Le(comps, 56, a1);
+                let grad = c_CGGradientCreateWithColorComponents(space, comps, ptrNull(), 2);
+                if (!ptrIsNull(grad)) {
+                    let cx = rect.origin.x + rect.size.width * 0.5;
+                    c_CGContextDrawLinearGradient(ctx, grad, cgPoint(cx, rect.origin.y), cgPoint(cx, rect.origin.y + rect.size.height), 0);
+                    c_CGGradientRelease(grad)
+                }
+            });
             c_CGColorSpaceRelease(space)
         }
     }

@@ -211,7 +211,7 @@ extern "objc_msgSend" def msgSendRect1Range1Ptr(obj: Ptr, sel: Ptr, r: NSRange, 
 extern "objc_msgSend" def msgSendBitmapInit(obj: Ptr, sel: Ptr, planes: Ptr, w: Int64, h: Int64, bps: Int64, spp: Int64, alpha: Bool, planar: Bool, csName: Ptr, bpr: Int64, bpp: Int64): Ptr
 pub extern "objc_msgSend" def msgSendKeyEvent(cls: Ptr, sel: Ptr, evType: Int64, loc: CGPoint, mods: Int64, ts: Float, winNum: Int64, ctx: Ptr, chars: Ptr, ignChars: Ptr, isRepeat: Bool, keyCode: Int): Ptr
 
-extern "SecItemCopyMatching" def c_secItemCopyMatching(query: local Ptr, resultOut: Ptr): Int
+extern "SecItemCopyMatching" def c_secItemCopyMatching(query: local Ptr, resultOut: local Ptr): Int
 extern "SecItemAdd" def c_secItemAdd(attrs: local Ptr, resultOut: Ptr): Int
 extern "SecItemUpdate" def c_secItemUpdate(query: local Ptr, attrsToUpdate: local Ptr): Int
 extern "SecItemDelete" def c_secItemDelete(query: local Ptr): Int
@@ -407,16 +407,17 @@ pub def voiceSecReadOne(service: String, acc: String): String = {
     let q = makeVoiceKcQuery(service, acc);
     nsMutableDictionarySetObjectForKey(q, nsNumberNumberWithBool(true), nsString("r_Data"));
     nsMutableDictionarySetObjectForKey(q, nsString("m_LimitOne"), nsString("m_Limit"));
-    let outSlot = sys.ffi.allocBytes(8);
-    sys.ffi.writeI64Le(outSlot, 0, 0);
-    let st = withId(q, (qp) -> c_secItemCopyMatching(qp, outSlot)) & 0xFFFFFFFF;
-    let resData = match sys.ffi.ptrFromInt(sys.ffi.readI64Le(outSlot, 0)) { Some(p) -> p, None -> ptrNull() };
-    if (st != 0 || ptrIsNull(resData)) ""
-    else {
-        let txt = withRefFromRaw(resData, (dr: local (Ref NSData)) -> optStrText(nsStringInitWithDataEncoding(dr, 4)));
-        c_cfRelease(resData);
-        txt
-    }
+    sys.ffi.withStack(8, (outSlot) -> {
+        sys.ffi.writeI64Le(outSlot, 0, 0);
+        let st = withId(q, (qp) -> c_secItemCopyMatching(qp, outSlot)) & 0xFFFFFFFF;
+        let resData = match sys.ffi.ptrFromInt(sys.ffi.readI64Le(outSlot, 0)) { Some(p) -> p, None -> ptrNull() };
+        if (st != 0 || ptrIsNull(resData)) ""
+        else {
+            let txt = withRefFromRaw(resData, (dr: local (Ref NSData)) -> optStrText(nsStringInitWithDataEncoding(dr, 4)));
+            c_cfRelease(resData);
+            txt
+        }
+    })
 }
 
 pub def voiceSecDeleteService(service: String, acc: String): Bool = {
@@ -1299,20 +1300,14 @@ pub def nsChooseApplicationBundle(): Option (String, String) = {
     }
 }
 
-def gCaretRectBuf: Cell Ptr = cell ptrNull()
-
 pub def imkLineHeightRectAtIndex(client: IMKClientHandle, charIdx: Int64): Option CGRect =
     if (imkIsNull(client)) None
-    else {
-        let buf = {
-            let b = @gCaretRectBuf;
-            if (!ptrIsNull(b)) b else { let nb = sys.ffi.allocBytes(32); gCaretRectBuf <- nb; nb }
-        };
+    else sys.ffi.withStack(32, (buf) -> {
         sys.ffi.writeF64Le(buf, 0, 0.0); sys.ffi.writeF64Le(buf, 8, 0.0); sys.ffi.writeF64Le(buf, 16, 0.0); sys.ffi.writeF64Le(buf, 24, 0.0);
         let _ = msgSend1I64_1PtrOut(client.raw, objcSel("attributesForCharacterIndex:lineHeightRectangle:"), charIdx, buf);
         let r = cgRect(sys.ffi.readF64Le(buf, 0), sys.ffi.readF64Le(buf, 8), sys.ffi.readF64Le(buf, 16), sys.ffi.readF64Le(buf, 24));
         if (r.size.height > 0.0 || r.origin.x != 0.0 || r.origin.y != 0.0) Some(r) else None
-    }
+    })
 
 pub def imkSelectedRange(client: IMKClientHandle): NSRange =
     if (imkIsNull(client)) nsRange(0, 0) else msgSendRange0(client.raw, objcSel("selectedRange"))
