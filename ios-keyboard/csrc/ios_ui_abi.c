@@ -186,6 +186,29 @@ static id make_transient_player(id eng, float intensity, float sharpness)
     return ((id (*)(id, SEL))objc_msgSend)(player, sel_registerName("retain"));
 }
 
+static void juxu_haptics_on_started_main(void *ctx)
+{
+    bool ok = (ctx == NULL);
+    g_haptic_running = ok;
+}
+
+static void juxu_haptics_started_invoke(juxu_haptic_stop_blk_t *b, id err)
+{
+    (void)b;
+    dispatch_async_f(dispatch_get_main_queue(), (void *)(uintptr_t)(err != nil ? 1 : 0), juxu_haptics_on_started_main);
+}
+
+static void juxu_haptics_start_async(void)
+{
+    if (g_haptic_engine == nil) return;
+    juxu_haptic_stop_blk_t startStack = {
+        _NSConcreteStackBlock, 0, 0, (void *)juxu_haptics_started_invoke, &g_haptic_cb_desc
+    };
+    void *startHeap = _Block_copy(&startStack);
+    ((void (*)(id, SEL, void *))objc_msgSend)(g_haptic_engine, sel_registerName("startWithCompletionHandler:"), startHeap);
+    _Block_release(startHeap);
+}
+
 static void juxu_haptics_rebuild_players_and_start(void)
 {
     if (g_haptic_engine == nil) return;
@@ -203,11 +226,7 @@ static void juxu_haptics_rebuild_players_and_start(void)
         g_haptic_running = false;
         return;
     }
-    id startErr = nil;
-    bool ok = ((bool (*)(id, SEL, id *))objc_msgSend)(
-        g_haptic_engine, sel_registerName("startAndReturnError:"), &startErr
-    );
-    g_haptic_running = (ok && startErr == nil);
+    juxu_haptics_start_async();
 }
 
 static void juxu_haptics_ensure_setup(void)
@@ -292,11 +311,7 @@ void juxu_ios_haptics_acquire(void)
     juxu_haptics_ensure_setup();
     g_haptic_clients += 1;
     if (g_haptic_engine != nil && !g_haptic_running) {
-        id err = nil;
-        bool ok = ((bool (*)(id, SEL, id *))objc_msgSend)(
-            g_haptic_engine, sel_registerName("startAndReturnError:"), &err
-        );
-        g_haptic_running = (ok && err == nil);
+        juxu_haptics_start_async();
     }
 }
 

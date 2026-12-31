@@ -5,21 +5,21 @@ use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGet, vecGetOr}
 use std.str.{strStartsWith}
 use juxu_core.{Candidate, MkCandidate}
 use juxu_shared.{
-    CGSize, cgRect, SerialQueue, systemUptimeSeconds, dispatchMainAsync, dispatchMainAfterMs,
-    tailScalars, optEq, JuxuActionState, configIsCangjieFamily, PunctuationPairingTracker,
-    AutoSpaceOptions, autoSpaceOptionsFromConfig, autoSpaceTrackerEffectiveBefore,
-    JuxuSession, bridgeFlushUserDataAsync, bridgeSetKeyLayout52, bridgeSetT9Layout16,
-    bridgeAllCandidates, bridgeSetContext, bridgeHasPredictionContext, bridgePredictNextWords,
-    bridgeGetClientPrefs, bridgeGetQuickReplies,
+  CGSize, cgRect, SerialQueue, systemUptimeSeconds, dispatchMainAsync, dispatchMainAfterMs,
+  tailScalars, optEq, JuxuActionState, configIsCangjieFamily, PunctuationPairingTracker,
+  AutoSpaceOptions, autoSpaceOptionsFromConfig, autoSpaceTrackerEffectiveBefore,
+  JuxuSession, bridgeFlushUserDataAsync, bridgeSetKeyLayout52, bridgeSetT9Layout16,
+  bridgeAllCandidates, bridgeSetContext, bridgeHasPredictionContext, bridgePredictionEpoch, bridgePredictNextWords,
+  bridgeGetClientPrefs, bridgeGetQuickReplies, quickReplyItemsForIOS,
 }
 use layout_engine.{
-    IOSKeyPlane, IOSShiftState, IOSReturnKeyRole, mapUIReturnKeyType,
-    rectEq, IOSKeyboardLayoutEngine, layoutIsNumpadNineGridActive,
-    targetTrayHeight, targetRibbonHeight, computeLayout,
+  IOSKeyPlane, IOSShiftState, IOSReturnKeyRole, mapUIReturnKeyType,
+  rectEq, IOSKeyboardLayoutEngine, layoutIsNumpadNineGridActive,
+  targetTrayHeight, targetRibbonHeight, computeLayout,
 }
 use marked_text.{
-    IOSMarkedTextSink, makeProxyDocumentSink, IOSInlineMarkedTextSession, markedSessionFlushTurnBoundary,
-    IOSCompositionGuard, compositionGuardNoteEdit,
+  IOSMarkedTextSink, makeProxyDocumentSink, IOSInlineMarkedTextSession, markedSessionFlushTurnBoundary,
+  IOSCompositionGuard, compositionGuardNoteEdit,
 }
 use gestures_editing.{IOSLineClearUndo}
 use clipboard_suggestion.{IOSClipboardSuggestion, IOSClipboardSuggestionStore, IOSClipboardVisibilityGate, clipboardGateIsSuppressed}
@@ -27,45 +27,56 @@ use feedback.{IOSKeyboardFeedbackController}
 use callout_alternates.{IOSKeyAlternatesView, IOSKeyCalloutView}
 use key_canvas_view.{IOSKeyCanvasView, keyCanvasApplyTheme, keyCanvasUpdateSnapshot, IOST9SidebarView, t9SidebarUpdate}
 use candidate_views.{
-    IOSIdleRibbonEntry, iosResolveIdleRibbonEntries,
-    IOSCandidateRibbonView, candidateRibbonSetExpanded, candidateRibbonUpdate,
-    IOSExpandedCandidateView, expandedCandidateReload, expandedCandidateClearAndTrim,
+  IOSIdleRibbonEntry, iosResolveIdleRibbonEntries,
+  IOSCandidateRibbonView, candidateRibbonSetExpanded, candidateRibbonUpdate,
+  IOSExpandedCandidateView, expandedCandidateReload, expandedCandidateClearAndTrim,
 }
 use ios_ui_kit.{
-    ViewHandle, ConstraintHandle, TextProxyHandle, InputVCHandle, ObjcScope, viewHandleIsNull,
-    ivcView, ivcInputView, ivcTextProxy, ivcHasFullAccess, ivcNeedsInputModeSwitchKey, ivcIsDarkAppearance,
-    textProxyContextBefore, textProxyReturnKeyType, textProxyIsAutoSpaceAllowed,
-    chClear, lhSetBorder, chGetConstant, chSetConstant,
-    vhLayer, vhIsHidden, vhSetHidden, vhBounds, vhFrame, vhSetFrame, vhSetBgColor, vhConvertRect,
-    mainScreenWidth, nowMs1970,
+  ViewHandle, ConstraintHandle, TextProxyHandle, InputVCHandle, ObjcScope, viewHandleIsNull,
+  ivcView, ivcInputView, ivcTextProxy, ivcHasFullAccess, ivcNeedsInputModeSwitchKey, ivcIsDarkAppearance,
+  textProxyContextBefore, textProxyReturnKeyType, textProxyIsAutoSpaceAllowed,
+  chClear, lhSetBorder, chGetConstant, chSetConstant,
+  vhLayer, vhIsHidden, vhSetHidden, vhBounds, vhFrame, vhSetFrame, vhSetBgColor, vhConvertRect,
+  mainScreenWidth, nowMs1970,
 }
 
 pub data VisualLayoutSignature {
-    vlsPlane: IOSKeyPlane, vlsShiftState: IOSShiftState, vlsAsciiMode: Bool, vlsSchemaId: Int,
-    vlsPinyinT9Layout: Bool, vlsNumpadNineGrid: Bool, vlsCangjieRadicals: Bool, vlsWubiRadicals: Bool,
-    vlsSwipeUpEnabled: Bool, vlsSpaceCommaEnabled: Bool, vlsIsZLookupActive: Bool,
-    vlsShowInlineGlobe: Bool, vlsReturnRole: IOSReturnKeyRole, vlsIsTrackpadActive: Bool, vlsSize: CGSize,
+  vlsPlane: IOSKeyPlane, vlsShiftState: IOSShiftState, vlsAsciiMode: Bool, vlsSchemaId: Int,
+  vlsPinyinT9Layout: Bool, vlsNumpadNineGrid: Bool, vlsCangjieRadicals: Bool, vlsWubiRadicals: Bool,
+  vlsSwipeUpEnabled: Bool, vlsSpaceCommaEnabled: Bool, vlsIsZLookupActive: Bool,
+  vlsShowInlineGlobe: Bool, vlsReturnRole: IOSReturnKeyRole, vlsIsTrackpadActive: Bool, vlsSize: CGSize,
+} : Eq
+
+pub data ProxyTraitSignature {
+  ptsShowInlineGlobe: Bool, ptsReturnRole: IOSReturnKeyRole, ptsDark: Bool,
+} : Eq
+
+pub data IdlePredictionCacheKey {
+  ipckEpoch: Int64, ipckAsciiMode: Bool, ipckHasCtx: Bool,
 } : Eq
 
 pub data KeyboardVCState {
-    vcSelf: InputVCHandle, vcScope: ObjcScope, vcBridge: JuxuSession, vcLayoutEngine: IOSKeyboardLayoutEngine,
-    vcGlassBackdrop: ViewHandle, vcRibbonView: IOSCandidateRibbonView, vcKeyCanvas: IOSKeyCanvasView,
-    vcT9Sidebar: IOST9SidebarView, vcExpandedGrid: IOSExpandedCandidateView,
-    vcCalloutView: IOSKeyCalloutView, vcAlternatesView: IOSKeyAlternatesView, vcFeedback: IOSKeyboardFeedbackController,
-    vcHeightConstraint: Cell ConstraintHandle, vcRibbonHeightConstraint: Cell ConstraintHandle,
-    vcSaveUserDataGen: Cell Int64, vcBackspaceRepeatGen: Cell Int64, vcBackspaceHoldStart: Cell Float,
-    vcLastVisualSig: Cell (Option VisualLayoutSignature), vcPlaneBeforePress: Cell IOSKeyPlane,
-    vcInlineSession: IOSInlineMarkedTextSession, vcPairingTracker: PunctuationPairingTracker, vcTurnFlushScheduled: Cell Bool,
-    vcCompGuard: IOSCompositionGuard,
-    vcOwnerToken: Cell Int64,
-    vcNilDocSweepGen: Cell Int64, vcAppearanceSweepGen: Cell Int64, vcAppearanceSweepArmed: Cell Bool,
-    vcIsPresentingOrVisible: Cell Bool,
-    vcClipboardStore: IOSClipboardSuggestionStore, vcClipboardGate: IOSClipboardVisibilityGate, vcClipboardQueue: SerialQueue,
-    vcActiveClipboard: Cell (Option IOSClipboardSuggestion), vcClipboardProbeInFlight: Cell Bool,
-    vcClipboardProbeNeedsRerun: Cell Bool, vcLastClipboardPrefersOTP: Cell Bool,
-    vcExpandedIdleEntries: Cell (Option (Vec IOSIdleRibbonEntry)), vcHasAppeared: Cell Bool,
-    vcLineClearUndo: IOSLineClearUndo, vcBackspaceSessionDeleted: Cell String,
-    vcBackspaceTapDeferred: Cell Bool, vcClearLineGen: Cell Int64, vcIdleTrimScheduled: Cell Bool,
+  vcSelf: InputVCHandle, vcScope: ObjcScope, vcBridge: JuxuSession, vcLayoutEngine: IOSKeyboardLayoutEngine,
+  vcGlassBackdrop: ViewHandle, vcRibbonView: IOSCandidateRibbonView, vcKeyCanvas: IOSKeyCanvasView,
+  vcT9Sidebar: IOST9SidebarView, vcExpandedGrid: IOSExpandedCandidateView,
+  vcCalloutView: IOSKeyCalloutView, vcAlternatesView: IOSKeyAlternatesView, vcFeedback: IOSKeyboardFeedbackController,
+  vcHeightConstraint: Cell ConstraintHandle, vcRibbonHeightConstraint: Cell ConstraintHandle,
+  vcSaveUserDataGen: Cell Int64, vcBackspaceRepeatGen: Cell Int64, vcBackspaceHoldStart: Cell Float,
+  vcLastVisualSig: Cell (Option VisualLayoutSignature), vcLastTraitSig: Cell (Option ProxyTraitSignature),
+  vcCachedAutoSpaceAllowed: Cell Bool, vcPlaneBeforePress: Cell IOSKeyPlane,
+  vcInlineSession: IOSInlineMarkedTextSession, vcPairingTracker: PunctuationPairingTracker, vcTurnFlushScheduled: Cell Bool,
+  vcCompGuard: IOSCompositionGuard,
+  vcOwnerToken: Cell Int64,
+  vcNilDocSweepGen: Cell Int64, vcAppearanceSweepGen: Cell Int64, vcAppearanceSweepArmed: Cell Bool,
+  vcIsPresentingOrVisible: Cell Bool,
+  vcClipboardStore: IOSClipboardSuggestionStore, vcClipboardGate: IOSClipboardVisibilityGate, vcClipboardQueue: SerialQueue,
+  vcActiveClipboard: Cell (Option IOSClipboardSuggestion), vcClipboardProbeInFlight: Cell Bool,
+  vcClipboardProbeNeedsRerun: Cell Bool, vcLastClipboardPrefersOTP: Cell Bool,
+  vcExpandedIdleEntries: Cell (Option (Vec IOSIdleRibbonEntry)),
+  vcIdlePredCacheKey: Cell (Option IdlePredictionCacheKey), vcIdlePredCacheEntries: Cell (Option (Vec IOSIdleRibbonEntry)),
+  vcHasAppeared: Cell Bool,
+  vcLineClearUndo: IOSLineClearUndo, vcBackspaceSessionDeleted: Cell String,
+  vcBackspaceTapDeferred: Cell Bool, vcClearLineGen: Cell Int64, vcIdleTrimGen: Cell Int64,
 }
 
 pub def nowMs(): Int64 = nowMs1970()
@@ -78,149 +89,174 @@ pub def vcIsDark(st: KeyboardVCState): Bool = ivcIsDarkAppearance(st.vcSelf, vcP
 pub def noteKeyboardProxyMutation(st: KeyboardVCState): Void = compositionGuardNoteEdit(st.vcCompGuard, systemUptimeSeconds())
 pub def stopBackspaceRepeat(st: KeyboardVCState): Void = cellSet(st.vcBackspaceRepeatGen, cellGet(st.vcBackspaceRepeatGen) + intToI64(1))
 
+pub def refreshCachedProxyAutoSpace(st: KeyboardVCState): Void =
+  cellSet(st.vcCachedAutoSpaceAllowed, textProxyIsAutoSpaceAllowed(vcProxy(st)))
+
 pub def currentAutoSpaceOpts(st: KeyboardVCState): AutoSpaceOptions =
-    if (textProxyIsAutoSpaceAllowed(vcProxy(st))) autoSpaceOptionsFromConfig(cellGet(st.vcBridge.jsConfig))
-    else AutoSpaceOptions { asoEnabled: false, asoSpaceDigits: false }
+  if (cellGet(st.vcCachedAutoSpaceAllowed)) autoSpaceOptionsFromConfig(cellGet(st.vcBridge.jsConfig))
+  else AutoSpaceOptions { asoEnabled: false, asoSpaceDigits: false }
 
 pub def scheduleTurnBoundaryFlushIfNeeded(st: KeyboardVCState, needed: Bool): Void =
-    if (needed && !cellGet(st.vcTurnFlushScheduled)) {
-        cellSet(st.vcTurnFlushScheduled, true);
-        dispatchMainAsync(() -> {
-            cellSet(st.vcTurnFlushScheduled, false); noteKeyboardProxyMutation(st);
-            markedSessionFlushTurnBoundary(st.vcInlineSession, vcProxySink(st))
-        })
-    }
+  if (needed && !cellGet(st.vcTurnFlushScheduled)) {
+    cellSet(st.vcTurnFlushScheduled, true);
+    dispatchMainAsync(() -> {
+      cellSet(st.vcTurnFlushScheduled, false); noteKeyboardProxyMutation(st);
+      markedSessionFlushTurnBoundary(st.vcInlineSession, vcProxySink(st))
+    })
+  }
 
 pub def scheduleUserDataFlush(st: KeyboardVCState): Void = {
-    let gen = cellGet(st.vcSaveUserDataGen) + intToI64(1);
-    cellSet(st.vcSaveUserDataGen, gen);
-    dispatchMainAfterMs(4000, () -> { if (cellGet(st.vcSaveUserDataGen) == gen) bridgeFlushUserDataAsync(st.vcBridge) })
+  let gen = cellGet(st.vcSaveUserDataGen) + intToI64(1);
+  cellSet(st.vcSaveUserDataGen, gen);
+  dispatchMainAfterMs(4000, () -> { if (cellGet(st.vcSaveUserDataGen) == gen) bridgeFlushUserDataAsync(st.vcBridge) })
 }
 
+pub def syncContextFromProxyIfIdleWithBefore(st: KeyboardVCState, beforeOpt: Option String): Void =
+  if (strLen(cellGet(st.vcBridge.jsState).asPreedit) == 0) {
+    let before = autoSpaceTrackerEffectiveBefore(st.vcInlineSession.msAutoSpaceTracker, beforeOpt, false);
+    bridgeSetContext(st.vcBridge, tailScalars(before, 32))
+  }
+
 pub def syncContextFromProxyIfIdle(st: KeyboardVCState): Void =
-    if (strLen(cellGet(st.vcBridge.jsState).asPreedit) == 0) {
-        let before = autoSpaceTrackerEffectiveBefore(st.vcInlineSession.msAutoSpaceTracker, textProxyContextBefore(vcProxy(st)), false);
-        bridgeSetContext(st.vcBridge, tailScalars(before, 32))
-    }
+  if (strLen(cellGet(st.vcBridge.jsState).asPreedit) == 0)
+    syncContextFromProxyIfIdleWithBefore(st, textProxyContextBefore(vcProxy(st)))
 
 pub def currentIdleEntries(st: KeyboardVCState, actionSt: JuxuActionState): Option (Vec IOSIdleRibbonEntry) =
-    if (strLen(actionSt.asPreedit) > 0) None
+  if (strLen(actionSt.asPreedit) > 0) None
+  else if (match cellGet(st.vcActiveClipboard) { Some(_) -> true, None -> false }) None
+  else {
+    let hasCtx = !actionSt.asAsciiMode && bridgeHasPredictionContext(st.vcBridge);
+    let key = IdlePredictionCacheKey {
+      ipckEpoch: bridgePredictionEpoch(st.vcBridge),
+      ipckAsciiMode: actionSt.asAsciiMode,
+      ipckHasCtx: hasCtx,
+    };
+    if (optEq(cellGet(st.vcIdlePredCacheKey), Some(key))) cellGet(st.vcIdlePredCacheEntries)
     else {
-        let hasCtx = !actionSt.asAsciiMode && bridgeHasPredictionContext(st.vcBridge);
-        let predicted = if (actionSt.asAsciiMode) vecNew() else bridgePredictNextWords(st.vcBridge, 8);
-        Some(iosResolveIdleRibbonEntries(bridgeGetQuickReplies(st.vcBridge), predicted, hasCtx, actionSt.asAsciiMode))
+      let qrCfg = bridgeGetQuickReplies(st.vcBridge);
+      let needPredict = !actionSt.asAsciiMode && (hasCtx || vecLen(quickReplyItemsForIOS(qrCfg)) == 0);
+      let predicted = if (needPredict) bridgePredictNextWords(st.vcBridge, 8) else vecNew();
+      let entries = iosResolveIdleRibbonEntries(qrCfg, predicted, hasCtx, actionSt.asAsciiMode);
+      cellSet(st.vcIdlePredCacheKey, Some(key));
+      cellSet(st.vcIdlePredCacheEntries, Some(entries));
+      Some(entries)
     }
+  }
 
 pub def updateT9SidebarVisibility(st: KeyboardVCState): Void = {
-    let (hasSidebar, isNumpad) = match cellGet(st.vcKeyCanvas.kcSnapshot) {
-        Some(s) -> (s.lsIsT9Layout || s.lsIsNumpadNineGrid, s.lsIsNumpadNineGrid),
-        None -> (false, false),
-    };
-    let show = hasSidebar && !cellGet(st.vcLayoutEngine.leIsTrackpadActive) && vhIsHidden(st.vcExpandedGrid.egView) && !vhIsHidden(st.vcKeyCanvas.kcView);
-    vhSetHidden(st.vcT9Sidebar.sbView, !show);
-    if (show) {
-        let actionSt = cellGet(st.vcBridge.jsState);
-        let isComposing = strLen(actionSt.asPreedit) > 0;
-        t9SidebarUpdate(st.vcT9Sidebar, isNumpad, actionSt.asAsciiMode, actionSt.asT9Syllables, isComposing, vcIsDark(st));
-        match cellGet(st.vcKeyCanvas.kcSnapshot) {
-            Some(snap) -> {
-                let f = vhConvertRect(st.vcKeyCanvas.kcView, snap.lsT9SidebarFrame, vcInputView(st));
-                if (!rectEq(vhFrame(st.vcT9Sidebar.sbView), f)) vhSetFrame(st.vcT9Sidebar.sbView, f)
-            },
-            None -> (),
-        }
+  let (hasSidebar, isNumpad) = match cellGet(st.vcKeyCanvas.kcSnapshot) {
+    Some(s) -> (s.lsIsT9Layout || s.lsIsNumpadNineGrid, s.lsIsNumpadNineGrid),
+    None -> (false, false),
+  };
+  let show = hasSidebar && !cellGet(st.vcLayoutEngine.leIsTrackpadActive) && vhIsHidden(st.vcExpandedGrid.egView) && !vhIsHidden(st.vcKeyCanvas.kcView);
+  vhSetHidden(st.vcT9Sidebar.sbView, !show);
+  if (show) {
+    let actionSt = cellGet(st.vcBridge.jsState);
+    let isComposing = strLen(actionSt.asPreedit) > 0;
+    t9SidebarUpdate(st.vcT9Sidebar, isNumpad, actionSt.asAsciiMode, actionSt.asT9Syllables, isComposing, vcIsDark(st));
+    match cellGet(st.vcKeyCanvas.kcSnapshot) {
+      Some(snap) -> {
+        let f = vhConvertRect(st.vcKeyCanvas.kcView, snap.lsT9SidebarFrame, vcInputView(st));
+        if (!rectEq(vhFrame(st.vcT9Sidebar.sbView), f)) vhSetFrame(st.vcT9Sidebar.sbView, f)
+      },
+      None -> (),
     }
+  }
 }
 
 pub def refreshKeyboardLayout(st: KeyboardVCState): Void = {
-    let cb = vhBounds(st.vcKeyCanvas.kcView);
-    if (cb.size.width > 10.0 && cb.size.height > 10.0) {
-        let le = st.vcLayoutEngine;
-        let sig = VisualLayoutSignature {
-            vlsPlane: cellGet(le.lePlane), vlsShiftState: cellGet(le.leShiftState), vlsAsciiMode: cellGet(le.leAsciiMode),
-            vlsSchemaId: cellGet(le.leSchemaId), vlsPinyinT9Layout: cellGet(le.lePinyinT9Layout),
-            vlsNumpadNineGrid: cellGet(le.leNumpadNineGrid),
-            vlsCangjieRadicals: cellGet(le.leCangjieKeycapRadicals), vlsWubiRadicals: cellGet(le.leWubiKeycapRadicals),
-            vlsSwipeUpEnabled: cellGet(le.leSwipeUpInputEnabled), vlsSpaceCommaEnabled: cellGet(le.leSpaceCommaKeyEnabled),
-            vlsIsZLookupActive: cellGet(le.leIsZLookupActive), vlsShowInlineGlobe: cellGet(le.leShowInlineGlobeKey),
-            vlsReturnRole: cellGet(le.leReturnRole), vlsIsTrackpadActive: cellGet(le.leIsTrackpadActive), vlsSize: cb.size,
-        };
-        if (!optEq(cellGet(st.vcLastVisualSig), Some(sig))) {
-            cellSet(st.vcLastVisualSig, Some(sig));
-            let snap = computeLayout(le, cb.size);
-            keyCanvasUpdateSnapshot(st.vcKeyCanvas, snap);
-            if (snap.lsIsT9Layout) bridgeSetT9Layout16(st.vcBridge, snap.lsT9Centers16, snap.lsT9OriginX, snap.lsT9OriginY, snap.lsT9PitchX, snap.lsT9PitchY)
-            else if (!snap.lsIsNumpadNineGrid) bridgeSetKeyLayout52(st.vcBridge, snap.lsCenters52, snap.lsOriginX, snap.lsOriginY, snap.lsPitchX, snap.lsPitchY)
-        };
-        updateT9SidebarVisibility(st)
-    }
+  let cb = vhBounds(st.vcKeyCanvas.kcView);
+  if (cb.size.width > 10.0 && cb.size.height > 10.0) {
+    let le = st.vcLayoutEngine;
+    let sig = VisualLayoutSignature {
+      vlsPlane: cellGet(le.lePlane), vlsShiftState: cellGet(le.leShiftState), vlsAsciiMode: cellGet(le.leAsciiMode),
+      vlsSchemaId: cellGet(le.leSchemaId), vlsPinyinT9Layout: cellGet(le.lePinyinT9Layout),
+      vlsNumpadNineGrid: cellGet(le.leNumpadNineGrid),
+      vlsCangjieRadicals: cellGet(le.leCangjieKeycapRadicals), vlsWubiRadicals: cellGet(le.leWubiKeycapRadicals),
+      vlsSwipeUpEnabled: cellGet(le.leSwipeUpInputEnabled), vlsSpaceCommaEnabled: cellGet(le.leSpaceCommaKeyEnabled),
+      vlsIsZLookupActive: cellGet(le.leIsZLookupActive), vlsShowInlineGlobe: cellGet(le.leShowInlineGlobeKey),
+      vlsReturnRole: cellGet(le.leReturnRole), vlsIsTrackpadActive: cellGet(le.leIsTrackpadActive), vlsSize: cb.size,
+    };
+    if (!optEq(cellGet(st.vcLastVisualSig), Some(sig))) {
+      cellSet(st.vcLastVisualSig, Some(sig));
+      let snap = computeLayout(le, cb.size);
+      keyCanvasUpdateSnapshot(st.vcKeyCanvas, snap);
+      if (snap.lsIsT9Layout) bridgeSetT9Layout16(st.vcBridge, snap.lsT9Centers16, snap.lsT9OriginX, snap.lsT9OriginY, snap.lsT9PitchX, snap.lsT9PitchY)
+      else if (!snap.lsIsNumpadNineGrid) bridgeSetKeyLayout52(st.vcBridge, snap.lsCenters52, snap.lsOriginX, snap.lsOriginY, snap.lsPitchX, snap.lsPitchY)
+    };
+    updateT9SidebarVisibility(st)
+  }
 }
 
 pub def reloadExpandedGrid(st: KeyboardVCState): Void = {
-    let actionSt = cellGet(st.vcBridge.jsState);
-    let dark = vcIsDark(st);
-    if (strLen(actionSt.asPreedit) == 0) {
-        let hasCtx = !actionSt.asAsciiMode && bridgeHasPredictionContext(st.vcBridge);
-        let predicted: Vec String = if (actionSt.asAsciiMode) vecNew() else bridgePredictNextWords(st.vcBridge, 24);
-        let entries = iosResolveIdleRibbonEntries(bridgeGetQuickReplies(st.vcBridge), predicted, hasCtx, actionSt.asAsciiMode);
-        cellSet(st.vcExpandedIdleEntries, Some(entries));
-        let items: Vec Candidate = vecWithCap(vecLen(entries));
-        let i = cellNew(0);
-        while (cellGet(i) < vecLen(entries)) {
-            match vecGet(entries, cellGet(i)) {
-                Some(e) -> vecPush(items, MkCandidate { text: e.ireDisplayText, comment: "", badge: 0, confidence: 1.0, isExact: true }),
-                None -> (),
-            };
-            cellSet(i, cellGet(i) + 1)
-        };
-        expandedCandidateReload(st.vcExpandedGrid, items, dark)
-    } else {
-        cellSet(st.vcExpandedIdleEntries, None);
-        expandedCandidateReload(st.vcExpandedGrid, bridgeAllCandidates(st.vcBridge, 120), dark)
-    }
+  let actionSt = cellGet(st.vcBridge.jsState);
+  let dark = vcIsDark(st);
+  if (strLen(actionSt.asPreedit) == 0) {
+    let hasCtx = !actionSt.asAsciiMode && bridgeHasPredictionContext(st.vcBridge);
+    let predicted: Vec String = if (actionSt.asAsciiMode) vecNew() else bridgePredictNextWords(st.vcBridge, 24);
+    let entries = iosResolveIdleRibbonEntries(bridgeGetQuickReplies(st.vcBridge), predicted, hasCtx, actionSt.asAsciiMode);
+    cellSet(st.vcExpandedIdleEntries, Some(entries));
+    let items: Vec Candidate = vecWithCap(vecLen(entries));
+    let i = cellNew(0);
+    while (cellGet(i) < vecLen(entries)) {
+      match vecGet(entries, cellGet(i)) {
+        Some(e) -> vecPush(items, MkCandidate { text: e.ireDisplayText, comment: "", badge: 0, confidence: 1.0, isExact: true }),
+        None -> (),
+      };
+      cellSet(i, cellGet(i) + 1)
+    };
+    expandedCandidateReload(st.vcExpandedGrid, items, dark)
+  } else {
+    cellSet(st.vcExpandedIdleEntries, None);
+    expandedCandidateReload(st.vcExpandedGrid, bridgeAllCandidates(st.vcBridge, 120), dark)
+  }
 }
 
 pub def setExpandedGridVisible(st: KeyboardVCState, visible: Bool): Void = {
-    if (!visible) { cellSet(st.vcExpandedIdleEntries, None); expandedCandidateClearAndTrim(st.vcExpandedGrid, 32) };
-    vhSetHidden(st.vcExpandedGrid.egView, !visible);
-    vhSetHidden(st.vcKeyCanvas.kcView, visible);
-    candidateRibbonSetExpanded(st.vcRibbonView, visible);
-    updateT9SidebarVisibility(st);
-    if (visible) reloadExpandedGrid(st)
+  if (!visible) { cellSet(st.vcExpandedIdleEntries, None); expandedCandidateClearAndTrim(st.vcExpandedGrid, 32) };
+  vhSetHidden(st.vcExpandedGrid.egView, !visible);
+  vhSetHidden(st.vcKeyCanvas.kcView, visible);
+  candidateRibbonSetExpanded(st.vcRibbonView, visible);
+  updateT9SidebarVisibility(st);
+  if (visible) reloadExpandedGrid(st)
 }
 
 pub def syncEngineToUI(st: KeyboardVCState): Void = {
-    let actionSt = cellGet(st.vcBridge.jsState);
-    let cfg = cellGet(st.vcBridge.jsConfig);
-    let isComposing = strLen(actionSt.asPreedit) > 0;
-    if (!isComposing && (clipboardGateIsSuppressed(st.vcClipboardGate) || !cfg.clipboardSuggestion || !vcHasFullAccess(st)))
-        cellSet(st.vcActiveClipboard, None);
-    let le = st.vcLayoutEngine;
-    let kc = st.vcKeyCanvas;
-    let clientPrefs = bridgeGetClientPrefs(st.vcBridge);
-    cellSet(le.leAsciiMode, actionSt.asAsciiMode); cellSet(le.leSchemaId, actionSt.asSchemaId);
-    cellSet(le.lePinyinT9Layout, cfg.pinyinT9Layout); cellSet(le.leNumpadNineGrid, clientPrefs.cpNumpadNineGrid);
-    cellSet(le.leCangjieKeycapRadicals, cfg.cangjieKeycapRadicals);
-    cellSet(le.leWubiKeycapRadicals, cfg.wubiKeycapRadicals); cellSet(le.leSwipeUpInputEnabled, cfg.keySwipeUpInput);
-    cellSet(le.leSpaceCommaKeyEnabled, cfg.spaceCommaKey);
-    cellSet(kc.kcLongPressAlternatesEnabled, cfg.keyLongPressAlternates); cellSet(kc.kcAsciiMode, actionSt.asAsciiMode);
-    cellSet(kc.kcBackspaceSwipeClearEnabled, cfg.backspaceSwipeClear); cellSet(kc.kcKeyboardHoldCursorEnabled, cfg.keyboardHoldCursor);
-    cellSet(le.leIsZLookupActive, configIsCangjieFamily(cfg) && cfg.zOmnipotent && strStartsWith(actionSt.asPreedit, "z"));
-    cellSet(le.leIsComposing, isComposing); cellSet(kc.kcIsComposing, isComposing);
-    cellSet(le.leValidNextMask, actionSt.asValidNextMask); cellSet(le.leNextKeyPriors, actionSt.asNextKeyPriors); cellSet(le.leTouchOffsets, actionSt.asTouchOffsets);
-    cellSet(le.leT9ValidNextMask, actionSt.asT9ValidNextMask); cellSet(le.leT9NextKeyPriors, actionSt.asT9NextKeyPriors); cellSet(le.leT9TouchOffsets, actionSt.asT9TouchOffsets);
-    cellSet(kc.kcValidNextMask, actionSt.asValidNextMask); cellSet(kc.kcNextKeyPriors, actionSt.asNextKeyPriors); cellSet(kc.kcTouchOffsets, actionSt.asTouchOffsets);
-    cellSet(kc.kcT9ValidNextMask, actionSt.asT9ValidNextMask); cellSet(kc.kcT9NextKeyPriors, actionSt.asT9NextKeyPriors); cellSet(kc.kcT9TouchOffsets, actionSt.asT9TouchOffsets);
-    let dark = vcIsDark(st);
-    t9SidebarUpdate(st.vcT9Sidebar, layoutIsNumpadNineGridActive(le), actionSt.asAsciiMode, actionSt.asT9Syllables, isComposing, dark);
-    candidateRibbonUpdate(st.vcRibbonView, actionSt, dark, cellGet(st.vcActiveClipboard), currentIdleEntries(st, actionSt));
-    refreshKeyboardLayout(st)
+  let actionSt = cellGet(st.vcBridge.jsState);
+  let cfg = cellGet(st.vcBridge.jsConfig);
+  let isComposing = strLen(actionSt.asPreedit) > 0;
+  if (!isComposing && (clipboardGateIsSuppressed(st.vcClipboardGate) || !cfg.clipboardSuggestion || !vcHasFullAccess(st)))
+    cellSet(st.vcActiveClipboard, None);
+  let le = st.vcLayoutEngine;
+  let kc = st.vcKeyCanvas;
+  let clientPrefs = bridgeGetClientPrefs(st.vcBridge);
+  cellSet(le.leAsciiMode, actionSt.asAsciiMode); cellSet(le.leSchemaId, actionSt.asSchemaId);
+  cellSet(le.lePinyinT9Layout, cfg.pinyinT9Layout); cellSet(le.leNumpadNineGrid, clientPrefs.cpNumpadNineGrid);
+  cellSet(le.leCangjieKeycapRadicals, cfg.cangjieKeycapRadicals);
+  cellSet(le.leWubiKeycapRadicals, cfg.wubiKeycapRadicals); cellSet(le.leSwipeUpInputEnabled, cfg.keySwipeUpInput);
+  cellSet(le.leSpaceCommaKeyEnabled, cfg.spaceCommaKey);
+  cellSet(kc.kcLongPressAlternatesEnabled, cfg.keyLongPressAlternates); cellSet(kc.kcAsciiMode, actionSt.asAsciiMode);
+  cellSet(kc.kcBackspaceSwipeClearEnabled, cfg.backspaceSwipeClear); cellSet(kc.kcKeyboardHoldCursorEnabled, cfg.keyboardHoldCursor);
+  cellSet(le.leIsZLookupActive, configIsCangjieFamily(cfg) && cfg.zOmnipotent && strStartsWith(actionSt.asPreedit, "z"));
+  cellSet(le.leIsComposing, isComposing); cellSet(kc.kcIsComposing, isComposing);
+  cellSet(le.leValidNextMask, actionSt.asValidNextMask); cellSet(le.leNextKeyPriors, actionSt.asNextKeyPriors); cellSet(le.leTouchOffsets, actionSt.asTouchOffsets);
+  cellSet(le.leT9ValidNextMask, actionSt.asT9ValidNextMask); cellSet(le.leT9NextKeyPriors, actionSt.asT9NextKeyPriors); cellSet(le.leT9TouchOffsets, actionSt.asT9TouchOffsets);
+  cellSet(kc.kcValidNextMask, actionSt.asValidNextMask); cellSet(kc.kcNextKeyPriors, actionSt.asNextKeyPriors); cellSet(kc.kcTouchOffsets, actionSt.asTouchOffsets);
+  cellSet(kc.kcT9ValidNextMask, actionSt.asT9ValidNextMask); cellSet(kc.kcT9NextKeyPriors, actionSt.asT9NextKeyPriors); cellSet(kc.kcT9TouchOffsets, actionSt.asT9TouchOffsets);
+  let dark = vcIsDark(st);
+  candidateRibbonUpdate(st.vcRibbonView, actionSt, dark, cellGet(st.vcActiveClipboard), currentIdleEntries(st, actionSt));
+  refreshKeyboardLayout(st)
 }
 
 pub def syncProxyTraits(st: KeyboardVCState): Void = {
-    cellSet(st.vcLayoutEngine.leShowInlineGlobeKey, vcNeedsInputModeSwitchKey(st));
-    cellSet(st.vcLayoutEngine.leReturnRole, mapUIReturnKeyType(textProxyReturnKeyType(vcProxy(st))));
-    let dark = vcIsDark(st);
+  let showGlobe = vcNeedsInputModeSwitchKey(st);
+  let retRole = mapUIReturnKeyType(textProxyReturnKeyType(vcProxy(st)));
+  let dark = vcIsDark(st);
+  let sig = ProxyTraitSignature { ptsShowInlineGlobe: showGlobe, ptsReturnRole: retRole, ptsDark: dark };
+  if (!optEq(cellGet(st.vcLastTraitSig), Some(sig))) {
+    cellSet(st.vcLastTraitSig, Some(sig));
+    cellSet(st.vcLayoutEngine.leShowInlineGlobeKey, showGlobe);
+    cellSet(st.vcLayoutEngine.leReturnRole, retRole);
     vhSetBgColor(st.vcGlassBackdrop, chClear());
     lhSetBorder(vhLayer(st.vcGlassBackdrop), 0.0, chClear());
     keyCanvasApplyTheme(st.vcKeyCanvas, dark);
@@ -228,16 +264,17 @@ pub def syncProxyTraits(st: KeyboardVCState): Void = {
     candidateRibbonUpdate(st.vcRibbonView, actionSt, dark, cellGet(st.vcActiveClipboard), currentIdleEntries(st, actionSt));
     if (!vhIsHidden(st.vcExpandedGrid.egView)) reloadExpandedGrid(st);
     refreshKeyboardLayout(st)
+  }
 }
 
 pub def applyDesiredTrayDimensions(st: KeyboardVCState): Void = {
-    let rootView = ivcView(st.vcSelf);
-    let vb = if (viewHandleIsNull(rootView)) cgRect(0.0, 0.0, 0.0, 0.0) else vhBounds(rootView);
-    let width = if (vb.size.width > 10.0) vb.size.width else mainScreenWidth();
-    let targetH = targetTrayHeight(width);
-    let targetRibbonH = targetRibbonHeight(width);
-    let hc = cellGet(st.vcHeightConstraint);
-    if (chGetConstant(hc) != targetH) chSetConstant(hc, targetH);
-    let rhc = cellGet(st.vcRibbonHeightConstraint);
-    if (chGetConstant(rhc) != targetRibbonH) chSetConstant(rhc, targetRibbonH)
+  let rootView = ivcView(st.vcSelf);
+  let vb = if (viewHandleIsNull(rootView)) cgRect(0.0, 0.0, 0.0, 0.0) else vhBounds(rootView);
+  let width = if (vb.size.width > 10.0) vb.size.width else mainScreenWidth();
+  let targetH = targetTrayHeight(width);
+  let targetRibbonH = targetRibbonHeight(width);
+  let hc = cellGet(st.vcHeightConstraint);
+  if (chGetConstant(hc) != targetH) chSetConstant(hc, targetH);
+  let rhc = cellGet(st.vcRibbonHeightConstraint);
+  if (chGetConstant(rhc) != targetRibbonH) chSetConstant(rhc, targetRibbonH)
 }

@@ -8,350 +8,360 @@ use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGet, vecGetOr, vecClea
 use std.path.{pathJoin, pathDirname}
 use std.str.{strEndsWith, strJoin, strTrim}
 use sys.fs.{
-    fileExists, isDir, mkdirAll, readFile, writeFileAtomic, writeFileAtomicMode,
-    removeFile, renameFile, fileMtimeMs, fileSize,
+  fileExists, isDir, mkdirAll, readFile, writeFileAtomic, writeFileAtomicMode,
+  removeFile, renameFile, fileMtimeMs, fileSize,
 }
 use apple_geom.{
-    SerialQueue, serialQueueNew, serialQueueAsync, serialQueueSync, serialQueueSyncResult, serialQueueRunAsync,
-    isIosPlatform, iosDocumentsDir, iosAppGroupDir,
-    mainBundleResourcePath, mainBundlePath,
-    appleHomeDirectory, appleTemporaryDirectory, systemUptimeSeconds, utf8ScalarCount, utf8LastScalar,
-    dispatchMainAsync, dispatchMainAfterMs, appendFileMode,
+  SerialQueue, serialQueueNew, serialQueueAsync, serialQueueSync, serialQueueSyncResult, serialQueueRunAsync,
+  isIosPlatform, iosDocumentsDir, iosAppGroupDir,
+  mainBundleResourcePath, mainBundlePath,
+  appleHomeDirectory, appleTemporaryDirectory, systemUptimeSeconds, utf8ScalarCount, utf8LastScalar,
+  dispatchMainAsync, dispatchMainAfterMs, appendFileMode,
 }
 use juxu_core.{
-    JuxuEngine,
-    InputSchema, Wubi86, Wubi98, Wubi06, Xiaohe, Pinyin, XiaoheShuangpin,
-    Cangjie3, Cangjie5, Cangjie6,
-    JuxuConfig, schemaId, schemaFromId,
-    DictKind, SchemaDict, PinyinDict, EnglishDict, EmojiTable, AuxModel,
-    ConfigFormat, Toml,
-    PageDir, PagePrev, PageNext,
-    InputEvent, Key, Touch, T9Touch, LockT9Syllable, SelectPage, SelectAbs, TurnPage, ToggleAscii, CommitPending,
-    RawKey,
-    Candidate, UserPhraseInfo, KeyTouchSample, TouchKeyOffset, touchKeyOffsetZero,
-    EngineSnapshot,
-    engineNew, loadDict, retainOnlySchemaDict, hasActiveDict,
-    getSchema, getConfig, setConfig, loadConfig, saveConfig, applyConfig, exportConfig,
-    loadUserData, importUserDataTsv, userDataSeq, exportUserDataTsv, isUserDirty,
-    addUserPhrase, removeUserPhrase, listUserPhrases,
-    setKeyLayout, setT9Layout, resetTouchProfile, setTouchProfile, touchProfile,
-    step, state, clear, trimMemory, abandon, notifyPostCommitBackspace, resetQuoteState,
-    allCandidates, setContext, acceptPrediction, predictNext, drainEvalLogJsonl,
-    touchProfileToJson,
+  JuxuEngine,
+  InputSchema, Wubi86, Wubi98, Wubi06, Xiaohe, Pinyin, XiaoheShuangpin,
+  Cangjie3, Cangjie5, Cangjie6,
+  JuxuConfig, schemaId, schemaFromId,
+  DictKind, SchemaDict, PinyinDict, EnglishDict, EmojiTable, AuxModel,
+  ConfigFormat, Toml,
+  PageDir, PagePrev, PageNext,
+  InputEvent, Key, Touch, T9Touch, LockT9Syllable, SelectPage, SelectAbs, TurnPage, ToggleAscii, CommitPending,
+  RawKey,
+  Candidate, UserPhraseInfo, KeyTouchSample, TouchKeyOffset, touchKeyOffsetZero,
+  EngineSnapshot,
+  engineNew, loadDict, retainOnlySchemaDict, hasActiveDict,
+  getSchema, getConfig, setConfig, loadConfig, saveConfig, applyConfig, exportConfig,
+  loadUserData, importUserDataTsv, userDataSeq, exportUserDataTsv, isUserDirty,
+  addUserPhrase, removeUserPhrase, listUserPhrases,
+  setKeyLayout, setT9Layout, resetTouchProfile, setTouchProfile, touchProfile,
+  step, state, clear, trimMemory, abandon, notifyPostCommitBackspace, resetQuoteState,
+  allCandidates, setContext, acceptPrediction, predictNext, drainEvalLogJsonl,
+  touchProfileToJson,
 }
 use models.{
-    appGroupIdentifier,
-    EvalLogSummary, emptyEvalLogSummary, parseEvalLogSummary,
-    JuxuActionState, emptyActionState, snapshotToActionState,
-    ConfigPatch, SetSchema, applyConfigPatch,
-    ClientPrefs, defaultClientPrefs, ClientPrefsPatch, applyClientPrefsPatch,
-    clientPrefsEncodeJson, clientPrefsDecodeJson,
+  appGroupIdentifier,
+  EvalLogSummary, emptyEvalLogSummary, parseEvalLogSummary,
+  JuxuActionState, emptyActionState, snapshotToActionState,
+  ConfigPatch, SetSchema, applyConfigPatch,
+  ClientPrefs, defaultClientPrefs, ClientPrefsPatch, applyClientPrefsPatch,
+  clientPrefsEncodeJson, clientPrefsDecodeJson,
 }
 use text_formatting.{
-    PunctuationPairingTracker, punctuationTrackerNew, punctuationTrackerReset,
-    AutoSpaceContextTracker, autoSpaceTrackerNew, autoSpaceTrackerInvalidate,
-    AutoSpaceOptions, autoSpaceOptionsFromConfig,
+  PunctuationPairingTracker, punctuationTrackerNew, punctuationTrackerReset,
+  AutoSpaceContextTracker, autoSpaceTrackerNew, autoSpaceTrackerInvalidate,
+  AutoSpaceOptions, autoSpaceOptionsFromConfig,
 }
 use keychain.{
-    kcAccountSettings, kcAccountClientPrefs, kcAccountQuickReplies, kcAccountTouchProfile,
-    keychainReadString, keychainWriteString,
-    keychainReadUserDataSeq, keychainWriteUserDataSeq,
-    keychainDecodeSharedUserData, keychainWriteSharedUserData,
-    keychainReadTouchProfile, keychainWriteTouchProfile, parseTouchProfileJson,
-    keychainDecodeEvalRingLines, keychainWriteEvalRingLines,
-    splitNonEmptyLines, joinLines,
+  kcAccountSettings, kcAccountClientPrefs, kcAccountQuickReplies, kcAccountTouchProfile,
+  keychainReadString, keychainWriteString,
+  keychainReadUserDataSeq, keychainWriteUserDataSeq,
+  keychainDecodeSharedUserData, keychainWriteSharedUserData,
+  keychainReadTouchProfile, keychainWriteTouchProfile, parseTouchProfileJson,
+  keychainDecodeEvalRingLines, keychainWriteEvalRingLines,
+  splitNonEmptyLines, joinLines,
 }
 use quick_replies.{
-    QuickReplyConfig, defaultQuickReplyConfig, quickReplyEncodeJson, quickReplyDecodeJson,
+  QuickReplyConfig, defaultQuickReplyConfig, quickReplyEncodeJson, quickReplyDecodeJson,
 }
 
 /// Background persistence queue state isolated from main-thread `JuxuSession` cells so every
 /// `persistenceQueue` closure satisfies `->[Send]` at compile time.
 data PersistenceQueueState {
-    evalRingLoaded: Bool,
-    evalRingLines: List String,
-    evalRingDirty: Bool,
-    pendingRingFlushArmed: Bool,
-    pendingUserDataFlushArmed: Bool,
-    pendingUserDataTsv: String,
+  evalRingLoaded: Bool,
+  evalRingLines: List String,
+  evalRingDirty: Bool,
+  pendingRingFlushArmed: Bool,
+  pendingUserDataFlushArmed: Bool,
+  pendingUserDataTsv: String,
 }
 
 def emptyPersistenceQueueState(): PersistenceQueueState = PersistenceQueueState {
-    evalRingLoaded: false,
-    evalRingLines: Nil,
-    evalRingDirty: false,
-    pendingRingFlushArmed: false,
-    pendingUserDataFlushArmed: false,
-    pendingUserDataTsv: "",
+  evalRingLoaded: false,
+  evalRingLines: Nil,
+  evalRingDirty: false,
+  pendingRingFlushArmed: false,
+  pendingUserDataFlushArmed: false,
+  pendingUserDataTsv: "",
 }
 
 pub data JuxuSession {
-    engine: JuxuEngine,
-    punctuation: PunctuationPairingTracker,
-    autoSpaceTracker: AutoSpaceContextTracker,
-    autoSpace: Cell AutoSpaceOptions,
-    jsState: Cell JuxuActionState,
-    jsConfig: Cell JuxuConfig,
-    clientPrefs: Cell ClientPrefs,
-    quickReplies: Cell QuickReplyConfig,
-    userPhrases: Cell (Vec UserPhraseInfo),
-    touchCalibrations: Cell (Vec KeyTouchSample),
-    evalLogSummary: Cell EvalLogSummary,
-    suppressEvalLogging: Cell Bool,
-    configPath: Cell String,
-    clientPrefsPath: Cell String,
-    quickRepliesPath: Cell String,
-    userDataPath: Cell String,
-    evalLogPath: Cell String,
-    dictDir: Cell String,
-    hasSharedContainerAccess: Cell Bool,
-    inMemoryOnly: Cell Bool,
-    isAppExtension: Cell Bool,
-    isIosPlatform: Cell Bool,
-    emojiTableLoaded: Cell Bool,
-    pinyinDictLoaded: Cell Bool,
-    auxDictLoaded: Cell Bool,
-    loadedSchemaMask: Cell Int,
-    lastLoadedUserDataMtimeMs: Cell Int64,
-    lastLoadedClientPrefsMtimeMs: Cell Int64,
-    lastLoadedQuickRepliesMtimeMs: Cell Int64,
-    userDataSaveGen: Cell Int64,
-    lastSharedPrefsRaw: Cell String,
-    lastSharedClientPrefsRaw: Cell String,
-    lastSharedQuickRepliesRaw: Cell String,
-    lastSharedTouchJson: Cell String,
-    lastSharedUserDataSeq: Cell Int64,
-    lastAppearanceCheckUptime: Cell Float,
-    persistenceQueue: SerialQueue,
-    persistenceState: MVar PersistenceQueueState,
-    hasPredictionContext: Cell Bool,
-    prevHasPredictionContext: Cell Bool,
+  engine: JuxuEngine,
+  punctuation: PunctuationPairingTracker,
+  autoSpaceTracker: AutoSpaceContextTracker,
+  autoSpace: Cell AutoSpaceOptions,
+  jsState: Cell JuxuActionState,
+  jsConfig: Cell JuxuConfig,
+  clientPrefs: Cell ClientPrefs,
+  quickReplies: Cell QuickReplyConfig,
+  userPhrases: Cell (Vec UserPhraseInfo),
+  touchCalibrations: Cell (Vec KeyTouchSample),
+  evalLogSummary: Cell EvalLogSummary,
+  suppressEvalLogging: Cell Bool,
+  configPath: Cell String,
+  clientPrefsPath: Cell String,
+  quickRepliesPath: Cell String,
+  userDataPath: Cell String,
+  evalLogPath: Cell String,
+  dictDir: Cell String,
+  hasSharedContainerAccess: Cell Bool,
+  inMemoryOnly: Cell Bool,
+  isAppExtension: Cell Bool,
+  isIosPlatform: Cell Bool,
+  emojiTableLoaded: Cell Bool,
+  pinyinDictLoaded: Cell Bool,
+  auxDictLoaded: Cell Bool,
+  loadedSchemaMask: Cell Int,
+  lastLoadedUserDataMtimeMs: Cell Int64,
+  lastLoadedClientPrefsMtimeMs: Cell Int64,
+  lastLoadedQuickRepliesMtimeMs: Cell Int64,
+  userDataSaveGen: Cell Int64,
+  lastSharedPrefsRaw: Cell String,
+  lastSharedClientPrefsRaw: Cell String,
+  lastSharedQuickRepliesRaw: Cell String,
+  lastSharedTouchJson: Cell String,
+  lastSharedUserDataSeq: Cell Int64,
+  lastAppearanceCheckUptime: Cell Float,
+  persistenceQueue: SerialQueue,
+  persistenceState: MVar PersistenceQueueState,
+  hasPredictionContext: Cell Bool,
+  prevHasPredictionContext: Cell Bool,
+  predictionEpoch: Cell Int64,
+  lastSetContextOpt: Cell (Option String),
+}
+
+def bumpPredictionEpoch(s: JuxuSession): Void = {
+  s.predictionEpoch <- @(s.predictionEpoch) + 1;
+  s.lastSetContextOpt <- None
 }
 
 pub def isCjkPredictionScalar(cp: Int): Bool =
-    (cp >= 0x4E00 && cp <= 0x9FFF)
-    || (cp >= 0x3400 && cp <= 0x4DBF)
-    || (cp >= 0x20000 && cp <= 0x323AF)
-    || (cp >= 0xF900 && cp <= 0xFAFF)
-    || cp == 0x3007
+  (cp >= 0x4E00 && cp <= 0x9FFF)
+  || (cp >= 0x3400 && cp <= 0x4DBF)
+  || (cp >= 0x20000 && cp <= 0x323AF)
+  || (cp >= 0xF900 && cp <= 0xFAFF)
+  || cp == 0x3007
 
 pub def textEndsWithCjkContext(text: String): Bool =
-    if (strLen(text) == 0) false
-    else {
-        let (cp, _) = utf8LastScalar(text);
-        isCjkPredictionScalar(cp)
-    }
+  if (strLen(text) == 0) false
+  else {
+    let (cp, _) = utf8LastScalar(text);
+    isCjkPredictionScalar(cp)
+  }
 
 def recordCommitPredictionContext(s: JuxuSession, committed: String): Void = {
-    s.prevHasPredictionContext <- @(s.hasPredictionContext);
-    s.hasPredictionContext <- textEndsWithCjkContext(committed)
+  s.prevHasPredictionContext <- @(s.hasPredictionContext);
+  s.hasPredictionContext <- textEndsWithCjkContext(committed);
+  bumpPredictionEpoch(s)
 }
 
 def updatePredictionContextAfterStep(s: JuxuSession, ev: InputEvent, wasComposing: Bool, st: JuxuActionState): Void =
-    match ev {
-        ToggleAscii ->
-            if (st.asAsciiMode || wasComposing) {
-                s.prevHasPredictionContext <- @(s.hasPredictionContext);
-                s.hasPredictionContext <- false
-            },
-        Key { key: RawKey { keycode: kc, scalar: _ }, hasCmdOrCtrl: _, atMs: _ }
-            if (!wasComposing && strLen(st.asCommitText) == 0 && (kc == 0x31 || kc == 0x24 || kc == 0x4C)) -> {
-            s.prevHasPredictionContext <- @(s.hasPredictionContext);
-            s.hasPredictionContext <- false
-        },
-        _ ->
-            if (strLen(st.asCommitText) > 0) recordCommitPredictionContext(s, st.asCommitText),
-    }
+  match ev {
+    ToggleAscii ->
+      if (st.asAsciiMode || wasComposing) {
+        s.prevHasPredictionContext <- @(s.hasPredictionContext);
+        s.hasPredictionContext <- false;
+        bumpPredictionEpoch(s)
+      },
+    Key { key: RawKey { keycode: kc, scalar: _ }, hasCmdOrCtrl: _, atMs: _ }
+    if (!wasComposing && strLen(st.asCommitText) == 0 && (kc == 0x31 || kc == 0x24 || kc == 0x4C)) -> {
+      s.prevHasPredictionContext <- @(s.hasPredictionContext);
+      s.hasPredictionContext <- false;
+      bumpPredictionEpoch(s)
+    },
+    _ ->
+      if (strLen(st.asCommitText) > 0) recordCommitPredictionContext(s, st.asCommitText),
+  }
 
 def gSharedSession: Cell (Option JuxuSession) = cellNew(None)
 
 def schemaBitMask(schema: InputSchema): Int =
-    match schema {
-        Wubi86 -> 1, Wubi98 -> 2, Wubi06 -> 4, Xiaohe -> 8,
-        Cangjie3 -> 16, Cangjie5 -> 32, Cangjie6 -> 64,
-        Pinyin -> 0, XiaoheShuangpin -> 0,
-    }
+  match schema {
+    Wubi86 -> 1, Wubi98 -> 2, Wubi06 -> 4, Xiaohe -> 8,
+    Cangjie3 -> 16, Cangjie5 -> 32, Cangjie6 -> 64,
+    Pinyin -> 0, XiaoheShuangpin -> 0,
+  }
 
 def schemaDictFilename(schema: InputSchema): String =
-    match schema {
-        Wubi98 -> "wubi98.wbdict", Wubi06 -> "wubi06.wbdict", Xiaohe -> "xiaohe.wbdict",
-        Cangjie3 -> "cangjie3.wbdict", Cangjie5 -> "cangjie5.wbdict", Cangjie6 -> "cangjie6.wbdict",
-        _ -> "wubi86.wbdict",
-    }
+  match schema {
+    Wubi98 -> "wubi98.wbdict", Wubi06 -> "wubi06.wbdict", Xiaohe -> "xiaohe.wbdict",
+    Cangjie3 -> "cangjie3.wbdict", Cangjie5 -> "cangjie5.wbdict", Cangjie6 -> "cangjie6.wbdict",
+    _ -> "wubi86.wbdict",
+  }
 
 def copyFileIfMissing(src: String, dst: String): Void =
-    if (fileExists(src) && !fileExists(dst)) {
-        match readFile(src) {
-            Ok(content) -> { let _ = writeFileAtomic(dst, content); () },
-            Err(_) -> (),
-        }
+  if (fileExists(src) && !fileExists(dst)) {
+    match readFile(src) {
+      Ok(content) -> { let _ = writeFileAtomic(dst, content); () },
+      Err(_) -> (),
     }
+  }
 
 def readFileOrEmpty(path: String): String =
-    if (strLen(path) > 0 && fileExists(path)) {
-        match readFile(path) { Ok(c) -> c, Err(_) -> "" }
-    } else ""
+  if (strLen(path) > 0 && fileExists(path)) {
+    match readFile(path) { Ok(c) -> c, Err(_) -> "" }
+  } else ""
 
 def setDataDirPaths(s: JuxuSession, dir: String): Void = {
-    cellSet(s.configPath, pathJoin(dir, "config.toml"));
-    cellSet(s.clientPrefsPath, pathJoin(dir, "client_prefs.json"));
-    cellSet(s.quickRepliesPath, pathJoin(dir, "quick_replies.json"));
-    cellSet(s.userDataPath, pathJoin(dir, "user_data.tsv"));
-    cellSet(s.evalLogPath, pathJoin(dir, "eval_log.jsonl"))
+  cellSet(s.configPath, pathJoin(dir, "config.toml"));
+  cellSet(s.clientPrefsPath, pathJoin(dir, "client_prefs.json"));
+  cellSet(s.quickRepliesPath, pathJoin(dir, "quick_replies.json"));
+  cellSet(s.userDataPath, pathJoin(dir, "user_data.tsv"));
+  cellSet(s.evalLogPath, pathJoin(dir, "eval_log.jsonl"))
 }
 
 def configureDefaultPaths(s: JuxuSession, inMem: Bool): Void =
-    if (cellGet(s.isIosPlatform)) {
-        match iosAppGroupDir(appGroupIdentifier()) {
-            Some(grpDir) -> { setDataDirPaths(s, grpDir); cellSet(s.hasSharedContainerAccess, true) },
-            None -> { setDataDirPaths(s, iosDocumentsDir()); cellSet(s.hasSharedContainerAccess, false) },
-        }
-    } else {
-        let home = appleHomeDirectory();
-        let dotfile = pathJoin(home, ".juxu.toml");
-        let legacyDotfile = pathJoin(home, ".priswubi.toml");
-        let appSupport = pathJoin(home, "Library/Application Support/Juxu");
-        let legacyAppSupport = pathJoin(home, "Library/Application Support/PrisWubi");
-        if (!inMem) {
-            let needMigrate = !isDir(appSupport) && isDir(legacyAppSupport);
-            let _ = mkdirAll(appSupport);
-            if (needMigrate) {
-                copyFileIfMissing(pathJoin(legacyAppSupport, "config.toml"), pathJoin(appSupport, "config.toml"));
-                copyFileIfMissing(pathJoin(legacyAppSupport, "user_data.tsv"), pathJoin(appSupport, "user_data.tsv"))
-            }
-        };
-        setDataDirPaths(s, appSupport);
-        if (fileExists(dotfile)) cellSet(s.configPath, dotfile)
-        else if (fileExists(legacyDotfile)) cellSet(s.configPath, legacyDotfile);
-        cellSet(s.hasSharedContainerAccess, true)
+  if (cellGet(s.isIosPlatform)) {
+    match iosAppGroupDir(appGroupIdentifier()) {
+      Some(grpDir) -> { setDataDirPaths(s, grpDir); cellSet(s.hasSharedContainerAccess, true) },
+      None -> { setDataDirPaths(s, iosDocumentsDir()); cellSet(s.hasSharedContainerAccess, false) },
     }
+  } else {
+    let home = appleHomeDirectory();
+    let dotfile = pathJoin(home, ".juxu.toml");
+    let legacyDotfile = pathJoin(home, ".priswubi.toml");
+    let appSupport = pathJoin(home, "Library/Application Support/Juxu");
+    let legacyAppSupport = pathJoin(home, "Library/Application Support/PrisWubi");
+    if (!inMem) {
+      let needMigrate = !isDir(appSupport) && isDir(legacyAppSupport);
+      let _ = mkdirAll(appSupport);
+      if (needMigrate) {
+        copyFileIfMissing(pathJoin(legacyAppSupport, "config.toml"), pathJoin(appSupport, "config.toml"));
+        copyFileIfMissing(pathJoin(legacyAppSupport, "user_data.tsv"), pathJoin(appSupport, "user_data.tsv"))
+      }
+    };
+    setDataDirPaths(s, appSupport);
+    if (fileExists(dotfile)) cellSet(s.configPath, dotfile)
+    else if (fileExists(legacyDotfile)) cellSet(s.configPath, legacyDotfile);
+    cellSet(s.hasSharedContainerAccess, true)
+  }
 
 def safeMtimeMs(path: String): Int64 =
-    if (strLen(path) == 0 || !fileExists(path)) intToI64(0)
-    else match fileMtimeMs(path) { Ok(ms) -> ms, Err(_) -> intToI64(0) }
+  if (strLen(path) == 0 || !fileExists(path)) intToI64(0)
+  else match fileMtimeMs(path) { Ok(ms) -> ms, Err(_) -> intToI64(0) }
 
 // ============================================================================
 // Persistence Worker Helpers
 // ============================================================================
 
 def writeUserDataFileDirect(path: String, tsv: String): Int64 =
-    if (strLen(path) == 0) intToI64(0)
-    else {
-        let _ = mkdirAll(pathDirname(path));
-        let _ = writeFileAtomic(path, tsv);
-        safeMtimeMs(path)
-    }
+  if (strLen(path) == 0) intToI64(0)
+  else {
+    let _ = mkdirAll(pathDirname(path));
+    let _ = writeFileAtomic(path, tsv);
+    safeMtimeMs(path)
+  }
 
 def dropListStr(xs: List String, n: Int): List String = {
-    let cur = cell xs;
-    let rem = cell n;
-    while (@rem > 0) {
-        match @cur {
-            Nil -> rem <- 0,
-            Cons(_, rest) -> { cur <- rest; rem <- @rem - 1 },
-        }
-    };
-    @cur
+  let cur = cell xs;
+  let rem = cell n;
+  while (@rem > 0) {
+    match @cur {
+      Nil -> rem <- 0,
+      Cons(_, rest) -> { cur <- rest; rem <- @rem - 1 },
+    }
+  };
+  @cur
 }
 
 def listLen(xs: List a): Int = {
-    let cur = cell xs; let n = cell 0;
-    while (match @cur { Cons(_, tl) -> { cur <- tl; n <- @n + 1; true }, Nil -> false }) ();
-    @n
+  let cur = cell xs; let n = cell 0;
+  while (match @cur { Cons(_, tl) -> { cur <- tl; n <- @n + 1; true }, Nil -> false }) ();
+  @n
 }
 
 def vecFromStringList(xs: List String): Vec String = {
-    let out: Vec String = vecWithCap(listLen(xs));
-    for x in xs { vecPush(out, x) };
-    out
+  let out: Vec String = vecWithCap(listLen(xs));
+  for x in xs { vecPush(out, x) };
+  out
 }
 
 def flushIosEvalRingOnQueue(ps: MVar PersistenceQueueState): Void = {
-    let st = mvarTake(ps);
-    let toWrite = if (st.evalRingDirty) Some(st.evalRingLines) else None;
-    mvarPut(ps, PersistenceQueueState { ..st, pendingRingFlushArmed: false, evalRingDirty: false });
-    match toWrite {
-        Some(lines) -> { let _ = keychainWriteEvalRingLines(vecFromStringList(lines)); () },
-        None -> (),
-    }
+  let st = mvarTake(ps);
+  let toWrite = if (st.evalRingDirty) Some(st.evalRingLines) else None;
+  mvarPut(ps, PersistenceQueueState { ..st, pendingRingFlushArmed: false, evalRingDirty: false });
+  match toWrite {
+    Some(lines) -> { let _ = keychainWriteEvalRingLines(vecFromStringList(lines)); () },
+    None -> (),
+  }
 }
 
 def flushIosUserDataOnQueue(ps: MVar PersistenceQueueState): Void = {
-    let st = mvarTake(ps);
-    let tsv = st.pendingUserDataTsv;
-    mvarPut(ps, PersistenceQueueState { ..st, pendingUserDataFlushArmed: false, pendingUserDataTsv: "" });
-    if (strLen(tsv) > 0) {
-        let _ = keychainWriteSharedUserData(tsv);
-        ()
-    }
+  let st = mvarTake(ps);
+  let tsv = st.pendingUserDataTsv;
+  mvarPut(ps, PersistenceQueueState { ..st, pendingUserDataFlushArmed: false, pendingUserDataTsv: "" });
+  if (strLen(tsv) > 0) {
+    let _ = keychainWriteSharedUserData(tsv);
+    ()
+  }
 }
 
 def flushIosQueuesOnQueue(ps: MVar PersistenceQueueState): Void = {
-    flushIosEvalRingOnQueue(ps);
-    flushIosUserDataOnQueue(ps)
+  flushIosEvalRingOnQueue(ps);
+  flushIosUserDataOnQueue(ps)
 }
 
 def appendEvalLogOnQueue(
-    ps: MVar PersistenceQueueState,
-    logPath: String,
-    isExt: Bool,
-    isIos: Bool,
-    batch: String
+  ps: MVar PersistenceQueueState,
+  logPath: String,
+  isExt: Bool,
+  isIos: Bool,
+  batch: String
 ): Bool = {
-    if (strLen(logPath) > 0) {
-        let dir = pathDirname(logPath);
-        let _ = mkdirAll(dir);
-        let maxBytes = if (isExt) 524288 else 8388608;
-        let curSize = match fileSize(logPath) { Some(sz) -> sz, None -> 0 };
-        if (curSize > maxBytes) {
-            let prevPath = pathJoin(dir, "eval_log.prev.jsonl");
-            let _ = removeFile(prevPath);
-            if (isExt) { let _ = removeFile(logPath); () } else { let _ = renameFile(logPath, prevPath); () }
-        };
-        let _ = appendFileMode(logPath, batch + "\n", 0o600);
-        ()
+  if (strLen(logPath) > 0) {
+    let dir = pathDirname(logPath);
+    let _ = mkdirAll(dir);
+    let maxBytes = if (isExt) 524288 else 8388608;
+    let curSize = match fileSize(logPath) { Some(sz) -> sz, None -> 0 };
+    if (curSize > maxBytes) {
+      let prevPath = pathJoin(dir, "eval_log.prev.jsonl");
+      let _ = removeFile(prevPath);
+      if (isExt) { let _ = removeFile(logPath); () } else { let _ = renameFile(logPath, prevPath); () }
     };
-    if (!isIos) false
-    else {
-        let st0 = mvarTake(ps);
-        let baseLines = if (st0.evalRingLoaded) st0.evalRingLines else vecToList(keychainDecodeEvalRingLines());
-        let added = vecToList(splitNonEmptyLines(batch));
-        let addedN = listLen(added);
-        if (addedN == 0) {
-            mvarPut(ps, PersistenceQueueState { ..st0, evalRingLoaded: true, evalRingLines: baseLines });
-            false
-        } else {
-            let combined = listAppend(baseLines, added);
-            let total = listLen(combined);
-            let trimmed = if (total > 400) dropListStr(combined, total - 400) else combined;
-            let shouldArm = !st0.pendingRingFlushArmed;
-            mvarPut(ps, PersistenceQueueState {
-                ..st0,
-                evalRingLoaded: true,
-                evalRingLines: trimmed,
-                evalRingDirty: true,
-                pendingRingFlushArmed: true,
-            });
-            shouldArm
-        }
+    let _ = appendFileMode(logPath, batch + "\n", 0o600);
+    ()
+  };
+  if (!isIos) false
+  else {
+    let st0 = mvarTake(ps);
+    let baseLines = if (st0.evalRingLoaded) st0.evalRingLines else vecToList(keychainDecodeEvalRingLines());
+    let added = vecToList(splitNonEmptyLines(batch));
+    let addedN = listLen(added);
+    if (addedN == 0) {
+      mvarPut(ps, PersistenceQueueState { ..st0, evalRingLoaded: true, evalRingLines: baseLines });
+      false
+    } else {
+      let combined = listAppend(baseLines, added);
+      let total = listLen(combined);
+      let trimmed = if (total > 400) dropListStr(combined, total - 400) else combined;
+      let shouldArm = !st0.pendingRingFlushArmed;
+      mvarPut(ps, PersistenceQueueState {
+        ..st0,
+        evalRingLoaded: true,
+        evalRingLines: trimmed,
+        evalRingDirty: true,
+        pendingRingFlushArmed: true,
+      });
+      shouldArm
     }
+  }
 }
 
 def drainEvalLogIfNeeded(s: JuxuSession): Void = {
-    let batch = drainEvalLogJsonl(s.engine);
-    if (!cellGet(s.inMemoryOnly) && !cellGet(s.suppressEvalLogging) && strLen(batch) > 0) {
-        let ps = s.persistenceState;
-        let logPath = cellGet(s.evalLogPath);
-        let isExt = cellGet(s.isAppExtension);
-        let isIos = cellGet(s.isIosPlatform);
-        serialQueueRunAsync(
-            s.persistenceQueue,
-            () -> appendEvalLogOnQueue(ps, logPath, isExt, isIos, batch),
-            (shouldArm) -> if (shouldArm) {
-                dispatchMainAfterMs(1200, () -> serialQueueAsync(s.persistenceQueue, () -> flushIosEvalRingOnQueue(ps)))
-            }
-        )
-    }
+  let batch = drainEvalLogJsonl(s.engine);
+  if (!cellGet(s.inMemoryOnly) && !cellGet(s.suppressEvalLogging) && strLen(batch) > 0) {
+    let ps = s.persistenceState;
+    let logPath = cellGet(s.evalLogPath);
+    let isExt = cellGet(s.isAppExtension);
+    let isIos = cellGet(s.isIosPlatform);
+    serialQueueRunAsync(
+      s.persistenceQueue,
+      () -> appendEvalLogOnQueue(ps, logPath, isExt, isIos, batch),
+      (shouldArm) -> if (shouldArm) {
+        dispatchMainAfterMs(1200, () -> serialQueueAsync(s.persistenceQueue, () -> flushIosEvalRingOnQueue(ps)))
+      }
+    )
+  }
 }
 
 // ============================================================================
@@ -359,104 +369,104 @@ def drainEvalLogIfNeeded(s: JuxuSession): Void = {
 // ============================================================================
 
 def loadAuxDictIfNeeded(s: JuxuSession, dir: String): Void =
-    if (!cellGet(s.auxDictLoaded)) {
-        let pAux = pathJoin(dir, "wubi_aux.wbaux");
-        if (fileExists(pAux)) {
-            match loadDict(s.engine, AuxModel, pAux) {
-                Ok(_) -> cellSet(s.auxDictLoaded, true),
-                Err(_) -> (),
-            }
-        }
+  if (!cellGet(s.auxDictLoaded)) {
+    let pAux = pathJoin(dir, "wubi_aux.wbaux");
+    if (fileExists(pAux)) {
+      match loadDict(s.engine, AuxModel, pAux) {
+        Ok(_) -> cellSet(s.auxDictLoaded, true),
+        Err(_) -> (),
+      }
     }
+  }
 
 pub def bridgeDiscoverDicts(s: JuxuSession, overrideDirOpt: Option String): Void = {
-    let candidates: Vec String = vecWithCap(6);
-    match overrideDirOpt { Some(ov) if (strLen(ov) > 0) -> vecPush(candidates, ov), _ -> () };
-    let bundleP = mainBundlePath();
-    if (strLen(bundleP) > 0) {
-        let parent2 = pathDirname(pathDirname(bundleP));
-        if (strLen(parent2) > 0) {
-            vecPush(candidates, pathJoin(parent2, "dicts"));
-            vecPush(candidates, pathJoin(parent2, "Dicts"))
-        }
-    };
-    let resP = mainBundleResourcePath();
-    if (strLen(resP) > 0) {
-        vecPush(candidates, pathJoin(resP, "dicts"));
-        vecPush(candidates, pathJoin(resP, "Dicts"));
-        vecPush(candidates, resP)
-    };
-    vecPush(candidates, "resources/dicts");
-    vecPush(candidates, "../resources/dicts");
-
-    let i = cellNew(0);
-    let found = cellNew(false);
-    while (cellGet(i) < vecLen(candidates) && !cellGet(found)) {
-        let dir = vecGetOr(candidates, cellGet(i), "");
-        if (strLen(dir) > 0 && fileExists(pathJoin(dir, "wubi86.wbdict"))) {
-            cellSet(s.dictDir, dir);
-            cellSet(found, true);
-            loadAuxDictIfNeeded(s, dir);
-            let pEn = pathJoin(dir, "english.endict");
-            if (fileExists(pEn)) { let _ = loadDict(s.engine, EnglishDict, pEn); () }
-        };
-        cellSet(i, cellGet(i) + 1)
+  let candidates: Vec String = vecWithCap(6);
+  match overrideDirOpt { Some(ov) if (strLen(ov) > 0) -> vecPush(candidates, ov), _ -> () };
+  let bundleP = mainBundlePath();
+  if (strLen(bundleP) > 0) {
+    let parent2 = pathDirname(pathDirname(bundleP));
+    if (strLen(parent2) > 0) {
+      vecPush(candidates, pathJoin(parent2, "dicts"));
+      vecPush(candidates, pathJoin(parent2, "Dicts"))
     }
+  };
+  let resP = mainBundleResourcePath();
+  if (strLen(resP) > 0) {
+    vecPush(candidates, pathJoin(resP, "dicts"));
+    vecPush(candidates, pathJoin(resP, "Dicts"));
+    vecPush(candidates, resP)
+  };
+  vecPush(candidates, "resources/dicts");
+  vecPush(candidates, "../resources/dicts");
+
+  let i = cellNew(0);
+  let found = cellNew(false);
+  while (cellGet(i) < vecLen(candidates) && !cellGet(found)) {
+    let dir = vecGetOr(candidates, cellGet(i), "");
+    if (strLen(dir) > 0 && fileExists(pathJoin(dir, "wubi86.wbdict"))) {
+      cellSet(s.dictDir, dir);
+      cellSet(found, true);
+      loadAuxDictIfNeeded(s, dir);
+      let pEn = pathJoin(dir, "english.endict");
+      if (fileExists(pEn)) { let _ = loadDict(s.engine, EnglishDict, pEn); () }
+    };
+    cellSet(i, cellGet(i) + 1)
+  }
 }
 
 def ensureEmojiTableLoaded(s: JuxuSession): Void = {
-    let dir = cellGet(s.dictDir);
-    if (cellGet(s.jsConfig).emojiCandidates && !cellGet(s.emojiTableLoaded) && strLen(dir) > 0) {
-        let pEmoji = pathJoin(dir, "emoji.tsv");
-        if (fileExists(pEmoji)) {
-            match loadDict(s.engine, EmojiTable, pEmoji) {
-                Ok(_) -> cellSet(s.emojiTableLoaded, true),
-                Err(_) -> (),
-            }
-        }
+  let dir = cellGet(s.dictDir);
+  if (cellGet(s.jsConfig).emojiCandidates && !cellGet(s.emojiTableLoaded) && strLen(dir) > 0) {
+    let pEmoji = pathJoin(dir, "emoji.tsv");
+    if (fileExists(pEmoji)) {
+      match loadDict(s.engine, EmojiTable, pEmoji) {
+        Ok(_) -> cellSet(s.emojiTableLoaded, true),
+        Err(_) -> (),
+      }
     }
+  }
 }
 
 pub def bridgeEnsureDictionaryLoaded(s: JuxuSession, sid: Int): Void = {
-    if (strLen(cellGet(s.dictDir)) == 0) bridgeDiscoverDicts(s, None);
-    let dir = cellGet(s.dictDir);
-    if (strLen(dir) > 0) {
-        loadAuxDictIfNeeded(s, dir);
-        let schema = schemaFromId(sid);
-        if (sid == 20 || sid == 21) {
-            if (cellGet(s.loadedSchemaMask) != 0) {
-                retainOnlySchemaDict(s.engine, schema);
-                cellSet(s.loadedSchemaMask, 0)
-            };
-            if (!cellGet(s.pinyinDictLoaded) || !hasActiveDict(s.engine)) {
-                let pPy = pathJoin(dir, "pinyin.pydict");
-                if (fileExists(pPy)) {
-                    match loadDict(s.engine, PinyinDict, pPy) {
-                        Ok(_) -> cellSet(s.pinyinDictLoaded, true),
-                        Err(_) -> (),
-                    }
-                }
-            }
-        } else {
-            let bit = schemaBitMask(schema);
-            let curMask = cellGet(s.loadedSchemaMask);
-            if (cellGet(s.pinyinDictLoaded) || (curMask != 0 && curMask != bit)) {
-                retainOnlySchemaDict(s.engine, schema);
-                cellSet(s.pinyinDictLoaded, false);
-                cellSet(s.loadedSchemaMask, if ((curMask & bit) != 0) bit else 0)
-            };
-            let newMask = cellGet(s.loadedSchemaMask);
-            if ((newMask & bit) == 0 || (schemaId(getSchema(s.engine)) == sid && !hasActiveDict(s.engine))) {
-                let pDict = pathJoin(dir, schemaDictFilename(schema));
-                if (fileExists(pDict)) {
-                    match loadDict(s.engine, SchemaDict(schema), pDict) {
-                        Ok(_) -> cellSet(s.loadedSchemaMask, newMask | bit),
-                        Err(_) -> (),
-                    }
-                }
-            }
+  if (strLen(cellGet(s.dictDir)) == 0) bridgeDiscoverDicts(s, None);
+  let dir = cellGet(s.dictDir);
+  if (strLen(dir) > 0) {
+    loadAuxDictIfNeeded(s, dir);
+    let schema = schemaFromId(sid);
+    if (sid == 20 || sid == 21) {
+      if (cellGet(s.loadedSchemaMask) != 0) {
+        retainOnlySchemaDict(s.engine, schema);
+        cellSet(s.loadedSchemaMask, 0)
+      };
+      if (!cellGet(s.pinyinDictLoaded) || !hasActiveDict(s.engine)) {
+        let pPy = pathJoin(dir, "pinyin.pydict");
+        if (fileExists(pPy)) {
+          match loadDict(s.engine, PinyinDict, pPy) {
+            Ok(_) -> cellSet(s.pinyinDictLoaded, true),
+            Err(_) -> (),
+          }
         }
+      }
+    } else {
+      let bit = schemaBitMask(schema);
+      let curMask = cellGet(s.loadedSchemaMask);
+      if (cellGet(s.pinyinDictLoaded) || (curMask != 0 && curMask != bit)) {
+        retainOnlySchemaDict(s.engine, schema);
+        cellSet(s.pinyinDictLoaded, false);
+        cellSet(s.loadedSchemaMask, if ((curMask & bit) != 0) bit else 0)
+      };
+      let newMask = cellGet(s.loadedSchemaMask);
+      if ((newMask & bit) == 0 || (schemaId(getSchema(s.engine)) == sid && !hasActiveDict(s.engine))) {
+        let pDict = pathJoin(dir, schemaDictFilename(schema));
+        if (fileExists(pDict)) {
+          match loadDict(s.engine, SchemaDict(schema), pDict) {
+            Ok(_) -> cellSet(s.loadedSchemaMask, newMask | bit),
+            Err(_) -> (),
+          }
+        }
+      }
     }
+  }
 }
 
 // ============================================================================
@@ -464,91 +474,92 @@ pub def bridgeEnsureDictionaryLoaded(s: JuxuSession, sid: Int): Void = {
 // ============================================================================
 
 def applySnapToSession(s: JuxuSession, snap: EngineSnapshot): JuxuActionState = {
-    let includeTouch = match snap.action { Some(a) -> strLen(a.commitText) > 0, None -> true };
-    let freshTouchOpt = if (includeTouch && snap.calibratedKeyCount > 0) Some(touchProfile(s.engine)) else None;
-    let nextSt = snapshotToActionState(snap, freshTouchOpt, cellGet(s.jsState));
-    cellSet(s.jsState, nextSt);
-    nextSt
+  let includeTouch = match snap.action { Some(a) -> strLen(a.commitText) > 0, None -> true };
+  let freshTouchOpt = if (includeTouch && snap.calibratedKeyCount > 0) Some(touchProfile(s.engine)) else None;
+  let nextSt = snapshotToActionState(snap, freshTouchOpt, cellGet(s.jsState));
+  cellSet(s.jsState, nextSt);
+  nextSt
 }
 
 pub def bridgeRefreshState(s: JuxuSession): JuxuActionState =
-    applySnapToSession(s, state(s.engine))
+  applySnapToSession(s, state(s.engine))
 
 pub def bridgeRefreshUserPhrases(s: JuxuSession): Vec UserPhraseInfo = {
-    let list = listUserPhrases(s.engine);
-    cellSet(s.userPhrases, list);
-    list
+  let list = listUserPhrases(s.engine);
+  cellSet(s.userPhrases, list);
+  list
 }
 
 pub def bridgeRefreshTouchProfile(s: JuxuSession): Vec KeyTouchSample = {
-    let prof = touchProfile(s.engine);
-    cellSet(s.touchCalibrations, prof);
-    prof
+  let prof = touchProfile(s.engine);
+  cellSet(s.touchCalibrations, prof);
+  prof
 }
 
 def extractTouchOffsets(samples: Vec KeyTouchSample): Vec TouchKeyOffset = {
-    let offsets: Vec TouchKeyOffset = vecWithCap(26);
-    let i = cellNew(0);
-    while (cellGet(i) < 26) {
-        vecPush(offsets, match vecGet(samples, cellGet(i)) { Some(ks) -> ks.offset, None -> touchKeyOffsetZero() });
-        cellSet(i, cellGet(i) + 1)
-    };
-    offsets
+  let offsets: Vec TouchKeyOffset = vecWithCap(26);
+  let i = cellNew(0);
+  while (cellGet(i) < 26) {
+    vecPush(offsets, match vecGet(samples, cellGet(i)) { Some(ks) -> ks.offset, None -> touchKeyOffsetZero() });
+    cellSet(i, cellGet(i) + 1)
+  };
+  offsets
 }
 
 def adoptSharedTouchSamples(s: JuxuSession, samples: Vec KeyTouchSample): Void = {
-    let jsonStr = touchProfileToJson(samples);
-    cellSet(s.lastSharedTouchJson, jsonStr);
-    if (vecLen(samples) == 26 && jsonStr != touchProfileToJson(touchProfile(s.engine))) {
-        let _ = setTouchProfile(s.engine, extractTouchOffsets(samples));
-        ()
-    }
+  let jsonStr = touchProfileToJson(samples);
+  cellSet(s.lastSharedTouchJson, jsonStr);
+  if (vecLen(samples) == 26 && jsonStr != touchProfileToJson(touchProfile(s.engine))) {
+    let _ = setTouchProfile(s.engine, extractTouchOffsets(samples));
+    ()
+  }
 }
 
 def hasAnyTouchSamples(samples: Vec KeyTouchSample): Bool = {
-    let i = cellNew(0);
-    let any = cellNew(false);
-    while (cellGet(i) < vecLen(samples) && !cellGet(any)) {
-        match vecGet(samples, cellGet(i)) { Some(ks) if (ks.offset.samples > 0) -> cellSet(any, true), _ -> () };
-        cellSet(i, cellGet(i) + 1)
-    };
-    cellGet(any)
+  let i = cellNew(0);
+  let any = cellNew(false);
+  while (cellGet(i) < vecLen(samples) && !cellGet(any)) {
+    match vecGet(samples, cellGet(i)) { Some(ks) if (ks.offset.samples > 0) -> cellSet(any, true), _ -> () };
+    cellSet(i, cellGet(i) + 1)
+  };
+  cellGet(any)
 }
 
 def publishTouchProfileSync(s: JuxuSession, isReset: Bool): Void =
-    if (!cellGet(s.inMemoryOnly) && cellGet(s.isIosPlatform)) {
-        let prof = touchProfile(s.engine);
-        let jsonStr = touchProfileToJson(prof);
-        let known = cellGet(s.lastSharedTouchJson);
-        if (vecLen(prof) == 26 && (isReset || (jsonStr != known && hasAnyTouchSamples(prof)))) {
-            let adoptedRemote =
-                if (!isReset) {
-                    match keychainReadTouchProfile() {
-                        Some(remote) if (strLen(known) > 0 && touchProfileToJson(remote) != known) -> {
-                            adoptSharedTouchSamples(s, remote);
-                            true
-                        },
-                        _ -> false,
-                    }
-                } else false;
-            if (!adoptedRemote && keychainWriteTouchProfile(prof)) cellSet(s.lastSharedTouchJson, jsonStr)
-        }
+  if (!cellGet(s.inMemoryOnly) && cellGet(s.isIosPlatform)) {
+    let prof = touchProfile(s.engine);
+    let jsonStr = touchProfileToJson(prof);
+    let known = cellGet(s.lastSharedTouchJson);
+    if (vecLen(prof) == 26 && (isReset || (jsonStr != known && hasAnyTouchSamples(prof)))) {
+      let adoptedRemote =
+        if (!isReset) {
+          match keychainReadTouchProfile() {
+            Some(remote) if (strLen(known) > 0 && touchProfileToJson(remote) != known) -> {
+              adoptSharedTouchSamples(s, remote);
+              true
+            },
+            _ -> false,
+          }
+        } else false;
+      if (!adoptedRemote && keychainWriteTouchProfile(prof)) cellSet(s.lastSharedTouchJson, jsonStr)
     }
+  }
 
 def loadSharedTouchProfileOnInit(s: JuxuSession): Void =
-    if (!cellGet(s.inMemoryOnly) && cellGet(s.isIosPlatform)) {
-        match keychainReadTouchProfile() {
-            Some(prof) -> adoptSharedTouchSamples(s, prof),
-            None -> publishTouchProfileSync(s, false),
-        }
+  if (!cellGet(s.inMemoryOnly) && cellGet(s.isIosPlatform)) {
+    match keychainReadTouchProfile() {
+      Some(prof) -> adoptSharedTouchSamples(s, prof),
+      None -> publishTouchProfileSync(s, false),
     }
+  }
 
 def syncConfigToSession(s: JuxuSession): Void = {
-    let cfg = getConfig(s.engine);
-    cellSet(s.jsConfig, cfg);
-    cellSet(s.autoSpace, autoSpaceOptionsFromConfig(cfg));
-    bridgeEnsureDictionaryLoaded(s, schemaId(cfg.schema));
-    ensureEmojiTableLoaded(s)
+  let cfg = getConfig(s.engine);
+  cellSet(s.jsConfig, cfg);
+  cellSet(s.autoSpace, autoSpaceOptionsFromConfig(cfg));
+  bridgeEnsureDictionaryLoaded(s, schemaId(cfg.schema));
+  ensureEmojiTableLoaded(s);
+  bumpPredictionEpoch(s)
 }
 
 // ============================================================================
@@ -556,611 +567,626 @@ def syncConfigToSession(s: JuxuSession): Void = {
 // ============================================================================
 
 pub def bridgeLoadConfigAndUser(s: JuxuSession, refreshPublishedLists: Bool): Void = {
-    let inMem = cellGet(s.inMemoryOnly);
-    let cfgPath = cellGet(s.configPath);
-    let usrPath = cellGet(s.userDataPath);
-    if (!inMem && strLen(cfgPath) > 0) {
-        if (fileExists(cfgPath)) { let _ = loadConfig(s.engine, cfgPath); () }
-        else { let _ = mkdirAll(pathDirname(cfgPath)); let _ = saveConfig(s.engine, cfgPath); () }
+  let inMem = cellGet(s.inMemoryOnly);
+  let cfgPath = cellGet(s.configPath);
+  let usrPath = cellGet(s.userDataPath);
+  if (!inMem && strLen(cfgPath) > 0) {
+    if (fileExists(cfgPath)) { let _ = loadConfig(s.engine, cfgPath); () }
+    else { let _ = mkdirAll(pathDirname(cfgPath)); let _ = saveConfig(s.engine, cfgPath); () }
+  };
+  let cpPath = cellGet(s.clientPrefsPath);
+  if (!inMem && strLen(cpPath) > 0 && fileExists(cpPath)) {
+    let rawCp = readFileOrEmpty(cpPath);
+    s.clientPrefs <- clientPrefsDecodeJson(rawCp);
+    s.lastLoadedClientPrefsMtimeMs <- safeMtimeMs(cpPath)
+  } else if (!inMem) {
+    s.clientPrefs <- defaultClientPrefs();
+    s.lastLoadedClientPrefsMtimeMs <- 0
+  };
+  let qrPath = cellGet(s.quickRepliesPath);
+  if (!inMem && strLen(qrPath) > 0 && fileExists(qrPath)) {
+    let rawQr = readFileOrEmpty(qrPath);
+    s.quickReplies <- quickReplyDecodeJson(rawQr);
+    s.lastLoadedQuickRepliesMtimeMs <- safeMtimeMs(qrPath)
+  } else if (!inMem) {
+    s.quickReplies <- defaultQuickReplyConfig();
+    s.lastLoadedQuickRepliesMtimeMs <- 0
+  };
+  if (cellGet(s.isIosPlatform) && !inMem) {
+    match keychainReadString(kcAccountSettings()) {
+      Some(sharedToml) if (strLen(sharedToml) > 0) -> {
+        cellSet(s.lastSharedPrefsRaw, sharedToml);
+        applyConfig(s.engine, Toml, sharedToml);
+        if (cellGet(s.isAppExtension) && strLen(cfgPath) > 0) { let _ = saveConfig(s.engine, cfgPath); () }
+      },
+      _ -> cellSet(s.lastSharedPrefsRaw, ""),
     };
-    let cpPath = cellGet(s.clientPrefsPath);
-    if (!inMem && strLen(cpPath) > 0 && fileExists(cpPath)) {
-        let rawCp = readFileOrEmpty(cpPath);
-        s.clientPrefs <- clientPrefsDecodeJson(rawCp);
-        s.lastLoadedClientPrefsMtimeMs <- safeMtimeMs(cpPath)
-    } else if (!inMem) {
-        s.clientPrefs <- defaultClientPrefs();
-        s.lastLoadedClientPrefsMtimeMs <- 0
-    };
-    let qrPath = cellGet(s.quickRepliesPath);
-    if (!inMem && strLen(qrPath) > 0 && fileExists(qrPath)) {
-        let rawQr = readFileOrEmpty(qrPath);
-        s.quickReplies <- quickReplyDecodeJson(rawQr);
-        s.lastLoadedQuickRepliesMtimeMs <- safeMtimeMs(qrPath)
-    } else if (!inMem) {
-        s.quickReplies <- defaultQuickReplyConfig();
-        s.lastLoadedQuickRepliesMtimeMs <- 0
-    };
-    if (cellGet(s.isIosPlatform) && !inMem) {
-        match keychainReadString(kcAccountSettings()) {
-            Some(sharedToml) if (strLen(sharedToml) > 0) -> {
-                cellSet(s.lastSharedPrefsRaw, sharedToml);
-                applyConfig(s.engine, Toml, sharedToml);
-                if (cellGet(s.isAppExtension) && strLen(cfgPath) > 0) { let _ = saveConfig(s.engine, cfgPath); () }
-            },
-            _ -> cellSet(s.lastSharedPrefsRaw, ""),
-        };
-        match keychainReadString(kcAccountClientPrefs()) {
-            Some(sharedCp) if (strLen(sharedCp) > 0) -> {
-                s.lastSharedClientPrefsRaw <- sharedCp;
-                s.clientPrefs <- clientPrefsDecodeJson(sharedCp);
-                if (cellGet(s.isAppExtension) && strLen(cpPath) > 0) {
-                    let _ = mkdirAll(pathDirname(cpPath));
-                    let _ = writeFileAtomic(cpPath, sharedCp);
-                    s.lastLoadedClientPrefsMtimeMs <- safeMtimeMs(cpPath)
-                }
-            },
-            _ -> s.lastSharedClientPrefsRaw <- "",
-        };
-        match keychainReadString(kcAccountQuickReplies()) {
-            Some(sharedQr) if (strLen(sharedQr) > 0) -> {
-                s.lastSharedQuickRepliesRaw <- sharedQr;
-                s.quickReplies <- quickReplyDecodeJson(sharedQr);
-                if (cellGet(s.isAppExtension) && strLen(qrPath) > 0) {
-                    let _ = mkdirAll(pathDirname(qrPath));
-                    let _ = writeFileAtomic(qrPath, sharedQr);
-                    s.lastLoadedQuickRepliesMtimeMs <- safeMtimeMs(qrPath)
-                }
-            },
-            _ -> s.lastSharedQuickRepliesRaw <- "",
-        };
-        if (!cellGet(s.isAppExtension)) {
-            loadSharedTouchProfileOnInit(s);
-            cellSet(s.lastAppearanceCheckUptime, systemUptimeSeconds())
-        } else cellSet(s.lastAppearanceCheckUptime, 0.0)
-    };
-
-    syncConfigToSession(s);
-
-    if (!inMem && strLen(usrPath) > 0 && fileExists(usrPath)) {
-        let mtime = safeMtimeMs(usrPath);
-        let prevMtime = cellGet(s.lastLoadedUserDataMtimeMs);
-        if (prevMtime == intToI64(0) || mtime == intToI64(0) || mtime != prevMtime) {
-            match loadUserData(s.engine, usrPath) { Ok(_) -> cellSet(s.lastLoadedUserDataMtimeMs, mtime), Err(_) -> () }
+    match keychainReadString(kcAccountClientPrefs()) {
+      Some(sharedCp) if (strLen(sharedCp) > 0) -> {
+        s.lastSharedClientPrefsRaw <- sharedCp;
+        s.clientPrefs <- clientPrefsDecodeJson(sharedCp);
+        if (cellGet(s.isAppExtension) && strLen(cpPath) > 0) {
+          let _ = mkdirAll(pathDirname(cpPath));
+          let _ = writeFileAtomic(cpPath, sharedCp);
+          s.lastLoadedClientPrefsMtimeMs <- safeMtimeMs(cpPath)
         }
+      },
+      _ -> s.lastSharedClientPrefsRaw <- "",
     };
-
-    if (cellGet(s.isIosPlatform) && !inMem && !cellGet(s.hasSharedContainerAccess)) {
-        let localSeq = userDataSeq(s.engine);
-        if (cellGet(s.isAppExtension)) cellSet(s.lastSharedUserDataSeq, localSeq)
-        else {
-            let sharedOpt = serialQueueSyncResult(s.persistenceQueue, () -> keychainDecodeSharedUserData());
-            let pushLocal = () -> {
-                let tsv = exportUserDataTsv(s.engine);
-                serialQueueAsync(s.persistenceQueue, () -> { let _ = keychainWriteSharedUserData(tsv); () })
-            };
-            match sharedOpt {
-                Some((sSeq, sTsv)) if (sSeq > localSeq) -> {
-                    importUserDataTsv(s.engine, sTsv);
-                    cellSet(s.lastSharedUserDataSeq, sSeq);
-                    let exported = exportUserDataTsv(s.engine);
-                    let savedMtime = serialQueueSyncResult(s.persistenceQueue, () -> writeUserDataFileDirect(usrPath, exported));
-                    cellSet(s.lastLoadedUserDataMtimeMs, savedMtime)
-                },
-                Some((sSeq, _)) -> {
-                    cellSet(s.lastSharedUserDataSeq, if (localSeq > sSeq) localSeq else sSeq);
-                    if (localSeq > sSeq && localSeq > intToI64(1)) pushLocal()
-                },
-                None -> if (localSeq > intToI64(1)) { cellSet(s.lastSharedUserDataSeq, localSeq); pushLocal() },
-            }
+    match keychainReadString(kcAccountQuickReplies()) {
+      Some(sharedQr) if (strLen(sharedQr) > 0) -> {
+        s.lastSharedQuickRepliesRaw <- sharedQr;
+        s.quickReplies <- quickReplyDecodeJson(sharedQr);
+        if (cellGet(s.isAppExtension) && strLen(qrPath) > 0) {
+          let _ = mkdirAll(pathDirname(qrPath));
+          let _ = writeFileAtomic(qrPath, sharedQr);
+          s.lastLoadedQuickRepliesMtimeMs <- safeMtimeMs(qrPath)
         }
+      },
+      _ -> s.lastSharedQuickRepliesRaw <- "",
     };
+    if (!cellGet(s.isAppExtension)) {
+      loadSharedTouchProfileOnInit(s);
+      cellSet(s.lastAppearanceCheckUptime, systemUptimeSeconds())
+    } else cellSet(s.lastAppearanceCheckUptime, 0.0)
+  };
 
-    let _ = bridgeRefreshState(s);
-    if (refreshPublishedLists) {
-        let _ = bridgeRefreshUserPhrases(s);
-        let _ = bridgeRefreshTouchProfile(s);
-        ()
+  syncConfigToSession(s);
+
+  if (!inMem && strLen(usrPath) > 0 && fileExists(usrPath)) {
+    let mtime = safeMtimeMs(usrPath);
+    let prevMtime = cellGet(s.lastLoadedUserDataMtimeMs);
+    if (prevMtime == intToI64(0) || mtime == intToI64(0) || mtime != prevMtime) {
+      match loadUserData(s.engine, usrPath) { Ok(_) -> cellSet(s.lastLoadedUserDataMtimeMs, mtime), Err(_) -> () }
     }
+  };
+
+  if (cellGet(s.isIosPlatform) && !inMem && !cellGet(s.hasSharedContainerAccess)) {
+    let localSeq = userDataSeq(s.engine);
+    if (cellGet(s.isAppExtension)) cellSet(s.lastSharedUserDataSeq, localSeq)
+    else {
+      let sharedOpt = serialQueueSyncResult(s.persistenceQueue, () -> keychainDecodeSharedUserData());
+      let pushLocal = () -> {
+        let tsv = exportUserDataTsv(s.engine);
+        serialQueueAsync(s.persistenceQueue, () -> { let _ = keychainWriteSharedUserData(tsv); () })
+      };
+      match sharedOpt {
+        Some((sSeq, sTsv)) if (sSeq > localSeq) -> {
+          importUserDataTsv(s.engine, sTsv);
+          cellSet(s.lastSharedUserDataSeq, sSeq);
+          let exported = exportUserDataTsv(s.engine);
+          let savedMtime = serialQueueSyncResult(s.persistenceQueue, () -> writeUserDataFileDirect(usrPath, exported));
+          cellSet(s.lastLoadedUserDataMtimeMs, savedMtime)
+        },
+        Some((sSeq, _)) -> {
+          cellSet(s.lastSharedUserDataSeq, if (localSeq > sSeq) localSeq else sSeq);
+          if (localSeq > sSeq && localSeq > intToI64(1)) pushLocal()
+        },
+        None -> if (localSeq > intToI64(1)) { cellSet(s.lastSharedUserDataSeq, localSeq); pushLocal() },
+      }
+    }
+  };
+
+  let _ = bridgeRefreshState(s);
+  if (refreshPublishedLists) {
+    let _ = bridgeRefreshUserPhrases(s);
+    let _ = bridgeRefreshTouchProfile(s);
+    ()
+  }
 }
 
 pub def bridgeNew(customDictsDirOpt: Option String, inMemoryOnly: Bool): JuxuSession = {
-    let eng = engineNew();
-    let cfg = getConfig(eng);
-    let isIos = isIosPlatform();
-    let isExt = strEndsWith(mainBundlePath(), ".appex");
-    let s = JuxuSession {
-        engine: eng,
-        punctuation: punctuationTrackerNew(),
-        autoSpaceTracker: autoSpaceTrackerNew(),
-        autoSpace: cellNew(autoSpaceOptionsFromConfig(cfg)),
-        jsState: cellNew(emptyActionState()),
-        jsConfig: cellNew(cfg),
-        clientPrefs: cell defaultClientPrefs(),
-        quickReplies: cell defaultQuickReplyConfig(),
-        userPhrases: cellNew(vecNew()),
-        touchCalibrations: cellNew(vecNew()),
-        evalLogSummary: cellNew(emptyEvalLogSummary()),
-        suppressEvalLogging: cellNew(false),
-        configPath: cellNew(""),
-        clientPrefsPath: cellNew(""),
-        quickRepliesPath: cellNew(""),
-        userDataPath: cellNew(""),
-        evalLogPath: cellNew(""),
-        dictDir: cellNew(""),
-        hasSharedContainerAccess: cellNew(!isIos),
-        inMemoryOnly: cellNew(inMemoryOnly),
-        isAppExtension: cellNew(isExt),
-        isIosPlatform: cellNew(isIos),
-        emojiTableLoaded: cellNew(false),
-        pinyinDictLoaded: cellNew(false),
-        auxDictLoaded: cellNew(false),
-        loadedSchemaMask: cellNew(0),
-        lastLoadedUserDataMtimeMs: cellNew(intToI64(0)),
-        lastLoadedClientPrefsMtimeMs: cell 0,
-        lastLoadedQuickRepliesMtimeMs: cell 0,
-        userDataSaveGen: cellNew(intToI64(0)),
-        lastSharedPrefsRaw: cellNew(""),
-        lastSharedClientPrefsRaw: cell "",
-        lastSharedQuickRepliesRaw: cell "",
-        lastSharedTouchJson: cellNew(""),
-        lastSharedUserDataSeq: cellNew(intToI64(0)),
-        lastAppearanceCheckUptime: cellNew(0.0),
-        persistenceQueue: serialQueueNew("im.juxu.persistence"),
-        persistenceState: mvarNew(emptyPersistenceQueueState()),
-        hasPredictionContext: cellNew(false),
-        prevHasPredictionContext: cellNew(false),
-    };
-    configureDefaultPaths(s, inMemoryOnly);
-    bridgeDiscoverDicts(s, customDictsDirOpt);
-    if (!inMemoryOnly) bridgeLoadConfigAndUser(s, !isExt)
-    else {
-        bridgeEnsureDictionaryLoaded(s, schemaId(cfg.schema));
-        let _ = bridgeRefreshState(s);
-        if (!isExt) { let _ = bridgeRefreshTouchProfile(s); () }
-    };
-    s
+  let eng = engineNew();
+  let cfg = getConfig(eng);
+  let isIos = isIosPlatform();
+  let isExt = strEndsWith(mainBundlePath(), ".appex");
+  let s = JuxuSession {
+    engine: eng,
+    punctuation: punctuationTrackerNew(),
+    autoSpaceTracker: autoSpaceTrackerNew(),
+    autoSpace: cellNew(autoSpaceOptionsFromConfig(cfg)),
+    jsState: cellNew(emptyActionState()),
+    jsConfig: cellNew(cfg),
+    clientPrefs: cell defaultClientPrefs(),
+    quickReplies: cell defaultQuickReplyConfig(),
+    userPhrases: cellNew(vecNew()),
+    touchCalibrations: cellNew(vecNew()),
+    evalLogSummary: cellNew(emptyEvalLogSummary()),
+    suppressEvalLogging: cellNew(false),
+    configPath: cellNew(""),
+    clientPrefsPath: cellNew(""),
+    quickRepliesPath: cellNew(""),
+    userDataPath: cellNew(""),
+    evalLogPath: cellNew(""),
+    dictDir: cellNew(""),
+    hasSharedContainerAccess: cellNew(!isIos),
+    inMemoryOnly: cellNew(inMemoryOnly),
+    isAppExtension: cellNew(isExt),
+    isIosPlatform: cellNew(isIos),
+    emojiTableLoaded: cellNew(false),
+    pinyinDictLoaded: cellNew(false),
+    auxDictLoaded: cellNew(false),
+    loadedSchemaMask: cellNew(0),
+    lastLoadedUserDataMtimeMs: cellNew(intToI64(0)),
+    lastLoadedClientPrefsMtimeMs: cell 0,
+    lastLoadedQuickRepliesMtimeMs: cell 0,
+    userDataSaveGen: cellNew(intToI64(0)),
+    lastSharedPrefsRaw: cellNew(""),
+    lastSharedClientPrefsRaw: cell "",
+    lastSharedQuickRepliesRaw: cell "",
+    lastSharedTouchJson: cellNew(""),
+    lastSharedUserDataSeq: cellNew(intToI64(0)),
+    lastAppearanceCheckUptime: cellNew(0.0),
+    persistenceQueue: serialQueueNew("im.juxu.persistence"),
+    persistenceState: mvarNew(emptyPersistenceQueueState()),
+    hasPredictionContext: cellNew(false),
+    prevHasPredictionContext: cellNew(false),
+    predictionEpoch: cell 0,
+    lastSetContextOpt: cell None,
+  };
+  configureDefaultPaths(s, inMemoryOnly);
+  bridgeDiscoverDicts(s, customDictsDirOpt);
+  if (!inMemoryOnly) bridgeLoadConfigAndUser(s, !isExt)
+  else {
+    bridgeEnsureDictionaryLoaded(s, schemaId(cfg.schema));
+    let _ = bridgeRefreshState(s);
+    if (!isExt) { let _ = bridgeRefreshTouchProfile(s); () }
+  };
+  s
 }
 
 pub def bridgeShared(): JuxuSession =
-    match cellGet(gSharedSession) {
-        Some(s) -> s,
-        None -> { let s = bridgeNew(None, false); cellSet(gSharedSession, Some(s)); s },
-    }
+  match cellGet(gSharedSession) {
+    Some(s) -> s,
+    None -> { let s = bridgeNew(None, false); cellSet(gSharedSession, Some(s)); s },
+  }
 
 // ============================================================================
 // Preferences, Schema Switching & Persistence
 // ============================================================================
 
 pub def bridgeApplyAndSaveConfig(s: JuxuSession, newCfg: JuxuConfig, persist: Bool): Void = {
-    cellSet(s.jsConfig, newCfg);
-    cellSet(s.autoSpace, autoSpaceOptionsFromConfig(newCfg));
-    bridgeEnsureDictionaryLoaded(s, schemaId(newCfg.schema));
-    setConfig(s.engine, newCfg);
-    ensureEmojiTableLoaded(s);
-    if (persist && !cellGet(s.inMemoryOnly)) {
-        let cfgP = cellGet(s.configPath);
-        if (strLen(cfgP) > 0) { let _ = mkdirAll(pathDirname(cfgP)); let _ = saveConfig(s.engine, cfgP); () };
-        if (cellGet(s.isIosPlatform)) {
-            let toml = exportConfig(s.engine, Toml);
-            cellSet(s.lastSharedPrefsRaw, toml);
-            let _ = keychainWriteString(kcAccountSettings(), toml);
-            ()
-        }
-    };
-    let _ = bridgeRefreshState(s);
-    let _ = bridgeRefreshUserPhrases(s);
-    ()
+  cellSet(s.jsConfig, newCfg);
+  cellSet(s.autoSpace, autoSpaceOptionsFromConfig(newCfg));
+  bridgeEnsureDictionaryLoaded(s, schemaId(newCfg.schema));
+  setConfig(s.engine, newCfg);
+  ensureEmojiTableLoaded(s);
+  if (persist && !cellGet(s.inMemoryOnly)) {
+    let cfgP = cellGet(s.configPath);
+    if (strLen(cfgP) > 0) { let _ = mkdirAll(pathDirname(cfgP)); let _ = saveConfig(s.engine, cfgP); () };
+    if (cellGet(s.isIosPlatform)) {
+      let toml = exportConfig(s.engine, Toml);
+      cellSet(s.lastSharedPrefsRaw, toml);
+      let _ = keychainWriteString(kcAccountSettings(), toml);
+      ()
+    }
+  };
+  let _ = bridgeRefreshState(s);
+  let _ = bridgeRefreshUserPhrases(s);
+  ()
 }
 
 pub def bridgePatchConfig(s: JuxuSession, patch: ConfigPatch, persist: Bool): Void =
-    bridgeApplyAndSaveConfig(s, applyConfigPatch(cellGet(s.jsConfig), patch), persist)
+  bridgeApplyAndSaveConfig(s, applyConfigPatch(cellGet(s.jsConfig), patch), persist)
 
 pub def bridgeSwitchSchema(s: JuxuSession, sid: Int, persist: Bool): Void =
-    bridgePatchConfig(s, SetSchema(schemaFromId(sid)), persist)
+  bridgePatchConfig(s, SetSchema(schemaFromId(sid)), persist)
 
 pub def bridgeGetClientPrefs(s: JuxuSession): ClientPrefs =
-    @(s.clientPrefs)
+  @(s.clientPrefs)
 
 pub def bridgeSaveClientPrefs(s: JuxuSession, prefs: ClientPrefs, persist: Bool): Void = {
-    s.clientPrefs <- prefs;
-    if (persist && !@(s.inMemoryOnly)) {
-        let encoded = clientPrefsEncodeJson(prefs);
-        let cpP = @(s.clientPrefsPath);
-        if (strLen(cpP) > 0) {
-            let _ = mkdirAll(pathDirname(cpP));
-            let _ = writeFileAtomic(cpP, encoded);
-            s.lastLoadedClientPrefsMtimeMs <- safeMtimeMs(cpP)
-        };
-        if (@(s.isIosPlatform)) {
-            s.lastSharedClientPrefsRaw <- encoded;
-            let _ = keychainWriteString(kcAccountClientPrefs(), encoded);
-            ()
-        }
+  s.clientPrefs <- prefs;
+  if (persist && !@(s.inMemoryOnly)) {
+    let encoded = clientPrefsEncodeJson(prefs);
+    let cpP = @(s.clientPrefsPath);
+    if (strLen(cpP) > 0) {
+      let _ = mkdirAll(pathDirname(cpP));
+      let _ = writeFileAtomic(cpP, encoded);
+      s.lastLoadedClientPrefsMtimeMs <- safeMtimeMs(cpP)
+    };
+    if (@(s.isIosPlatform)) {
+      s.lastSharedClientPrefsRaw <- encoded;
+      let _ = keychainWriteString(kcAccountClientPrefs(), encoded);
+      ()
     }
+  }
 }
 
 pub def bridgePatchClientPrefs(s: JuxuSession, patch: ClientPrefsPatch, persist: Bool): Void =
-    bridgeSaveClientPrefs(s, applyClientPrefsPatch(@(s.clientPrefs), patch), persist)
+  bridgeSaveClientPrefs(s, applyClientPrefsPatch(@(s.clientPrefs), patch), persist)
 
 pub def bridgeGetQuickReplies(s: JuxuSession): QuickReplyConfig =
-    @(s.quickReplies)
+  @(s.quickReplies)
 
 pub def bridgeSaveQuickReplies(s: JuxuSession, cfg: QuickReplyConfig, persist: Bool): Void = {
-    s.quickReplies <- cfg;
-    if (persist && !@(s.inMemoryOnly)) {
-        let encoded = quickReplyEncodeJson(cfg);
-        let qrP = @(s.quickRepliesPath);
-        if (strLen(qrP) > 0) {
-            let _ = mkdirAll(pathDirname(qrP));
-            let _ = writeFileAtomic(qrP, encoded);
-            s.lastLoadedQuickRepliesMtimeMs <- safeMtimeMs(qrP)
-        };
-        if (@(s.isIosPlatform)) {
-            s.lastSharedQuickRepliesRaw <- encoded;
-            let _ = keychainWriteString(kcAccountQuickReplies(), encoded);
-            ()
-        }
+  s.quickReplies <- cfg;
+  bumpPredictionEpoch(s);
+  if (persist && !@(s.inMemoryOnly)) {
+    let encoded = quickReplyEncodeJson(cfg);
+    let qrP = @(s.quickRepliesPath);
+    if (strLen(qrP) > 0) {
+      let _ = mkdirAll(pathDirname(qrP));
+      let _ = writeFileAtomic(qrP, encoded);
+      s.lastLoadedQuickRepliesMtimeMs <- safeMtimeMs(qrP)
+    };
+    if (@(s.isIosPlatform)) {
+      s.lastSharedQuickRepliesRaw <- encoded;
+      let _ = keychainWriteString(kcAccountQuickReplies(), encoded);
+      ()
     }
+  }
 }
 
 pub def bridgeReloadQuickRepliesIfChanged(s: JuxuSession): Bool =
-    if (@(s.inMemoryOnly)) false
+  if (@(s.inMemoryOnly)) false
+  else {
+    let qrP = @(s.quickRepliesPath);
+    if (strLen(qrP) == 0 || !fileExists(qrP)) false
     else {
-        let qrP = @(s.quickRepliesPath);
-        if (strLen(qrP) == 0 || !fileExists(qrP)) false
-        else {
-            let mtime = safeMtimeMs(qrP);
-            if (mtime != 0 && mtime == @(s.lastLoadedQuickRepliesMtimeMs)) false
-            else {
-                let raw = readFileOrEmpty(qrP);
-                let next = quickReplyDecodeJson(raw);
-                let changed = next != @(s.quickReplies);
-                s.quickReplies <- next;
-                s.lastLoadedQuickRepliesMtimeMs <- mtime;
-                changed
-            }
-        }
+      let mtime = safeMtimeMs(qrP);
+      if (mtime != 0 && mtime == @(s.lastLoadedQuickRepliesMtimeMs)) false
+      else {
+        let raw = readFileOrEmpty(qrP);
+        let next = quickReplyDecodeJson(raw);
+        let changed = next != @(s.quickReplies);
+        s.quickReplies <- next;
+        if (changed) bumpPredictionEpoch(s);
+        s.lastLoadedQuickRepliesMtimeMs <- mtime;
+        changed
+      }
     }
+  }
 
 pub def bridgeFlushPendingPersistence(s: JuxuSession): Void =
-    if (!cellGet(s.inMemoryOnly) && cellGet(s.isIosPlatform)) {
-        let ps = s.persistenceState;
-        serialQueueAsync(s.persistenceQueue, () -> flushIosQueuesOnQueue(ps))
-    }
+  if (!cellGet(s.inMemoryOnly) && cellGet(s.isIosPlatform)) {
+    let ps = s.persistenceState;
+    serialQueueAsync(s.persistenceQueue, () -> flushIosQueuesOnQueue(ps))
+  }
 
 pub def bridgeFlushUserDataIfNeeded(s: JuxuSession, refreshPublishedLists: Bool): Void = {
-    drainEvalLogIfNeeded(s);
-    if (isUserDirty(s.engine)) {
-        cellSet(s.userDataSaveGen, cellGet(s.userDataSaveGen) + intToI64(1));
-        let tsv = exportUserDataTsv(s.engine);
-        let isIos = cellGet(s.isIosPlatform);
-        let hasShared = cellGet(s.hasSharedContainerAccess);
-        let ps = s.persistenceState;
-        if (isIos) publishTouchProfileSync(s, false);
-        let usrP = cellGet(s.userDataPath);
-        if (!cellGet(s.inMemoryOnly)) {
-            let savedMtime = serialQueueSyncResult(s.persistenceQueue, () -> {
-                let mt = writeUserDataFileDirect(usrP, tsv);
-                if (isIos && !hasShared && strLen(tsv) > 0) {
-                    let st = mvarTake(ps);
-                    mvarPut(ps, PersistenceQueueState { ..st, pendingUserDataFlushArmed: false, pendingUserDataTsv: "" });
-                    let _ = keychainWriteSharedUserData(tsv);
-                    ()
-                };
-                mt
-            });
-            cellSet(s.lastLoadedUserDataMtimeMs, savedMtime);
-            if (isIos && !hasShared) cellSet(s.lastSharedUserDataSeq, userDataSeq(s.engine))
-        };
-        if (refreshPublishedLists) {
-            let _ = bridgeRefreshUserPhrases(s);
-            let _ = bridgeRefreshTouchProfile(s);
-            ()
-        }
-    };
+  drainEvalLogIfNeeded(s);
+  if (isUserDirty(s.engine)) {
+    cellSet(s.userDataSaveGen, cellGet(s.userDataSaveGen) + intToI64(1));
+    let tsv = exportUserDataTsv(s.engine);
+    let isIos = cellGet(s.isIosPlatform);
+    let hasShared = cellGet(s.hasSharedContainerAccess);
+    let ps = s.persistenceState;
+    if (isIos) publishTouchProfileSync(s, false);
+    let usrP = cellGet(s.userDataPath);
     if (!cellGet(s.inMemoryOnly)) {
-        let isIos = cellGet(s.isIosPlatform);
-        let ps = s.persistenceState;
-        serialQueueSync(s.persistenceQueue, () -> if (isIos) flushIosQueuesOnQueue(ps))
+      let savedMtime = serialQueueSyncResult(s.persistenceQueue, () -> {
+        let mt = writeUserDataFileDirect(usrP, tsv);
+        if (isIos && !hasShared && strLen(tsv) > 0) {
+          let st = mvarTake(ps);
+          mvarPut(ps, PersistenceQueueState { ..st, pendingUserDataFlushArmed: false, pendingUserDataTsv: "" });
+          let _ = keychainWriteSharedUserData(tsv);
+          ()
+        };
+        mt
+      });
+      cellSet(s.lastLoadedUserDataMtimeMs, savedMtime);
+      if (isIos && !hasShared) cellSet(s.lastSharedUserDataSeq, userDataSeq(s.engine))
+    };
+    if (refreshPublishedLists) {
+      let _ = bridgeRefreshUserPhrases(s);
+      let _ = bridgeRefreshTouchProfile(s);
+      ()
     }
+  };
+  if (!cellGet(s.inMemoryOnly)) {
+    let isIos = cellGet(s.isIosPlatform);
+    let ps = s.persistenceState;
+    serialQueueSync(s.persistenceQueue, () -> if (isIos) flushIosQueuesOnQueue(ps))
+  }
 }
 
 pub def bridgeFlushUserDataSync(s: JuxuSession): Void =
-    bridgeFlushUserDataIfNeeded(s, false)
+  bridgeFlushUserDataIfNeeded(s, false)
 
 pub def bridgeFlushUserDataAsync(s: JuxuSession): Void =
-    if (!cellGet(s.inMemoryOnly) && isUserDirty(s.engine)) {
-        let gen = cellGet(s.userDataSaveGen) + intToI64(1);
-        cellSet(s.userDataSaveGen, gen);
-        let tsv = exportUserDataTsv(s.engine);
-        let isIos = cellGet(s.isIosPlatform);
-        let isExt = cellGet(s.isAppExtension);
-        let hasShared = cellGet(s.hasSharedContainerAccess);
-        let usrP = cellGet(s.userDataPath);
-        let ps = s.persistenceState;
+  if (!cellGet(s.inMemoryOnly) && isUserDirty(s.engine)) {
+    let gen = cellGet(s.userDataSaveGen) + intToI64(1);
+    cellSet(s.userDataSaveGen, gen);
+    let tsv = exportUserDataTsv(s.engine);
+    let isIos = cellGet(s.isIosPlatform);
+    let isExt = cellGet(s.isAppExtension);
+    let hasShared = cellGet(s.hasSharedContainerAccess);
+    let usrP = cellGet(s.userDataPath);
+    let ps = s.persistenceState;
 
-        if (isIos) {
-            let prof = touchProfile(s.engine);
-            let profJson = touchProfileToJson(prof);
-            let knownJson = cellGet(s.lastSharedTouchJson);
-            if (vecLen(prof) == 26 && profJson != knownJson && hasAnyTouchSamples(prof)) {
-                serialQueueRunAsync(
-                    s.persistenceQueue,
-                    () -> {
-                        let remoteAdoptOpt: Option String = match keychainReadString(kcAccountTouchProfile()) {
-                            Some(rawRemote) if (strLen(knownJson) > 0) -> match parseTouchProfileJson(rawRemote) {
-                                Some(remote) if (touchProfileToJson(remote) != knownJson) -> Some(rawRemote),
-                                _ -> None,
-                            },
-                            _ -> None,
-                        };
-                        match remoteAdoptOpt {
-                            Some(rawRemote) -> (Some(rawRemote), false),
-                            None -> (None, keychainWriteString(kcAccountTouchProfile(), profJson)),
-                        }
-                    },
-                    ((remoteOpt, wrote)) -> match remoteOpt {
-                        Some(rawRemote) -> match parseTouchProfileJson(rawRemote) {
-                            Some(remote) -> adoptSharedTouchSamples(s, remote),
-                            None -> (),
-                        },
-                        None -> if (wrote) cellSet(s.lastSharedTouchJson, profJson),
-                    }
-                )
-            }
-        };
-
+    if (isIos) {
+      let prof = touchProfile(s.engine);
+      let profJson = touchProfileToJson(prof);
+      let knownJson = cellGet(s.lastSharedTouchJson);
+      if (vecLen(prof) == 26 && profJson != knownJson && hasAnyTouchSamples(prof)) {
         serialQueueRunAsync(
-            s.persistenceQueue,
-            () -> {
-                let mtime = writeUserDataFileDirect(usrP, tsv);
-                let shouldArm = if (isIos && !hasShared) {
-                    let st = mvarTake(ps);
-                    let arm = !st.pendingUserDataFlushArmed;
-                    mvarPut(ps, PersistenceQueueState { ..st, pendingUserDataTsv: tsv, pendingUserDataFlushArmed: true });
-                    arm
-                } else false;
-                (mtime, shouldArm)
-            },
-            ((mtime, shouldArm)) -> {
-                if (shouldArm) {
-                    dispatchMainAfterMs(if (isExt) 4000 else 1500, () ->
-                        serialQueueAsync(s.persistenceQueue, () -> flushIosUserDataOnQueue(ps)))
-                };
-                if (cellGet(s.userDataSaveGen) == gen) {
-                    cellSet(s.lastLoadedUserDataMtimeMs, mtime);
-                    if (isIos) {
-                        let curSeq = userDataSeq(s.engine);
-                        if (curSeq > cellGet(s.lastSharedUserDataSeq)) cellSet(s.lastSharedUserDataSeq, curSeq)
-                    }
-                }
+          s.persistenceQueue,
+          () -> {
+            let remoteAdoptOpt: Option String = match keychainReadString(kcAccountTouchProfile()) {
+              Some(rawRemote) if (strLen(knownJson) > 0) -> match parseTouchProfileJson(rawRemote) {
+                Some(remote) if (touchProfileToJson(remote) != knownJson) -> Some(rawRemote),
+                _ -> None,
+              },
+              _ -> None,
+            };
+            match remoteAdoptOpt {
+              Some(rawRemote) -> (Some(rawRemote), false),
+              None -> (None, keychainWriteString(kcAccountTouchProfile(), profJson)),
             }
+          },
+          ((remoteOpt, wrote)) -> match remoteOpt {
+            Some(rawRemote) -> match parseTouchProfileJson(rawRemote) {
+              Some(remote) -> adoptSharedTouchSamples(s, remote),
+              None -> (),
+            },
+            None -> if (wrote) cellSet(s.lastSharedTouchJson, profJson),
+          }
         )
-    }
+      }
+    };
+
+    serialQueueRunAsync(
+      s.persistenceQueue,
+      () -> {
+        let mtime = writeUserDataFileDirect(usrP, tsv);
+        let shouldArm = if (isIos && !hasShared) {
+          let st = mvarTake(ps);
+          let arm = !st.pendingUserDataFlushArmed;
+          mvarPut(ps, PersistenceQueueState { ..st, pendingUserDataTsv: tsv, pendingUserDataFlushArmed: true });
+          arm
+        } else false;
+        (mtime, shouldArm)
+      },
+      ((mtime, shouldArm)) -> {
+        if (shouldArm) {
+          dispatchMainAfterMs(if (isExt) 4000 else 1500, () ->
+            serialQueueAsync(s.persistenceQueue, () -> flushIosUserDataOnQueue(ps)))
+        };
+        if (cellGet(s.userDataSaveGen) == gen) {
+          cellSet(s.lastLoadedUserDataMtimeMs, mtime);
+          if (isIos) {
+            let curSeq = userDataSeq(s.engine);
+            if (curSeq > cellGet(s.lastSharedUserDataSeq)) cellSet(s.lastSharedUserDataSeq, curSeq)
+          }
+        }
+      }
+    )
+  }
 
 pub def bridgeReloadConfigAndUserOnAppear(s: JuxuSession, onApplied: () -> Void): Void =
-    if (!cellGet(s.inMemoryOnly) && cellGet(s.isIosPlatform)) {
-        let now = systemUptimeSeconds();
-        if (now - cellGet(s.lastAppearanceCheckUptime) >= 0.8 || cellGet(s.lastAppearanceCheckUptime) == 0.0) {
-            cellSet(s.lastAppearanceCheckUptime, now);
-            let localSeq = userDataSeq(s.engine);
-            let knownSeq = if (cellGet(s.lastSharedUserDataSeq) > localSeq) cellGet(s.lastSharedUserDataSeq) else localSeq;
-            let usrP = cellGet(s.userDataPath);
-            serialQueueRunAsync(
-                s.persistenceQueue,
-                () -> {
-                    let prefsOpt = keychainReadString(kcAccountSettings());
-                    let clientPrefsOpt = keychainReadString(kcAccountClientPrefs());
-                    let quickRepliesOpt = keychainReadString(kcAccountQuickReplies());
-                    let touchRawOpt = keychainReadString(kcAccountTouchProfile());
-                    let mtime = safeMtimeMs(usrP);
-                    let newerUserOpt: Option (Int64, String) = match keychainReadUserDataSeq() {
-                        Some(fastSeq) ->
-                            if (fastSeq > knownSeq) {
-                                match keychainDecodeSharedUserData() {
-                                    Some((sSeq, sTsv)) if (sSeq > knownSeq) -> Some((sSeq, sTsv)),
-                                    _ -> None,
-                                }
-                            } else None,
-                        None -> match keychainDecodeSharedUserData() {
-                            Some((sSeq, sTsv)) -> {
-                                let _ = keychainWriteUserDataSeq(sSeq);
-                                if (sSeq > knownSeq) Some((sSeq, sTsv)) else None
-                            },
-                            None -> None,
-                        },
-                    };
-                    (prefsOpt, clientPrefsOpt, quickRepliesOpt, touchRawOpt, mtime, newerUserOpt)
-                },
-                ((prefsOpt, clientPrefsOpt, quickRepliesOpt, touchRawOpt, mtime, newerUserOpt)) -> {
-                    let changed = cellNew(false);
-                    let rawPrefs = match prefsOpt { Some(p) -> p, None -> "" };
-                    if (rawPrefs != cellGet(s.lastSharedPrefsRaw)) {
-                        cellSet(s.lastSharedPrefsRaw, rawPrefs);
-                        if (strLen(rawPrefs) > 0) {
-                            applyConfig(s.engine, Toml, rawPrefs);
-                            if (cellGet(s.isAppExtension) && strLen(cellGet(s.configPath)) > 0) {
-                                let _ = saveConfig(s.engine, cellGet(s.configPath));
-                                ()
-                            };
-                            syncConfigToSession(s);
-                            cellSet(changed, true)
-                        }
-                    };
-                    let rawCp = match clientPrefsOpt { Some(c) -> c, None -> "" };
-                    if (rawCp != @(s.lastSharedClientPrefsRaw)) {
-                        s.lastSharedClientPrefsRaw <- rawCp;
-                        let nextCp = clientPrefsDecodeJson(rawCp);
-                        if (nextCp != @(s.clientPrefs)) {
-                            s.clientPrefs <- nextCp;
-                            if (@(s.isAppExtension) && strLen(@(s.clientPrefsPath)) > 0 && strLen(rawCp) > 0) {
-                                let _ = mkdirAll(pathDirname(@(s.clientPrefsPath)));
-                                let _ = writeFileAtomic(@(s.clientPrefsPath), rawCp);
-                                s.lastLoadedClientPrefsMtimeMs <- safeMtimeMs(@(s.clientPrefsPath))
-                            };
-                            cellSet(changed, true)
-                        }
-                    };
-                    let rawQr = match quickRepliesOpt { Some(q) -> q, None -> "" };
-                    if (rawQr != @(s.lastSharedQuickRepliesRaw)) {
-                        s.lastSharedQuickRepliesRaw <- rawQr;
-                        let nextQr = quickReplyDecodeJson(rawQr);
-                        if (nextQr != @(s.quickReplies)) {
-                            s.quickReplies <- nextQr;
-                            if (@(s.isAppExtension) && strLen(@(s.quickRepliesPath)) > 0 && strLen(rawQr) > 0) {
-                                let _ = mkdirAll(pathDirname(@(s.quickRepliesPath)));
-                                let _ = writeFileAtomic(@(s.quickRepliesPath), rawQr);
-                                s.lastLoadedQuickRepliesMtimeMs <- safeMtimeMs(@(s.quickRepliesPath))
-                            };
-                            cellSet(changed, true)
-                        }
-                    };
-                    let touchOpt = match touchRawOpt { Some(rawT) -> parseTouchProfileJson(rawT), None -> None };
-                    match touchOpt {
-                        Some(tProf) if (touchProfileToJson(tProf) != cellGet(s.lastSharedTouchJson)) -> {
-                            adoptSharedTouchSamples(s, tProf);
-                            cellSet(changed, true)
-                        },
-                        _ -> (),
-                    };
-                    match newerUserOpt {
-                        Some((sSeq, sTsv)) if (!isUserDirty(s.engine) && sSeq > userDataSeq(s.engine)) -> {
-                            importUserDataTsv(s.engine, sTsv);
-                            cellSet(s.lastSharedUserDataSeq, sSeq);
-                            let gen = cellGet(s.userDataSaveGen) + intToI64(1);
-                            cellSet(s.userDataSaveGen, gen);
-                            let exported = exportUserDataTsv(s.engine);
-                            serialQueueRunAsync(
-                                s.persistenceQueue,
-                                () -> writeUserDataFileDirect(usrP, exported),
-                                (savedM) -> if (cellGet(s.userDataSaveGen) == gen) cellSet(s.lastLoadedUserDataMtimeMs, savedM)
-                            );
-                            if (!cellGet(s.isAppExtension)) { let _ = bridgeRefreshUserPhrases(s); () };
-                            cellSet(changed, true)
-                        },
-                        None if (mtime > intToI64(0) && !isUserDirty(s.engine) && cellGet(s.lastLoadedUserDataMtimeMs) != mtime) ->
-                            match loadUserData(s.engine, usrP) {
-                                Ok(_) -> {
-                                    cellSet(s.lastLoadedUserDataMtimeMs, mtime);
-                                    let curS = userDataSeq(s.engine);
-                                    if (curS > cellGet(s.lastSharedUserDataSeq)) cellSet(s.lastSharedUserDataSeq, curS);
-                                    cellSet(changed, true)
-                                },
-                                Err(_) -> (),
-                            },
-                        _ -> (),
-                    };
-                    if (cellGet(changed)) {
-                        let _ = bridgeRefreshState(s);
-                        onApplied()
-                    }
+  if (!cellGet(s.inMemoryOnly) && cellGet(s.isIosPlatform)) {
+    let now = systemUptimeSeconds();
+    if (now - cellGet(s.lastAppearanceCheckUptime) >= 0.8 || cellGet(s.lastAppearanceCheckUptime) == 0.0) {
+      cellSet(s.lastAppearanceCheckUptime, now);
+      let localSeq = userDataSeq(s.engine);
+      let knownSeq = if (cellGet(s.lastSharedUserDataSeq) > localSeq) cellGet(s.lastSharedUserDataSeq) else localSeq;
+      let usrP = cellGet(s.userDataPath);
+      serialQueueRunAsync(
+        s.persistenceQueue,
+        () -> {
+          let prefsOpt = keychainReadString(kcAccountSettings());
+          let clientPrefsOpt = keychainReadString(kcAccountClientPrefs());
+          let quickRepliesOpt = keychainReadString(kcAccountQuickReplies());
+          let touchRawOpt = keychainReadString(kcAccountTouchProfile());
+          let mtime = safeMtimeMs(usrP);
+          let newerUserOpt: Option (Int64, String) = match keychainReadUserDataSeq() {
+            Some(fastSeq) ->
+              if (fastSeq > knownSeq) {
+                match keychainDecodeSharedUserData() {
+                  Some((sSeq, sTsv)) if (sSeq > knownSeq) -> Some((sSeq, sTsv)),
+                  _ -> None,
                 }
-            )
+              } else None,
+            None -> match keychainDecodeSharedUserData() {
+              Some((sSeq, sTsv)) -> {
+                let _ = keychainWriteUserDataSeq(sSeq);
+                if (sSeq > knownSeq) Some((sSeq, sTsv)) else None
+              },
+              None -> None,
+            },
+          };
+          (prefsOpt, clientPrefsOpt, quickRepliesOpt, touchRawOpt, mtime, newerUserOpt)
+        },
+        ((prefsOpt, clientPrefsOpt, quickRepliesOpt, touchRawOpt, mtime, newerUserOpt)) -> {
+          let changed = cellNew(false);
+          let rawPrefs = match prefsOpt { Some(p) -> p, None -> "" };
+          if (rawPrefs != cellGet(s.lastSharedPrefsRaw)) {
+            cellSet(s.lastSharedPrefsRaw, rawPrefs);
+            if (strLen(rawPrefs) > 0) {
+              applyConfig(s.engine, Toml, rawPrefs);
+              if (cellGet(s.isAppExtension) && strLen(cellGet(s.configPath)) > 0) {
+                let _ = saveConfig(s.engine, cellGet(s.configPath));
+                ()
+              };
+              syncConfigToSession(s);
+              cellSet(changed, true)
+            }
+          };
+          let rawCp = match clientPrefsOpt { Some(c) -> c, None -> "" };
+          if (rawCp != @(s.lastSharedClientPrefsRaw)) {
+            s.lastSharedClientPrefsRaw <- rawCp;
+            let nextCp = clientPrefsDecodeJson(rawCp);
+            if (nextCp != @(s.clientPrefs)) {
+              s.clientPrefs <- nextCp;
+              if (@(s.isAppExtension) && strLen(@(s.clientPrefsPath)) > 0 && strLen(rawCp) > 0) {
+                let _ = mkdirAll(pathDirname(@(s.clientPrefsPath)));
+                let _ = writeFileAtomic(@(s.clientPrefsPath), rawCp);
+                s.lastLoadedClientPrefsMtimeMs <- safeMtimeMs(@(s.clientPrefsPath))
+              };
+              cellSet(changed, true)
+            }
+          };
+          let rawQr = match quickRepliesOpt { Some(q) -> q, None -> "" };
+          if (rawQr != @(s.lastSharedQuickRepliesRaw)) {
+            s.lastSharedQuickRepliesRaw <- rawQr;
+            let nextQr = quickReplyDecodeJson(rawQr);
+            if (nextQr != @(s.quickReplies)) {
+              s.quickReplies <- nextQr;
+              if (@(s.isAppExtension) && strLen(@(s.quickRepliesPath)) > 0 && strLen(rawQr) > 0) {
+                let _ = mkdirAll(pathDirname(@(s.quickRepliesPath)));
+                let _ = writeFileAtomic(@(s.quickRepliesPath), rawQr);
+                s.lastLoadedQuickRepliesMtimeMs <- safeMtimeMs(@(s.quickRepliesPath))
+              };
+              cellSet(changed, true)
+            }
+          };
+          let touchOpt = match touchRawOpt { Some(rawT) -> parseTouchProfileJson(rawT), None -> None };
+          match touchOpt {
+            Some(tProf) if (touchProfileToJson(tProf) != cellGet(s.lastSharedTouchJson)) -> {
+              adoptSharedTouchSamples(s, tProf);
+              cellSet(changed, true)
+            },
+            _ -> (),
+          };
+          match newerUserOpt {
+            Some((sSeq, sTsv)) if (!isUserDirty(s.engine) && sSeq > userDataSeq(s.engine)) -> {
+              importUserDataTsv(s.engine, sTsv);
+              cellSet(s.lastSharedUserDataSeq, sSeq);
+              let gen = cellGet(s.userDataSaveGen) + intToI64(1);
+              cellSet(s.userDataSaveGen, gen);
+              let exported = exportUserDataTsv(s.engine);
+              serialQueueRunAsync(
+                s.persistenceQueue,
+                () -> writeUserDataFileDirect(usrP, exported),
+                (savedM) -> if (cellGet(s.userDataSaveGen) == gen) cellSet(s.lastLoadedUserDataMtimeMs, savedM)
+              );
+              if (!cellGet(s.isAppExtension)) { let _ = bridgeRefreshUserPhrases(s); () };
+              cellSet(changed, true)
+            },
+            None if (mtime > intToI64(0) && !isUserDirty(s.engine) && cellGet(s.lastLoadedUserDataMtimeMs) != mtime) ->
+              match loadUserData(s.engine, usrP) {
+                Ok(_) -> {
+                  cellSet(s.lastLoadedUserDataMtimeMs, mtime);
+                  let curS = userDataSeq(s.engine);
+                  if (curS > cellGet(s.lastSharedUserDataSeq)) cellSet(s.lastSharedUserDataSeq, curS);
+                  cellSet(changed, true)
+                },
+                Err(_) -> (),
+              },
+            _ -> (),
+          };
+          if (cellGet(changed)) {
+            bumpPredictionEpoch(s);
+            let _ = bridgeRefreshState(s);
+            onApplied()
+          }
         }
+      )
     }
+  }
 
 // ============================================================================
 // Virtual Keyboard Layout & Input Operations
 // ============================================================================
 
 def flatCoordsToPairs(flat: Vec Float, count: Int): Vec (Float, Float) = {
-    let pairs: Vec (Float, Float) = vecWithCap(count);
-    let i = cellNew(0);
-    while (cellGet(i) < count) {
-        let idx = cellGet(i);
-        vecPush(pairs, (vecGetOr(flat, idx * 2, 0.0), vecGetOr(flat, idx * 2 + 1, 0.0)));
-        cellSet(i, idx + 1)
-    };
-    pairs
+  let pairs: Vec (Float, Float) = vecWithCap(count);
+  let i = cellNew(0);
+  while (cellGet(i) < count) {
+    let idx = cellGet(i);
+    vecPush(pairs, (vecGetOr(flat, idx * 2, 0.0), vecGetOr(flat, idx * 2 + 1, 0.0)));
+    cellSet(i, idx + 1)
+  };
+  pairs
 }
 
 pub def bridgeSetKeyLayout52(s: JuxuSession, centers52: Vec Float, originX: Float, originY: Float, pitchX: Float, pitchY: Float): Void =
-    if (vecLen(centers52) == 52) setKeyLayout(s.engine, Some(flatCoordsToPairs(centers52, 26)), originX, originY, pitchX, pitchY)
+  if (vecLen(centers52) == 52) setKeyLayout(s.engine, Some(flatCoordsToPairs(centers52, 26)), originX, originY, pitchX, pitchY)
 
 pub def bridgeSetT9Layout16(s: JuxuSession, centers16: Vec Float, originX: Float, originY: Float, pitchX: Float, pitchY: Float): Void =
-    if (vecLen(centers16) == 16) setT9Layout(s.engine, Some(flatCoordsToPairs(centers16, 8)), originX, originY, pitchX, pitchY)
+  if (vecLen(centers16) == 16) setT9Layout(s.engine, Some(flatCoordsToPairs(centers16, 8)), originX, originY, pitchX, pitchY)
 
 def ensureActiveDictReady(s: JuxuSession): Void =
-    if (!hasActiveDict(s.engine)) bridgeEnsureDictionaryLoaded(s, schemaId(getSchema(s.engine)))
+  if (!hasActiveDict(s.engine)) bridgeEnsureDictionaryLoaded(s, schemaId(getSchema(s.engine)))
 
 def stepAndDrain(s: JuxuSession, ensureDict: Bool, ev: InputEvent): JuxuActionState = {
-    if (ensureDict) ensureActiveDictReady(s);
-    let wasComposing = strLen((@(s.jsState)).asPreedit) > 0;
-    let st = applySnapToSession(s, step(s.engine, ev));
-    updatePredictionContextAfterStep(s, ev, wasComposing, st);
-    drainEvalLogIfNeeded(s);
-    st
+  if (ensureDict) ensureActiveDictReady(s);
+  let wasComposing = strLen((@(s.jsState)).asPreedit) > 0;
+  let st = applySnapToSession(s, step(s.engine, ev));
+  updatePredictionContextAfterStep(s, ev, wasComposing, st);
+  drainEvalLogIfNeeded(s);
+  st
 }
 
 pub def bridgeHandleKey(s: JuxuSession, keyCode: Int, scalar: Int, hasCmdOrCtrl: Bool, timestampMs: Int64): JuxuActionState =
-    stepAndDrain(s, true, Key { key: RawKey { keycode: keyCode, scalar: scalar }, hasCmdOrCtrl: hasCmdOrCtrl, atMs: timestampMs })
+  stepAndDrain(s, true, Key { key: RawKey { keycode: keyCode, scalar: scalar }, hasCmdOrCtrl: hasCmdOrCtrl, atMs: timestampMs })
 
 pub def bridgePushTouch(s: JuxuSession, reportedAscii: Int, x: Float, y: Float, isNormalized: Bool, timestampMs: Int64): JuxuActionState =
-    stepAndDrain(s, true, Touch { ascii: reportedAscii, x: x, y: y, normalized: isNormalized, atMs: timestampMs })
+  stepAndDrain(s, true, Touch { ascii: reportedAscii, x: x, y: y, normalized: isNormalized, atMs: timestampMs })
 
 pub def bridgePushT9Touch(s: JuxuSession, reportedDigit: Int, x: Float, y: Float, isNormalized: Bool, timestampMs: Int64): JuxuActionState =
-    stepAndDrain(s, true, T9Touch { digit: reportedDigit, x: x, y: y, normalized: isNormalized, atMs: timestampMs })
+  stepAndDrain(s, true, T9Touch { digit: reportedDigit, x: x, y: y, normalized: isNormalized, atMs: timestampMs })
 
 pub def bridgeLockT9Syllable(s: JuxuSession, syllable: String): JuxuActionState =
-    applySnapToSession(s, step(s.engine, LockT9Syllable(syllable)))
+  applySnapToSession(s, step(s.engine, LockT9Syllable(syllable)))
 
 pub def bridgeSelectCandidate(s: JuxuSession, pageRelIndex: Int, timestampMs: Int64): JuxuActionState =
-    stepAndDrain(s, false, SelectPage { index: if (pageRelIndex < 0) 0 else pageRelIndex, atMs: timestampMs })
+  stepAndDrain(s, false, SelectPage { index: if (pageRelIndex < 0) 0 else pageRelIndex, atMs: timestampMs })
 
 pub def bridgeSelectAbsCandidate(s: JuxuSession, absIndex: Int, timestampMs: Int64): JuxuActionState =
-    stepAndDrain(s, false, SelectAbs { index: if (absIndex < 0) 0 else absIndex, atMs: timestampMs })
+  stepAndDrain(s, false, SelectAbs { index: if (absIndex < 0) 0 else absIndex, atMs: timestampMs })
 
 pub def bridgeCommitPending(s: JuxuSession, timestampMs: Int64): JuxuActionState =
-    stepAndDrain(s, true, CommitPending(timestampMs))
+  stepAndDrain(s, true, CommitPending(timestampMs))
 
 pub def bridgeResetQuoteState(s: JuxuSession): Void = resetQuoteState(s.engine)
 pub def bridgeAllCandidates(s: JuxuSession, maxCount: Int): Vec Candidate = allCandidates(s.engine, if (maxCount < 1) 1 else maxCount)
 pub def bridgeTurnPage(s: JuxuSession, delta: Int): JuxuActionState = applySnapToSession(s, step(s.engine, TurnPage(if (delta < 0) PagePrev else PageNext)))
 pub def bridgeToggleAsciiMode(s: JuxuSession): JuxuActionState = {
-    let wasComposing = strLen((@(s.jsState)).asPreedit) > 0;
-    let st = applySnapToSession(s, step(s.engine, ToggleAscii));
-    updatePredictionContextAfterStep(s, ToggleAscii, wasComposing, st);
-    st
+  let wasComposing = strLen((@(s.jsState)).asPreedit) > 0;
+  let st = applySnapToSession(s, step(s.engine, ToggleAscii));
+  updatePredictionContextAfterStep(s, ToggleAscii, wasComposing, st);
+  st
 }
 
 pub def bridgeClearComposition(s: JuxuSession): Void = {
-    clear(s.engine);
-    let _ = bridgeRefreshState(s);
-    ()
+  clear(s.engine);
+  let _ = bridgeRefreshState(s);
+  ()
 }
 
 pub def bridgeHandleMemoryWarning(s: JuxuSession): Void = {
-    drainEvalLogIfNeeded(s);
-    bridgeFlushUserDataAsync(s);
-    trimMemory(s.engine)
+  drainEvalLogIfNeeded(s);
+  bridgeFlushUserDataAsync(s);
+  trimMemory(s.engine)
 }
 
 pub def bridgeAbandonComposition(s: JuxuSession, timestampMs: Int64): Void = {
-    abandon(s.engine, timestampMs);
-    drainEvalLogIfNeeded(s);
-    let _ = bridgeRefreshState(s);
-    ()
+  abandon(s.engine, timestampMs);
+  drainEvalLogIfNeeded(s);
+  let _ = bridgeRefreshState(s);
+  ()
 }
 
 pub def bridgeNotifyPostCommitBackspace(s: JuxuSession, timestampMs: Int64): Void = {
-    notifyPostCommitBackspace(s.engine, timestampMs);
-    s.hasPredictionContext <- @(s.prevHasPredictionContext);
-    drainEvalLogIfNeeded(s)
+  notifyPostCommitBackspace(s.engine, timestampMs);
+  s.hasPredictionContext <- @(s.prevHasPredictionContext);
+  bumpPredictionEpoch(s);
+  drainEvalLogIfNeeded(s)
 }
 
 pub def bridgeSetContext(s: JuxuSession, text: String): Void = {
+  let changed = match @(s.lastSetContextOpt) {
+    Some(prev) if (prev == text) -> false,
+    _ -> true,
+  };
+  if (changed) {
     setContext(s.engine, text);
     let hasCtx = textEndsWithCjkContext(text);
     s.prevHasPredictionContext <- hasCtx;
-    s.hasPredictionContext <- hasCtx
+    s.hasPredictionContext <- hasCtx;
+    s.predictionEpoch <- @(s.predictionEpoch) + 1;
+    s.lastSetContextOpt <- Some(text)
+  }
 }
 
 pub def bridgeHasPredictionContext(s: JuxuSession): Bool = @(s.hasPredictionContext)
+pub def bridgePredictionEpoch(s: JuxuSession): Int64 = @(s.predictionEpoch)
 
 pub def bridgeAcceptPrediction(s: JuxuSession, text: String, timestampMs: Int64): Void = {
-    acceptPrediction(s.engine, text, timestampMs);
-    if (strLen(text) > 0) recordCommitPredictionContext(s, text)
+  acceptPrediction(s.engine, text, timestampMs);
+  if (strLen(text) > 0) recordCommitPredictionContext(s, text)
 }
 
 pub def bridgePredictNextWords(s: JuxuSession, maxCount: Int): Vec String = predictNext(s.engine, if (maxCount < 1) 1 else maxCount)
@@ -1170,125 +1196,125 @@ pub def bridgePredictNextWords(s: JuxuSession, maxCount: Int): Vec String = pred
 // ============================================================================
 
 def syncSharedUserDataBeforeEdit(s: JuxuSession, persist: Bool): Void =
-    if (persist && cellGet(s.isIosPlatform) && !cellGet(s.inMemoryOnly) && !cellGet(s.hasSharedContainerAccess)) {
-        match serialQueueSyncResult(s.persistenceQueue, () -> keychainDecodeSharedUserData()) {
-            Some((sSeq, sTsv)) if (sSeq > userDataSeq(s.engine)) -> importUserDataTsv(s.engine, sTsv),
-            _ -> (),
-        }
+  if (persist && cellGet(s.isIosPlatform) && !cellGet(s.inMemoryOnly) && !cellGet(s.hasSharedContainerAccess)) {
+    match serialQueueSyncResult(s.persistenceQueue, () -> keychainDecodeSharedUserData()) {
+      Some((sSeq, sTsv)) if (sSeq > userDataSeq(s.engine)) -> importUserDataTsv(s.engine, sTsv),
+      _ -> (),
     }
+  }
 
 pub def bridgeAddUserPhrase(s: JuxuSession, text: String, persist: Bool): String = {
-    let trimmed = strTrim(text);
-    if (utf8ScalarCount(trimmed) < 2) ""
-    else {
-        syncSharedUserDataBeforeEdit(s, persist);
-        let code = match addUserPhrase(s.engine, trimmed) { Some(c) -> c, None -> "" };
-        if (strLen(code) > 0 && persist) bridgeFlushUserDataIfNeeded(s, true);
-        let _ = bridgeRefreshState(s);
-        let _ = bridgeRefreshUserPhrases(s);
-        code
-    }
+  let trimmed = strTrim(text);
+  if (utf8ScalarCount(trimmed) < 2) ""
+  else {
+    syncSharedUserDataBeforeEdit(s, persist);
+    let code = match addUserPhrase(s.engine, trimmed) { Some(c) -> c, None -> "" };
+    if (strLen(code) > 0 && persist) bridgeFlushUserDataIfNeeded(s, true);
+    let _ = bridgeRefreshState(s);
+    let _ = bridgeRefreshUserPhrases(s);
+    code
+  }
 }
 
 pub def bridgeRemoveUserPhrase(s: JuxuSession, text: String, persist: Bool): Void = {
-    syncSharedUserDataBeforeEdit(s, persist);
-    let _ = removeUserPhrase(s.engine, text);
-    if (persist) bridgeFlushUserDataIfNeeded(s, true);
-    let _ = bridgeRefreshState(s);
-    let _ = bridgeRefreshUserPhrases(s);
-    ()
+  syncSharedUserDataBeforeEdit(s, persist);
+  let _ = removeUserPhrase(s.engine, text);
+  if (persist) bridgeFlushUserDataIfNeeded(s, true);
+  let _ = bridgeRefreshState(s);
+  let _ = bridgeRefreshUserPhrases(s);
+  ()
 }
 
 pub def bridgeResetTouchCalibration(s: JuxuSession, persist: Bool): Void = {
-    resetTouchProfile(s.engine);
-    if (persist) {
-        if (cellGet(s.isIosPlatform)) publishTouchProfileSync(s, true);
-        bridgeFlushUserDataIfNeeded(s, true)
-    };
-    let _ = bridgeRefreshState(s);
-    let _ = bridgeRefreshTouchProfile(s);
-    ()
+  resetTouchProfile(s.engine);
+  if (persist) {
+    if (cellGet(s.isIosPlatform)) publishTouchProfileSync(s, true);
+    bridgeFlushUserDataIfNeeded(s, true)
+  };
+  let _ = bridgeRefreshState(s);
+  let _ = bridgeRefreshTouchProfile(s);
+  ()
 }
 
 pub def bridgeApplyTouchCalibrations(s: JuxuSession, samples: Vec KeyTouchSample): Void =
-    if (vecLen(samples) == 26) {
-        let _ = setTouchProfile(s.engine, extractTouchOffsets(samples));
-        let _ = bridgeRefreshState(s);
-        let _ = bridgeRefreshTouchProfile(s);
-        ()
-    }
-
-pub def bridgeReloadTouchCalibration(s: JuxuSession): Void = {
-    loadSharedTouchProfileOnInit(s);
+  if (vecLen(samples) == 26) {
+    let _ = setTouchProfile(s.engine, extractTouchOffsets(samples));
+    let _ = bridgeRefreshState(s);
     let _ = bridgeRefreshTouchProfile(s);
     ()
+  }
+
+pub def bridgeReloadTouchCalibration(s: JuxuSession): Void = {
+  loadSharedTouchProfileOnInit(s);
+  let _ = bridgeRefreshTouchProfile(s);
+  ()
 }
 
 pub def bridgeReadEvalLogText(s: JuxuSession): String =
-    if (cellGet(s.inMemoryOnly)) ""
-    else {
-        drainEvalLogIfNeeded(s);
-        let isIos = cellGet(s.isIosPlatform);
-        let logPath = cellGet(s.evalLogPath);
-        let ps = s.persistenceState;
-        serialQueueSyncResult(s.persistenceQueue, () -> {
-            if (isIos) {
-                flushIosEvalRingOnQueue(ps);
-                let st = mvarTake(ps);
-                mvarPut(ps, st);
-                let lines = if (st.evalRingLoaded && listLen(st.evalRingLines) > 0) st.evalRingLines
-                    else vecToList(keychainDecodeEvalRingLines());
-                if (listLen(lines) > 0) strJoin(lines, "\n") + "\n" else readFileOrEmpty(logPath)
-            } else readFileOrEmpty(logPath)
-        })
-    }
+  if (cellGet(s.inMemoryOnly)) ""
+  else {
+    drainEvalLogIfNeeded(s);
+    let isIos = cellGet(s.isIosPlatform);
+    let logPath = cellGet(s.evalLogPath);
+    let ps = s.persistenceState;
+    serialQueueSyncResult(s.persistenceQueue, () -> {
+      if (isIos) {
+        flushIosEvalRingOnQueue(ps);
+        let st = mvarTake(ps);
+        mvarPut(ps, st);
+        let lines = if (st.evalRingLoaded && listLen(st.evalRingLines) > 0) st.evalRingLines
+          else vecToList(keychainDecodeEvalRingLines());
+        if (listLen(lines) > 0) strJoin(lines, "\n") + "\n" else readFileOrEmpty(logPath)
+      } else readFileOrEmpty(logPath)
+    })
+  }
 
 pub def bridgeReloadEvalLogSummary(s: JuxuSession): EvalLogSummary = {
-    let summary = parseEvalLogSummary(bridgeReadEvalLogText(s));
-    cellSet(s.evalLogSummary, summary);
-    summary
+  let summary = parseEvalLogSummary(bridgeReadEvalLogText(s));
+  cellSet(s.evalLogSummary, summary);
+  summary
 }
 
 pub def bridgeExportEvalLogFilePath(s: JuxuSession): Option String =
-    if (cellGet(s.isIosPlatform)) {
-        let text = bridgeReadEvalLogText(s);
-        if (strLen(text) == 0) None
-        else {
-            let outPath = pathJoin(appleTemporaryDirectory(), "juxu_ios_eval_log.jsonl");
-            match writeFileAtomic(outPath, text) { Ok(_) -> Some(outPath), Err(_) -> None }
-        }
-    } else {
-        serialQueueSync(s.persistenceQueue, () -> ());
-        let p = cellGet(s.evalLogPath);
-        if (strLen(p) > 0 && fileExists(p)) Some(p) else None
+  if (cellGet(s.isIosPlatform)) {
+    let text = bridgeReadEvalLogText(s);
+    if (strLen(text) == 0) None
+    else {
+      let outPath = pathJoin(appleTemporaryDirectory(), "juxu_ios_eval_log.jsonl");
+      match writeFileAtomic(outPath, text) { Ok(_) -> Some(outPath), Err(_) -> None }
     }
+  } else {
+    serialQueueSync(s.persistenceQueue, () -> ());
+    let p = cellGet(s.evalLogPath);
+    if (strLen(p) > 0 && fileExists(p)) Some(p) else None
+  }
 
 pub def bridgeClearEvalLog(s: JuxuSession): Void = {
-    if (!cellGet(s.inMemoryOnly)) {
-        let isIos = cellGet(s.isIosPlatform);
-        let logPath = cellGet(s.evalLogPath);
-        let ps = s.persistenceState;
-        serialQueueSync(s.persistenceQueue, () -> {
-            if (isIos) {
-                let st = mvarTake(ps);
-                mvarPut(ps, PersistenceQueueState {
-                    ..st,
-                    pendingRingFlushArmed: false,
-                    evalRingLines: Nil,
-                    evalRingLoaded: true,
-                    evalRingDirty: false,
-                });
-                let _ = keychainWriteEvalRingLines(vecNew());
-                ()
-            };
-            if (strLen(logPath) > 0) {
-                let _ = removeFile(logPath);
-                let _ = removeFile(pathJoin(pathDirname(logPath), "eval_log.prev.jsonl"));
-                ()
-            }
-        })
-    };
-    cellSet(s.evalLogSummary, emptyEvalLogSummary())
+  if (!cellGet(s.inMemoryOnly)) {
+    let isIos = cellGet(s.isIosPlatform);
+    let logPath = cellGet(s.evalLogPath);
+    let ps = s.persistenceState;
+    serialQueueSync(s.persistenceQueue, () -> {
+      if (isIos) {
+        let st = mvarTake(ps);
+        mvarPut(ps, PersistenceQueueState {
+          ..st,
+          pendingRingFlushArmed: false,
+          evalRingLines: Nil,
+          evalRingLoaded: true,
+          evalRingDirty: false,
+        });
+        let _ = keychainWriteEvalRingLines(vecNew());
+        ()
+      };
+      if (strLen(logPath) > 0) {
+        let _ = removeFile(logPath);
+        let _ = removeFile(pathJoin(pathDirname(logPath), "eval_log.prev.jsonl"));
+        ()
+      }
+    })
+  };
+  cellSet(s.evalLogSummary, emptyEvalLogSummary())
 }
 
 // ============================================================================
@@ -1298,51 +1324,51 @@ pub def bridgeClearEvalLog(s: JuxuSession): Void = {
 pub def sessionNew(): JuxuSession = bridgeNew(None, true)
 
 pub def sessionLoadDictsFromDir(s: JuxuSession, dir: String): Int = {
-    bridgeDiscoverDicts(s, Some(dir));
-    bridgeEnsureDictionaryLoaded(s, schemaId(getSchema(s.engine)));
-    let _ = bridgeRefreshState(s);
-    if (hasActiveDict(s.engine)) 1 else 0
+  bridgeDiscoverDicts(s, Some(dir));
+  bridgeEnsureDictionaryLoaded(s, schemaId(getSchema(s.engine)));
+  let _ = bridgeRefreshState(s);
+  if (hasActiveDict(s.engine)) 1 else 0
 }
 
 pub def sessionLoadPersistence(s: JuxuSession, dataDir: String): Void = {
-    let _ = mkdirAll(dataDir);
-    cellSet(s.inMemoryOnly, false);
-    setDataDirPaths(s, dataDir);
-    bridgeLoadConfigAndUser(s, true)
+  let _ = mkdirAll(dataDir);
+  cellSet(s.inMemoryOnly, false);
+  setDataDirPaths(s, dataDir);
+  bridgeLoadConfigAndUser(s, true)
 }
 
 pub def sessionFlushUserData(s: JuxuSession): Bool = {
-    let wasDirty = isUserDirty(s.engine);
-    bridgeFlushUserDataIfNeeded(s, false);
-    wasDirty
+  let wasDirty = isUserDirty(s.engine);
+  bridgeFlushUserDataIfNeeded(s, false);
+  wasDirty
 }
 
 pub def sessionSaveConfig(s: JuxuSession): Bool = {
-    let p = cellGet(s.configPath);
-    strLen(p) > 0 && match saveConfig(s.engine, p) { Ok(_) -> true, Err(_) -> false }
+  let p = cellGet(s.configPath);
+  strLen(p) > 0 && match saveConfig(s.engine, p) { Ok(_) -> true, Err(_) -> false }
 }
 
 pub def sessionStep(s: JuxuSession, ev: InputEvent): EngineSnapshot = {
-    ensureActiveDictReady(s);
-    let wasComposing = strLen((@(s.jsState)).asPreedit) > 0;
-    let snap = step(s.engine, ev);
-    let st = applySnapToSession(s, snap);
-    updatePredictionContextAfterStep(s, ev, wasComposing, st);
-    drainEvalLogIfNeeded(s);
-    snap
+  ensureActiveDictReady(s);
+  let wasComposing = strLen((@(s.jsState)).asPreedit) > 0;
+  let snap = step(s.engine, ev);
+  let st = applySnapToSession(s, snap);
+  updatePredictionContextAfterStep(s, ev, wasComposing, st);
+  drainEvalLogIfNeeded(s);
+  snap
 }
 
 pub def sessionState(s: JuxuSession): EngineSnapshot = {
-    let snap = state(s.engine);
-    let _ = applySnapToSession(s, snap);
-    snap
+  let snap = state(s.engine);
+  let _ = applySnapToSession(s, snap);
+  snap
 }
 
 pub def sessionResetForFocusChange(s: JuxuSession): Void = {
-    clear(s.engine);
-    resetQuoteState(s.engine);
-    punctuationTrackerReset(s.punctuation);
-    autoSpaceTrackerInvalidate(s.autoSpaceTracker);
-    let _ = bridgeRefreshState(s);
-    ()
+  clear(s.engine);
+  resetQuoteState(s.engine);
+  punctuationTrackerReset(s.punctuation);
+  autoSpaceTrackerInvalidate(s.autoSpaceTracker);
+  let _ = bridgeRefreshState(s);
+  ()
 }
