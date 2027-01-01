@@ -521,38 +521,40 @@ def kcTouchPhase(kc: IOSKeyCanvasView, tt: TrackedTouch): Int =
 /// `UITouch.phase` is still pressed (`began`/`moved`/`stationary`).
 pub def keyCanvasHasActiveBackspaceTouch(kc: IOSKeyCanvasView): Bool = {
   let n = vecLen(kc.kcTrackedTouches);
-  let i = cell 0;
   let active = cell false;
-  while (@i < n && !@active) {
-    match vecGet(kc.kcTrackedTouches, @i) {
-      Some(tt) ->
-        if (tt.ttInitialKey.ksKind == KeyBackspace
-          && !@(tt.ttCommittedByRollover)
-          && !@(tt.ttSwipeUpActive)
-          && !@(tt.ttSwipeDownActive)
-          && !@(tt.ttAlternatesActive)
-          && !@(tt.ttTrackpadActive)
-          && isTouchPhaseActive(kcTouchPhase(kc, tt))) {
-          active <- true
-        } else (),
-      None -> (),
-    };
-    i <- @i + 1
+  for (i = 0) {
+    if (i < n && !@active) {
+      match vecGet(kc.kcTrackedTouches, i) {
+        Some(tt) ->
+          if (tt.ttInitialKey.ksKind == KeyBackspace
+            && !@(tt.ttCommittedByRollover)
+            && !@(tt.ttSwipeUpActive)
+            && !@(tt.ttSwipeDownActive)
+            && !@(tt.ttAlternatesActive)
+            && !@(tt.ttTrackpadActive)
+            && isTouchPhaseActive(kcTouchPhase(kc, tt))) {
+            active <- true
+          } else (),
+        None -> (),
+      };
+      continue(i + 1)
+    }
   };
   @active
 }
 
 def findTrackedIndex(kc: IOSKeyCanvasView, id: Int64): Option Int = {
   let n = vecLen(kc.kcTrackedTouches);
-  let i = cellNew(0);
   let found: Cell (Option Int) = cellNew(None);
-  while (cellGet(i) < n && match cellGet(found) { None -> true, Some(_) -> false }) {
-    let idx = cellGet(i);
-    match vecGet(kc.kcTrackedTouches, idx) {
-      Some(tt) -> if (tt.ttId == id) cellSet(found, Some(idx)) else (),
-      None -> (),
-    };
-    cellSet(i, idx + 1)
+  for (i = 0) {
+    if (i < n && match cellGet(found) { None -> true, Some(_) -> false }) {
+      let idx = i;
+      match vecGet(kc.kcTrackedTouches, idx) {
+        Some(tt) -> if (tt.ttId == id) cellSet(found, Some(idx)) else (),
+        None -> (),
+      };
+      continue(idx + 1)
+    }
   };
   cellGet(found)
 }
@@ -561,24 +563,26 @@ def removeTrackedById(kc: IOSKeyCanvasView, id: Int64): Option TrackedTouch = {
   let n = vecLen(kc.kcTrackedTouches);
   let kept: Vec TrackedTouch = vecWithCap(n);
   let removed: Cell (Option TrackedTouch) = cellNew(None);
-  let i = cellNew(0);
-  while (cellGet(i) < n) {
-    match vecGet(kc.kcTrackedTouches, cellGet(i)) {
-      Some(tt) ->
-        if (tt.ttId == id) cellSet(removed, Some(tt))
-        else vecPush(kept, tt),
-      None -> (),
-    };
-    cellSet(i, cellGet(i) + 1)
+  for (i = 0) {
+    if (i < n) {
+      match vecGet(kc.kcTrackedTouches, i) {
+        Some(tt) ->
+          if (tt.ttId == id) cellSet(removed, Some(tt))
+          else vecPush(kept, tt),
+        None -> (),
+      };
+      continue(i + 1)
+    }
   };
   vecClear(kc.kcTrackedTouches);
-  let j = cellNew(0);
-  while (cellGet(j) < vecLen(kept)) {
-    match vecGet(kept, cellGet(j)) {
-      Some(tt) -> vecPush(kc.kcTrackedTouches, tt),
-      None -> (),
-    };
-    cellSet(j, cellGet(j) + 1)
+  for (j = 0) {
+    if (j < vecLen(kept)) {
+      match vecGet(kept, j) {
+        Some(tt) -> vecPush(kc.kcTrackedTouches, tt),
+        None -> (),
+      };
+      continue(j + 1)
+    }
   };
   cellGet(removed)
 }
@@ -587,17 +591,18 @@ def isKeyIdPressed(kc: IOSKeyCanvasView, keyId: String): Bool =
   if (trackpadIsActive(kc.kcTrackpad)) false
   else {
     let n = vecLen(kc.kcTrackedTouches);
-    let i = cellNew(0);
     let pressed = cellNew(false);
-    while (cellGet(i) < n && !cellGet(pressed)) {
-      match vecGet(kc.kcTrackedTouches, cellGet(i)) {
-        Some(tt) ->
-          if (!cellGet(tt.ttCommittedByRollover) && cellGet(tt.ttCurrentKey).ksId == keyId) {
-            cellSet(pressed, true)
-          } else (),
-        None -> (),
-      };
-      cellSet(i, cellGet(i) + 1)
+    for (i = 0) {
+      if (i < n && !cellGet(pressed)) {
+        match vecGet(kc.kcTrackedTouches, i) {
+          Some(tt) ->
+            if (!cellGet(tt.ttCommittedByRollover) && cellGet(tt.ttCurrentKey).ksId == keyId) {
+              cellSet(pressed, true)
+            } else (),
+          None -> (),
+        };
+        continue(i + 1)
+      }
     };
     cellGet(pressed)
   }
@@ -615,18 +620,19 @@ def syncKeycapPressStates(kc: IOSKeyCanvasView): Void =
       let dark = cellGet(kc.kcIsDark);
       let n = vecLen(snap.lsKeys);
       let nodeCount = vecLen(kc.kcKeycapNodes);
-      let i = cellNew(0);
-      while (cellGet(i) < n && cellGet(i) < nodeCount) {
-        let idx = cellGet(i);
-        match (vecGet(snap.lsKeys, idx), vecGet(kc.kcKeycapNodes, idx)) {
-          (Some(spec), Some(node)) -> {
-            let isPressed = isKeyIdPressed(kc, spec.ksId);
-            let isCovered = isPressed && isCoveredKeyMatch(kc, spec.ksId);
-            keycapUpdatePressState(node, isPressed, isCovered, dark)
-          },
-          _ -> (),
-        };
-        cellSet(i, idx + 1)
+      for (i = 0) {
+        if (i < n && i < nodeCount) {
+          let idx = i;
+          match (vecGet(snap.lsKeys, idx), vecGet(kc.kcKeycapNodes, idx)) {
+            (Some(spec), Some(node)) -> {
+              let isPressed = isKeyIdPressed(kc, spec.ksId);
+              let isCovered = isPressed && isCoveredKeyMatch(kc, spec.ksId);
+              keycapUpdatePressState(node, isPressed, isCovered, dark)
+            },
+            _ -> (),
+          };
+          continue(idx + 1)
+        }
       }
     },
   }
@@ -636,38 +642,43 @@ def rebuildOrSyncKeycapNodes(kc: IOSKeyCanvasView): Void =
     None -> (),
     Some(snap) -> {
       let needed = vecLen(snap.lsKeys);
-      while (vecLen(kc.kcKeycapNodes) < needed) {
-        let node = keycapNodeNew();
-        if (!viewHandleIsNull(kc.kcView) && !viewHandleIsNull(node.knView)) {
-          vhAddSubview(kc.kcView, node.knView)
-        } else ();
-        vecPush(kc.kcKeycapNodes, node)
+      for () {
+        if (vecLen(kc.kcKeycapNodes) < needed) {
+          let node = keycapNodeNew();
+          if (!viewHandleIsNull(kc.kcView) && !viewHandleIsNull(node.knView)) {
+            vhAddSubview(kc.kcView, node.knView)
+          } else ();
+          vecPush(kc.kcKeycapNodes, node);
+          continue()
+        }
       };
       let totalNodes = vecLen(kc.kcKeycapNodes);
       if (totalNodes > needed) {
-        let hi = cellNew(needed);
-        while (cellGet(hi) < totalNodes) {
-          match vecGet(kc.kcKeycapNodes, cellGet(hi)) {
-            Some(node) -> vhSetHidden(node.knView, true),
-            None -> (),
-          };
-          cellSet(hi, cellGet(hi) + 1)
+        for (hi = needed) {
+          if (hi < totalNodes) {
+            match vecGet(kc.kcKeycapNodes, hi) {
+              Some(node) -> vhSetHidden(node.knView, true),
+              None -> (),
+            };
+            continue(hi + 1)
+          }
         }
       } else ();
       let dark = cellGet(kc.kcIsDark);
-      let i = cellNew(0);
-      while (cellGet(i) < needed) {
-        let idx = cellGet(i);
-        match (vecGet(snap.lsKeys, idx), vecGet(kc.kcKeycapNodes, idx)) {
-          (Some(spec), Some(node)) -> {
-            vhSetHidden(node.knView, false);
-            let isPressed = isKeyIdPressed(kc, spec.ksId);
-            let isCovered = isPressed && isCoveredKeyMatch(kc, spec.ksId);
-            keycapConfigure(node, spec, dark, isPressed, isCovered)
-          },
-          _ -> (),
-        };
-        cellSet(i, idx + 1)
+      for (i = 0) {
+        if (i < needed) {
+          let idx = i;
+          match (vecGet(snap.lsKeys, idx), vecGet(kc.kcKeycapNodes, idx)) {
+            (Some(spec), Some(node)) -> {
+              vhSetHidden(node.knView, false);
+              let isPressed = isKeyIdPressed(kc, spec.ksId);
+              let isCovered = isPressed && isCoveredKeyMatch(kc, spec.ksId);
+              keycapConfigure(node, spec, dark, isPressed, isCovered)
+            },
+            _ -> (),
+          };
+          continue(idx + 1)
+        }
       }
     },
   }
@@ -797,16 +808,17 @@ def startLongPressTimer(kc: IOSKeyCanvasView, id: Int64): Void = {
 pub def keyCanvasResetAllTouches(kc: IOSKeyCanvasView): Void = {
   cancelLongPressTimer(kc, None);
   let hadActiveAlt = cellNew(false);
-  let i = cellNew(0);
-  while (cellGet(i) < vecLen(kc.kcTrackedTouches)) {
-    match vecGet(kc.kcTrackedTouches, cellGet(i)) {
-      Some(tt) ->
-        if (cellGet(tt.ttAlternatesActive) && !cellGet(tt.ttCommittedByRollover)) {
-          cellSet(hadActiveAlt, true)
-        } else (),
-      None -> (),
-    };
-    cellSet(i, cellGet(i) + 1)
+  for (i = 0) {
+    if (i < vecLen(kc.kcTrackedTouches)) {
+      match vecGet(kc.kcTrackedTouches, i) {
+        Some(tt) ->
+          if (cellGet(tt.ttAlternatesActive) && !cellGet(tt.ttCommittedByRollover)) {
+            cellSet(hadActiveAlt, true)
+          } else (),
+        None -> (),
+      };
+      continue(i + 1)
+    }
   };
   if (cellGet(hadActiveAlt)) {
     match cellGet(kc.kcOnAlternatesEnd) {
@@ -890,50 +902,52 @@ def commitRolledOver(kc: IOSKeyCanvasView, st: TrackedTouch): Void = {
 def purgeEndedOrOrphanTouches(kc: IOSKeyCanvasView, refTimestampOpt: Option Float): Void = {
   let staleIds: Vec Int64 = vecNew();
   let n = vecLen(kc.kcTrackedTouches);
-  let i = cellNew(0);
-  while (cellGet(i) < n) {
-    match vecGet(kc.kcTrackedTouches, cellGet(i)) {
-      Some(st) -> {
-        // UITouchPhase: ended == 3, cancelled == 4
-        let phase = kcTouchPhase(kc, st);
-        let committed = cellGet(st.ttCommittedByRollover);
-        if (committed && (phase == 3 || phase == 4)) {
-          vecPush(staleIds, st.ttId)
-        } else if (!committed) {
-          if (phase == 4) {
+  for (i = 0) {
+    if (i < n) {
+      match vecGet(kc.kcTrackedTouches, i) {
+        Some(st) -> {
+          // UITouchPhase: ended == 3, cancelled == 4
+          let phase = kcTouchPhase(kc, st);
+          let committed = cellGet(st.ttCommittedByRollover);
+          if (committed && (phase == 3 || phase == 4)) {
             vecPush(staleIds, st.ttId)
-          } else if (phase == 3) {
-            match refTimestampOpt {
-              Some(refTs) if (refTs - st.ttBeganTimestamp > 0.30) -> vecPush(staleIds, st.ttId),
-              _ -> (),
-            }
+          } else if (!committed) {
+            if (phase == 4) {
+              vecPush(staleIds, st.ttId)
+            } else if (phase == 3) {
+              match refTimestampOpt {
+                Some(refTs) if (refTs - st.ttBeganTimestamp > 0.30) -> vecPush(staleIds, st.ttId),
+                _ -> (),
+              }
+            } else ()
           } else ()
-        } else ()
-      },
-      None -> (),
-    };
-    cellSet(i, cellGet(i) + 1)
+        },
+        None -> (),
+      };
+      continue(i + 1)
+    }
   };
 
   let endedTrackpad = cellNew(false);
   let purgedAlt = cell false;
   let purgedBackspace = cell false;
-  let si = cellNew(0);
-  while (cellGet(si) < vecLen(staleIds)) {
-    let sid = vecGetOr(staleIds, cellGet(si), intToI64(0));
-    cancelLongPressTimer(kc, Some(sid));
-    cancelTrackpadHoldTimer(kc, Some(sid));
-    match removeTrackedById(kc, sid) {
-      Some(removed) -> {
-        if (cellGet(removed.ttTrackpadActive)) cellSet(endedTrackpad, true) else ();
-        if (!@(removed.ttCommittedByRollover)) {
-          if (@(removed.ttAlternatesActive)) purgedAlt <- true else ();
-          if (removed.ttInitialKey.ksKind == KeyBackspace) purgedBackspace <- true else ()
-        } else ()
-      },
-      None -> (),
-    };
-    cellSet(si, cellGet(si) + 1)
+  for (si = 0) {
+    if (si < vecLen(staleIds)) {
+      let sid = vecGetOr(staleIds, si, intToI64(0));
+      cancelLongPressTimer(kc, Some(sid));
+      cancelTrackpadHoldTimer(kc, Some(sid));
+      match removeTrackedById(kc, sid) {
+        Some(removed) -> {
+          if (cellGet(removed.ttTrackpadActive)) cellSet(endedTrackpad, true) else ();
+          if (!@(removed.ttCommittedByRollover)) {
+            if (@(removed.ttAlternatesActive)) purgedAlt <- true else ();
+            if (removed.ttInitialKey.ksKind == KeyBackspace) purgedBackspace <- true else ()
+          } else ()
+        },
+        None -> (),
+      };
+      continue(si + 1)
+    }
   };
   if (@purgedAlt) {
     match @(kc.kcOnAlternatesEnd) {
@@ -961,53 +975,59 @@ def purgeEndedOrOrphanTouches(kc: IOSKeyCanvasView, refTimestampOpt: Option Floa
 def collectPendingOrderedIds(kc: IOSKeyCanvasView, excludeId: Int64, excludeTs: Float): Vec Int64 = {
   let pairs: Vec (Float, Int64) = vecNew();
   let n = vecLen(kc.kcTrackedTouches);
-  let i = cellNew(0);
-  while (cellGet(i) < n) {
-    match vecGet(kc.kcTrackedTouches, cellGet(i)) {
-      Some(st) -> {
-        let sameBounce = (st.ttId == excludeId) && abs(st.ttBeganTimestamp - excludeTs) < 0.0005;
-        if (!sameBounce
-          && !cellGet(st.ttCommittedByRollover)
-          && !st.ttIsPlaneSlide
-          && !cellGet(st.ttTrackpadActive)) {
-          vecPush(pairs, (st.ttBeganTimestamp, st.ttId))
-        } else ()
-      },
-      None -> (),
-    };
-    cellSet(i, cellGet(i) + 1)
+  for (i = 0) {
+    if (i < n) {
+      match vecGet(kc.kcTrackedTouches, i) {
+        Some(st) -> {
+          let sameBounce = (st.ttId == excludeId) && abs(st.ttBeganTimestamp - excludeTs) < 0.0005;
+          if (!sameBounce
+            && !cellGet(st.ttCommittedByRollover)
+            && !st.ttIsPlaneSlide
+            && !cellGet(st.ttTrackpadActive)) {
+            vecPush(pairs, (st.ttBeganTimestamp, st.ttId))
+          } else ()
+        },
+        None -> (),
+      };
+      continue(i + 1)
+    }
   };
 
   // Insertion sort ascending by timestamp
   let m = vecLen(pairs);
-  let a = cellNew(1);
-  while (cellGet(a) < m) {
-    let curIdx = cellGet(a);
-    let curPair = vecGetOr(pairs, curIdx, (0.0, intToI64(0)));
-    let (curTs, _) = curPair;
-    let b = cellNew(curIdx - 1);
-    let stop = cellNew(false);
-    while (cellGet(b) >= 0 && !cellGet(stop)) {
-      let prevIdx = cellGet(b);
-      let prevPair = vecGetOr(pairs, prevIdx, (0.0, intToI64(0)));
-      let (prevTs, _) = prevPair;
-      if (prevTs > curTs) {
-        vecSet(pairs, prevIdx + 1, prevPair);
-        cellSet(b, prevIdx - 1)
-      } else {
-        cellSet(stop, true)
-      }
-    };
-    vecSet(pairs, cellGet(b) + 1, curPair);
-    cellSet(a, curIdx + 1)
+  for (a = 1) {
+    if (a < m) {
+      let curIdx = a;
+      let curPair = vecGetOr(pairs, curIdx, (0.0, intToI64(0)));
+      let (curTs, _) = curPair;
+      let b = cellNew(curIdx - 1);
+      let stop = cellNew(false);
+      for () {
+        if (cellGet(b) >= 0 && !cellGet(stop)) {
+          let prevIdx = cellGet(b);
+          let prevPair = vecGetOr(pairs, prevIdx, (0.0, intToI64(0)));
+          let (prevTs, _) = prevPair;
+          if (prevTs > curTs) {
+            vecSet(pairs, prevIdx + 1, prevPair);
+            cellSet(b, prevIdx - 1)
+          } else {
+            cellSet(stop, true)
+          };
+          continue()
+        }
+      };
+      vecSet(pairs, cellGet(b) + 1, curPair);
+      continue(curIdx + 1)
+    }
   };
 
   let out: Vec Int64 = vecWithCap(m);
-  let k = cellNew(0);
-  while (cellGet(k) < m) {
-    let (_, tid) = vecGetOr(pairs, cellGet(k), (0.0, intToI64(0)));
-    vecPush(out, tid);
-    cellSet(k, cellGet(k) + 1)
+  for (k = 0) {
+    if (k < m) {
+      let (_, tid) = vecGetOr(pairs, k, (0.0, intToI64(0)));
+      vecPush(out, tid);
+      continue(k + 1)
+    }
   };
   out
 }
@@ -1015,21 +1035,22 @@ def collectPendingOrderedIds(kc: IOSKeyCanvasView, excludeId: Int64, excludeTs: 
 pub def keyCanvasFlushPendingTouches(kc: IOSKeyCanvasView): Void = {
   purgeEndedOrOrphanTouches(kc, None);
   let pendingIds = collectPendingOrderedIds(kc, intToI64(0), -1000.0);
-  let i = cellNew(0);
-  while (cellGet(i) < vecLen(pendingIds)) {
-    let oldId = vecGetOr(pendingIds, cellGet(i), intToI64(0));
-    match findTrackedIndex(kc, oldId) {
-      Some(idx) -> match vecGet(kc.kcTrackedTouches, idx) {
-        Some(oldState) -> {
-          cancelTrackpadHoldTimer(kc, Some(oldId));
-          cellSet(oldState.ttCommittedByRollover, true);
-          commitRolledOver(kc, oldState)
+  for (i = 0) {
+    if (i < vecLen(pendingIds)) {
+      let oldId = vecGetOr(pendingIds, i, intToI64(0));
+      match findTrackedIndex(kc, oldId) {
+        Some(idx) -> match vecGet(kc.kcTrackedTouches, idx) {
+          Some(oldState) -> {
+            cancelTrackpadHoldTimer(kc, Some(oldId));
+            cellSet(oldState.ttCommittedByRollover, true);
+            commitRolledOver(kc, oldState)
+          },
+          None -> (),
         },
         None -> (),
-      },
-      None -> (),
-    };
-    cellSet(i, cellGet(i) + 1)
+      };
+      continue(i + 1)
+    }
   };
   syncKeycapPressStates(kc)
 }
@@ -1077,122 +1098,124 @@ def kcTouchesBegan(kc: IOSKeyCanvasView, samples: Vec TouchSample, event: UIEven
   purgeEndedOrOrphanTouches(kc, newestTsOpt);
 
   if (!trackpadIsActive(kc.kcTrackpad)) {
-    let ti = cellNew(0);
-    while (cellGet(ti) < count) {
-      match vecGet(samples, cellGet(ti)) {
-        None -> (),
-        Some(sample) -> {
-          let newId = sample.tsId;
-          let ts = sample.tsTimestamp;
+    for (ti = 0) {
+      if (ti < count) {
+        match vecGet(samples, ti) {
+          None -> (),
+          Some(sample) -> {
+            let newId = sample.tsId;
+            let ts = sample.tsTimestamp;
 
-          // 1. Unified Multi-Touch Rollover BEFORE hit-testing the new touch!
-          let pendingIds = collectPendingOrderedIds(kc, newId, ts);
-          let pi = cellNew(0);
-          while (cellGet(pi) < vecLen(pendingIds)) {
-            let oldId = vecGetOr(pendingIds, cellGet(pi), intToI64(0));
-            match findTrackedIndex(kc, oldId) {
-              Some(idx) -> match vecGet(kc.kcTrackedTouches, idx) {
-                Some(oldSt) -> {
-                  cancelTrackpadHoldTimer(kc, Some(oldId));
-                  cellSet(oldSt.ttCommittedByRollover, true);
-                  commitRolledOver(kc, oldSt)
-                },
-                None -> (),
-              },
-              None -> (),
-            };
-            cellSet(pi, cellGet(pi) + 1)
-          };
-
-          // 2. Hit-test new touch against freshly updated snapshot & dynamic validNextMask
-          let point = sample.tsLocation;
-          match cellGet(kc.kcSnapshot) {
-            None -> match cellGet(kc.kcOnEnsureLayout) { Some(cb) -> cb(), None -> () },
-            Some(_) -> (),
-          };
-          match cellGet(kc.kcSnapshot) {
-            None -> (),
-            Some(snap) -> match canvasHitTestDynamic(kc, point, snap) {
-              None -> (),
-              Some(hit) -> {
-                let isPlane = match hit.ksKind {
-                  KeyPlaneSwitch { targetPlane: _, switchLabel: _ } -> true,
-                  _ -> false,
-                };
-                let isSpace = hit.ksKind == KeySpace;
-                let forwardGlobe =
-                  if (hit.ksKind == KeyGlobe) {
-                    match cellGet(kc.kcOnGlobeTouchEvent) {
-                      Some(_) -> true,
-                      None -> false,
-                    }
-                  } else false;
-
-                let tracked = TrackedTouch {
-                  ttId: newId,
-                  ttTouch: sample.tsTouch,
-                  ttBeganTimestamp: ts,
-                  ttInitialPoint: point,
-                  ttCurrentPoint: cellNew(point),
-                  ttPrevPoint: cellNew(point),
-                  ttPrevTimestamp: cellNew(ts),
-                  ttMaxMovedDistance: cellNew(0.0),
-                  ttMaxAbsDeltaY: cellNew(0.0),
-                  ttLatestStepSpeed: cellNew(0.0),
-                  ttInitialKey: hit,
-                  ttCurrentKey: cellNew(hit),
-                  ttIsPlaneSlide: isPlane,
-                  ttDidSlideToSymbol: cellNew(false),
-                  ttStartedOnSpace: isSpace,
-                  ttForwardedGlobe: forwardGlobe,
-                  ttCommittedByRollover: cellNew(false),
-                  ttSwipeUpActive: cellNew(false),
-                  ttSwipeDownActive: cellNew(false),
-                  ttAlternatesActive: cellNew(false),
-                  ttTrackpadActive: cellNew(false),
-                };
-                // Replace any existing entry with same pointer id
-                match removeTrackedById(kc, newId) {
-                  Some(prev) if (!@(prev.ttCommittedByRollover) && prev.ttInitialKey.ksKind == KeyBackspace && hit.ksKind != KeyBackspace) ->
-                    match @(kc.kcOnKeyTouchCancel) { Some(cb) -> cb(), None -> () },
-                  _ -> (),
-                };
-                vecPush(kc.kcTrackedTouches, tracked);
-
-                if (supportsTrackpadHold(hit.ksKind, cellGet(kc.kcKeyboardHoldCursorEnabled))) {
-                  startTrackpadHoldTimer(kc, newId)
-                } else ();
-
-                syncKeycapPressStates(kc);
-                match cellGet(kc.kcOnKeyTouchDown) {
-                  Some(cb) -> cb(hit),
+            // 1. Unified Multi-Touch Rollover BEFORE hit-testing the new touch!
+            let pendingIds = collectPendingOrderedIds(kc, newId, ts);
+            for (pi = 0) {
+              if (pi < vecLen(pendingIds)) {
+                let oldId = vecGetOr(pendingIds, pi, intToI64(0));
+                match findTrackedIndex(kc, oldId) {
+                  Some(idx) -> match vecGet(kc.kcTrackedTouches, idx) {
+                    Some(oldSt) -> {
+                      cancelTrackpadHoldTimer(kc, Some(oldId));
+                      cellSet(oldSt.ttCommittedByRollover, true);
+                      commitRolledOver(kc, oldSt)
+                    },
+                    None -> (),
+                  },
                   None -> (),
                 };
-                if (forwardGlobe) {
-                  match cellGet(kc.kcOnGlobeTouchEvent) {
-                    Some(gcb) -> gcb(kc.kcView, event),
-                    None -> (),
-                  }
-                } else ();
+                continue(pi + 1)
+              }
+            };
 
-                match hit.ksKind {
-                  KeyLetter(_) ->
-                    if (cellGet(kc.kcLongPressAlternatesEnabled)) {
-                      startLongPressTimer(kc, newId)
-                    } else (),
-                  KeySymbol(sym) ->
-                    match keyAlternatesSymbolOptions(sym, cellGet(kc.kcAsciiMode)) {
-                      Some(_) -> startLongPressTimer(kc, newId),
+            // 2. Hit-test new touch against freshly updated snapshot & dynamic validNextMask
+            let point = sample.tsLocation;
+            match cellGet(kc.kcSnapshot) {
+              None -> match cellGet(kc.kcOnEnsureLayout) { Some(cb) -> cb(), None -> () },
+              Some(_) -> (),
+            };
+            match cellGet(kc.kcSnapshot) {
+              None -> (),
+              Some(snap) -> match canvasHitTestDynamic(kc, point, snap) {
+                None -> (),
+                Some(hit) -> {
+                  let isPlane = match hit.ksKind {
+                    KeyPlaneSwitch { targetPlane: _, switchLabel: _ } -> true,
+                    _ -> false,
+                  };
+                  let isSpace = hit.ksKind == KeySpace;
+                  let forwardGlobe =
+                    if (hit.ksKind == KeyGlobe) {
+                      match cellGet(kc.kcOnGlobeTouchEvent) {
+                        Some(_) -> true,
+                        None -> false,
+                      }
+                    } else false;
+
+                  let tracked = TrackedTouch {
+                    ttId: newId,
+                    ttTouch: sample.tsTouch,
+                    ttBeganTimestamp: ts,
+                    ttInitialPoint: point,
+                    ttCurrentPoint: cellNew(point),
+                    ttPrevPoint: cellNew(point),
+                    ttPrevTimestamp: cellNew(ts),
+                    ttMaxMovedDistance: cellNew(0.0),
+                    ttMaxAbsDeltaY: cellNew(0.0),
+                    ttLatestStepSpeed: cellNew(0.0),
+                    ttInitialKey: hit,
+                    ttCurrentKey: cellNew(hit),
+                    ttIsPlaneSlide: isPlane,
+                    ttDidSlideToSymbol: cellNew(false),
+                    ttStartedOnSpace: isSpace,
+                    ttForwardedGlobe: forwardGlobe,
+                    ttCommittedByRollover: cellNew(false),
+                    ttSwipeUpActive: cellNew(false),
+                    ttSwipeDownActive: cellNew(false),
+                    ttAlternatesActive: cellNew(false),
+                    ttTrackpadActive: cellNew(false),
+                  };
+                  // Replace any existing entry with same pointer id
+                  match removeTrackedById(kc, newId) {
+                    Some(prev) if (!@(prev.ttCommittedByRollover) && prev.ttInitialKey.ksKind == KeyBackspace && hit.ksKind != KeyBackspace) ->
+                      match @(kc.kcOnKeyTouchCancel) { Some(cb) -> cb(), None -> () },
+                    _ -> (),
+                  };
+                  vecPush(kc.kcTrackedTouches, tracked);
+
+                  if (supportsTrackpadHold(hit.ksKind, cellGet(kc.kcKeyboardHoldCursorEnabled))) {
+                    startTrackpadHoldTimer(kc, newId)
+                  } else ();
+
+                  syncKeycapPressStates(kc);
+                  match cellGet(kc.kcOnKeyTouchDown) {
+                    Some(cb) -> cb(hit),
+                    None -> (),
+                  };
+                  if (forwardGlobe) {
+                    match cellGet(kc.kcOnGlobeTouchEvent) {
+                      Some(gcb) -> gcb(kc.kcView, event),
                       None -> (),
-                    },
-                  _ -> (),
-                }
+                    }
+                  } else ();
+
+                  match hit.ksKind {
+                    KeyLetter(_) ->
+                      if (cellGet(kc.kcLongPressAlternatesEnabled)) {
+                        startLongPressTimer(kc, newId)
+                      } else (),
+                    KeySymbol(sym) ->
+                      match keyAlternatesSymbolOptions(sym, cellGet(kc.kcAsciiMode)) {
+                        Some(_) -> startLongPressTimer(kc, newId),
+                        None -> (),
+                      },
+                    _ -> (),
+                  }
+                },
               },
-            },
-          }
-        },
-      };
-      cellSet(ti, cellGet(ti) + 1)
+            }
+          },
+        };
+        continue(ti + 1)
+      }
     }
   } else ()
 }
@@ -1203,213 +1226,216 @@ def kcTouchesMoved(kc: IOSKeyCanvasView, samples: Vec TouchSample, event: UIEven
     Some(snap) -> {
       let count = vecLen(samples);
       let ti = cellNew(0);
-      while (cellGet(ti) < count) {
-        match vecGet(samples, cellGet(ti)) {
-          None -> (),
-          Some(sample) -> {
-            let id = sample.tsId;
-            match findTrackedIndex(kc, id) {
-              None -> (),
-              Some(idx) -> match vecGet(kc.kcTrackedTouches, idx) {
+      for () {
+        if (cellGet(ti) < count) {
+          match vecGet(samples, cellGet(ti)) {
+            None -> (),
+            Some(sample) -> {
+              let id = sample.tsId;
+              match findTrackedIndex(kc, id) {
                 None -> (),
-                Some(st) ->
-                  if (!cellGet(st.ttCommittedByRollover)) {
-                    if (st.ttForwardedGlobe) {
-                      match cellGet(kc.kcOnGlobeTouchEvent) {
-                        Some(gcb) -> gcb(kc.kcView, event),
-                        None -> (),
-                      }
-                    } else ();
-
-                    let pt = sample.tsLocation;
-                    let ts = sample.tsTimestamp;
-                    let prevTs = cellGet(st.ttPrevTimestamp);
-                    let prevPt = cellGet(st.ttPrevPoint);
-                    let stepDt = ts - prevTs;
-                    if (prevTs > st.ttBeganTimestamp && stepDt > 0.001) {
-                      let stepDist = hypot2(pt.x - prevPt.x, pt.y - prevPt.y);
-                      cellSet(st.ttLatestStepSpeed, stepDist / stepDt)
-                    } else ();
-                    cellSet(st.ttPrevPoint, pt);
-                    cellSet(st.ttPrevTimestamp, ts);
-                    cellSet(st.ttCurrentPoint, pt);
-                    let movedDist = hypot2(pt.x - st.ttInitialPoint.x, pt.y - st.ttInitialPoint.y);
-                    if (movedDist > cellGet(st.ttMaxMovedDistance)) {
-                      cellSet(st.ttMaxMovedDistance, movedDist)
-                    } else ();
-                    let absDy = abs(pt.y - st.ttInitialPoint.y);
-                    if (absDy > cellGet(st.ttMaxAbsDeltaY)) {
-                      cellSet(st.ttMaxAbsDeltaY, absDy)
-                    } else ();
-
-                    if (cellGet(st.ttAlternatesActive)) {
-                      match cellGet(kc.kcOnAlternatesMove) {
-                        Some(cb) -> cb(pt),
-                        None -> (),
-                      }
-                    } else if (cellGet(st.ttTrackpadActive)) {
-                      let (dx, dy) = trackpadUpdate(kc.kcTrackpad, pt, ts);
-                      if (shouldCancelAlternatesInTrackpad(st.ttInitialPoint, pt, dx, dy)) {
-                        cancelLongPressTimer(kc, Some(id))
-                      } else ();
-                      if (dx != 0 || dy != 0) {
-                        match cellGet(kc.kcOnTrackpadMove) {
-                          Some(cb) -> cb(dx, dy),
+                Some(idx) -> match vecGet(kc.kcTrackedTouches, idx) {
+                  None -> (),
+                  Some(st) ->
+                    if (!cellGet(st.ttCommittedByRollover)) {
+                      if (st.ttForwardedGlobe) {
+                        match cellGet(kc.kcOnGlobeTouchEvent) {
+                          Some(gcb) -> gcb(kc.kcView, event),
                           None -> (),
                         }
-                      } else ()
-                    } else {
-                      if (cellGet(st.ttMaxMovedDistance) > trackpadMoveCancelDistance()) {
-                        cancelLongPressTimer(kc, Some(id));
-                        cancelTrackpadHoldTimer(kc, Some(id))
                       } else ();
 
-                      if (st.ttInitialKey.ksKind == KeyBackspace) {
-                        if (cellGet(kc.kcBackspaceSwipeClearEnabled)) {
-                          let kh = st.ttInitialKey.ksFrame.size.height * 1.15;
-                          let armed = swipeUpIsActive(
-                            st.ttInitialPoint,
-                            pt,
-                            kh,
-                            cellGet(st.ttSwipeUpActive),
-                            false
-                          );
-                          if (armed != cellGet(st.ttSwipeUpActive)) {
-                            cellSet(st.ttSwipeUpActive, armed);
-                            match cellGet(kc.kcOnBackspaceSwipeArmed) {
-                              Some(cb) -> cb(st.ttInitialKey, armed),
-                              None -> (),
-                            }
-                          } else ();
-                          let armedDown =
-                            cellGet(kc.kcCanUndoLineClear)
-                            && !armed
-                            && swipeUpIsActive(
-                              cgPoint(st.ttInitialPoint.x, 0.0 - st.ttInitialPoint.y),
-                              cgPoint(pt.x, 0.0 - pt.y),
-                              kh,
-                              cellGet(st.ttSwipeDownActive),
-                              false
-                            );
-                          if (armedDown != cellGet(st.ttSwipeDownActive)) {
-                            cellSet(st.ttSwipeDownActive, armedDown);
-                            match cellGet(kc.kcOnBackspaceSwipeDownArmed) {
-                              Some(cb) -> cb(st.ttInitialKey, armedDown),
-                              None -> (),
-                            }
-                          } else ()
-                        } else ()
-                      } else if (st.ttIsPlaneSlide) {
-                        let insideInit = rectContainsPoint(rectInset(st.ttInitialKey.ksFrame, -8.0, -8.0), pt);
-                        if (!(insideInit && !cellGet(st.ttDidSlideToSymbol))) {
-                          match hitTest(pt, snap) {
-                            Some(hit) if (hit.ksId != cellGet(st.ttCurrentKey).ksId) -> {
-                              cellSet(st.ttCurrentKey, hit);
-                              match hit.ksKind {
-                                KeySymbol(_) -> cellSet(st.ttDidSlideToSymbol, true),
-                                _ -> (),
-                              };
-                              syncKeycapPressStates(kc);
-                              match cellGet(kc.kcOnKeySlidePreview) {
-                                Some(cb) -> cb(Some(hit)),
-                                None -> (),
-                              }
-                            },
-                            _ -> (),
+                      let pt = sample.tsLocation;
+                      let ts = sample.tsTimestamp;
+                      let prevTs = cellGet(st.ttPrevTimestamp);
+                      let prevPt = cellGet(st.ttPrevPoint);
+                      let stepDt = ts - prevTs;
+                      if (prevTs > st.ttBeganTimestamp && stepDt > 0.001) {
+                        let stepDist = hypot2(pt.x - prevPt.x, pt.y - prevPt.y);
+                        cellSet(st.ttLatestStepSpeed, stepDist / stepDt)
+                      } else ();
+                      cellSet(st.ttPrevPoint, pt);
+                      cellSet(st.ttPrevTimestamp, ts);
+                      cellSet(st.ttCurrentPoint, pt);
+                      let movedDist = hypot2(pt.x - st.ttInitialPoint.x, pt.y - st.ttInitialPoint.y);
+                      if (movedDist > cellGet(st.ttMaxMovedDistance)) {
+                        cellSet(st.ttMaxMovedDistance, movedDist)
+                      } else ();
+                      let absDy = abs(pt.y - st.ttInitialPoint.y);
+                      if (absDy > cellGet(st.ttMaxAbsDeltaY)) {
+                        cellSet(st.ttMaxAbsDeltaY, absDy)
+                      } else ();
+
+                      if (cellGet(st.ttAlternatesActive)) {
+                        match cellGet(kc.kcOnAlternatesMove) {
+                          Some(cb) -> cb(pt),
+                          None -> (),
+                        }
+                      } else if (cellGet(st.ttTrackpadActive)) {
+                        let (dx, dy) = trackpadUpdate(kc.kcTrackpad, pt, ts);
+                        if (shouldCancelAlternatesInTrackpad(st.ttInitialPoint, pt, dx, dy)) {
+                          cancelLongPressTimer(kc, Some(id))
+                        } else ();
+                        if (dx != 0 || dy != 0) {
+                          match cellGet(kc.kcOnTrackpadMove) {
+                            Some(cb) -> cb(dx, dy),
+                            None -> (),
                           }
                         } else ()
-                      } else if (st.ttStartedOnSpace) {
-                        ()
                       } else {
-                        let isCharInitial = match st.ttInitialKey.ksKind {
-                          KeyLetter(_) -> true,
-                          KeyT9(_) -> true,
-                          KeySymbol(_) -> true,
-                          _ -> false,
-                        };
-                        if (isCharInitial) {
-                          let handledSwipeUp = cellNew(false);
-                          if (cellGet(st.ttCurrentKey).ksId == st.ttInitialKey.ksId) {
-                            match st.ttInitialKey.ksSwipeUpSymbol {
-                              Some(symbol) -> {
-                                let useComposingGuard =
-                                  cellGet(kc.kcIsComposing)
-                                  && isLetterKeyKind(st.ttInitialKey.ksKind);
-                                let active = swipeUpIsActive(
-                                  st.ttInitialPoint,
-                                  pt,
-                                  st.ttInitialKey.ksFrame.size.height,
-                                  cellGet(st.ttSwipeUpActive),
-                                  useComposingGuard
-                                );
-                                if (active != cellGet(st.ttSwipeUpActive)) {
-                                  cellSet(st.ttSwipeUpActive, active);
-                                  let prevSpec =
-                                    if (active) swipePreviewSpec(st.ttInitialKey, symbol)
-                                    else st.ttInitialKey;
-                                  match cellGet(kc.kcOnKeySlidePreview) {
-                                    Some(cb) -> cb(Some(prevSpec)),
-                                    None -> (),
-                                  }
-                                } else ();
-                                if (active || swipeUpIsInUpwardCorridor(st.ttInitialPoint, pt)) {
-                                  cellSet(handledSwipeUp, true)
-                                } else ()
-                              },
-                              None -> (),
-                            }
-                          } else ();
+                        if (cellGet(st.ttMaxMovedDistance) > trackpadMoveCancelDistance()) {
+                          cancelLongPressTimer(kc, Some(id));
+                          cancelTrackpadHoldTimer(kc, Some(id))
+                        } else ();
 
-                          if (!cellGet(handledSwipeUp)) {
-                            let curKey = cellGet(st.ttCurrentKey);
-                            let keepRect = rectInset(curKey.ksFrame, -10.5, -13.5);
-                            let nearInitial =
-                              (curKey.ksId == st.ttInitialKey.ksId)
-                              && hypot2(pt.x - st.ttInitialPoint.x, pt.y - st.ttInitialPoint.y) <= 13.0;
-                            let dt = maxFloat(0.0, ts - st.ttBeganTimestamp);
-                            if (rectContainsPoint(keepRect, pt) || nearInitial) {
-                              ()
-                            } else if (dt < 0.115) {
-                              ()
-                            } else if (dt < 0.20 && cellGet(st.ttLatestStepSpeed) > 380.0) {
-                              ()
-                            } else if (pt.y < -72.0) {
-                              match cellGet(kc.kcOnKeySlidePreview) {
-                                Some(cb) -> cb(None),
+                        if (st.ttInitialKey.ksKind == KeyBackspace) {
+                          if (cellGet(kc.kcBackspaceSwipeClearEnabled)) {
+                            let kh = st.ttInitialKey.ksFrame.size.height * 1.15;
+                            let armed = swipeUpIsActive(
+                              st.ttInitialPoint,
+                              pt,
+                              kh,
+                              cellGet(st.ttSwipeUpActive),
+                              false
+                            );
+                            if (armed != cellGet(st.ttSwipeUpActive)) {
+                              cellSet(st.ttSwipeUpActive, armed);
+                              match cellGet(kc.kcOnBackspaceSwipeArmed) {
+                                Some(cb) -> cb(st.ttInitialKey, armed),
                                 None -> (),
                               }
-                            } else if (pt.y < 0.0) {
-                              ()
-                            } else {
-                              match canvasHitTestDynamic(kc, pt, snap) {
-                                Some(hit) if (hit.ksId != curKey.ksId) -> {
-                                  let isCharTarget = match hit.ksKind {
-                                    KeyLetter(_) -> true,
-                                    KeyT9(_) -> true,
-                                    KeySymbol(_) -> true,
-                                    _ -> false,
-                                  };
-                                  if (isCharTarget) {
-                                    cellSet(st.ttCurrentKey, hit);
-                                    syncKeycapPressStates(kc);
-                                    match cellGet(kc.kcOnKeySlidePreview) {
-                                      Some(cb) -> cb(Some(hit)),
-                                      None -> (),
-                                    }
-                                  } else ()
-                                },
-                                _ -> (),
+                            } else ();
+                            let armedDown =
+                              cellGet(kc.kcCanUndoLineClear)
+                              && !armed
+                              && swipeUpIsActive(
+                                cgPoint(st.ttInitialPoint.x, 0.0 - st.ttInitialPoint.y),
+                                cgPoint(pt.x, 0.0 - pt.y),
+                                kh,
+                                cellGet(st.ttSwipeDownActive),
+                                false
+                              );
+                            if (armedDown != cellGet(st.ttSwipeDownActive)) {
+                              cellSet(st.ttSwipeDownActive, armedDown);
+                              match cellGet(kc.kcOnBackspaceSwipeDownArmed) {
+                                Some(cb) -> cb(st.ttInitialKey, armedDown),
+                                None -> (),
                               }
+                            } else ()
+                          } else ()
+                        } else if (st.ttIsPlaneSlide) {
+                          let insideInit = rectContainsPoint(rectInset(st.ttInitialKey.ksFrame, -8.0, -8.0), pt);
+                          if (!(insideInit && !cellGet(st.ttDidSlideToSymbol))) {
+                            match hitTest(pt, snap) {
+                              Some(hit) if (hit.ksId != cellGet(st.ttCurrentKey).ksId) -> {
+                                cellSet(st.ttCurrentKey, hit);
+                                match hit.ksKind {
+                                  KeySymbol(_) -> cellSet(st.ttDidSlideToSymbol, true),
+                                  _ -> (),
+                                };
+                                syncKeycapPressStates(kc);
+                                match cellGet(kc.kcOnKeySlidePreview) {
+                                  Some(cb) -> cb(Some(hit)),
+                                  None -> (),
+                                }
+                              },
+                              _ -> (),
                             }
                           } else ()
-                        } else ()
+                        } else if (st.ttStartedOnSpace) {
+                          ()
+                        } else {
+                          let isCharInitial = match st.ttInitialKey.ksKind {
+                            KeyLetter(_) -> true,
+                            KeyT9(_) -> true,
+                            KeySymbol(_) -> true,
+                            _ -> false,
+                          };
+                          if (isCharInitial) {
+                            let handledSwipeUp = cellNew(false);
+                            if (cellGet(st.ttCurrentKey).ksId == st.ttInitialKey.ksId) {
+                              match st.ttInitialKey.ksSwipeUpSymbol {
+                                Some(symbol) -> {
+                                  let useComposingGuard =
+                                    cellGet(kc.kcIsComposing)
+                                    && isLetterKeyKind(st.ttInitialKey.ksKind);
+                                  let active = swipeUpIsActive(
+                                    st.ttInitialPoint,
+                                    pt,
+                                    st.ttInitialKey.ksFrame.size.height,
+                                    cellGet(st.ttSwipeUpActive),
+                                    useComposingGuard
+                                  );
+                                  if (active != cellGet(st.ttSwipeUpActive)) {
+                                    cellSet(st.ttSwipeUpActive, active);
+                                    let prevSpec =
+                                      if (active) swipePreviewSpec(st.ttInitialKey, symbol)
+                                      else st.ttInitialKey;
+                                    match cellGet(kc.kcOnKeySlidePreview) {
+                                      Some(cb) -> cb(Some(prevSpec)),
+                                      None -> (),
+                                    }
+                                  } else ();
+                                  if (active || swipeUpIsInUpwardCorridor(st.ttInitialPoint, pt)) {
+                                    cellSet(handledSwipeUp, true)
+                                  } else ()
+                                },
+                                None -> (),
+                              }
+                            } else ();
+
+                            if (!cellGet(handledSwipeUp)) {
+                              let curKey = cellGet(st.ttCurrentKey);
+                              let keepRect = rectInset(curKey.ksFrame, -10.5, -13.5);
+                              let nearInitial =
+                                (curKey.ksId == st.ttInitialKey.ksId)
+                                && hypot2(pt.x - st.ttInitialPoint.x, pt.y - st.ttInitialPoint.y) <= 13.0;
+                              let dt = maxFloat(0.0, ts - st.ttBeganTimestamp);
+                              if (rectContainsPoint(keepRect, pt) || nearInitial) {
+                                ()
+                              } else if (dt < 0.115) {
+                                ()
+                              } else if (dt < 0.20 && cellGet(st.ttLatestStepSpeed) > 380.0) {
+                                ()
+                              } else if (pt.y < -72.0) {
+                                match cellGet(kc.kcOnKeySlidePreview) {
+                                  Some(cb) -> cb(None),
+                                  None -> (),
+                                }
+                              } else if (pt.y < 0.0) {
+                                ()
+                              } else {
+                                match canvasHitTestDynamic(kc, pt, snap) {
+                                  Some(hit) if (hit.ksId != curKey.ksId) -> {
+                                    let isCharTarget = match hit.ksKind {
+                                      KeyLetter(_) -> true,
+                                      KeyT9(_) -> true,
+                                      KeySymbol(_) -> true,
+                                      _ -> false,
+                                    };
+                                    if (isCharTarget) {
+                                      cellSet(st.ttCurrentKey, hit);
+                                      syncKeycapPressStates(kc);
+                                      match cellGet(kc.kcOnKeySlidePreview) {
+                                        Some(cb) -> cb(Some(hit)),
+                                        None -> (),
+                                      }
+                                    } else ()
+                                  },
+                                  _ -> (),
+                                }
+                              }
+                            } else ()
+                          } else ()
+                        }
                       }
-                    }
-                  } else (),
-              },
-            };
-            cellSet(ti, cellGet(ti) + 1)
-          },
+                    } else (),
+                },
+              };
+              cellSet(ti, cellGet(ti) + 1)
+            },
+          };
+          continue()
         }
       }
     },
@@ -1417,14 +1443,15 @@ def kcTouchesMoved(kc: IOSKeyCanvasView, samples: Vec TouchSample, event: UIEven
 
 def snapshotHasKeyId(snap: LayoutSnapshot, targetId: String): Bool = {
   let n = vecLen(snap.lsKeys);
-  let i = cellNew(0);
   let found = cellNew(false);
-  while (cellGet(i) < n && !cellGet(found)) {
-    match vecGet(snap.lsKeys, cellGet(i)) {
-      Some(k) -> if (k.ksId == targetId) cellSet(found, true) else (),
-      None -> (),
-    };
-    cellSet(i, cellGet(i) + 1)
+  for (i = 0) {
+    if (i < n && !cellGet(found)) {
+      match vecGet(snap.lsKeys, i) {
+        Some(k) -> if (k.ksId == targetId) cellSet(found, true) else (),
+        None -> (),
+      };
+      continue(i + 1)
+    }
   };
   cellGet(found)
 }
@@ -1432,148 +1459,151 @@ def snapshotHasKeyId(snap: LayoutSnapshot, targetId: String): Bool = {
 def kcTouchesEnded(kc: IOSKeyCanvasView, samples: Vec TouchSample, event: UIEventHandle): Void = {
   let count = vecLen(samples);
   let ti = cellNew(0);
-  while (cellGet(ti) < count) {
-    match vecGet(samples, cellGet(ti)) {
-      None -> (),
-      Some(sample) -> {
-        let id = sample.tsId;
-        match removeTrackedById(kc, id) {
-          None -> (),
-          Some(st) -> {
-            let pt = sample.tsLocation;
-            let ts = sample.tsTimestamp;
-            cancelLongPressTimer(kc, Some(id));
-            cancelTrackpadHoldTimer(kc, Some(id));
+  for () {
+    if (cellGet(ti) < count) {
+      match vecGet(samples, cellGet(ti)) {
+        None -> (),
+        Some(sample) -> {
+          let id = sample.tsId;
+          match removeTrackedById(kc, id) {
+            None -> (),
+            Some(st) -> {
+              let pt = sample.tsLocation;
+              let ts = sample.tsTimestamp;
+              cancelLongPressTimer(kc, Some(id));
+              cancelTrackpadHoldTimer(kc, Some(id));
 
-            if (cellGet(st.ttCommittedByRollover)) {
-              syncKeycapPressStates(kc)
-            } else if (cellGet(st.ttAlternatesActive)) {
-              match cellGet(kc.kcOnAlternatesMove) {
-                Some(cb) -> cb(pt),
-                None -> (),
-              };
-              syncKeycapPressStates(kc);
-              match cellGet(kc.kcOnAlternatesEnd) {
-                Some(cb) -> cb(true),
-                None -> (),
-              }
-            } else if (cellGet(st.ttTrackpadActive)) {
-              trackpadEnd(kc.kcTrackpad);
-              match cellGet(kc.kcOnTrackpadStateChanged) {
-                Some(cb) -> cb(false),
-                None -> (),
-              };
-              syncKeycapPressStates(kc)
-            } else if (st.ttForwardedGlobe) {
-              syncKeycapPressStates(kc);
-              match cellGet(kc.kcOnGlobeTouchEvent) {
-                Some(gcb) -> gcb(kc.kcView, event),
-                None -> (),
-              }
-            } else if (st.ttIsPlaneSlide) {
-              syncKeycapPressStates(kc);
-              if (!cellGet(st.ttDidSlideToSymbol)) {
-                match cellGet(kc.kcOnKeySlidePreview) {
-                  Some(cb) -> cb(None),
+              if (cellGet(st.ttCommittedByRollover)) {
+                syncKeycapPressStates(kc)
+              } else if (cellGet(st.ttAlternatesActive)) {
+                match cellGet(kc.kcOnAlternatesMove) {
+                  Some(cb) -> cb(pt),
+                  None -> (),
+                };
+                syncKeycapPressStates(kc);
+                match cellGet(kc.kcOnAlternatesEnd) {
+                  Some(cb) -> cb(true),
                   None -> (),
                 }
-              } else if (pt.y < -72.0) {
-                match cellGet(kc.kcOnRestorePlane) { Some(cb) -> cb(), None -> () };
-                match cellGet(kc.kcOnKeyTouchCancel) { Some(cb) -> cb(), None -> () }
-              } else {
-                match cellGet(kc.kcSnapshot) {
-                  None -> {
-                    match cellGet(kc.kcOnRestorePlane) { Some(cb) -> cb(), None -> () };
-                    match cellGet(kc.kcOnKeyTouchCancel) { Some(cb) -> cb(), None -> () }
-                  },
-                  Some(snap) -> match hitTest(pt, snap) {
+              } else if (cellGet(st.ttTrackpadActive)) {
+                trackpadEnd(kc.kcTrackpad);
+                match cellGet(kc.kcOnTrackpadStateChanged) {
+                  Some(cb) -> cb(false),
+                  None -> (),
+                };
+                syncKeycapPressStates(kc)
+              } else if (st.ttForwardedGlobe) {
+                syncKeycapPressStates(kc);
+                match cellGet(kc.kcOnGlobeTouchEvent) {
+                  Some(gcb) -> gcb(kc.kcView, event),
+                  None -> (),
+                }
+              } else if (st.ttIsPlaneSlide) {
+                syncKeycapPressStates(kc);
+                if (!cellGet(st.ttDidSlideToSymbol)) {
+                  match cellGet(kc.kcOnKeySlidePreview) {
+                    Some(cb) -> cb(None),
+                    None -> (),
+                  }
+                } else if (pt.y < -72.0) {
+                  match cellGet(kc.kcOnRestorePlane) { Some(cb) -> cb(), None -> () };
+                  match cellGet(kc.kcOnKeyTouchCancel) { Some(cb) -> cb(), None -> () }
+                } else {
+                  match cellGet(kc.kcSnapshot) {
                     None -> {
                       match cellGet(kc.kcOnRestorePlane) { Some(cb) -> cb(), None -> () };
                       match cellGet(kc.kcOnKeyTouchCancel) { Some(cb) -> cb(), None -> () }
                     },
-                    Some(hit) -> match hit.ksKind {
-                      KeySymbol(sym) -> {
-                        let activePlane: IOSKeyPlane =
-                          if (snapshotHasKeyId(snap, "P_symbols_common")) PlaneSymbolsMore
-                          else if (snapshotHasKeyId(snap, "P_numbers")) PlaneSymbols
-                          else PlaneNumbers;
-                        match cellGet(kc.kcOnKeyTouchUp) {
-                          Some(cb) -> cb(hit, pt),
-                          None -> (),
-                        };
-                        if (!shouldReturnToLettersAfterSymbol(sym, activePlane)) {
-                          match cellGet(kc.kcOnRestorePlane) { Some(cb) -> cb(), None -> () }
-                        } else ()
+                    Some(snap) -> match hitTest(pt, snap) {
+                      None -> {
+                        match cellGet(kc.kcOnRestorePlane) { Some(cb) -> cb(), None -> () };
+                        match cellGet(kc.kcOnKeyTouchCancel) { Some(cb) -> cb(), None -> () }
                       },
-                      _ ->
-                        if (hit.ksId == st.ttInitialKey.ksId) {
-                          match cellGet(kc.kcOnKeySlidePreview) {
-                            Some(cb) -> cb(None),
+                      Some(hit) -> match hit.ksKind {
+                        KeySymbol(sym) -> {
+                          let activePlane: IOSKeyPlane =
+                            if (snapshotHasKeyId(snap, "P_symbols_common")) PlaneSymbolsMore
+                            else if (snapshotHasKeyId(snap, "P_numbers")) PlaneSymbols
+                            else PlaneNumbers;
+                          match cellGet(kc.kcOnKeyTouchUp) {
+                            Some(cb) -> cb(hit, pt),
                             None -> (),
-                          }
-                        } else {
-                          match cellGet(kc.kcOnRestorePlane) { Some(cb) -> cb(), None -> () };
-                          match cellGet(kc.kcOnKeyTouchCancel) { Some(cb) -> cb(), None -> () }
+                          };
+                          if (!shouldReturnToLettersAfterSymbol(sym, activePlane)) {
+                            match cellGet(kc.kcOnRestorePlane) { Some(cb) -> cb(), None -> () }
+                          } else ()
                         },
+                        _ ->
+                          if (hit.ksId == st.ttInitialKey.ksId) {
+                            match cellGet(kc.kcOnKeySlidePreview) {
+                              Some(cb) -> cb(None),
+                              None -> (),
+                            }
+                          } else {
+                            match cellGet(kc.kcOnRestorePlane) { Some(cb) -> cb(), None -> () };
+                            match cellGet(kc.kcOnKeyTouchCancel) { Some(cb) -> cb(), None -> () }
+                          },
+                      },
                     },
-                  },
-                }
-              }
-            } else {
-              let dt = maxFloat(0.0, ts - st.ttBeganTimestamp);
-              let curKey = cellGet(st.ttCurrentKey);
-              let armedSwipeSymOpt: Option String =
-                if (curKey.ksId == st.ttInitialKey.ksId) {
-                  match st.ttInitialKey.ksSwipeUpSymbol {
-                    Some(sym) ->
-                      if (swipeUpIsActive(
-                        st.ttInitialPoint,
-                        pt,
-                        st.ttInitialKey.ksFrame.size.height,
-                        cellGet(st.ttSwipeUpActive),
-                        cellGet(kc.kcIsComposing) && isLetterKeyKind(st.ttInitialKey.ksKind)
-                      )) Some(sym)
-                      else None,
-                    None -> None,
                   }
-                } else None;
-
-              let isArmedSwipeUp = match armedSwipeSymOpt {
-                Some(_) -> true,
-                None -> false,
-              };
-
-              if (pt.y < -72.0 && dt >= 0.14 && !isArmedSwipeUp) {
-                syncKeycapPressStates(kc);
-                match cellGet(kc.kcOnKeyTouchCancel) { Some(cb) -> cb(), None -> () }
-              } else if (st.ttInitialKey.ksKind == KeyBackspace && cellGet(st.ttSwipeUpActive)) {
-                syncKeycapPressStates(kc);
-                match cellGet(kc.kcOnBackspaceSwipeUp) { Some(cb) -> cb(), None -> () }
-              } else if (st.ttInitialKey.ksKind == KeyBackspace && cellGet(st.ttSwipeDownActive)) {
-                syncKeycapPressStates(kc);
-                match cellGet(kc.kcOnBackspaceSwipeDown) { Some(cb) -> cb(), None -> () }
+                }
               } else {
-                match armedSwipeSymOpt {
-                  Some(sym) -> {
-                    syncKeycapPressStates(kc);
-                    match cellGet(kc.kcOnKeySwipeUp) { Some(cb) -> cb(sym), None -> () }
-                  },
-                  None -> {
-                    let commitPt =
-                      if (curKey.ksId == st.ttInitialKey.ksId) st.ttInitialPoint else pt;
-                    syncKeycapPressStates(kc);
-                    match cellGet(kc.kcOnKeyTouchUp) {
-                      Some(cb) -> cb(curKey, commitPt),
-                      None -> (),
+                let dt = maxFloat(0.0, ts - st.ttBeganTimestamp);
+                let curKey = cellGet(st.ttCurrentKey);
+                let armedSwipeSymOpt: Option String =
+                  if (curKey.ksId == st.ttInitialKey.ksId) {
+                    match st.ttInitialKey.ksSwipeUpSymbol {
+                      Some(sym) ->
+                        if (swipeUpIsActive(
+                          st.ttInitialPoint,
+                          pt,
+                          st.ttInitialKey.ksFrame.size.height,
+                          cellGet(st.ttSwipeUpActive),
+                          cellGet(kc.kcIsComposing) && isLetterKeyKind(st.ttInitialKey.ksKind)
+                        )) Some(sym)
+                        else None,
+                      None -> None,
                     }
-                  },
+                  } else None;
+
+                let isArmedSwipeUp = match armedSwipeSymOpt {
+                  Some(_) -> true,
+                  None -> false,
+                };
+
+                if (pt.y < -72.0 && dt >= 0.14 && !isArmedSwipeUp) {
+                  syncKeycapPressStates(kc);
+                  match cellGet(kc.kcOnKeyTouchCancel) { Some(cb) -> cb(), None -> () }
+                } else if (st.ttInitialKey.ksKind == KeyBackspace && cellGet(st.ttSwipeUpActive)) {
+                  syncKeycapPressStates(kc);
+                  match cellGet(kc.kcOnBackspaceSwipeUp) { Some(cb) -> cb(), None -> () }
+                } else if (st.ttInitialKey.ksKind == KeyBackspace && cellGet(st.ttSwipeDownActive)) {
+                  syncKeycapPressStates(kc);
+                  match cellGet(kc.kcOnBackspaceSwipeDown) { Some(cb) -> cb(), None -> () }
+                } else {
+                  match armedSwipeSymOpt {
+                    Some(sym) -> {
+                      syncKeycapPressStates(kc);
+                      match cellGet(kc.kcOnKeySwipeUp) { Some(cb) -> cb(sym), None -> () }
+                    },
+                    None -> {
+                      let commitPt =
+                        if (curKey.ksId == st.ttInitialKey.ksId) st.ttInitialPoint else pt;
+                      syncKeycapPressStates(kc);
+                      match cellGet(kc.kcOnKeyTouchUp) {
+                        Some(cb) -> cb(curKey, commitPt),
+                        None -> (),
+                      }
+                    },
+                  }
                 }
               }
-            }
-          },
-        };
-        cellSet(ti, cellGet(ti) + 1)
-      },
+            },
+          };
+          cellSet(ti, cellGet(ti) + 1)
+        },
+      };
+      continue()
     }
   }
 }
@@ -1591,101 +1621,105 @@ def kcTouchesCancelled(kc: IOSKeyCanvasView, samples: Vec TouchSample, event: UI
       }
     } else vhBounds(kc.kcView);
   let ti = cellNew(0);
-  while (cellGet(ti) < count) {
-    match vecGet(samples, cellGet(ti)) {
-      None -> (),
-      Some(sample) -> {
-        let id = sample.tsId;
-        match removeTrackedById(kc, id) {
-          None -> (),
-          Some(st) -> {
-            cancelLongPressTimer(kc, Some(id));
-            cancelTrackpadHoldTimer(kc, Some(id));
+  for () {
+    if (cellGet(ti) < count) {
+      match vecGet(samples, cellGet(ti)) {
+        None -> (),
+        Some(sample) -> {
+          let id = sample.tsId;
+          match removeTrackedById(kc, id) {
+            None -> (),
+            Some(st) -> {
+              cancelLongPressTimer(kc, Some(id));
+              cancelTrackpadHoldTimer(kc, Some(id));
 
-            if (cellGet(st.ttAlternatesActive) && !cellGet(st.ttCommittedByRollover)) {
-              match cellGet(kc.kcOnAlternatesEnd) {
-                Some(cb) -> cb(false),
-                None -> (),
-              };
-              cellSet(rescuedAny, true)
-            } else if (st.ttIsPlaneSlide) {
-              if (cellGet(st.ttDidSlideToSymbol)) {
-                match cellGet(kc.kcOnRestorePlane) { Some(cb) -> cb(), None -> () }
-              } else ()
-            } else if (cellGet(st.ttTrackpadActive)) {
-              trackpadEnd(kc.kcTrackpad);
-              match cellGet(kc.kcOnTrackpadStateChanged) {
-                Some(cb) -> cb(false),
-                None -> (),
-              }
-            } else if (st.ttForwardedGlobe) {
-              match cellGet(kc.kcOnGlobeTouchEvent) {
-                Some(gcb) -> gcb(kc.kcView, event),
-                None -> (),
-              }
-            } else if (cellGet(st.ttCommittedByRollover)) {
-              ()
-            } else if (st.ttInitialKey.ksKind == KeyBackspace) {
-              cancelledBackspace <- true
-            } else {
-              let rescuedSwipe =
-                if (cellGet(st.ttSwipeUpActive) && !canvasHidden) {
-                  match st.ttInitialKey.ksSwipeUpSymbol {
-                    Some(sym) -> {
-                      cellSet(rescuedAny, true);
-                      match cellGet(kc.kcOnKeySwipeUp) { Some(cb) -> cb(sym), None -> () };
-                      true
-                    },
-                    None -> false,
-                  }
-                } else false;
-
-              if (!rescuedSwipe) {
-                let rawEndPt = sample.tsLocation;
-                let ts = sample.tsTimestamp;
-                let saneCancelPt = rectContainsPoint(rectInset(b, -48.0, -64.0), rawEndPt);
-                let maxMoved = cellGet(st.ttMaxMovedDistance);
-                let maxDy = cellGet(st.ttMaxAbsDeltaY);
-                let effectiveDrift =
-                  if (saneCancelPt) {
-                    maxFloat(maxMoved, hypot2(rawEndPt.x - st.ttInitialPoint.x, rawEndPt.y - st.ttInitialPoint.y))
-                  } else maxMoved;
-                let effectiveAbsDy =
-                  if (saneCancelPt) {
-                    maxFloat(maxDy, abs(rawEndPt.y - st.ttInitialPoint.y))
-                  } else maxDy;
-                let dt = maxFloat(0.0, ts - st.ttBeganTimestamp);
-                let shouldRescue =
-                  if (st.ttStartedOnSpace) {
-                    !canvasHidden && effectiveAbsDy <= 20.0 && effectiveDrift <= 52.0 && dt <= 0.42
-                  } else {
-                    !canvasHidden && effectiveDrift <= 20.0 && dt <= 0.38
-                  };
-                if (shouldRescue) {
-                  cellSet(rescuedAny, true);
-                  match cellGet(kc.kcOnKeyTouchUp) {
-                    Some(cb) -> cb(st.ttInitialKey, st.ttInitialPoint),
-                    None -> (),
-                  }
+              if (cellGet(st.ttAlternatesActive) && !cellGet(st.ttCommittedByRollover)) {
+                match cellGet(kc.kcOnAlternatesEnd) {
+                  Some(cb) -> cb(false),
+                  None -> (),
+                };
+                cellSet(rescuedAny, true)
+              } else if (st.ttIsPlaneSlide) {
+                if (cellGet(st.ttDidSlideToSymbol)) {
+                  match cellGet(kc.kcOnRestorePlane) { Some(cb) -> cb(), None -> () }
                 } else ()
-              } else ()
-            }
-          },
-        };
-        cellSet(ti, cellGet(ti) + 1)
-      },
+              } else if (cellGet(st.ttTrackpadActive)) {
+                trackpadEnd(kc.kcTrackpad);
+                match cellGet(kc.kcOnTrackpadStateChanged) {
+                  Some(cb) -> cb(false),
+                  None -> (),
+                }
+              } else if (st.ttForwardedGlobe) {
+                match cellGet(kc.kcOnGlobeTouchEvent) {
+                  Some(gcb) -> gcb(kc.kcView, event),
+                  None -> (),
+                }
+              } else if (cellGet(st.ttCommittedByRollover)) {
+                ()
+              } else if (st.ttInitialKey.ksKind == KeyBackspace) {
+                cancelledBackspace <- true
+              } else {
+                let rescuedSwipe =
+                  if (cellGet(st.ttSwipeUpActive) && !canvasHidden) {
+                    match st.ttInitialKey.ksSwipeUpSymbol {
+                      Some(sym) -> {
+                        cellSet(rescuedAny, true);
+                        match cellGet(kc.kcOnKeySwipeUp) { Some(cb) -> cb(sym), None -> () };
+                        true
+                      },
+                      None -> false,
+                    }
+                  } else false;
+
+                if (!rescuedSwipe) {
+                  let rawEndPt = sample.tsLocation;
+                  let ts = sample.tsTimestamp;
+                  let saneCancelPt = rectContainsPoint(rectInset(b, -48.0, -64.0), rawEndPt);
+                  let maxMoved = cellGet(st.ttMaxMovedDistance);
+                  let maxDy = cellGet(st.ttMaxAbsDeltaY);
+                  let effectiveDrift =
+                    if (saneCancelPt) {
+                      maxFloat(maxMoved, hypot2(rawEndPt.x - st.ttInitialPoint.x, rawEndPt.y - st.ttInitialPoint.y))
+                    } else maxMoved;
+                  let effectiveAbsDy =
+                    if (saneCancelPt) {
+                      maxFloat(maxDy, abs(rawEndPt.y - st.ttInitialPoint.y))
+                    } else maxDy;
+                  let dt = maxFloat(0.0, ts - st.ttBeganTimestamp);
+                  let shouldRescue =
+                    if (st.ttStartedOnSpace) {
+                      !canvasHidden && effectiveAbsDy <= 20.0 && effectiveDrift <= 52.0 && dt <= 0.42
+                    } else {
+                      !canvasHidden && effectiveDrift <= 20.0 && dt <= 0.38
+                    };
+                  if (shouldRescue) {
+                    cellSet(rescuedAny, true);
+                    match cellGet(kc.kcOnKeyTouchUp) {
+                      Some(cb) -> cb(st.ttInitialKey, st.ttInitialPoint),
+                      None -> (),
+                    }
+                  } else ()
+                } else ()
+              }
+            },
+          };
+          cellSet(ti, cellGet(ti) + 1)
+        },
+      };
+      continue()
     }
   };
 
   syncKeycapPressStates(kc);
   let allRemainingCommitted = cellNew(true);
-  let ri = cellNew(0);
-  while (cellGet(ri) < vecLen(kc.kcTrackedTouches) && cellGet(allRemainingCommitted)) {
-    match vecGet(kc.kcTrackedTouches, cellGet(ri)) {
-      Some(rem) -> if (!cellGet(rem.ttCommittedByRollover)) cellSet(allRemainingCommitted, false) else (),
-      None -> (),
-    };
-    cellSet(ri, cellGet(ri) + 1)
+  for (ri = 0) {
+    if (ri < vecLen(kc.kcTrackedTouches) && cellGet(allRemainingCommitted)) {
+      match vecGet(kc.kcTrackedTouches, ri) {
+        Some(rem) -> if (!cellGet(rem.ttCommittedByRollover)) cellSet(allRemainingCommitted, false) else (),
+        None -> (),
+      };
+      continue(ri + 1)
+    }
   };
   if (@cancelledBackspace || (!cellGet(rescuedAny) && cellGet(allRemainingCommitted))) {
     match cellGet(kc.kcOnKeyTouchCancel) {
@@ -1715,13 +1749,14 @@ pub def keyCanvasHandleTouchReset(kc: IOSKeyCanvasView): Void = {
   let n = vecLen(kc.kcTrackedTouches);
   if (n > 0) {
     let hasUncommitted = cell false;
-    let i = cell 0;
-    while (@i < n && !@hasUncommitted) {
-      match vecGet(kc.kcTrackedTouches, @i) {
-        Some(tt) if (!@(tt.ttCommittedByRollover)) -> hasUncommitted <- true,
-        _ -> (),
-      };
-      i <- @i + 1
+    for (i = 0) {
+      if (i < n && !@hasUncommitted) {
+        match vecGet(kc.kcTrackedTouches, i) {
+          Some(tt) if (!@(tt.ttCommittedByRollover)) -> hasUncommitted <- true,
+          _ -> (),
+        };
+        continue(i + 1)
+      }
     };
     if (@hasUncommitted) keyCanvasResetAllTouches(kc)
     else {
@@ -1740,14 +1775,15 @@ pub def keyCanvasPurgeEndedOrOrphanTouches(kc: IOSKeyCanvasView, refTimestampOpt
 /// precede `viewWillAppear:`).
 pub def keyCanvasPurgeStaleTouchesForAppearance(kc: IOSKeyCanvasView): Void = {
   let n = vecLen(kc.kcTrackedTouches);
-  let i = cell 0;
   let hasLiveActive = cell false;
-  while (@i < n && !@hasLiveActive) {
-    match vecGet(kc.kcTrackedTouches, @i) {
-      Some(tt) if (isTouchPhaseActive(kcTouchPhase(kc, tt))) -> hasLiveActive <- true,
-      _ -> (),
-    };
-    i <- @i + 1
+  for (i = 0) {
+    if (i < n && !@hasLiveActive) {
+      match vecGet(kc.kcTrackedTouches, i) {
+        Some(tt) if (isTouchPhaseActive(kcTouchPhase(kc, tt))) -> hasLiveActive <- true,
+        _ -> (),
+      };
+      continue(i + 1)
+    }
   };
   if (@hasLiveActive) purgeEndedOrOrphanTouches(kc, None)
   else keyCanvasResetAllTouches(kc)
@@ -1765,17 +1801,33 @@ pub def keyCanvasViewNew(): IOSKeyCanvasView = {
   } else ();
 
   let defaultPriors: Vec Int = vecWithCap(26);
-  let pi = cellNew(0);
-  while (cellGet(pi) < 26) { vecPush(defaultPriors, 100); cellSet(pi, cellGet(pi) + 1) };
+  for (pi = 0) {
+    if (pi < 26) {
+      vecPush(defaultPriors, 100);
+      continue(pi + 1)
+    }
+  };
   let defaultOffsets: Vec Float = vecWithCap(52);
-  let oi = cellNew(0);
-  while (cellGet(oi) < 52) { vecPush(defaultOffsets, 0.0); cellSet(oi, cellGet(oi) + 1) };
+  for (oi = 0) {
+    if (oi < 52) {
+      vecPush(defaultOffsets, 0.0);
+      continue(oi + 1)
+    }
+  };
   let defaultT9Priors: Vec Int = vecWithCap(8);
-  let tpi = cellNew(0);
-  while (cellGet(tpi) < 8) { vecPush(defaultT9Priors, 100); cellSet(tpi, cellGet(tpi) + 1) };
+  for (tpi = 0) {
+    if (tpi < 8) {
+      vecPush(defaultT9Priors, 100);
+      continue(tpi + 1)
+    }
+  };
   let defaultT9Offsets: Vec Float = vecWithCap(16);
-  let toi = cellNew(0);
-  while (cellGet(toi) < 16) { vecPush(defaultT9Offsets, 0.0); cellSet(toi, cellGet(toi) + 1) };
+  for (toi = 0) {
+    if (toi < 16) {
+      vecPush(defaultT9Offsets, 0.0);
+      continue(toi + 1)
+    }
+  };
 
   let kc = IOSKeyCanvasView {
     kcView: v,
@@ -1869,13 +1921,14 @@ def vecStrEq(a: Vec String, b: Vec String): Bool = {
   let n = vecLen(a);
   if (n != vecLen(b)) false
   else {
-    let i = cellNew(0);
     let same = cellNew(true);
-    while (cellGet(i) < n && cellGet(same)) {
-      if (vecGetOr(a, cellGet(i), "") != vecGetOr(b, cellGet(i), "")) {
-        cellSet(same, false)
-      } else ();
-      cellSet(i, cellGet(i) + 1)
+    for (i = 0) {
+      if (i < n && cellGet(same)) {
+        if (vecGetOr(a, i, "") != vecGetOr(b, i, "")) {
+          cellSet(same, false)
+        } else ();
+        continue(i + 1)
+      }
     };
     cellGet(same)
   }
@@ -1892,20 +1945,21 @@ def t9SidebarLayoutRows(sb: IOST9SidebarView): Void =
       let n = vecLen(sb.sbButtons);
       let totalH = maxFloat(h, rowH * intToFloat(n));
       let sepW = maxFloat(0.0, w - 16.0);
-      let i = cellNew(0);
-      while (cellGet(i) < n) {
-        let idx = cellGet(i);
-        match vecGet(sb.sbButtons, idx) {
-          Some(btn) -> vhSetFrame(btn, cgRect(0.0, intToFloat(idx) * rowH, w, rowH)),
-          None -> (),
-        };
-        if (idx > 0) {
-          match vecGet(sb.sbSeparators, idx - 1) {
-            Some(sep) -> vhSetFrame(sep, cgRect(8.0, 0.0, sepW, 0.5)),
+      for (i = 0) {
+        if (i < n) {
+          let idx = i;
+          match vecGet(sb.sbButtons, idx) {
+            Some(btn) -> vhSetFrame(btn, cgRect(0.0, intToFloat(idx) * rowH, w, rowH)),
             None -> (),
-          }
-        } else ();
-        cellSet(i, idx + 1)
+          };
+          if (idx > 0) {
+            match vecGet(sb.sbSeparators, idx - 1) {
+              Some(sep) -> vhSetFrame(sep, cgRect(8.0, 0.0, sepW, 0.5)),
+              None -> (),
+            }
+          } else ();
+          continue(idx + 1)
+        }
       };
       svSetContentSize(sb.sbScrollView, cgSize(w, totalH))
     } else ()
@@ -1986,13 +2040,14 @@ pub def t9SidebarUpdate(
     );
 
     if (needsRebuild) {
-      let bi = cellNew(0);
-      while (cellGet(bi) < vecLen(sb.sbButtons)) {
-        match vecGet(sb.sbButtons, cellGet(bi)) {
-          Some(btn) -> { vhDetachCallbacks(btn); vhRemoveFromSuperview(btn) },
-          None -> (),
-        };
-        cellSet(bi, cellGet(bi) + 1)
+      for (bi = 0) {
+        if (bi < vecLen(sb.sbButtons)) {
+          match vecGet(sb.sbButtons, bi) {
+            Some(btn) -> { vhDetachCallbacks(btn); vhRemoveFromSuperview(btn) },
+            None -> (),
+          };
+          continue(bi + 1)
+        }
       };
       vecClear(sb.sbButtons);
       vecClear(sb.sbSeparators);
@@ -2003,33 +2058,34 @@ pub def t9SidebarUpdate(
       let font = if (nextMode) fhSystem(15.0, 1) else fhSystem(18.0, 0);
 
       let count = vecLen(nextItems);
-      let idx = cellNew(0);
-      while (cellGet(idx) < count) {
-        let i = cellGet(idx);
-        let item = vecGetOr(nextItems, i, "");
-        vecPush(sb.sbCurrentItems, item);
+      for (idx = 0) {
+        if (idx < count) {
+          let i = idx;
+          let item = vecGetOr(nextItems, i, "");
+          vecPush(sb.sbCurrentItems, item);
 
-        let btn = vhCreateSystemButton(item, font, fg, () -> {
-          if (cellGet(sb.sbIsSyllableMode)) {
-            match cellGet(sb.sbOnSelectSyllable) { Some(cb) -> cb(item), None -> () }
-          } else {
-            match cellGet(sb.sbOnSelectPunctuation) { Some(cb) -> cb(item), None -> () }
-          }
-        });
-        if (!viewHandleIsNull(btn)) {
-          if (i > 0) {
-            let sep = vhAllocInitFrame(cgRect(8.0, 0.0, 40.0, 0.5));
-            if (!viewHandleIsNull(sep)) {
-              vhSetBgColor(sep, sepColor);
-              vhSetUserInteraction(sep, false);
-              vhAddSubview(btn, sep)
+          let btn = vhCreateSystemButton(item, font, fg, () -> {
+            if (cellGet(sb.sbIsSyllableMode)) {
+              match cellGet(sb.sbOnSelectSyllable) { Some(cb) -> cb(item), None -> () }
+            } else {
+              match cellGet(sb.sbOnSelectPunctuation) { Some(cb) -> cb(item), None -> () }
+            }
+          });
+          if (!viewHandleIsNull(btn)) {
+            if (i > 0) {
+              let sep = vhAllocInitFrame(cgRect(8.0, 0.0, 40.0, 0.5));
+              if (!viewHandleIsNull(sep)) {
+                vhSetBgColor(sep, sepColor);
+                vhSetUserInteraction(sep, false);
+                vhAddSubview(btn, sep)
+              } else ();
+              vecPush(sb.sbSeparators, sep)
             } else ();
-            vecPush(sb.sbSeparators, sep)
+            vhAddSubview(sb.sbScrollView, btn)
           } else ();
-          vhAddSubview(sb.sbScrollView, btn)
-        } else ();
-        vecPush(sb.sbButtons, btn);
-        cellSet(idx, i + 1)
+          vecPush(sb.sbButtons, btn);
+          continue(i + 1)
+        }
       };
 
       svSetContentOffsetZero(sb.sbScrollView);
@@ -2067,10 +2123,11 @@ pub def keyCanvasTeardown(kc: IOSKeyCanvasView): Void = {
 pub def t9SidebarTeardown(sb: IOST9SidebarView): Void = {
   cellSet(sb.sbOnSelectPunctuation, None);
   cellSet(sb.sbOnSelectSyllable, None);
-  let bi = cellNew(0);
-  while (cellGet(bi) < vecLen(sb.sbButtons)) {
-    match vecGet(sb.sbButtons, cellGet(bi)) { Some(btn) -> vhDetachCallbacks(btn), None -> () };
-    cellSet(bi, cellGet(bi) + 1)
+  for (bi = 0) {
+    if (bi < vecLen(sb.sbButtons)) {
+      match vecGet(sb.sbButtons, bi) { Some(btn) -> vhDetachCallbacks(btn), None -> () };
+      continue(bi + 1)
+    }
   };
   vecClear(sb.sbButtons);
   vhDetachCallbacks(sb.sbView);

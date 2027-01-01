@@ -27,12 +27,10 @@ pub data LineClearPlan { lcpDeleteCount: Int, lcpReachesLineStart: Bool } : Eq
 pub def lineClearPlan(before: String, maxBatch: Int): LineClearPlan = {
   let scs = utf8ToScalars(before);
   let n = vecLen(scs);
-  let lineLen = cellNew(0);
-  let i = cellNew(n - 1);
-  while (cellGet(i) >= 0 && !isNewlineScalar(vecGetOr(scs, cellGet(i), 0))) {
-    cellSet(lineLen, cellGet(lineLen) + 1); cellSet(i, cellGet(i) - 1)
+  let lineLen = for (lineLen = 0, i = n - 1) {
+    if (i >= 0 && !isNewlineScalar(vecGetOr(scs, i, 0))) continue(lineLen + 1, i - 1) else lineLen
   };
-  let ll = cellGet(lineLen);
+  let ll = lineLen;
   if (ll > maxBatch) LineClearPlan { lcpDeleteCount: maxBatch, lcpReachesLineStart: false }
   else LineClearPlan { lcpDeleteCount: ll, lcpReachesLineStart: ll < n }
 }
@@ -54,8 +52,12 @@ def emptyLcr(): LineClearRecord = LineClearRecord { lcrText: "", lcrContextAfter
 
 def rewriteRecords(dst: Vec LineClearRecord, kept: Vec LineClearRecord): Void = {
   vecClear(dst);
-  let j = cellNew(0);
-  while (cellGet(j) < vecLen(kept)) { vecPush(dst, vecGetOr(kept, cellGet(j), emptyLcr())); cellSet(j, cellGet(j) + 1) }
+  for (j = 0) {
+    if (j < vecLen(kept)) {
+      vecPush(dst, vecGetOr(kept, j, emptyLcr()));
+      continue(j + 1)
+    }
+  }
 }
 
 pub def lineClearUndoPush(u: IOSLineClearUndo, text: String, contextBefore: String, documentIdOpt: Option String): Void =
@@ -65,8 +67,12 @@ pub def lineClearUndoPush(u: IOSLineClearUndo, text: String, contextBefore: Stri
       let n = vecLen(u.lcuRecords);
       if (n > 8) {
         let kept: Vec LineClearRecord = vecWithCap(8);
-        let i = cellNew(n - 8);
-        while (cellGet(i) < n) { vecPush(kept, vecGetOr(u.lcuRecords, cellGet(i), emptyLcr())); cellSet(i, cellGet(i) + 1) };
+        for (i = n - 8) {
+          if (i < n) {
+            vecPush(kept, vecGetOr(u.lcuRecords, i, emptyLcr()));
+            continue(i + 1)
+          }
+        };
         rewriteRecords(u.lcuRecords, kept)
       }
     },
@@ -76,14 +82,15 @@ pub def lineClearUndoPush(u: IOSLineClearUndo, text: String, contextBefore: Stri
 pub def lineClearUndoRestorableIndex(u: IOSLineClearUndo, before: String, documentIdOpt: Option String): Option Int =
   match documentIdOpt {
     Some(docId) if (strLen(docId) > 0) -> {
-      let i = cellNew(vecLen(u.lcuRecords) - 1);
       let found: Cell (Option Int) = cellNew(None);
-      while (cellGet(i) >= 0 && match cellGet(found) { None -> true, Some(_) -> false }) {
-        let idx = cellGet(i);
-        let rec = vecGetOr(u.lcuRecords, idx, emptyLcr());
-        if (rec.lcrDocumentId == docId && (if (strLen(rec.lcrContextAfter) == 0) strLen(before) == 0 else strEndsWith(before, rec.lcrContextAfter)))
-          cellSet(found, Some(idx));
-        cellSet(i, idx - 1)
+      for (i = vecLen(u.lcuRecords) - 1) {
+        if (i >= 0 && match cellGet(found) { None -> true, Some(_) -> false }) {
+          let idx = i;
+          let rec = vecGetOr(u.lcuRecords, idx, emptyLcr());
+          if (rec.lcrDocumentId == docId && (if (strLen(rec.lcrContextAfter) == 0) strLen(before) == 0 else strEndsWith(before, rec.lcrContextAfter)))
+            cellSet(found, Some(idx));
+          continue(idx - 1)
+        }
       };
       cellGet(found)
     },
@@ -97,10 +104,11 @@ pub def lineClearUndoTake(u: IOSLineClearUndo, before: String, documentIdOpt: Op
       let targetText = vecGetOr(u.lcuRecords, targetIdx, emptyLcr()).lcrText;
       let n = vecLen(u.lcuRecords);
       let kept: Vec LineClearRecord = vecWithCap(maxInt(0, n - 1));
-      let i = cellNew(0);
-      while (cellGet(i) < n) {
-        if (cellGet(i) != targetIdx) vecPush(kept, vecGetOr(u.lcuRecords, cellGet(i), emptyLcr()));
-        cellSet(i, cellGet(i) + 1)
+      for (i = 0) {
+        if (i < n) {
+          if (i != targetIdx) vecPush(kept, vecGetOr(u.lcuRecords, i, emptyLcr()));
+          continue(i + 1)
+        }
       };
       rewriteRecords(u.lcuRecords, kept);
       Some(targetText)
@@ -118,17 +126,18 @@ pub def acceleratedDeleteCount(before: String): Int = {
   else if (vecGetOr(scs, n - 1, 0) == 10) 1
   else {
     let count = cellNew(0);
-    let i = cellNew(n - 1);
     let stop = cellNew(false);
-    while (cellGet(i) >= 0 && !cellGet(stop)) {
-      let cp = vecGetOr(scs, cellGet(i), 0);
-      if (cp == 10 || cellGet(count) >= 3) cellSet(stop, true)
-      else {
-        let nextCnt = cellGet(count) + 1;
-        cellSet(count, nextCnt);
-        if (nextCnt >= 2 && (cp == 32 || cp == 0xFF0C || cp == 0x3002 || cp == 44 || cp == 46)) cellSet(stop, true)
-      };
-      cellSet(i, cellGet(i) - 1)
+    for (i = n - 1) {
+      if (i >= 0 && !cellGet(stop)) {
+        let cp = vecGetOr(scs, i, 0);
+        if (cp == 10 || cellGet(count) >= 3) cellSet(stop, true)
+        else {
+          let nextCnt = cellGet(count) + 1;
+          cellSet(count, nextCnt);
+          if (nextCnt >= 2 && (cp == 32 || cp == 0xFF0C || cp == 0x3002 || cp == 44 || cp == 46)) cellSet(stop, true)
+        };
+        continue(i - 1)
+      }
     };
     maxInt(1, cellGet(count))
   }
@@ -178,11 +187,12 @@ pub def evaluateBackspaceRepeatTick(
   }
 
 def findNL(scs: Vec Int, start: Int, end: Int, rev: Bool): Option Int = {
-  let i = cellNew(if (rev) end - 1 else start);
   let found: Cell (Option Int) = cellNew(None);
-  while ((if (rev) cellGet(i) >= start else cellGet(i) < end) && match cellGet(found) { None -> true, Some(_) -> false }) {
-    if (vecGetOr(scs, cellGet(i), 0) == 10) cellSet(found, Some(cellGet(i)));
-    cellSet(i, cellGet(i) + (if (rev) -1 else 1))
+  for (i = if (rev) end - 1 else start) {
+    if ((if (rev) i >= start else i < end) && match cellGet(found) { None -> true, Some(_) -> false }) {
+      if (vecGetOr(scs, i, 0) == 10) cellSet(found, Some(i));
+      continue(i + (if (rev) -1 else 1))
+    }
   };
   cellGet(found)
 }

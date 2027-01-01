@@ -326,11 +326,12 @@ def testCandidateViewAndPanelPositioning(): Void = {
   }, false);
   bridgeSetContext(bridge, "");
   let qdgip = "qdgip";
-  let k = cellNew(0);
-  while (cellGet(k) < strLen(qdgip)) {
-    let idx = cellGet(k);
-    let _ = bridgeHandleKey(bridge, 0, strByteAt(qdgip, idx), false, intToI64(600 + idx * 10));
-    cellSet(k, idx + 1)
+  for (k = 0) {
+    if (k < strLen(qdgip)) {
+      let idx = k;
+      let _ = bridgeHandleKey(bridge, 0, strByteAt(qdgip, idx), false, intToI64(600 + idx * 10));
+      continue(idx + 1)
+    }
   };
   let liveSt = cellGet(bridge.jsState);
   candidateViewSetState(candView, liveSt);
@@ -345,11 +346,12 @@ def testCandidateViewAndPanelPositioning(): Void = {
   bridgeClearComposition(bridge);
   bridgeSetContext(bridge, "");
   let typeBridgeNoCommit = (seq: String, t0: Int, label: String) -> {
-    let i = cell 0;
-    while (@i < strLen(seq)) {
-      let st = bridgeHandleKey(bridge, 0, strByteAt(seq, @i), false, t0 + @i * 20);
-      assertTrue(strLen(st.asCommitText) == 0, label + " key[" + intToStr(@i) + "] must not forcibly commit");
-      i <- @i + 1
+    for (i = 0) {
+      if (i < strLen(seq)) {
+        let st = bridgeHandleKey(bridge, 0, strByteAt(seq, i), false, t0 + i * 20);
+        assertTrue(strLen(st.asCommitText) == 0, label + " key[" + intToStr(i) + "] must not forcibly commit");
+        continue(i + 1)
+      }
     };
     @bridge.jsState
   };
@@ -620,42 +622,43 @@ def testHostedViewTrackingAreaLifecycle(): Void = {
 }
 
 def testControlTargetDelegateZeroLeak(): Void = {
-  let i = cellNew(0);
-  while (cellGet(i) < 16) {
-    let btnWeak = cellNew(None);
-    let tfWeak = cellNew(None);
-    let winWeak = cellNew(None);
-    withAutoreleasePool(() -> {
-      let btn = nvhCreatePushButton(cgRect(0.0, 0.0, 80.0, 24.0), "Test", nfhNull(), 1, true, () -> ());
-      let tgt = msgSend0(btn.raw, objcSel("target"));
-      assertTrue(!ptrIsNull(tgt), "button target non-null");
-      let wb = voiceHUDWeakBoxNew(NSViewHandle { raw: tgt });
-      assertTrue(voiceHUDWeakBoxIsAlive(wb), "button target alive before release");
-      cellSet(btnWeak, Some(wb));
-      objcReleaseRaw(btn.raw);
+  for (i = 0) {
+    if (i < 16) {
+      let btnWeak = cellNew(None);
+      let tfWeak = cellNew(None);
+      let winWeak = cellNew(None);
+      withAutoreleasePool(() -> {
+        let btn = nvhCreatePushButton(cgRect(0.0, 0.0, 80.0, 24.0), "Test", nfhNull(), 1, true, () -> ());
+        let tgt = msgSend0(btn.raw, objcSel("target"));
+        assertTrue(!ptrIsNull(tgt), "button target non-null");
+        let wb = voiceHUDWeakBoxNew(NSViewHandle { raw: tgt });
+        assertTrue(voiceHUDWeakBoxIsAlive(wb), "button target alive before release");
+        cellSet(btnWeak, Some(wb));
+        objcReleaseRaw(btn.raw);
 
-      let tf = nvhCreateTextField(cgRect(0.0, 0.0, 120.0, 24.0), "", "", false, nfhNull(), (_s: String) -> ());
-      let del = msgSend0(tf.raw, objcSel("delegate"));
-      assertTrue(!ptrIsNull(del), "textfield delegate non-null");
-      let wtf = voiceHUDWeakBoxNew(NSViewHandle { raw: del });
-      assertTrue(voiceHUDWeakBoxIsAlive(wtf), "textfield delegate alive before release");
-      cellSet(tfWeak, Some(wtf));
-      objcReleaseRaw(tf.raw);
+        let tf = nvhCreateTextField(cgRect(0.0, 0.0, 120.0, 24.0), "", "", false, nfhNull(), (_s: String) -> ());
+        let del = msgSend0(tf.raw, objcSel("delegate"));
+        assertTrue(!ptrIsNull(del), "textfield delegate non-null");
+        let wtf = voiceHUDWeakBoxNew(NSViewHandle { raw: del });
+        assertTrue(voiceHUDWeakBoxIsAlive(wtf), "textfield delegate alive before release");
+        cellSet(tfWeak, Some(wtf));
+        objcReleaseRaw(tf.raw);
 
-      let root = nvhCreateHostedView(cgRect(0.0, 0.0, 200.0, 120.0), defaultHostedMacViewCallbacks());
-      let win = nwhCreateSettingsWindow(cgRect(0.0, 0.0, 200.0, 120.0), "LeakTest", "", root, () -> (), () -> ());
-      let wdel = msgSend0(win.raw, objcSel("delegate"));
-      assertTrue(!ptrIsNull(wdel), "window delegate non-null");
-      let ww = voiceHUDWeakBoxNew(NSViewHandle { raw: wdel });
-      assertTrue(voiceHUDWeakBoxIsAlive(ww), "window delegate alive before release");
-      cellSet(winWeak, Some(ww));
-      objcReleaseRaw(root.raw);
-      objcReleaseRaw(win.raw)
-    });
-    match cellGet(btnWeak) { Some(w) -> { assertTrue(!voiceHUDWeakBoxIsAlive(w), "button target deallocated (0 leak)"); voiceHUDWeakBoxFree(w) }, None -> assertTrue(false, "btnWeak") };
-    match cellGet(tfWeak) { Some(w) -> { assertTrue(!voiceHUDWeakBoxIsAlive(w), "textfield delegate deallocated (0 leak)"); voiceHUDWeakBoxFree(w) }, None -> assertTrue(false, "tfWeak") };
-    match cellGet(winWeak) { Some(w) -> { assertTrue(!voiceHUDWeakBoxIsAlive(w), "window delegate deallocated (0 leak)"); voiceHUDWeakBoxFree(w) }, None -> assertTrue(false, "winWeak") };
-    cellSet(i, cellGet(i) + 1)
+        let root = nvhCreateHostedView(cgRect(0.0, 0.0, 200.0, 120.0), defaultHostedMacViewCallbacks());
+        let win = nwhCreateSettingsWindow(cgRect(0.0, 0.0, 200.0, 120.0), "LeakTest", "", root, () -> (), () -> ());
+        let wdel = msgSend0(win.raw, objcSel("delegate"));
+        assertTrue(!ptrIsNull(wdel), "window delegate non-null");
+        let ww = voiceHUDWeakBoxNew(NSViewHandle { raw: wdel });
+        assertTrue(voiceHUDWeakBoxIsAlive(ww), "window delegate alive before release");
+        cellSet(winWeak, Some(ww));
+        objcReleaseRaw(root.raw);
+        objcReleaseRaw(win.raw)
+      });
+      match cellGet(btnWeak) { Some(w) -> { assertTrue(!voiceHUDWeakBoxIsAlive(w), "button target deallocated (0 leak)"); voiceHUDWeakBoxFree(w) }, None -> assertTrue(false, "btnWeak") };
+      match cellGet(tfWeak) { Some(w) -> { assertTrue(!voiceHUDWeakBoxIsAlive(w), "textfield delegate deallocated (0 leak)"); voiceHUDWeakBoxFree(w) }, None -> assertTrue(false, "tfWeak") };
+      match cellGet(winWeak) { Some(w) -> { assertTrue(!voiceHUDWeakBoxIsAlive(w), "window delegate deallocated (0 leak)"); voiceHUDWeakBoxFree(w) }, None -> assertTrue(false, "winWeak") };
+      continue(i + 1)
+    }
   }
 }
 
@@ -808,16 +811,19 @@ def richUtf16ScalarIdx(scs: Vec Int, targetU16: Int64): Int = {
   let u16 = cell 0;
   let idx = cell 0;
   let stop = cell false;
-  while (@idx < n && !(@stop)) {
-    if (@u16 >= targetU16) stop <- true
-    else {
-      let cp = vecGetOr(scs, @idx, 0);
-      let w = if (cp >= 0x10000) 2 else 1;
-      if (@u16 + w > targetU16) stop <- true
+  for () {
+    if (@idx < n && !(@stop)) {
+      if (@u16 >= targetU16) stop <- true
       else {
-        u16 <- @u16 + w;
-        idx <- @idx + 1
-      }
+        let cp = vecGetOr(scs, @idx, 0);
+        let w = if (cp >= 0x10000) 2 else 1;
+        if (@u16 + w > targetU16) stop <- true
+        else {
+          u16 <- @u16 + w;
+          idx <- @idx + 1
+        }
+      };
+      continue()
     }
   };
   @idx

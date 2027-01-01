@@ -99,11 +99,14 @@ pub def voiceHUDTextFitTailFitting(text: String, attrs: TextFitAttrsHandle, widt
     let total = vecLen(chars);
     let low = cellNew(0);
     let high = cellNew(total);
-    while (cellGet(low) < cellGet(high)) {
-      let mid = (cellGet(low) + cellGet(high) + 1) / 2;
-      let cand = "…" + scalarsToUtf8(chars, total - mid, total);
-      if (voiceHUDTextFitLineCount(cand, attrs, width, lineHeight) <= maxLines) cellSet(low, mid)
-      else cellSet(high, mid - 1)
+    for () {
+      if (cellGet(low) < cellGet(high)) {
+        let mid = (cellGet(low) + cellGet(high) + 1) / 2;
+        let cand = "…" + scalarsToUtf8(chars, total - mid, total);
+        if (voiceHUDTextFitLineCount(cand, attrs, width, lineHeight) <= maxLines) cellSet(low, mid)
+        else cellSet(high, mid - 1);
+        continue()
+      }
     };
     "…" + scalarsToUtf8(chars, total - cellGet(low), total)
   }
@@ -197,11 +200,12 @@ pub data VoiceHUDContentViewState {
 
 def replaceNewlinesWithSpaces(s: String): String = {
   let b = bufNew();
-  let i = cellNew(0);
-  while (cellGet(i) < strLen(s)) {
-    let ch = strByteAt(s, cellGet(i));
-    bufPushByte(b, if (ch == 10 || ch == 13) 32 else ch);
-    cellSet(i, cellGet(i) + 1)
+  for (i = 0) {
+    if (i < strLen(s)) {
+      let ch = strByteAt(s, i);
+      bufPushByte(b, if (ch == 10 || ch == 13) 32 else ch);
+      continue(i + 1)
+    }
   };
   bufToString(b)
 }
@@ -210,9 +214,10 @@ def commonScalarPrefixLen(a: String, b: String): Int = {
   let sa = utf8ToScalars(a);
   let sb = utf8ToScalars(b);
   let lim = if (vecLen(sa) < vecLen(sb)) vecLen(sa) else vecLen(sb);
-  let k = cellNew(0);
-  while (cellGet(k) < lim && vecGetOr(sa, cellGet(k), -1) == vecGetOr(sb, cellGet(k), -2)) cellSet(k, cellGet(k) + 1);
-  cellGet(k)
+  let k = for (k = 0) {
+    if (k < lim && vecGetOr(sa, k, -1) == vecGetOr(sb, k, -2)) continue(k + 1) else k
+  };
+  k
 }
 
 def hudPillTopFlipped(): Float = vhmCanvasHeight() - vhmPillBottom() - vhmPillHeight()
@@ -308,12 +313,13 @@ def hudContentDrawRect(view: NSViewHandle, st: VoiceHUDContentViewState, _dirty:
     voiceUiClipSaveRounded(pf.origin.x, pf.origin.y, pf.size.width, pf.size.height, vhmPillHeight() * 0.5);
     if (mode != VhmNotice) {
       let barCol = nchRgba(fg, fg, fg, clampFloat(cellGet(st.vhcvBarsAlpha) * groupOp, 0.0, 1.0));
-      let i = cellNew(0);
-      while (cellGet(i) < vhmBarCount()) {
-        let bi = cellGet(i);
-        let bh = maxFloat(vhmBarMinHeight(), vecGetOr(st.vhcvBarHeights, bi, vhmBarWidth()));
-        drawFillRoundedRect(cgRect(pf.origin.x + vhmBarsInset() + intToFloat(bi) * vhmBarPitch(), pf.origin.y + (vhmPillHeight() - bh) * 0.5, vhmBarWidth(), bh), 0.7, barCol);
-        cellSet(i, bi + 1)
+      for (i = 0) {
+        if (i < vhmBarCount()) {
+          let bi = i;
+          let bh = maxFloat(vhmBarMinHeight(), vecGetOr(st.vhcvBarHeights, bi, vhmBarWidth()));
+          drawFillRoundedRect(cgRect(pf.origin.x + vhmBarsInset() + intToFloat(bi) * vhmBarPitch(), pf.origin.y + (vhmPillHeight() - bh) * 0.5, vhmBarWidth(), bh), 0.7, barCol);
+          continue(bi + 1)
+        }
       }
     };
     let spinAlpha = cellGet(st.vhcvSpinnerAlpha);
@@ -321,13 +327,14 @@ def hudContentDrawRect(view: NSViewHandle, st: VoiceHUDContentViewState, _dirty:
       let cx = pf.origin.x + pf.size.width - 17.0;
       let cy = pf.origin.y + vhmPillHeight() * 0.5;
       let head = if (cellGet(st.vhcvReduceMotion)) 0 else (floatToInt(floor(cellGet(st.vhcvClock) * 12.0)) % 8);
-      let s = cellNew(0);
-      while (cellGet(s) < 8) {
-        let si = cellGet(s);
-        let spokeOp = (1.0 - 0.6 * intToFloat((head - si + 8) % 8) / 7.0) * spinAlpha * groupOp;
-        let theta = intToFloat(si) * pi() * 0.25;
-        voiceUiDrawSpoke(cx + 5.4 * sin(theta), cy - 5.4 * cos(theta), theta, fg, fg, fg, clampFloat(spokeOp, 0.0, 1.0));
-        cellSet(s, si + 1)
+      for (s = 0) {
+        if (s < 8) {
+          let si = s;
+          let spokeOp = (1.0 - 0.6 * intToFloat((head - si + 8) % 8) / 7.0) * spinAlpha * groupOp;
+          let theta = intToFloat(si) * pi() * 0.25;
+          voiceUiDrawSpoke(cx + 5.4 * sin(theta), cy - 5.4 * cos(theta), theta, fg, fg, fg, clampFloat(spokeOp, 0.0, 1.0));
+          continue(si + 1)
+        }
       }
     };
     if (mode == VhmNotice) {
@@ -349,13 +356,14 @@ pub def voiceHUDViewCreate(frame: CGRect): (NSViewHandle, VoiceHUDContentViewSta
   let env = vecWithCap(count);
   let heights = vecWithCap(count);
   let bands = vecWithCap(count);
-  let i = cellNew(0);
-  while (cellGet(i) < count) {
-    let idx = cellGet(i);
-    vecPush(env, 1.0 - pow(abs(intToFloat(idx) - centre) / (centre + 1.0), 1.5));
-    vecPush(heights, vhmBarWidth());
-    vecPush(bands, 0.0);
-    cellSet(i, idx + 1)
+  for (i = 0) {
+    if (i < count) {
+      let idx = i;
+      vecPush(env, 1.0 - pow(abs(intToFloat(idx) - centre) / (centre + 1.0), 1.5));
+      vecPush(heights, vhmBarWidth());
+      vecPush(bands, 0.0);
+      continue(idx + 1)
+    }
   };
   let st = VoiceHUDContentViewState {
     vhcvMode: cellNew(VhmListening), vhcvTargetLevel: cellNew(0.0), vhcvSmoothedLevel: cellNew(0.0),
@@ -386,11 +394,12 @@ pub def voiceHUDViewSetOnBackdropLayout(st: VoiceHUDContentViewState, cb: (CGRec
 
 def hudApplyBandTargets(st: VoiceHUDContentViewState, frame: Vec Float): Void = {
   let lim = if (vecLen(st.vhcvTargetBands) < vecLen(frame)) vecLen(st.vhcvTargetBands) else vecLen(frame);
-  let i = cellNew(0);
-  while (cellGet(i) < lim) {
-    let idx = cellGet(i);
-    vecSet(st.vhcvTargetBands, idx, clampFloat(vecGetOr(frame, idx, 0.0), 0.0, 1.0));
-    cellSet(i, idx + 1)
+  for (i = 0) {
+    if (i < lim) {
+      let idx = i;
+      vecSet(st.vhcvTargetBands, idx, clampFloat(vecGetOr(frame, idx, 0.0), 0.0, 1.0));
+      continue(idx + 1)
+    }
   }
 }
 
@@ -401,11 +410,19 @@ def hudPopFirstSpectrumFrame(q: Vec (Vec Float)): Vec Float = {
   else {
     let first = vecGetOr(q, 0, empty);
     let tmp: Vec (Vec Float) = vecWithCap(n);
-    let i = cellNew(1);
-    while (cellGet(i) < n) { vecPush(tmp, vecGetOr(q, cellGet(i), empty)); cellSet(i, cellGet(i) + 1) };
+    for (i = 1) {
+      if (i < n) {
+        vecPush(tmp, vecGetOr(q, i, empty));
+        continue(i + 1)
+      }
+    };
     vecClear(q);
-    let j = cellNew(0);
-    while (cellGet(j) < vecLen(tmp)) { vecPush(q, vecGetOr(tmp, cellGet(j), empty)); cellSet(j, cellGet(j) + 1) };
+    for (j = 0) {
+      if (j < vecLen(tmp)) {
+        vecPush(q, vecGetOr(tmp, j, empty));
+        continue(j + 1)
+      }
+    };
     first
   }
 }
@@ -421,9 +438,18 @@ pub def voiceHUDViewEnqueueSpectrumFrames(view: NSViewHandle, st: VoiceHUDConten
       cellSet(st.vhcvSpectrumStepElapsed, 0.0);
       1
     } else 0;
-    let i = cellNew(startIdx);
-    while (cellGet(i) < n) { vecPush(st.vhcvSpectrumQueue, vecGetOr(frames, cellGet(i), empty)); cellSet(i, cellGet(i) + 1) };
-    while (vecLen(st.vhcvSpectrumQueue) > 8) { let _ = hudPopFirstSpectrumFrame(st.vhcvSpectrumQueue); () };
+    for (i = startIdx) {
+      if (i < n) {
+        vecPush(st.vhcvSpectrumQueue, vecGetOr(frames, i, empty));
+        continue(i + 1)
+      }
+    };
+    for () {
+      if (vecLen(st.vhcvSpectrumQueue) > 8) {
+        let _ = hudPopFirstSpectrumFrame(st.vhcvSpectrumQueue); ();
+        continue()
+      }
+    };
     nvhSetNeedsDisplay(view, true)
   }
 }
@@ -432,11 +458,12 @@ pub def voiceHUDViewResetForPresentation(view: NSViewHandle, st: VoiceHUDContent
   cellSet(st.vhcvSmoothedLevel, 0.0); cellSet(st.vhcvTargetLevel, 0.0);
   vecClear(st.vhcvSpectrumQueue);
   cellSet(st.vhcvSpectrumStepElapsed, 0.0); cellSet(st.vhcvSpectrumStaleElapsed, 0.0); cellSet(st.vhcvHasSpectrumInput, false);
-  let i = cellNew(0);
-  while (cellGet(i) < vecLen(st.vhcvTargetBands)) {
-    let idx = cellGet(i);
-    vecSet(st.vhcvTargetBands, idx, 0.0); vecSet(st.vhcvBarHeights, idx, vhmBarWidth());
-    cellSet(i, idx + 1)
+  for (i = 0) {
+    if (i < vecLen(st.vhcvTargetBands)) {
+      let idx = i;
+      vecSet(st.vhcvTargetBands, idx, 0.0); vecSet(st.vhcvBarHeights, idx, vhmBarWidth());
+      continue(idx + 1)
+    }
   };
   cellSet(st.vhcvBarsAlpha, 1.0); cellSet(st.vhcvLastTimestamp, None);
   cellSet(st.vhcvCurrentPartial, ""); cellSet(st.vhcvCaptionFadeCount, 0);
@@ -494,28 +521,34 @@ pub def voiceHUDViewAdvance(view: NSViewHandle, st: VoiceHUDContentViewState, dt
   if (mode != VhmListening) {
     vecClear(st.vhcvSpectrumQueue);
     cellSet(st.vhcvSpectrumStepElapsed, 0.0);
-    let z = cellNew(0);
-    while (cellGet(z) < vecLen(st.vhcvTargetBands)) { vecSet(st.vhcvTargetBands, cellGet(z), 0.0); cellSet(z, cellGet(z) + 1) }
+    for (z = 0) {
+      if (z < vecLen(st.vhcvTargetBands)) {
+        vecSet(st.vhcvTargetBands, z, 0.0);
+        continue(z + 1)
+      }
+    }
   } else if (cellGet(st.vhcvHasSpectrumInput)) {
     cellSet(st.vhcvSpectrumStepElapsed, cellGet(st.vhcvSpectrumStepElapsed) + dt);
-    let popped = cellNew(false);
-    while (cellGet(st.vhcvSpectrumStepElapsed) >= voiceSpectrumFrameDuration() && vecLen(st.vhcvSpectrumQueue) > 0) {
-      hudApplyBandTargets(st, hudPopFirstSpectrumFrame(st.vhcvSpectrumQueue));
-      cellSet(st.vhcvSpectrumStepElapsed, cellGet(st.vhcvSpectrumStepElapsed) - voiceSpectrumFrameDuration());
-      cellSet(popped, true)
+    let popped = for (popped = false) {
+      if (cellGet(st.vhcvSpectrumStepElapsed) >= voiceSpectrumFrameDuration() && vecLen(st.vhcvSpectrumQueue) > 0) {
+        hudApplyBandTargets(st, hudPopFirstSpectrumFrame(st.vhcvSpectrumQueue));
+        cellSet(st.vhcvSpectrumStepElapsed, cellGet(st.vhcvSpectrumStepElapsed) - voiceSpectrumFrameDuration());
+        continue(true)
+      } else popped
     };
-    if (cellGet(popped)) cellSet(st.vhcvSpectrumStaleElapsed, 0.0)
+    if (popped) cellSet(st.vhcvSpectrumStaleElapsed, 0.0)
     else if (vecLen(st.vhcvSpectrumQueue) == 0) {
       cellSet(st.vhcvSpectrumStepElapsed, minFloat(cellGet(st.vhcvSpectrumStepElapsed), voiceSpectrumFrameDuration()));
       let stale = cellGet(st.vhcvSpectrumStaleElapsed) + dt;
       cellSet(st.vhcvSpectrumStaleElapsed, stale);
       if (stale > 0.16) {
         let decay = exp((0.0 - dt) / 0.08);
-        let k = cellNew(0);
-        while (cellGet(k) < vecLen(st.vhcvTargetBands)) {
-          let ki = cellGet(k);
-          vecSet(st.vhcvTargetBands, ki, vecGetOr(st.vhcvTargetBands, ki, 0.0) * decay);
-          cellSet(k, ki + 1)
+        for (k = 0) {
+          if (k < vecLen(st.vhcvTargetBands)) {
+            let ki = k;
+            vecSet(st.vhcvTargetBands, ki, vecGetOr(st.vhcvTargetBands, ki, 0.0) * decay);
+            continue(ki + 1)
+          }
         }
       }
     }
@@ -530,20 +563,21 @@ pub def voiceHUDViewAdvance(view: NSViewHandle, st: VoiceHUDContentViewState, dt
   let clk = cellGet(st.vhcvClock);
   let attackTau = if (reduce) 0.06 else if (hasSpec) 0.020 else 0.028;
   let releaseTau = if (reduce) 0.14 else if (hasSpec) 0.068 else 0.10;
-  let b = cellNew(0);
-  while (cellGet(b) < vhmBarCount()) {
-    let bi = cellGet(b);
-    let target = if (mode != VhmListening) dot
-      else if (hasSpec) { let band = vecGetOr(st.vhcvTargetBands, bi, 0.0); if (band > 0.015) dot + span * band else dot }
-      else if (energy > 0.0) {
-        let phase = intToFloat(bi) * 2.399;
-        let wobble = if (reduce) 1.0 else 0.74 + 0.26 * (0.5 + 0.5 * sin(clk * 11.0 + phase) * cos(clk * 6.7 + phase * 1.7));
-        dot + span * energy * vecGetOr(st.vhcvBarEnvelope, bi, 1.0) * wobble
-      } else dot;
-    let prevH = vecGetOr(st.vhcvBarHeights, bi, dot);
-    let tau = if (target > prevH) attackTau else releaseTau;
-    vecSet(st.vhcvBarHeights, bi, maxFloat(dot, prevH + (target - prevH) * (1.0 - exp((0.0 - dt) / tau))));
-    cellSet(b, bi + 1)
+  for (b = 0) {
+    if (b < vhmBarCount()) {
+      let bi = b;
+      let target = if (mode != VhmListening) dot
+        else if (hasSpec) { let band = vecGetOr(st.vhcvTargetBands, bi, 0.0); if (band > 0.015) dot + span * band else dot }
+        else if (energy > 0.0) {
+          let phase = intToFloat(bi) * 2.399;
+          let wobble = if (reduce) 1.0 else 0.74 + 0.26 * (0.5 + 0.5 * sin(clk * 11.0 + phase) * cos(clk * 6.7 + phase * 1.7));
+          dot + span * energy * vecGetOr(st.vhcvBarEnvelope, bi, 1.0) * wobble
+        } else dot;
+      let prevH = vecGetOr(st.vhcvBarHeights, bi, dot);
+      let tau = if (target > prevH) attackTau else releaseTau;
+      vecSet(st.vhcvBarHeights, bi, maxFloat(dot, prevH + (target - prevH) * (1.0 - exp((0.0 - dt) / tau))));
+      continue(bi + 1)
+    }
   };
   let alphaTarget = if (mode == VhmProcessing) 0.42 else 1.0;
   let prevAlpha = cellGet(st.vhcvBarsAlpha);

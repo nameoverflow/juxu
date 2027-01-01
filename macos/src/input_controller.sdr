@@ -971,24 +971,26 @@ def imkMenu(_stId: Int64): NSMenuHandle = {
     vecPush(items, MacMenuAction { mmaTitle: title, mmaChecked: checked, mmaOnSelect: onSel });
 
   let cats = allSchemaCategories();
-  let cIdx = cellNew(0);
-  while (cellGet(cIdx) < vecLen(cats)) {
-    let cat: InputSchemaCategory = vecGetOr(cats, cellGet(cIdx), curCategory);
-    let opts = schemaOptionsForCategory(cat);
-    let dummyOpt = InputSchemaOption { isoId: 86, isoCategory: cat, isoTitle: "", isoShortTitle: "", isoTag: "", isoDesc: "" };
-    let subItems: Vec MacMenuItemSpec = vecNew();
-    let oIdx = cellNew(0);
-    while (cellGet(oIdx) < vecLen(opts)) {
-      let opt: InputSchemaOption = vecGetOr(opts, cellGet(oIdx), dummyOpt);
-      let sid = opt.isoId;
-      vecPush(subItems, MacMenuAction {
-        mmaTitle: opt.isoTitle, mmaChecked: curSchema == sid,
-        mmaOnSelect: () -> bridgeSwitchSchema(activeSession(), sid, true),
-      });
-      cellSet(oIdx, cellGet(oIdx) + 1)
-    };
-    vecPush(items, MacMenuSubmenu { mmsTitle: categoryRawValue(cat), mmsChecked: curCategory == cat, mmsItems: subItems });
-    cellSet(cIdx, cellGet(cIdx) + 1)
+  for (cIdx = 0) {
+    if (cIdx < vecLen(cats)) {
+      let cat: InputSchemaCategory = vecGetOr(cats, cIdx, curCategory);
+      let opts = schemaOptionsForCategory(cat);
+      let dummyOpt = InputSchemaOption { isoId: 86, isoCategory: cat, isoTitle: "", isoShortTitle: "", isoTag: "", isoDesc: "" };
+      let subItems: Vec MacMenuItemSpec = vecNew();
+      for (oIdx = 0) {
+        if (oIdx < vecLen(opts)) {
+          let opt: InputSchemaOption = vecGetOr(opts, oIdx, dummyOpt);
+          let sid = opt.isoId;
+          vecPush(subItems, MacMenuAction {
+            mmaTitle: opt.isoTitle, mmaChecked: curSchema == sid,
+            mmaOnSelect: () -> bridgeSwitchSchema(activeSession(), sid, true),
+          });
+          continue(oIdx + 1)
+        }
+      };
+      vecPush(items, MacMenuSubmenu { mmsTitle: categoryRawValue(cat), mmsChecked: curCategory == cat, mmsItems: subItems });
+      continue(cIdx + 1)
+    }
   };
 
   vecPush(items, MacMenuSeparator);

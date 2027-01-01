@@ -63,11 +63,12 @@ pub def vstBegin(t: VoiceSessionTimeline): Void = vstBeginAt(t, voiceCfAbsoluteT
 pub def vstMark(t: VoiceSessionTimeline, m: VoiceTimelineMark): Void = vstMarkAt(t, m, voiceCfAbsoluteTime())
 
 def notifyVoidObservers(obs: Vec (() -> Void)): Void = {
-  let i = cellNew(0);
-  while (cellGet(i) < vecLen(obs)) {
-    let idx = cellGet(i);
-    (vecGetOr(obs, idx, () -> ()))();
-    cellSet(i, idx + 1)
+  for (i = 0) {
+    if (i < vecLen(obs)) {
+      let idx = i;
+      (vecGetOr(obs, idx, () -> ()))();
+      continue(idx + 1)
+    }
   }
 }
 
@@ -133,11 +134,12 @@ pub def voicePrefsUpdate(newPrefs: VoicePreferences, persist: Bool): Void = {
   };
   if (wasEnabled && !newPrefs.vpEnabled) (cellGet(gVoiceOnUnloadHook))();
   (cellGet(gVoiceOnHotkeySyncHook))(newPrefs);
-  let i = cellNew(0);
-  while (cellGet(i) < vecLen(gVoicePrefsObservers)) {
-    let idx = cellGet(i);
-    (vecGetOr(gVoicePrefsObservers, idx, (_p) -> ()))(newPrefs);
-    cellSet(i, idx + 1)
+  for (i = 0) {
+    if (i < vecLen(gVoicePrefsObservers)) {
+      let idx = i;
+      (vecGetOr(gVoicePrefsObservers, idx, (_p) -> ()))(newPrefs);
+      continue(idx + 1)
+    }
   }
 }
 

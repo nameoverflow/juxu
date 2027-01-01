@@ -243,15 +243,16 @@ def layoutCorrContainer(box: ViewHandle, rows: Vec CorrRowItem, viewW: Float, y:
   let innerW = viewW - pad * 2.0;
   let curY = cell 0.0;
   let dummy = CriDivider(vhNull());
-  let i = cell 0;
-  while (@i < vecLen(rows)) {
-    match vecGetOr(rows, @i, dummy) {
-      CriToggle(r) -> curY <- layoutToggleRow(r, pad, @curY, innerW),
-      CriSlider(r) -> curY <- layoutSliderRow(r, pad, @curY, innerW),
-      CriAction(r) -> curY <- layoutActionRow(r, viewW, @curY, pad),
-      CriDivider(d) -> curY <- layoutHairline(d, pad, @curY, viewW - pad),
-    };
-    i <- @i + 1
+  for (i = 0) {
+    if (i < vecLen(rows)) {
+      match vecGetOr(rows, i, dummy) {
+        CriToggle(r) -> curY <- layoutToggleRow(r, pad, @curY, innerW),
+        CriSlider(r) -> curY <- layoutSliderRow(r, pad, @curY, innerW),
+        CriAction(r) -> curY <- layoutActionRow(r, viewW, @curY, pad),
+        CriDivider(d) -> curY <- layoutHairline(d, pad, @curY, viewW - pad),
+      };
+      continue(i + 1)
+    }
   };
   vhSetFrame(box, cgRect(0.0, y, viewW, @curY));
   y + @curY

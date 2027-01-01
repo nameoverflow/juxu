@@ -36,10 +36,11 @@ def intTensorFieldI(it: IntTensor): FieldI = {
       // IntTensor on Metal has host buffer; copy into Metal-backed FieldI
       let f = field1DI(kDev, it.numel);
       withForeignPtr(it.buf, (sp) -> {
-        let i = cellNew(0);
-        while (cellGet(i) < it.numel) {
-          fieldSet1I(f, cellGet(i), scopedPtrReadI32Le(sp, cellGet(i) * 4));
-          cellSet(i, cellGet(i) + 1)
+        for (i = 0) {
+          if (i < it.numel) {
+            fieldSet1I(f, i, scopedPtrReadI32Le(sp, i * 4));
+            continue(i + 1)
+          }
         }
       });
       f
@@ -348,41 +349,44 @@ pub def gatherTeacherBatch(
 
   withForeignPtr(idHost, (spId) -> {
     withForeignPtr(probCpu.buf, (spP) -> {
-      let b = cellNew(0);
-      while (cellGet(b) < bsz) {
-        let bv = cellGet(b);
-        let st = vecGetOr(starts, bv, 0);
-        let t = cellNew(0);
-        while (cellGet(t) < seqLen) {
-          let tv = cellGet(t);
-          let flatIdx = bv * seqLen + tv;
-          let yTarget = vecGetOr(yMaskIds, flatIdx, -100);
-          let pos = st + tv + shift;
-          let validPos = yTarget >= 0 && pos >= 0 && pos < tc.nTokens;
-          let recPtr = if (validPos) {
-            ptrOffset64(tc.mm.ptr, 32 + intToI64(pos) * intToI64(recBytes))
-          } else tc.mm.ptr;
-          let outBase = flatIdx * k;
-          let ki = cellNew(0);
-          while (cellGet(ki) < k) {
-            let kv = cellGet(ki);
-            let byteOff = (outBase + kv) * 4;
-            if (validPos) {
-              let rawId = readU16At(recPtr, kv * 2);
-              let rawP = readU16At(recPtr, k * 2 + kv * 2);
-              let sid = if (rawId == 65535 || rawId >= tc.vocabSize) -1 else rawId;
-              let pf = if (sid >= 0) intToFloat(rawP) * inv65535 else 0.0;
-              scopedPtrWriteI32Le(spId, byteOff, sid);
-              scopedPtrWriteF32Le(spP, byteOff, floatToF32(pf))
-            } else {
-              scopedPtrWriteI32Le(spId, byteOff, -1);
-              scopedPtrWriteF32Le(spP, byteOff, floatToF32(0.0))
-            };
-            cellSet(ki, kv + 1)
+      for (b = 0) {
+        if (b < bsz) {
+          let bv = b;
+          let st = vecGetOr(starts, bv, 0);
+          for (t = 0) {
+            if (t < seqLen) {
+              let tv = t;
+              let flatIdx = bv * seqLen + tv;
+              let yTarget = vecGetOr(yMaskIds, flatIdx, -100);
+              let pos = st + tv + shift;
+              let validPos = yTarget >= 0 && pos >= 0 && pos < tc.nTokens;
+              let recPtr = if (validPos) {
+                ptrOffset64(tc.mm.ptr, 32 + intToI64(pos) * intToI64(recBytes))
+              } else tc.mm.ptr;
+              let outBase = flatIdx * k;
+              for (ki = 0) {
+                if (ki < k) {
+                  let kv = ki;
+                  let byteOff = (outBase + kv) * 4;
+                  if (validPos) {
+                    let rawId = readU16At(recPtr, kv * 2);
+                    let rawP = readU16At(recPtr, k * 2 + kv * 2);
+                    let sid = if (rawId == 65535 || rawId >= tc.vocabSize) -1 else rawId;
+                    let pf = if (sid >= 0) intToFloat(rawP) * inv65535 else 0.0;
+                    scopedPtrWriteI32Le(spId, byteOff, sid);
+                    scopedPtrWriteF32Le(spP, byteOff, floatToF32(pf))
+                  } else {
+                    scopedPtrWriteI32Le(spId, byteOff, -1);
+                    scopedPtrWriteF32Le(spP, byteOff, floatToF32(0.0))
+                  };
+                  continue(kv + 1)
+                }
+              };
+              continue(tv + 1)
+            }
           };
-          cellSet(t, tv + 1)
-        };
-        cellSet(b, bv + 1)
+          continue(bv + 1)
+        }
       }
     })
   });
@@ -414,15 +418,17 @@ pub def createTeacherCacheHeader(
   }
 
 pub def writeTeacherCacheRecord(fp: Ptr, ids: Vec Int, probsU16: Vec Int, topK: Int): Void = {
-  let i = cellNew(0);
-  while (cellGet(i) < topK) {
-    binU16(fp, vecGetOr(ids, cellGet(i), 65535));
-    cellSet(i, cellGet(i) + 1)
+  for (i = 0) {
+    if (i < topK) {
+      binU16(fp, vecGetOr(ids, i, 65535));
+      continue(i + 1)
+    }
   };
-  let j = cellNew(0);
-  while (cellGet(j) < topK) {
-    binU16(fp, vecGetOr(probsU16, cellGet(j), 0));
-    cellSet(j, cellGet(j) + 1)
+  for (j = 0) {
+    if (j < topK) {
+      binU16(fp, vecGetOr(probsU16, j, 0));
+      continue(j + 1)
+    }
   }
 }
 

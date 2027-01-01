@@ -127,30 +127,35 @@ def makeTmProjBias(dModel: Int, nHeads: Int, dev: Device): Tensor = {
   // 3D..4D: per-head decay logit spanning [-0.5, 4.0]
   // 4D..5D: -0.8 (beta)
   // 5D..6D: 1.0 (gate)
-  let i = cellNew(0);
-  while (cellGet(i) < 3 * dModel) {
-    cellSet(xs, Cons(0.0, cellGet(xs)));
-    cellSet(i, cellGet(i) + 1)
+  for (i = 0) {
+    if (i < 3 * dModel) {
+      xs <- Cons(0.0, cellGet(xs));
+      continue(i + 1)
+    }
   };
-  let h = cellNew(0);
-  while (cellGet(h) < nHeads) {
-    let baseDecay = -0.5 + 4.5 * (intToFloat(cellGet(h)) / intToFloat(if (nHeads > 1) nHeads - 1 else 1));
-    let j = cellNew(0);
-    while (cellGet(j) < headDim()) {
-      cellSet(xs, Cons(baseDecay, cellGet(xs)));
-      cellSet(j, cellGet(j) + 1)
-    };
-    cellSet(h, cellGet(h) + 1)
+  for (h = 0) {
+    if (h < nHeads) {
+      let baseDecay = -0.5 + 4.5 * (intToFloat(h) / intToFloat(if (nHeads > 1) nHeads - 1 else 1));
+      for (j = 0) {
+        if (j < headDim()) {
+          xs <- Cons(baseDecay, cellGet(xs));
+          continue(j + 1)
+        }
+      };
+      continue(h + 1)
+    }
   };
-  let bi = cellNew(0);
-  while (cellGet(bi) < dModel) {
-    cellSet(xs, Cons(-0.8, cellGet(xs)));
-    cellSet(bi, cellGet(bi) + 1)
+  for (bi = 0) {
+    if (bi < dModel) {
+      xs <- Cons(-0.8, cellGet(xs));
+      continue(bi + 1)
+    }
   };
-  let gi = cellNew(0);
-  while (cellGet(gi) < dModel) {
-    cellSet(xs, Cons(1.0, cellGet(xs)));
-    cellSet(gi, cellGet(gi) + 1)
+  for (gi = 0) {
+    if (gi < dModel) {
+      xs <- Cons(1.0, cellGet(xs));
+      continue(gi + 1)
+    }
   };
   toDevice(fromList(Cons(6 * dModel, Nil), listRev(cellGet(xs))), dev)
 }
@@ -203,17 +208,16 @@ pub def initMicroRwkv7(cfg: ModelConfig, seed: Int, initUniBias: Option Tensor):
   let (wUp, r2) = initLinear(cfg.rank, cfg.dModel, false, dev, r1);
 
   let blksCell: Cell (List Rwkv7Block) = cellNew(Nil);
-  let rngCell = cellNew(r2);
-  let li = cellNew(0);
-  while (cellGet(li) < cfg.nLayers) {
-    let (blk, rNext) = initRwkv7Block(cfg, cellGet(li), cellGet(rngCell));
-    cellSet(blksCell, Cons(blk, cellGet(blksCell)));
-    cellSet(rngCell, rNext);
-    cellSet(li, cellGet(li) + 1)
+  let rngCell = for (rngCell = r2, li = 0) {
+    if (li < cfg.nLayers) {
+      let (blk, rNext) = initRwkv7Block(cfg, li, rngCell);
+      blksCell <- Cons(blk, cellGet(blksCell));
+      continue(rNext, li + 1)
+    } else rngCell
   };
 
   let lnOut = onesOn(Cons(cfg.dModel, Nil), dev);
-  let (wDn, r3) = initLinear(cfg.dModel, cfg.rank, true, dev, cellGet(rngCell));
+  let (wDn, r3) = initLinear(cfg.dModel, cfg.rank, true, dev, rngCell);
   let (wMtpH, r4) = initLinear(cfg.dModel, cfg.rank, true, dev, r3);
   let (wMtpC1, _) = initLinear(cfg.rank, cfg.rank, false, dev, r4);
 

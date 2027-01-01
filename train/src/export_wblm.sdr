@@ -28,10 +28,11 @@ def putF32Tensor(fp: Ptr, t: Tensor): Void = {
   syncDevice(Cpu);
   binAlign4(fp);
   let n = cpu.numel;
-  let i = cellNew(0);
-  while (cellGet(i) < n) {
-    binF32(fp, getAt(cpu, cellGet(i)));
-    cellSet(i, cellGet(i) + 1)
+  for (i = 0) {
+    if (i < n) {
+      binF32(fp, getAt(cpu, i));
+      continue(i + 1)
+    }
   }
 }
 
@@ -40,14 +41,15 @@ def putUniBiasF32(fp: Ptr, t: Tensor): Void = {
   syncDevice(Cpu);
   binAlign4(fp);
   let n = cpu.numel;
-  let i = cellNew(0);
-  while (cellGet(i) < n) {
-    let idx = cellGet(i);
-    let raw = getAt(cpu, idx);
-    // Safety guard: never allow <BOS> (0) or <UNK> (1) to have high unigram bias
-    let v = if ((idx == 0 || idx == 1) && raw > -16.5) -17.0 else raw;
-    binF32(fp, v);
-    cellSet(i, idx + 1)
+  for (i = 0) {
+    if (i < n) {
+      let idx = i;
+      let raw = getAt(cpu, idx);
+      // Safety guard: never allow <BOS> (0) or <UNK> (1) to have high unigram bias
+      let v = if ((idx == 0 || idx == 1) && raw > -16.5) -17.0 else raw;
+      binF32(fp, v);
+      continue(idx + 1)
+    }
   }
 }
 
@@ -59,32 +61,36 @@ def putQuantMatrix(fp: Ptr, w: Tensor, biasOpt: Option Tensor): Void = {
   let scales: Vec Float = vecNew();
 
   binAlign4(fp);
-  let r = cellNew(0);
-  while (cellGet(r) < rows) {
-    let row = cellGet(r);
-    let base = row * cols;
-    let maxAbs = cellNew(1.0e-7);
-    let c = cellNew(0);
-    while (cellGet(c) < cols) {
-      let av = absF(getAt(cpu, base + cellGet(c)));
-      if (av > cellGet(maxAbs)) cellSet(maxAbs, av) else ();
-      cellSet(c, cellGet(c) + 1)
-    };
-    let sc = cellGet(maxAbs) / 127.0;
-    vecPush(scales, sc);
-    let c2 = cellNew(0);
-    while (cellGet(c2) < cols) {
-      binU8(fp, roundToI8(getAt(cpu, base + cellGet(c2)) / sc));
-      cellSet(c2, cellGet(c2) + 1)
-    };
-    cellSet(r, row + 1)
+  for (r = 0) {
+    if (r < rows) {
+      let row = r;
+      let base = row * cols;
+      let maxAbs = cellNew(1.0e-7);
+      for (c = 0) {
+        if (c < cols) {
+          let av = absF(getAt(cpu, base + c));
+          if (av > cellGet(maxAbs)) cellSet(maxAbs, av) else ();
+          continue(c + 1)
+        }
+      };
+      let sc = cellGet(maxAbs) / 127.0;
+      vecPush(scales, sc);
+      for (c2 = 0) {
+        if (c2 < cols) {
+          binU8(fp, roundToI8(getAt(cpu, base + c2) / sc));
+          continue(c2 + 1)
+        }
+      };
+      continue(row + 1)
+    }
   };
 
   binAlign4(fp);
-  let r2 = cellNew(0);
-  while (cellGet(r2) < rows) {
-    binF32(fp, vecGetOr(scales, cellGet(r2), 1.0e-7));
-    cellSet(r2, cellGet(r2) + 1)
+  for (r2 = 0) {
+    if (r2 < rows) {
+      binF32(fp, vecGetOr(scales, r2, 1.0e-7));
+      continue(r2 + 1)
+    }
   };
 
   match biasOpt {
@@ -132,15 +138,19 @@ pub def exportWblm0003(
       binU32(fp, cfg.nHeads);
       binU32(fp, cfg.nLayers);
       binU32(fp, cfg.ffnDim);
-      while (binTell(fp) < 64) {
-        binU8(fp, 0)
+      for () {
+        if (binTell(fp) < 64) {
+          binU8(fp, 0);
+          continue()
+        }
       };
 
       binAlign4(fp);
-      let li = cellNew(0);
-      while (cellGet(li) < cjkLutLen()) {
-        binU16(fp, vecGetOr(cjkLut, cellGet(li), 1));
-        cellSet(li, cellGet(li) + 1)
+      for (li = 0) {
+        if (li < cjkLutLen()) {
+          binU16(fp, vecGetOr(cjkLut, li, 1));
+          continue(li + 1)
+        }
       };
 
       putQuantMatrix(fp, m.emb, None);
@@ -156,12 +166,13 @@ pub def exportWblm0003(
       let extCnt = vecLen(extVocab);
       binU32(fp, extBaseId);
       binU32(fp, extCnt);
-      let ei = cellNew(0);
-      while (cellGet(ei) < extCnt) {
-        let s = vecGetOr(extVocab, cellGet(ei), "");
-        binU8(fp, strLen(s) & 255);
-        binStr(fp, s);
-        cellSet(ei, cellGet(ei) + 1)
+      for (ei = 0) {
+        if (ei < extCnt) {
+          let s = vecGetOr(extVocab, ei, "");
+          binU8(fp, strLen(s) & 255);
+          binStr(fp, s);
+          continue(ei + 1)
+        }
       };
 
       binClose(fp)
@@ -181,12 +192,13 @@ pub data WblmInfo {
 
 def matchMagicPtr(ptr: Ptr, off: Int, magic: String): Bool = {
   let ok = cellNew(true);
-  let i = cellNew(0);
-  while (cellGet(i) < 8 && cellGet(ok)) {
-    if ((ptrByteAt(ptr, off + cellGet(i)) & 255) != (strByteAt(magic, cellGet(i)) & 255)) {
-      cellSet(ok, false)
-    } else ();
-    cellSet(i, cellGet(i) + 1)
+  for (i = 0) {
+    if (i < 8 && cellGet(ok)) {
+      if ((ptrByteAt(ptr, off + i) & 255) != (strByteAt(magic, i) & 255)) {
+        cellSet(ok, false)
+      } else ();
+      continue(i + 1)
+    }
   };
   cellGet(ok)
 }
@@ -251,10 +263,11 @@ pub def patchWbaux(wbauxPath: String, wblmPath: String, outPath: String): Result
             binU32(fp, newOff);
             binU32(fp, wblmLen);
             binPtr(fp, auxMm.ptr, 64, prefixEnd - 64);
-            let pi = cellNew(0);
-            while (cellGet(pi) < padLen) {
-              binU8(fp, 0);
-              cellSet(pi, cellGet(pi) + 1)
+            for (pi = 0) {
+              if (pi < padLen) {
+                binU8(fp, 0);
+                continue(pi + 1)
+              }
             };
             binPtr(fp, wblmMm.ptr, 0, wblmLen);
             binClose(fp)

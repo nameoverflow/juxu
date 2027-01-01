@@ -426,8 +426,12 @@ def clearLineStep(st: KeyboardVCState, generation: Int64, deleted: Int, waitedTi
       let plan = lineClearPlan(before, 128);
       let nowCollected = tailScalars(before, plan.lcpDeleteCount) + collected;
       let nowRemaining = dropLastScalars(before, plan.lcpDeleteCount);
-      let i = cellNew(0);
-      while (cellGet(i) < plan.lcpDeleteCount) { textProxyDeleteBackward(proxy); cellSet(i, cellGet(i) + 1) };
+      for (i = 0) {
+        if (i < plan.lcpDeleteCount) {
+          textProxyDeleteBackward(proxy);
+          continue(i + 1)
+        }
+      };
       if (plan.lcpReachesLineStart) finishLineClear(st, nowCollected, nowRemaining)
       else dispatchMainAfterMs(24, () -> clearLineStep(st, generation, deleted + plan.lcpDeleteCount, 0, Some(lineClearExpectedNew(before, plan.lcpDeleteCount)), nowCollected, nowRemaining))
     }

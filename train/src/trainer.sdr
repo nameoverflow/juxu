@@ -88,26 +88,29 @@ def loadCjkLut(path: String): Vec Int = {
   let out: Vec Int = vecWithCap(cjkLutLen());
   match mmapOpen(path) {
     Ok(mm) if (i64ToInt(mm.len) >= cjkLutLen() * 2) -> {
-      let i = cellNew(0);
-      while (cellGet(i) < cjkLutLen()) {
-        vecPush(out, readU16LePtr(mm.ptr, cellGet(i)));
-        cellSet(i, cellGet(i) + 1)
+      for (i = 0) {
+        if (i < cjkLutLen()) {
+          vecPush(out, readU16LePtr(mm.ptr, i));
+          continue(i + 1)
+        }
       };
       mmapClose(mm)
     },
     Ok(mm) -> {
       mmapClose(mm);
-      let i = cellNew(0);
-      while (cellGet(i) < cjkLutLen()) {
-        vecPush(out, tokUnk());
-        cellSet(i, cellGet(i) + 1)
+      for (i = 0) {
+        if (i < cjkLutLen()) {
+          vecPush(out, tokUnk());
+          continue(i + 1)
+        }
       }
     },
     Err(_) -> {
-      let i = cellNew(0);
-      while (cellGet(i) < cjkLutLen()) {
-        vecPush(out, tokUnk());
-        cellSet(i, cellGet(i) + 1)
+      for (i = 0) {
+        if (i < cjkLutLen()) {
+          vecPush(out, tokUnk());
+          continue(i + 1)
+        }
       }
     },
   };
@@ -122,17 +125,18 @@ def loadExtVocab(path: String, fallbackBase: Int): (Int, Vec String) = {
       let base = ptrReadU32Le(mm.ptr, 0);
       let cnt = ptrReadU32Le(mm.ptr, 4);
       let pos = cellNew(8);
-      let i = cellNew(0);
-      while (cellGet(i) < cnt && cellGet(pos) < n) {
-        let sl = ptrByteAt(mm.ptr, cellGet(pos)) & 255;
-        let start = cellGet(pos) + 1;
-        if (start + sl <= n) {
-          vecPush(out, ptrSliceToString(ptrOffset(mm.ptr, start), sl));
-          cellSet(pos, start + sl)
-        } else {
-          cellSet(pos, n)
-        };
-        cellSet(i, cellGet(i) + 1)
+      for (i = 0) {
+        if (i < cnt && cellGet(pos) < n) {
+          let sl = ptrByteAt(mm.ptr, cellGet(pos)) & 255;
+          let start = cellGet(pos) + 1;
+          if (start + sl <= n) {
+            vecPush(out, ptrSliceToString(ptrOffset(mm.ptr, start), sl));
+            cellSet(pos, start + sl)
+          } else {
+            cellSet(pos, n)
+          };
+          continue(i + 1)
+        }
       };
       mmapClose(mm);
       (base, out)
@@ -146,12 +150,13 @@ def loadUniLogp(path: String, vocabSize: Int): Option Tensor =
   match mmapOpen(path) {
     Ok(mm) if (i64ToInt(mm.len) >= vocabSize * 4) -> {
       let xs: Cell (List Float) = cellNew(Nil);
-      let i = cellNew(0);
-      while (cellGet(i) < vocabSize) {
-        let bits = ptrReadU32Le(mm.ptr, cellGet(i) * 4);
-        let v = bitsToF32(bits);
-        cellSet(xs, Cons(v, cellGet(xs)));
-        cellSet(i, cellGet(i) + 1)
+      for (i = 0) {
+        if (i < vocabSize) {
+          let bits = ptrReadU32Le(mm.ptr, i * 4);
+          let v = bitsToF32(bits);
+          xs <- Cons(v, cellGet(xs));
+          continue(i + 1)
+        }
       };
       mmapClose(mm);
       Some(fromList(Cons(vocabSize, Nil), listRev(cellGet(xs))))
@@ -202,42 +207,44 @@ def sampleBatchRange(
       withForeignPtr(y2Host, (spY2) -> {
         withForeignPtr(y1SafeHost, (spY1S) -> {
           withForeignPtr(bosCpu.buf, (spBos) -> {
-            let b = cellNew(0);
-            while (cellGet(b) < bsz) {
-              let bv = cellGet(b);
-              let nextSeed = cellGet(rngState) * intToI64(1664525) + intToI64(1013904223);
-              cellSet(rngState, nextSeed);
-              let rawIdx = i64ToInt((nextSeed >>> 16) & intToI64(2147483647));
-              let start = minStart + (if (maxOffset > 1) rawIdx % maxOffset else 0);
-              vecPush(starts, start);
+            for (b = 0) {
+              if (b < bsz) {
+                let bv = b;
+                let nextSeed = cellGet(rngState) * intToI64(1664525) + intToI64(1013904223);
+                cellSet(rngState, nextSeed);
+                let rawIdx = i64ToInt((nextSeed >>> 16) & intToI64(2147483647));
+                let start = minStart + (if (maxOffset > 1) rawIdx % maxOffset else 0);
+                vecPush(starts, start);
 
-              let t = cellNew(0);
-              while (cellGet(t) < seqLen) {
-                let tv = cellGet(t);
-                let ti = start + tv;
-                let xTok = readU16LePtr(ptr, ti) % vocabSize;
-                let y1Tok = readU16LePtr(ptr, ti + 1) % vocabSize;
-                let y2Tok = readU16LePtr(ptr, ti + 2) % vocabSize;
+                for (t = 0) {
+                  if (t < seqLen) {
+                    let tv = t;
+                    let ti = start + tv;
+                    let xTok = readU16LePtr(ptr, ti) % vocabSize;
+                    let y1Tok = readU16LePtr(ptr, ti + 1) % vocabSize;
+                    let y2Tok = readU16LePtr(ptr, ti + 2) % vocabSize;
 
-                let isBos = if (xTok == tokBos()) 1.0 else 0.0;
-                let y1Masked = if (y1Tok == tokBos() || y1Tok == tokUnk()) -100 else y1Tok;
-                let y2Masked = if (y1Tok == tokBos() || y2Tok == tokBos() || y2Tok == tokUnk()) -100 else y2Tok;
-                let y1Safe = if (y1Tok == tokBos()) 0 else y1Tok;
-                // Never distill teacher KL immediately after <BOS> (teacher <|endoftext|> has English/code prior)
-                let kl1Masked = if (xTok == tokBos()) -100 else y1Masked;
-                let kl2Masked = if (xTok == tokBos()) -100 else y2Masked;
+                    let isBos = if (xTok == tokBos()) 1.0 else 0.0;
+                    let y1Masked = if (y1Tok == tokBos() || y1Tok == tokUnk()) -100 else y1Tok;
+                    let y2Masked = if (y1Tok == tokBos() || y2Tok == tokBos() || y2Tok == tokUnk()) -100 else y2Tok;
+                    let y1Safe = if (y1Tok == tokBos()) 0 else y1Tok;
+                    // Never distill teacher KL immediately after <BOS> (teacher <|endoftext|> has English/code prior)
+                    let kl1Masked = if (xTok == tokBos()) -100 else y1Masked;
+                    let kl2Masked = if (xTok == tokBos()) -100 else y2Masked;
 
-                let byteOff = (bv * seqLen + tv) * 4;
-                scopedPtrWriteI32Le(spX, byteOff, xTok);
-                scopedPtrWriteI32Le(spY1, byteOff, y1Masked);
-                scopedPtrWriteI32Le(spY2, byteOff, y2Masked);
-                scopedPtrWriteI32Le(spY1S, byteOff, y1Safe);
-                scopedPtrWriteF32Le(spBos, byteOff, floatToF32(isBos));
-                vecPush(kl1MaskFlat, kl1Masked);
-                vecPush(kl2MaskFlat, kl2Masked);
-                cellSet(t, tv + 1)
-              };
-              cellSet(b, bv + 1)
+                    let byteOff = (bv * seqLen + tv) * 4;
+                    scopedPtrWriteI32Le(spX, byteOff, xTok);
+                    scopedPtrWriteI32Le(spY1, byteOff, y1Masked);
+                    scopedPtrWriteI32Le(spY2, byteOff, y2Masked);
+                    scopedPtrWriteI32Le(spY1S, byteOff, y1Safe);
+                    scopedPtrWriteF32Le(spBos, byteOff, floatToF32(isBos));
+                    vecPush(kl1MaskFlat, kl1Masked);
+                    vecPush(kl2MaskFlat, kl2Masked);
+                    continue(tv + 1)
+                  }
+                };
+                continue(bv + 1)
+              }
             }
           })
         })
@@ -284,20 +291,19 @@ def newtonSchulz5Fast(g: Tensor, steps: Int): Tensor = {
   let x0 = if (tall) transpose2d(detach(g)) else detach(g);
   let sqSum = sumAxis(sumAxis(square(x0), -1, true), 0, true);
   let invNorm = rsqrt(addScalar(sqSum, 1.0e-12));
-  let x = cellNew(mul(x0, invNorm));
   let a = 3.4445;
   let b = -4.7750;
   let c = 2.0315;
-  let i = cellNew(0);
-  while (cellGet(i) < steps) {
-    let cur = cellGet(x);
-    let aMat = matmul(cur, transpose2d(cur));
-    let a2 = matmul(aMat, aMat);
-    let bMat = add(scale(aMat, b), scale(a2, c));
-    cellSet(x, add(scale(cur, a), matmul(bMat, cur)));
-    cellSet(i, cellGet(i) + 1)
+  let x = for (x = mul(x0, invNorm), i = 0) {
+    if (i < steps) {
+      let cur = x;
+      let aMat = matmul(cur, transpose2d(cur));
+      let a2 = matmul(aMat, aMat);
+      let bMat = add(scale(aMat, b), scale(a2, c));
+      continue(add(scale(cur, a), matmul(bMat, cur)), i + 1)
+    } else x
   };
-  let res = cellGet(x);
+  let res = x;
   if (tall) transpose2d(res) else res
 }
 
@@ -352,52 +358,53 @@ def muonStepFast(
   let vOutBufs: Vec ForeignPtr = vecNew();
   let numels: Vec Int = vecNew();
 
-  let i = cellNew(0);
-  while (cellGet(i) < n) {
-    let idx = cellGet(i);
-    match (vecGet(pVec, idx), vecGet(gVec, idx), vecGet(mVec, idx), vecGet(vVec, idx)) {
-      (Some(p), Some(g), Some(m), Some(v)) -> {
-        let isHidden2d = listLen(p.shape) == 2
-          && dimAt(p.shape, 0) >= 2 && dimAt(p.shape, 1) >= 2
-          && dimAt(p.shape, 0) < 4096 && dimAt(p.shape, 1) < 4096;
-        if (isHidden2d) {
-          let newM = add(scale(detach(m), mom), detach(g));
-          let ortho = newtonSchulz5Fast(newM, nsSteps);
-          let r = intToFloat(dimAt(p.shape, 0));
-          let c = intToFloat(dimAt(p.shape, 1));
-          let aspect = if (r > c) f32ToFloat(mathSqrtF32(floatToF32(r / c))) else 1.0;
-          let decayed = scale(detach(p), 1.0 - lr * wd);
-          let newP = add(decayed, scale(ortho, -lr * aspect));
-          vecPush(pOutVec, newP);
-          vecPush(mOutVec, newM);
-          vecPush(vOutVec, detach(v))
-        } else {
-          let pOut = allocTensorOn(p.shape, p.device);
-          let mOut = allocTensorOn(m.shape, m.device);
-          let vOut = allocTensorOn(v.shape, v.device);
-          if (isCuda(p.device)) {
-            cellSet(cuDev, devId(p.device));
-            vecPush(pBufs, p.buf);
-            vecPush(gBufs, g.buf);
-            vecPush(mBufs, m.buf);
-            vecPush(vBufs, v.buf);
-            vecPush(pOutBufs, pOut.buf);
-            vecPush(mOutBufs, mOut.buf);
-            vecPush(vOutBufs, vOut.buf);
-            vecPush(numels, p.numel)
-          } else if (isMetal(p.device)) {
-            metalAdamwStep(p.gpuBuf, g.gpuBuf, m.gpuBuf, v.gpuBuf, pOut.gpuBuf, mOut.gpuBuf, vOut.gpuBuf, p.numel, auxLr32, b132, b232, eps32, auxWd32, bc1, bc2)
+  for (i = 0) {
+    if (i < n) {
+      let idx = i;
+      match (vecGet(pVec, idx), vecGet(gVec, idx), vecGet(mVec, idx), vecGet(vVec, idx)) {
+        (Some(p), Some(g), Some(m), Some(v)) -> {
+          let isHidden2d = listLen(p.shape) == 2
+            && dimAt(p.shape, 0) >= 2 && dimAt(p.shape, 1) >= 2
+            && dimAt(p.shape, 0) < 4096 && dimAt(p.shape, 1) < 4096;
+          if (isHidden2d) {
+            let newM = add(scale(detach(m), mom), detach(g));
+            let ortho = newtonSchulz5Fast(newM, nsSteps);
+            let r = intToFloat(dimAt(p.shape, 0));
+            let c = intToFloat(dimAt(p.shape, 1));
+            let aspect = if (r > c) f32ToFloat(mathSqrtF32(floatToF32(r / c))) else 1.0;
+            let decayed = scale(detach(p), 1.0 - lr * wd);
+            let newP = add(decayed, scale(ortho, -lr * aspect));
+            vecPush(pOutVec, newP);
+            vecPush(mOutVec, newM);
+            vecPush(vOutVec, detach(v))
           } else {
-            cpuAdamwStep(p.buf, g.buf, m.buf, v.buf, pOut.buf, mOut.buf, vOut.buf, p.numel, auxLr32, b132, b232, eps32, auxWd32, bc1, bc2)
-          };
-          vecPush(pOutVec, pOut);
-          vecPush(mOutVec, mOut);
-          vecPush(vOutVec, vOut)
-        }
-      },
-      _ -> (),
-    };
-    cellSet(i, idx + 1)
+            let pOut = allocTensorOn(p.shape, p.device);
+            let mOut = allocTensorOn(m.shape, m.device);
+            let vOut = allocTensorOn(v.shape, v.device);
+            if (isCuda(p.device)) {
+              cellSet(cuDev, devId(p.device));
+              vecPush(pBufs, p.buf);
+              vecPush(gBufs, g.buf);
+              vecPush(mBufs, m.buf);
+              vecPush(vBufs, v.buf);
+              vecPush(pOutBufs, pOut.buf);
+              vecPush(mOutBufs, mOut.buf);
+              vecPush(vOutBufs, vOut.buf);
+              vecPush(numels, p.numel)
+            } else if (isMetal(p.device)) {
+              metalAdamwStep(p.gpuBuf, g.gpuBuf, m.gpuBuf, v.gpuBuf, pOut.gpuBuf, mOut.gpuBuf, vOut.gpuBuf, p.numel, auxLr32, b132, b232, eps32, auxWd32, bc1, bc2)
+            } else {
+              cpuAdamwStep(p.buf, g.buf, m.buf, v.buf, pOut.buf, mOut.buf, vOut.buf, p.numel, auxLr32, b132, b232, eps32, auxWd32, bc1, bc2)
+            };
+            vecPush(pOutVec, pOut);
+            vecPush(mOutVec, mOut);
+            vecPush(vOutVec, vOut)
+          }
+        },
+        _ -> (),
+      };
+      continue(idx + 1)
+    }
   };
 
   if (vecLen(pBufs) > 0 && cellGet(cuDev) >= 0) {
@@ -467,23 +474,22 @@ def evalHeldOut(
   nBatches: Int,
 ): (Float, Float) = {
   let evalRng = cellNew(intToI64(99991));
-  let sumLoss = cellNew(0.0);
-  let bi = cellNew(0);
-  while (cellGet(bi) < nBatches) {
-    let batch = sampleBatchRange(
-      ptr, evalStart, evalEnd, tc.batchSize, tc.seqLen, tc.modelCfg.vocabSize,
-      evalRng, tc.modelCfg.device
-    );
-    let lossT = microRwkv7Loss(
-      model, tc.modelCfg, batch.xIds, batch.y1Ids, batch.y2Ids, batch.y1SafeIds,
-      batch.bosMask, isQat, tc.mtpWeight, tc.logzWeight
-    );
-    let lossCpu = toDevice(lossT, Cpu);
-    syncDevice(Cpu);
-    cellSet(sumLoss, cellGet(sumLoss) + getAt(lossCpu, 0));
-    cellSet(bi, cellGet(bi) + 1)
+  let sumLoss = for (sumLoss = 0.0, bi = 0) {
+    if (bi < nBatches) {
+      let batch = sampleBatchRange(
+        ptr, evalStart, evalEnd, tc.batchSize, tc.seqLen, tc.modelCfg.vocabSize,
+        evalRng, tc.modelCfg.device
+      );
+      let lossT = microRwkv7Loss(
+        model, tc.modelCfg, batch.xIds, batch.y1Ids, batch.y2Ids, batch.y1SafeIds,
+        batch.bosMask, isQat, tc.mtpWeight, tc.logzWeight
+      );
+      let lossCpu = toDevice(lossT, Cpu);
+      syncDevice(Cpu);
+      continue(sumLoss + getAt(lossCpu, 0), bi + 1)
+    } else sumLoss
   };
-  let meanLoss = cellGet(sumLoss) / intToFloat(if (nBatches > 0) nBatches else 1);
+  let meanLoss = sumLoss / intToFloat(if (nBatches > 0) nBatches else 1);
   let ppl = exp(if (meanLoss < 20.0) meanLoss else 20.0);
   (meanLoss, ppl)
 }
@@ -575,131 +581,131 @@ pub def runTraining(tc: TrainConfig): Result TrainResult String = {
           Err(_) -> None,
         };
 
-        let step = cellNew(1);
-        while (cellGet(step) <= totalSteps) {
-          let s = cellGet(step);
-          let isPre = s <= tc.steps;
-          let isDistill = s > tc.steps && s <= distillEnd;
-          let isQat = s > distillEnd;
+        for (step = 1) {
+          if (step <= totalSteps) {
+            let s = step;
+            let isPre = s <= tc.steps;
+            let isDistill = s > tc.steps && s <= distillEnd;
+            let isQat = s > distillEnd;
 
-          let lr = if (isPre) {
-            cosineLr(s, tc.warmupSteps, if (tc.steps > 0) tc.steps else 1, tc.maxLr, tc.minLr)
-          } else if (isDistill) {
-            // Keep LR continuous with PRE end (no 5x spike); when resuming directly into KL (steps==0), use maxLr->minLr.
-            let klStart = if (tc.steps > 0) tc.minLr else tc.maxLr;
-            let klEnd = if (tc.steps > 0) tc.minLr * 0.25 else tc.minLr;
-            cosineLr(s - tc.steps, 0, if (tc.distillSteps > 0) tc.distillSteps else 1, klStart, klEnd)
-          } else {
-            let qatStart = if (tc.steps == 0 && tc.distillSteps == 0) tc.maxLr else tc.minLr;
-            let qatEnd = if (tc.steps == 0 && tc.distillSteps == 0) tc.minLr else tc.minLr * 0.1;
-            cosineLr(s - distillEnd, 0, if (tc.qatSteps > 0) tc.qatSteps else 1, qatStart, qatEnd)
-          };
+            let lr = if (isPre) {
+              cosineLr(s, tc.warmupSteps, if (tc.steps > 0) tc.steps else 1, tc.maxLr, tc.minLr)
+            } else if (isDistill) {
+              // Keep LR continuous with PRE end (no 5x spike); when resuming directly into KL (steps==0), use maxLr->minLr.
+              let klStart = if (tc.steps > 0) tc.minLr else tc.maxLr;
+              let klEnd = if (tc.steps > 0) tc.minLr * 0.25 else tc.minLr;
+              cosineLr(s - tc.steps, 0, if (tc.distillSteps > 0) tc.distillSteps else 1, klStart, klEnd)
+            } else {
+              let qatStart = if (tc.steps == 0 && tc.distillSteps == 0) tc.maxLr else tc.minLr;
+              let qatEnd = if (tc.steps == 0 && tc.distillSteps == 0) tc.minLr else tc.minLr * 0.1;
+              cosineLr(s - distillEnd, 0, if (tc.qatSteps > 0) tc.qatSteps else 1, qatStart, qatEnd)
+            };
 
-          let useTeacher = isDistill || isQat;
-          let sampleCap = match teacherOpt {
-            Some(cache) if (useTeacher && cache.nTokens < trainEnd) -> cache.nTokens,
-            _ -> trainEnd,
-          };
-          let batch = sampleBatchRange(
-            mm.ptr, 0, sampleCap, tc.batchSize, tc.seqLen, tc.modelCfg.vocabSize,
-            rngState, tc.modelCfg.device
-          );
+            let useTeacher = isDistill || isQat;
+            let sampleCap = match teacherOpt {
+              Some(cache) if (useTeacher && cache.nTokens < trainEnd) -> cache.nTokens,
+              _ -> trainEnd,
+            };
+            let batch = sampleBatchRange(
+              mm.ptr, 0, sampleCap, tc.batchSize, tc.seqLen, tc.modelCfg.vocabSize,
+              rngState, tc.modelCfg.device
+            );
 
-          let curModel = cellGet(modelCell);
-          let (lossVal, grads) = match teacherOpt {
-            Some(cache) if (useTeacher) -> {
-              let (t1Ids, t1Probs) = gatherTeacherBatch(
-                cache, batch.starts, tc.seqLen, 0, batch.kl1MaskFlat, tc.modelCfg.device
-              );
-              let (t2Ids, t2Probs) = gatherTeacherBatch(
-                cache, batch.starts, tc.seqLen, 1, batch.kl2MaskFlat, tc.modelCfg.device
-              );
-              valueAndGrad(curModel, (m: MicroRwkv7) ->
-                microRwkv7DistillLoss(
-                  m, tc.modelCfg, batch.xIds, batch.y1Ids, batch.y2Ids, batch.y1SafeIds,
-                  batch.bosMask, t1Ids, t1Probs, t2Ids, t2Probs,
-                  isQat, tc.mtpWeight, tc.logzWeight,
-                  tc.klAlpha, tc.mtpKlAlpha, tc.klTemp
+            let curModel = cellGet(modelCell);
+            let (lossVal, grads) = match teacherOpt {
+              Some(cache) if (useTeacher) -> {
+                let (t1Ids, t1Probs) = gatherTeacherBatch(
+                  cache, batch.starts, tc.seqLen, 0, batch.kl1MaskFlat, tc.modelCfg.device
+                );
+                let (t2Ids, t2Probs) = gatherTeacherBatch(
+                  cache, batch.starts, tc.seqLen, 1, batch.kl2MaskFlat, tc.modelCfg.device
+                );
+                valueAndGrad(curModel, (m: MicroRwkv7) ->
+                  microRwkv7DistillLoss(
+                    m, tc.modelCfg, batch.xIds, batch.y1Ids, batch.y2Ids, batch.y1SafeIds,
+                    batch.bosMask, t1Ids, t1Probs, t2Ids, t2Probs,
+                    isQat, tc.mtpWeight, tc.logzWeight,
+                    tc.klAlpha, tc.mtpKlAlpha, tc.klTemp
+                  )
                 )
+              },
+              _ ->
+                valueAndGrad(curModel, (m: MicroRwkv7) ->
+                  microRwkv7Loss(
+                    m, tc.modelCfg, batch.xIds, batch.y1Ids, batch.y2Ids, batch.y1SafeIds,
+                    batch.bosMask, isQat, tc.mtpWeight, tc.logzWeight
+                  )
+                ),
+            };
+
+            let clipped = clipGradNorm(grads, tc.gradClip);
+            let (nextModel, nextOpt) = stepOptimizer(cellGet(optCell), curModel, clipped, lr, tc.weightDecay);
+            cellSet(modelCell, nextModel);
+            cellSet(optCell, nextOpt);
+            cellSet(lastLoss, lossVal);
+
+            let stageTag = if (isQat) "QAT" else if (isDistill) "KL" else "PRE";
+            if (s == 1 || (tc.logEvery > 0 && (s % tc.logEvery) == 0) || s == totalSteps) {
+              syncDevice(tc.modelCfg.device);
+              let elapsedMs = i64ToInt(nowMs() - t0);
+              let tokPerSec = if (elapsedMs > 0) {
+                intToFloat(s) * intToFloat(tc.batchSize * tc.seqLen) * 1000.0 / intToFloat(elapsedMs)
+              } else 0.0;
+              let ppl = exp(if (lossVal < 20.0) lossVal else 20.0);
+              let seenTokens = intToI64(s) * intToI64(tc.batchSize * tc.seqLen);
+              printLn(
+                "[" + stageTag + " step " + intToStr(s) + "/" + intToStr(totalSteps)
+                + "] loss=" + floatToStr(lossVal)
+                + " ppl=" + floatToStr(ppl)
+                + " lr=" + floatToStr(lr)
+                + " tok/s=" + intToStr(floatToInt(tokPerSec))
+              );
+              writeMetricsLine(
+                metricsFpOpt,
+                "{\"type\":\"train\",\"step\":" + intToStr(s)
+                + ",\"total_steps\":" + intToStr(totalSteps)
+                + ",\"stage\":\"" + stageTag + "\""
+                + ",\"tokens\":" + intToStr(i64ToInt(seenTokens / intToI64(1000))) + "000"
+                + ",\"loss\":" + floatToStr(lossVal)
+                + ",\"ppl\":" + floatToStr(ppl)
+                + ",\"lr\":" + floatToStr(lr)
+                + ",\"tok_s\":" + intToStr(floatToInt(tokPerSec))
+                + ",\"elapsed_ms\":" + intToStr(elapsedMs) + "}"
               )
-            },
-            _ ->
-              valueAndGrad(curModel, (m: MicroRwkv7) ->
-                microRwkv7Loss(
-                  m, tc.modelCfg, batch.xIds, batch.y1Ids, batch.y2Ids, batch.y1SafeIds,
-                  batch.bosMask, isQat, tc.mtpWeight, tc.logzWeight
-                )
-              ),
-          };
+            } else ();
 
-          let clipped = clipGradNorm(grads, tc.gradClip);
-          let (nextModel, nextOpt) = stepOptimizer(cellGet(optCell), curModel, clipped, lr, tc.weightDecay);
-          cellSet(modelCell, nextModel);
-          cellSet(optCell, nextOpt);
-          cellSet(lastLoss, lossVal);
+            let doEval = s == 1 || s == tc.steps || s == distillEnd || s == totalSteps
+              || (evalEvery > 0 && (s % evalEvery) == 0);
+            if (doEval) {
+              let (evLoss, evPpl) = evalHeldOut(
+                cellGet(modelCell), tc, mm.ptr, evalStart, evalEnd, isQat, evalBatches
+              );
+              let elapsedMs = i64ToInt(nowMs() - t0);
+              let seenTokens = intToI64(s) * intToI64(tc.batchSize * tc.seqLen);
+              printLn(
+                "[EVAL step " + intToStr(s) + "/" + intToStr(totalSteps) + " (" + stageTag + ")]"
+                + " eval_loss=" + floatToStr(evLoss)
+                + " eval_ppl=" + floatToStr(evPpl)
+              );
+              writeMetricsLine(
+                metricsFpOpt,
+                "{\"type\":\"eval\",\"step\":" + intToStr(s)
+                + ",\"total_steps\":" + intToStr(totalSteps)
+                + ",\"stage\":\"" + stageTag + "\""
+                + ",\"tokens\":" + intToStr(i64ToInt(seenTokens / intToI64(1000))) + "000"
+                + ",\"eval_loss\":" + floatToStr(evLoss)
+                + ",\"eval_ppl\":" + floatToStr(evPpl)
+                + ",\"elapsed_ms\":" + intToStr(elapsedMs) + "}"
+              )
+            } else ();
 
-          let stageTag = if (isQat) "QAT" else if (isDistill) "KL" else "PRE";
-          if (s == 1 || (tc.logEvery > 0 && (s % tc.logEvery) == 0) || s == totalSteps) {
-            syncDevice(tc.modelCfg.device);
-            let elapsedMs = i64ToInt(nowMs() - t0);
-            let tokPerSec = if (elapsedMs > 0) {
-              intToFloat(s) * intToFloat(tc.batchSize * tc.seqLen) * 1000.0 / intToFloat(elapsedMs)
-            } else 0.0;
-            let ppl = exp(if (lossVal < 20.0) lossVal else 20.0);
-            let seenTokens = intToI64(s) * intToI64(tc.batchSize * tc.seqLen);
-            printLn(
-              "[" + stageTag + " step " + intToStr(s) + "/" + intToStr(totalSteps)
-              + "] loss=" + floatToStr(lossVal)
-              + " ppl=" + floatToStr(ppl)
-              + " lr=" + floatToStr(lr)
-              + " tok/s=" + intToStr(floatToInt(tokPerSec))
-            );
-            writeMetricsLine(
-              metricsFpOpt,
-              "{\"type\":\"train\",\"step\":" + intToStr(s)
-              + ",\"total_steps\":" + intToStr(totalSteps)
-              + ",\"stage\":\"" + stageTag + "\""
-              + ",\"tokens\":" + intToStr(i64ToInt(seenTokens / intToI64(1000))) + "000"
-              + ",\"loss\":" + floatToStr(lossVal)
-              + ",\"ppl\":" + floatToStr(ppl)
-              + ",\"lr\":" + floatToStr(lr)
-              + ",\"tok_s\":" + intToStr(floatToInt(tokPerSec))
-              + ",\"elapsed_ms\":" + intToStr(elapsedMs) + "}"
-            )
-          } else ();
-
-          let doEval = s == 1 || s == tc.steps || s == distillEnd || s == totalSteps
-            || (evalEvery > 0 && (s % evalEvery) == 0);
-          if (doEval) {
-            let (evLoss, evPpl) = evalHeldOut(
-              cellGet(modelCell), tc, mm.ptr, evalStart, evalEnd, isQat, evalBatches
-            );
-            let elapsedMs = i64ToInt(nowMs() - t0);
-            let seenTokens = intToI64(s) * intToI64(tc.batchSize * tc.seqLen);
-            printLn(
-              "[EVAL step " + intToStr(s) + "/" + intToStr(totalSteps) + " (" + stageTag + ")]"
-              + " eval_loss=" + floatToStr(evLoss)
-              + " eval_ppl=" + floatToStr(evPpl)
-            );
-            writeMetricsLine(
-              metricsFpOpt,
-              "{\"type\":\"eval\",\"step\":" + intToStr(s)
-              + ",\"total_steps\":" + intToStr(totalSteps)
-              + ",\"stage\":\"" + stageTag + "\""
-              + ",\"tokens\":" + intToStr(i64ToInt(seenTokens / intToI64(1000))) + "000"
-              + ",\"eval_loss\":" + floatToStr(evLoss)
-              + ",\"eval_ppl\":" + floatToStr(evPpl)
-              + ",\"elapsed_ms\":" + intToStr(elapsedMs) + "}"
-            )
-          } else ();
-
-          if (tc.saveEvery > 0 && (s % tc.saveEvery) == 0 && s < totalSteps) {
-            let ckptPath = tc.outDir + "/ckpt_step_" + intToStr(s) + ".safetensors";
-            let _ = saveSafetensors(ckptPath, cellGet(modelCell));
-            ()
-          } else ();
-
-          cellSet(step, s + 1)
+            if (tc.saveEvery > 0 && (s % tc.saveEvery) == 0 && s < totalSteps) {
+              let ckptPath = tc.outDir + "/ckpt_step_" + intToStr(s) + ".safetensors";
+              let _ = saveSafetensors(ckptPath, cellGet(modelCell));
+              ()
+            } else ();
+            continue(s + 1)
+          }
         };
 
         match metricsFpOpt {

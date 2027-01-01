@@ -34,11 +34,13 @@ pub data IOSSettingsPage {
 
 def stripRouteSlashes(s: String): String = {
   let n = strLen(s);
-  let lo = cell 0;
-  while (@lo < n && strByteAt(s, @lo) == 47) lo <- @lo + 1;
-  let hi = cell n;
-  while (@hi > @lo && strByteAt(s, @hi - 1) == 47) hi <- @hi - 1;
-  strSlice(s, @lo, @hi)
+  let lo = for (lo = 0) {
+    if (lo < n && strByteAt(s, lo) == 47) continue(lo + 1) else lo
+  };
+  let hi = for (hi = n) {
+    if (hi > lo && strByteAt(s, hi - 1) == 47) continue(hi - 1) else hi
+  };
+  strSlice(s, lo, hi)
 }
 
 pub def iosSettingsPageForRoute(rawRoute: String): IOSSettingsPage = {

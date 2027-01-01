@@ -27,11 +27,12 @@ pub def compensatedLetterPoint(point: CGPoint, snap: LayoutSnapshot): CGPoint = 
 def anyPriorNonNeutral(priors: Vec Int, expectedLen: Int): Bool =
   if (vecLen(priors) != expectedLen) false
   else {
-    let i = cellNew(0);
     let found = cellNew(false);
-    while (cellGet(i) < expectedLen && !cellGet(found)) {
-      if (vecGetOr(priors, cellGet(i), 100) != 100) cellSet(found, true) else ();
-      cellSet(i, cellGet(i) + 1)
+    for (i = 0) {
+      if (i < expectedLen && !cellGet(found)) {
+        if (vecGetOr(priors, i, 100) != 100) cellSet(found, true) else ();
+        continue(i + 1)
+      }
     };
     cellGet(found)
   }
@@ -39,11 +40,12 @@ def anyPriorNonNeutral(priors: Vec Int, expectedLen: Int): Bool =
 def anyTouchOffsetNonZero(offsets: Vec Float, expectedLen: Int): Bool =
   if (vecLen(offsets) != expectedLen) false
   else {
-    let i = cellNew(0);
     let found = cellNew(false);
-    while (cellGet(i) < expectedLen && !cellGet(found)) {
-      if (abs(vecGetOr(offsets, cellGet(i), 0.0)) > 0.0001) cellSet(found, true) else ();
-      cellSet(i, cellGet(i) + 1)
+    for (i = 0) {
+      if (i < expectedLen && !cellGet(found)) {
+        if (abs(vecGetOr(offsets, i, 0.0)) > 0.0001) cellSet(found, true) else ();
+        continue(i + 1)
+      }
     };
     cellGet(found)
   }
@@ -81,13 +83,14 @@ def personalKeyShift(hasOffsets: Bool, offsets: Vec Float, baseCode: Int, maxCod
 def findHitFunctionKey(keys: Vec IOSKeySpec, point: CGPoint, dummyKey: IOSKeySpec): Option IOSKeySpec = {
   let n = vecLen(keys);
   let found: Cell (Option IOSKeySpec) = cellNew(None);
-  let i = cellNew(0);
-  while (cellGet(i) < n && optEq(cellGet(found), None)) {
-    let k = vecGetOr(keys, cellGet(i), dummyKey);
-    if (!isCharacterKeyKind(k.ksKind) && rectContainsPoint(k.ksFrame, point)) {
-      cellSet(found, Some(k))
-    } else ();
-    cellSet(i, cellGet(i) + 1)
+  for (i = 0) {
+    if (i < n && optEq(cellGet(found), None)) {
+      let k = vecGetOr(keys, i, dummyKey);
+      if (!isCharacterKeyKind(k.ksKind) && rectContainsPoint(k.ksFrame, point)) {
+        cellSet(found, Some(k))
+      } else ();
+      continue(i + 1)
+    }
   };
   cellGet(found)
 }
@@ -106,30 +109,36 @@ def findDirectOrCoreHit(
   let found: Cell (Option IOSKeySpec) = cellNew(None);
   let i = cellNew(0);
   if (!hasDynamicWeights) {
-    while (cellGet(i) < n && optEq(cellGet(found), None)) {
-      let k = vecGetOr(keys, cellGet(i), dummyKey);
-      if (rectContainsPoint(k.ksFrame, qPt)) cellSet(found, Some(k)) else ();
-      cellSet(i, cellGet(i) + 1)
+    for () {
+      if (cellGet(i) < n && optEq(cellGet(found), None)) {
+        let k = vecGetOr(keys, cellGet(i), dummyKey);
+        if (rectContainsPoint(k.ksFrame, qPt)) cellSet(found, Some(k)) else ();
+        cellSet(i, cellGet(i) + 1);
+        continue()
+      }
     }
   } else {
-    while (cellGet(i) < n && optEq(cellGet(found), None)) {
-      let k = vecGetOr(keys, cellGet(i), dummyKey);
-      match k.ksKind {
-        KeyLetter(ascii) -> {
-          let (px, py) = personalKeyShift(hasTouchOffsets, touchOffsets, ascii - 97, 25, snap.lsPitchX, snap.lsPitchY);
-          let core = rectInset(rectOffset(k.ksFrame, px * 0.5, py * 0.5), 3.0, 2.6);
-          if (rectContainsPoint(core, qPt)) cellSet(found, Some(k)) else ()
-        },
-        KeyT9(digit) -> {
-          let (px, py) = personalKeyShift(hasTouchOffsets, t9TouchOffsets, digit - 50, 7, snap.lsT9PitchX, snap.lsT9PitchY);
-          let core = rectInset(rectOffset(k.ksFrame, px * 0.5, py * 0.5), 4.5, 2.8);
-          if (rectContainsPoint(core, qPt)) cellSet(found, Some(k)) else ()
-        },
-        KeySymbol(_) ->
-          if (rectContainsPoint(k.ksFrame, qPt)) cellSet(found, Some(k)) else (),
-        _ -> (),
-      };
-      cellSet(i, cellGet(i) + 1)
+    for () {
+      if (cellGet(i) < n && optEq(cellGet(found), None)) {
+        let k = vecGetOr(keys, cellGet(i), dummyKey);
+        match k.ksKind {
+          KeyLetter(ascii) -> {
+            let (px, py) = personalKeyShift(hasTouchOffsets, touchOffsets, ascii - 97, 25, snap.lsPitchX, snap.lsPitchY);
+            let core = rectInset(rectOffset(k.ksFrame, px * 0.5, py * 0.5), 3.0, 2.6);
+            if (rectContainsPoint(core, qPt)) cellSet(found, Some(k)) else ()
+          },
+          KeyT9(digit) -> {
+            let (px, py) = personalKeyShift(hasTouchOffsets, t9TouchOffsets, digit - 50, 7, snap.lsT9PitchX, snap.lsT9PitchY);
+            let core = rectInset(rectOffset(k.ksFrame, px * 0.5, py * 0.5), 4.5, 2.8);
+            if (rectContainsPoint(core, qPt)) cellSet(found, Some(k)) else ()
+          },
+          KeySymbol(_) ->
+            if (rectContainsPoint(k.ksFrame, qPt)) cellSet(found, Some(k)) else (),
+          _ -> (),
+        };
+        cellSet(i, cellGet(i) + 1);
+        continue()
+      }
     }
   };
   cellGet(found)
@@ -297,20 +306,21 @@ pub def hitTestFull(
             let keyCount = vecLen(keys);
             let best: Cell (Option IOSKeySpec) = cellNew(None);
             let bestScore = cellNew(1.0e18);
-            let vi = cellNew(0);
-            while (cellGet(vi) < keyCount) {
-              let k = vecGetOr(keys, cellGet(vi), dummyKey);
-              let score = voronoiEvaluateKey(
-                k, point, qPt, snap,
-                hasDynamicWeights, hasMaskWeights, hasTouchOffsets,
-                validNextMask, nextKeyPriors, touchOffsets,
-                t9ValidNextMask, t9NextKeyPriors, t9TouchOffsets
-              );
-              if (score < cellGet(bestScore)) {
-                cellSet(bestScore, score);
-                cellSet(best, Some(k))
-              } else ();
-              cellSet(vi, cellGet(vi) + 1)
+            for (vi = 0) {
+              if (vi < keyCount) {
+                let k = vecGetOr(keys, vi, dummyKey);
+                let score = voronoiEvaluateKey(
+                  k, point, qPt, snap,
+                  hasDynamicWeights, hasMaskWeights, hasTouchOffsets,
+                  validNextMask, nextKeyPriors, touchOffsets,
+                  t9ValidNextMask, t9NextKeyPriors, t9TouchOffsets
+                );
+                if (score < cellGet(bestScore)) {
+                  cellSet(bestScore, score);
+                  cellSet(best, Some(k))
+                } else ();
+                continue(vi + 1)
+              }
             };
             cellGet(best)
           },

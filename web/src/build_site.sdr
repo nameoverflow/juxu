@@ -78,16 +78,17 @@ def sdrStrLit(s: String): String = {
   let n = strLen(s);
   let out = bytesWithCap(n + 8);
   bytesPushByte(out, 34);
-  let i = cell 0;
-  while (@i < n) {
-    let b = strByteAt(s, @i);
-    if (b == 34) { bytesPushStr(out, "\\\"") }
-    else if (b == 92) { bytesPushStr(out, "\\\\") }
-    else if (b == 10) { bytesPushStr(out, "\\n") }
-    else if (b == 13) { bytesPushStr(out, "\\r") }
-    else if (b == 9) { bytesPushStr(out, "\\t") }
-    else { bytesPushByte(out, b) };
-    i <- @i + 1
+  for (i = 0) {
+    if (i < n) {
+      let b = strByteAt(s, i);
+      if (b == 34) { bytesPushStr(out, "\\\"") }
+      else if (b == 92) { bytesPushStr(out, "\\\\") }
+      else if (b == 10) { bytesPushStr(out, "\\n") }
+      else if (b == 13) { bytesPushStr(out, "\\r") }
+      else if (b == 9) { bytesPushStr(out, "\\t") }
+      else { bytesPushByte(out, b) };
+      continue(i + 1)
+    }
   };
   bytesPushByte(out, 34);
   bytesToString(out)

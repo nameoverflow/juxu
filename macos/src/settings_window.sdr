@@ -180,31 +180,33 @@ def buildSchemaPage(ui: SettingsUiState, docView: NSViewHandle, padX: Float, sta
 
   let itemW = (w - 48.0) / 3.0;
   let cats = allSchemaCategories();
-  let i = cellNew(0);
-  while (cellGet(i) < vecLen(cats)) {
-    let idx = cellGet(i);
-    let cat: InputSchemaCategory = vecGetOr(cats, idx, CatWubi);
-    let sel = cat == activeCat;
-    nvhAddSubview(card1, makeRadioCardView(cgRect(14.0 + intToFloat(idx) * (itemW + 10.0), 36.0, itemW, 66.0),
-      Some(categorySymbolName(cat)), categoryRawValue(cat), categorySubtitle(cat), sel, 8.0,
-      () -> if (!sel) { bridgeSwitchSchema(s, categoryDefaultSchemaId(cat), true); rebuildSettingsDetail(ui, true) }));
-    cellSet(i, idx + 1)
+  for (i = 0) {
+    if (i < vecLen(cats)) {
+      let idx = i;
+      let cat: InputSchemaCategory = vecGetOr(cats, idx, CatWubi);
+      let sel = cat == activeCat;
+      nvhAddSubview(card1, makeRadioCardView(cgRect(14.0 + intToFloat(idx) * (itemW + 10.0), 36.0, itemW, 66.0),
+        Some(categorySymbolName(cat)), categoryRawValue(cat), categorySubtitle(cat), sel, 8.0,
+        () -> if (!sel) { bridgeSwitchSchema(s, categoryDefaultSchemaId(cat), true); rebuildSettingsDetail(ui, true) }));
+      continue(idx + 1)
+    }
   };
   nvhAddSubview(card1, nvhCreateStaticLabel(cgRect(14.0, 126.0, 260.0, 18.0), "2. 选择" + categoryRawValue(activeCat) + "方案版本", nfhSystem(12.5, fontWeightSemibold()), nchLabel(), false));
 
   let opts = schemaOptionsForCategory(activeCat);
   let dummyOpt = InputSchemaOption { isoId: 86, isoCategory: CatWubi, isoTitle: "", isoShortTitle: "", isoTag: "", isoDesc: "" };
   let curSid = schemaId(cfg.schema);
-  let j = cellNew(0);
-  while (cellGet(j) < vecLen(opts)) {
-    let idx = cellGet(j);
-    let opt: InputSchemaOption = vecGetOr(opts, idx, dummyOpt);
-    let sel = curSid == opt.isoId;
-    let tid = opt.isoId;
-    nvhAddSubview(card1, makeRadioCardView(cgRect(14.0 + intToFloat(idx) * (itemW + 10.0), 152.0, itemW, 66.0),
-      None, opt.isoTitle, opt.isoDesc, sel, 8.0,
-      () -> if (!sel) { bridgeSwitchSchema(s, tid, true); rebuildSettingsDetail(ui, true) }));
-    cellSet(j, idx + 1)
+  for (j = 0) {
+    if (j < vecLen(opts)) {
+      let idx = j;
+      let opt: InputSchemaOption = vecGetOr(opts, idx, dummyOpt);
+      let sel = curSid == opt.isoId;
+      let tid = opt.isoId;
+      nvhAddSubview(card1, makeRadioCardView(cgRect(14.0 + intToFloat(idx) * (itemW + 10.0), 152.0, itemW, 66.0),
+        None, opt.isoTitle, opt.isoDesc, sel, 8.0,
+        () -> if (!sel) { bridgeSwitchSchema(s, tid, true); rebuildSettingsDetail(ui, true) }));
+      continue(idx + 1)
+    }
   };
   nvhAddSubview(docView, card1);
   cellSet(curY, cellGet(curY) + 248.0);
@@ -367,11 +369,12 @@ def buildTypoPage(ui: SettingsUiState, docView: NSViewHandle, padX: Float, start
   let metrics = evalLogMetrics(summary, false);
   let mW = (w - 68.0) / 6.0;
   let dummyM = EvalLogMetricItem { elmId: "", elmTitle: "", elmValue: "0" };
-  let mi = cellNew(0);
-  while (cellGet(mi) < vecLen(metrics)) {
-    let idx = cellGet(mi);
-    nvhAddSubview(tmp3, makeEvalMetricCellView(cgRect(14.0 + intToFloat(idx) * (mW + 8.0), metricsY, mW, 46.0), vecGetOr(metrics, idx, dummyM)));
-    cellSet(mi, idx + 1)
+  for (mi = 0) {
+    if (mi < vecLen(metrics)) {
+      let idx = mi;
+      nvhAddSubview(tmp3, makeEvalMetricCellView(cgRect(14.0 + intToFloat(idx) * (mW + 8.0), metricsY, mW, 46.0), vecGetOr(metrics, idx, dummyM)));
+      continue(idx + 1)
+    }
   };
   let btnY = metricsY + 56.0;
   nvhAddSubview(tmp3, makeSmallButton(cgRect(14.0, btnY, 76.0, 24.0), "刷新统计", true, () -> { let _ = bridgeReloadEvalLogSummary(s); rebuildSettingsDetail(ui, false) }));
@@ -441,24 +444,25 @@ def buildLexiconPage(ui: SettingsUiState, docView: NSViewHandle, padX: Float, st
     let dummyInfo = UserPhraseInfo { phrase: MkUserPhrase { text: "", count: 0, lastSeq: intToI64(0), autoComposed: false }, encodedCode: "" };
     let pFont = nfhSystem(13.5, fontWeightMedium());
     let cFont = nfhSystem(11.0, fontWeightRegular());
-    let pi = cellNew(0);
-    while (cellGet(pi) < maxShow) {
-      let idx = cellGet(pi);
-      let item = vecGetOr(phrases, idx, dummyInfo);
-      let ry = cellGet(y2);
-      let phText = item.phrase.text;
-      let pW = measureTextSize(phText, pFont).width;
-      nvhAddSubview(tmp2, nvhCreateStaticLabel(cgRect(14.0, ry + 9.0, pW + 6.0, 20.0), phText, pFont, nchLabel(), false));
-      nvhAddSubview(tmp2, makePhrasePillView(cgPoint(22.0 + pW, ry + 9.0), item.encodedCode, item.phrase.autoComposed));
-      let cntTxt = "频次 " + intToStr(item.phrase.count);
-      let cW = measureTextSize(cntTxt, cFont).width + 4.0;
-      nvhAddSubview(tmp2, nvhCreateStaticLabel(cgRect(w - 44.0 - cW, ry + 11.0, cW, 16.0), cntTxt, cFont, nchSecondaryLabel(), false));
-      let delBtn = nvhCreatePushButton(cgRect(w - 36.0, ry + 7.0, 22.0, 22.0), "", nfhNull(), 1, false, () -> { bridgeRemoveUserPhrase(s, phText, true); rebuildSettingsDetail(ui, false) });
-      nvhSetButtonSymbolImage(delBtn, "trash", 11.5, fontWeightRegular(), nchSecondaryLabel());
-      nvhAddSubview(tmp2, delBtn);
-      cellSet(y2, ry + 36.0);
-      if (idx + 1 < maxShow) vecPush(c2Divs, cellGet(y2));
-      cellSet(pi, idx + 1)
+    for (pi = 0) {
+      if (pi < maxShow) {
+        let idx = pi;
+        let item = vecGetOr(phrases, idx, dummyInfo);
+        let ry = cellGet(y2);
+        let phText = item.phrase.text;
+        let pW = measureTextSize(phText, pFont).width;
+        nvhAddSubview(tmp2, nvhCreateStaticLabel(cgRect(14.0, ry + 9.0, pW + 6.0, 20.0), phText, pFont, nchLabel(), false));
+        nvhAddSubview(tmp2, makePhrasePillView(cgPoint(22.0 + pW, ry + 9.0), item.encodedCode, item.phrase.autoComposed));
+        let cntTxt = "频次 " + intToStr(item.phrase.count);
+        let cW = measureTextSize(cntTxt, cFont).width + 4.0;
+        nvhAddSubview(tmp2, nvhCreateStaticLabel(cgRect(w - 44.0 - cW, ry + 11.0, cW, 16.0), cntTxt, cFont, nchSecondaryLabel(), false));
+        let delBtn = nvhCreatePushButton(cgRect(w - 36.0, ry + 7.0, 22.0, 22.0), "", nfhNull(), 1, false, () -> { bridgeRemoveUserPhrase(s, phText, true); rebuildSettingsDetail(ui, false) });
+        nvhSetButtonSymbolImage(delBtn, "trash", 11.5, fontWeightRegular(), nchSecondaryLabel());
+        nvhAddSubview(tmp2, delBtn);
+        cellSet(y2, ry + 36.0);
+        if (idx + 1 < maxShow) vecPush(c2Divs, cellGet(y2));
+        continue(idx + 1)
+      }
     }
   };
   finalizeCard(docView, padX, cellGet(curY), w, tmp2, cellGet(y2), c2Divs, 20.0)
@@ -530,14 +534,15 @@ def rebuildSidebarItems(ui: SettingsUiState): Void = {
   nvhRemoveAllSubviews(ui.susSidebarContainer);
   let secs = allSettingsSections();
   let curSec = cellGet(ui.susSection);
-  let i = cellNew(0);
-  while (cellGet(i) < vecLen(secs)) {
-    let idx = cellGet(i);
-    let sec = vecGetOr(secs, idx, SecSchema);
-    nvhAddSubview(ui.susSidebarContainer, makeSidebarRowView(cgRect(10.0, 14.0 + intToFloat(idx) * 36.0, 180.0, 32.0), sectionTitle(sec), sectionSymbolName(sec), sec == curSec, () -> {
-      if (cellGet(ui.susSection) != sec) { cellSet(ui.susSection, sec); rebuildSidebarItems(ui); rebuildSettingsDetail(ui, true) }
-    }));
-    cellSet(i, idx + 1)
+  for (i = 0) {
+    if (i < vecLen(secs)) {
+      let idx = i;
+      let sec = vecGetOr(secs, idx, SecSchema);
+      nvhAddSubview(ui.susSidebarContainer, makeSidebarRowView(cgRect(10.0, 14.0 + intToFloat(idx) * 36.0, 180.0, 32.0), sectionTitle(sec), sectionSymbolName(sec), sec == curSec, () -> {
+        if (cellGet(ui.susSection) != sec) { cellSet(ui.susSection, sec); rebuildSidebarItems(ui); rebuildSettingsDetail(ui, true) }
+      }));
+      continue(idx + 1)
+    }
   }
 }
 
@@ -728,13 +733,14 @@ def sampleQuickRepliesConfig(): QuickReplyConfig = {
 
 def typeAsciiKeys(b: JuxuSession, keys: String, t0: Int): JuxuActionState = {
   let n = strLen(keys);
-  let i = cell 0;
   let last = cell cellGet(b.jsState);
-  while (@i < n) {
-    let idx = @i;
-    let ch = strByteAt(keys, idx);
-    last <- bridgeHandleKey(b, 0, ch, false, intToI64(t0 + idx * 35));
-    i <- idx + 1
+  for (i = 0) {
+    if (i < n) {
+      let idx = i;
+      let ch = strByteAt(keys, idx);
+      last <- bridgeHandleKey(b, 0, ch, false, intToI64(t0 + idx * 35));
+      continue(idx + 1)
+    }
   };
   @last
 }
@@ -829,8 +835,12 @@ pub def renderAllMacosPreviews(outDir: String): Bool = {
   let _ = bridgeHandleKey(b, 0, 117, false, intToI64(520));
   let rawZ = bridgeHandleKey(b, 0, 111, false, intToI64(530));
   let top5: Vec Candidate = vecWithCap(5);
-  let k = cellNew(0);
-  while (cellGet(k) < 5 && cellGet(k) < vecLen(rawZ.asCandidates)) { vecPush(top5, vecGetOr(rawZ.asCandidates, cellGet(k), emptyCandidate())); cellSet(k, cellGet(k) + 1) };
+  for (k = 0) {
+    if (k < 5 && k < vecLen(rawZ.asCandidates)) {
+      vecPush(top5, vecGetOr(rawZ.asCandidates, k, emptyCandidate()));
+      continue(k + 1)
+    }
+  };
   let vertSt = JuxuActionState {
     asConsumed: rawZ.asConsumed, asBell: false, asAsciiMode: false, asSchemaId: 98, asPage: 0, asTotalPages: rawZ.asTotalPages,
     asVertical: true, asSchemaName: "98版五笔", asCommitText: "", asPreedit: rawZ.asPreedit, asSegmentedCode: rawZ.asSegmentedCode,

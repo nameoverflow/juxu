@@ -38,24 +38,26 @@ def usage(): Void = {
 
 def findFlag(argv: Vec String, name: String): Option String = {
   let n = vecLen(argv);
-  let i = cellNew(0);
   let res: Cell (Option String) = cellNew(None);
-  while (cellGet(i) + 1 < n) {
-    if (vecGetOr(argv, cellGet(i), "") == name) {
-      cellSet(res, Some(vecGetOr(argv, cellGet(i) + 1, "")))
-    } else ();
-    cellSet(i, cellGet(i) + 1)
+  for (i = 0) {
+    if (i + 1 < n) {
+      if (vecGetOr(argv, i, "") == name) {
+        cellSet(res, Some(vecGetOr(argv, i + 1, "")))
+      } else ();
+      continue(i + 1)
+    }
   };
   cellGet(res)
 }
 
 def hasFlag(argv: Vec String, name: String): Bool = {
   let n = vecLen(argv);
-  let i = cellNew(0);
   let found = cellNew(false);
-  while (cellGet(i) < n && !cellGet(found)) {
-    if (vecGetOr(argv, cellGet(i), "") == name) cellSet(found, true) else ();
-    cellSet(i, cellGet(i) + 1)
+  for (i = 0) {
+    if (i < n && !cellGet(found)) {
+      if (vecGetOr(argv, i, "") == name) cellSet(found, true) else ();
+      continue(i + 1)
+    }
   };
   cellGet(found)
 }
@@ -82,13 +84,16 @@ def listToVecStr(xs: List String): Vec String = {
   let out: Vec String = vecNew();
   let cur = cellNew(xs);
   let done = cellNew(false);
-  while (!cellGet(done)) {
-    match cellGet(cur) {
-      Nil -> cellSet(done, true),
-      Cons(h, t) -> {
-        vecPush(out, h);
-        cellSet(cur, t)
-      },
+  for () {
+    if (!cellGet(done)) {
+      match cellGet(cur) {
+        Nil -> cellSet(done, true),
+        Cons(h, t) -> {
+          vecPush(out, h);
+          cellSet(cur, t)
+        },
+      };
+      continue()
     }
   };
   out

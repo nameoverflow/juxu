@@ -522,11 +522,12 @@ pub def nvhRemoveAllSubviews(container: NSViewHandle): Void =
     withRefFromRaw(container.raw, (vr: local (Ref NSView)) -> {
       let subs = nsViewSubviews(vr);
       let n = nsArrayCount(subs);
-      let i = cell (n - 1);
-      while (@i >= 0) {
-        let child = nsArrayObjectAtIndex(subs, @i);
-        withId(child, (cp: local Ptr) -> { let cv: local(Ref NSView) = Ref(cp); nsViewRemoveFromSuperview(cv) });
-        i <- @i - 1
+      for (i = (n - 1)) {
+        if (i >= 0) {
+          let child = nsArrayObjectAtIndex(subs, i);
+          withId(child, (cp: local Ptr) -> { let cv: local(Ref NSView) = Ref(cp); nsViewRemoveFromSuperview(cv) });
+          continue(i - 1)
+        }
       }
     })
   }
@@ -633,10 +634,11 @@ pub def drawStrokePolyline(pts: Vec CGPoint, lineWidth: Float, roundCap: Bool, r
     let path = nsBezierPathBezierPath();
     let p0 = vecGetOr(pts, 0, cgPoint(0.0, 0.0));
     nsBezierPathMoveToPoint(path, toSdkPt(p0));
-    let i = cell 1;
-    while (@i < n) {
-      nsBezierPathLineToPoint(path, toSdkPt(vecGetOr(pts, @i, p0)));
-      i <- @i + 1
+    for (i = 1) {
+      if (i < n) {
+        nsBezierPathLineToPoint(path, toSdkPt(vecGetOr(pts, i, p0)));
+        continue(i + 1)
+      }
     };
     nsBezierPathSetLineWidth(path, lineWidth);
     if (roundCap) nsBezierPathSetLineCapStyle(path, nsLineCapStyleRound());
@@ -743,11 +745,12 @@ pub def drawCaptionWithFades(
   let u16Offs = vecWithCap(total + 1);
   let cur = cell 0;
   vecPush(u16Offs, 0);
-  let si = cell 0;
-  while (@si < total) {
-    cur <- @cur + (if (vecGetOr(scs, @si, 0) >= 0x10000) 2 else 1);
-    vecPush(u16Offs, @cur);
-    si <- @si + 1
+  for (si = 0) {
+    if (si < total) {
+      cur <- @cur + (if (vecGetOr(scs, si, 0) >= 0x10000) 2 else 1);
+      vecPush(u16Offs, @cur);
+      continue(si + 1)
+    }
   };
   let dimmed = if (dimmedCount < 0) 0 else if (dimmedCount > total) total else dimmedCount;
   let colorKey = nsString("NSColor");
@@ -762,21 +765,22 @@ pub def drawCaptionWithFades(
     }
   };
   if (fadeCount > 0 && fadeCount <= total) {
-    let k = cell 0;
-    while (@k < fadeCount) {
-      let ki = @k;
-      let scIdx = total - fadeCount + ki;
-      let u0 = vecGetOr(u16Offs, scIdx, 0);
-      let u1 = vecGetOr(u16Offs, scIdx + 1, u0);
-      let progress = clampFloat((fadeElapsed - fadeStagger * intToFloat(ki)) / fadeDuration, 0.0, 1.0);
-      let baseAlpha = if (fadeCount - ki <= dimmed) 0.55 else 1.0;
-      let fCol = nchAlpha(fgBase, baseAlpha * progress * groupOp);
-      if (!nchIsNull(fCol)) {
-        withRefFromRaw(fCol.raw, (cr: local (Ref NSColor)) ->
-          nsMutableAttributedStringAddAttributeValueRange(caption, colorKey, cr, SdkRange { location: u0, length: u1 - u0 })
-        )
-      };
-      k <- ki + 1
+    for (k = 0) {
+      if (k < fadeCount) {
+        let ki = k;
+        let scIdx = total - fadeCount + ki;
+        let u0 = vecGetOr(u16Offs, scIdx, 0);
+        let u1 = vecGetOr(u16Offs, scIdx + 1, u0);
+        let progress = clampFloat((fadeElapsed - fadeStagger * intToFloat(ki)) / fadeDuration, 0.0, 1.0);
+        let baseAlpha = if (fadeCount - ki <= dimmed) 0.55 else 1.0;
+        let fCol = nchAlpha(fgBase, baseAlpha * progress * groupOp);
+        if (!nchIsNull(fCol)) {
+          withRefFromRaw(fCol.raw, (cr: local (Ref NSColor)) ->
+            nsMutableAttributedStringAddAttributeValueRange(caption, colorKey, cr, SdkRange { location: u0, length: u1 - u0 })
+          )
+        };
+        continue(ki + 1)
+      }
     }
   };
   nsAttributedStringDrawInRect(caption, toSdkRect(rect))
@@ -842,12 +846,13 @@ pub def visibleScreenFrameForCaretH(caretRect: CGRect): CGRect = {
   let screens = nsScreenScreens();
   let n = nsArrayCount(screens);
   let targetOpt: Cell (Option (Id NSObject)) = cell None;
-  let i = cell 0;
-  while (@i < n && match @targetOpt { None -> true, Some(_) -> false }) {
-    let sc = nsArrayObjectAtIndex(screens, @i);
-    let f = withId(sc, (sp: local Ptr) -> { let sr: local(Ref NSScreen) = Ref(sp); fromSdkRect(nsScreenFrame(sr)) });
-    if (rectIntersectsRect(f, caretRect) || rectContainsPoint(f, caretRect.origin)) targetOpt <- Some(sc);
-    i <- @i + 1
+  for (i = 0) {
+    if (i < n && match @targetOpt { None -> true, Some(_) -> false }) {
+      let sc = nsArrayObjectAtIndex(screens, i);
+      let f = withId(sc, (sp: local Ptr) -> { let sr: local(Ref NSScreen) = Ref(sp); fromSdkRect(nsScreenFrame(sr)) });
+      if (rectIntersectsRect(f, caretRect) || rectContainsPoint(f, caretRect.origin)) targetOpt <- Some(sc);
+      continue(i + 1)
+    }
   };
   match @targetOpt {
     Some(chosen) -> withId(chosen, (sp: local Ptr) -> { let sr: local(Ref NSScreen) = Ref(sp); fromSdkRect(nsScreenVisibleFrame(sr)) }),
@@ -1223,28 +1228,30 @@ pub def nsRunningRegularApps(): Vec (String, String) = {
     None -> (),
     Some(apps) -> {
       let n = nsArrayCount(apps);
-      let i = cell 0;
-      while (@i < n) {
-        let appObj = nsArrayObjectAtIndex(apps, @i);
-        let appRaw = rawAutoreleased(appObj);
-        let policy = if (responds(appRaw, "activationPolicy")) msgSendI64_0(appRaw, objcSel("activationPolicy")) else 2;
-        if (policy == 0) {
-          let bid = if (responds(appRaw, "bundleIdentifier")) nsStrPtrToString(msgSend0(appRaw, objcSel("bundleIdentifier"))) else "";
-          if (strLen(bid) > 0 && bid != selfBid) {
-            let dup = cell false;
-            let k = cell 0;
-            while (@k < vecLen(seen) && !@dup) {
-              if (vecGetOr(seen, @k, "") == bid) dup <- true;
-              k <- @k + 1
-            };
-            if (!@dup) {
-              let name = if (responds(appRaw, "localizedName")) nsStrPtrToString(msgSend0(appRaw, objcSel("localizedName"))) else "";
-              vecPush(seen, bid);
-              vecPush(out, (if (strLen(name) > 0) name else bid, bid))
+      for (i = 0) {
+        if (i < n) {
+          let appObj = nsArrayObjectAtIndex(apps, i);
+          let appRaw = rawAutoreleased(appObj);
+          let policy = if (responds(appRaw, "activationPolicy")) msgSendI64_0(appRaw, objcSel("activationPolicy")) else 2;
+          if (policy == 0) {
+            let bid = if (responds(appRaw, "bundleIdentifier")) nsStrPtrToString(msgSend0(appRaw, objcSel("bundleIdentifier"))) else "";
+            if (strLen(bid) > 0 && bid != selfBid) {
+              let dup = cell false;
+              for (k = 0) {
+                if (k < vecLen(seen) && !@dup) {
+                  if (vecGetOr(seen, k, "") == bid) dup <- true;
+                  continue(k + 1)
+                }
+              };
+              if (!@dup) {
+                let name = if (responds(appRaw, "localizedName")) nsStrPtrToString(msgSend0(appRaw, objcSel("localizedName"))) else "";
+                vecPush(seen, bid);
+                vecPush(out, (if (strLen(name) > 0) name else bid, bid))
+              }
             }
-          }
-        };
-        i <- @i + 1
+          };
+          continue(i + 1)
+        }
       }
     },
   };
@@ -1357,26 +1364,27 @@ def gMenuActions: Vec (() -> Void) = vecNew()
 def buildMacMenuInner(title: String, items: Vec MacMenuItemSpec): Id NSMenu = {
   let m = nsMenuInitWithTitle(nsString(title));
   let n = vecLen(items);
-  let i = cell 0;
-  while (@i < n) {
-    match vecGetOr(items, @i, MacMenuSeparator) {
-      MacMenuSeparator -> nsMenuAddItem(m, nsMenuItemSeparatorItem()),
-      MacMenuAction { mmaTitle, mmaChecked, mmaOnSelect } -> {
-        vecPush(gMenuActions, mmaOnSelect);
-        let item = nsMenuItemInitWithTitleActionKeyEquivalent(nsString(mmaTitle), Some(sel("juxuMenuAction:")), nsString(""));
-        nsMenuItemSetTag(item, vecLen(gMenuActions));
-        nsMenuItemSetState(item, if (mmaChecked) 1 else 0);
-        nsMenuAddItem(m, item)
-      },
-      MacMenuSubmenu { mmsTitle, mmsChecked, mmsItems } -> {
-        let item = nsMenuItemInitWithTitleActionKeyEquivalent(nsString(mmsTitle), None, nsString(""));
-        nsMenuItemSetState(item, if (mmsChecked) 1 else 0);
-        let sub = buildMacMenuInner(mmsTitle, mmsItems);
-        nsMenuItemSetSubmenu(item, Some(sub));
-        nsMenuAddItem(m, item)
-      },
-    };
-    i <- @i + 1
+  for (i = 0) {
+    if (i < n) {
+      match vecGetOr(items, i, MacMenuSeparator) {
+        MacMenuSeparator -> nsMenuAddItem(m, nsMenuItemSeparatorItem()),
+        MacMenuAction { mmaTitle, mmaChecked, mmaOnSelect } -> {
+          vecPush(gMenuActions, mmaOnSelect);
+          let item = nsMenuItemInitWithTitleActionKeyEquivalent(nsString(mmaTitle), Some(sel("juxuMenuAction:")), nsString(""));
+          nsMenuItemSetTag(item, vecLen(gMenuActions));
+          nsMenuItemSetState(item, if (mmaChecked) 1 else 0);
+          nsMenuAddItem(m, item)
+        },
+        MacMenuSubmenu { mmsTitle, mmsChecked, mmsItems } -> {
+          let item = nsMenuItemInitWithTitleActionKeyEquivalent(nsString(mmsTitle), None, nsString(""));
+          nsMenuItemSetState(item, if (mmsChecked) 1 else 0);
+          let sub = buildMacMenuInner(mmsTitle, mmsItems);
+          nsMenuItemSetSubmenu(item, Some(sub));
+          nsMenuAddItem(m, item)
+        },
+      };
+      continue(i + 1)
+    }
   };
   m
 }
@@ -1695,11 +1703,12 @@ pub def nvhCreateSegmentedControl(frame: CGRect, labels: Vec String, selectedIdx
   let n = vecLen(labels);
   withRefFromRaw(seg, (sr: local (Ref NSSegmentedControl)) -> {
     nsSegmentedControlSetSegmentCount(sr, n);
-    let i = cell 0;
-    while (@i < n) {
-      let idx = @i;
-      nsSegmentedControlSetLabelForSegment(sr, nsString(vecGetOr(labels, idx, "")), idx);
-      i <- idx + 1
+    for (i = 0) {
+      if (i < n) {
+        let idx = i;
+        nsSegmentedControlSetLabelForSegment(sr, nsString(vecGetOr(labels, idx, "")), idx);
+        continue(idx + 1)
+      }
     };
     if (!nfhIsNull(font)) nsControlSetFont(sr, optFontId(font));
     nsSegmentedControlSetSelectedSegment(sr, selectedIdx)
@@ -1712,10 +1721,11 @@ pub def nvhCreatePopUpButton(frame: CGRect, items: Vec String, selectedIdx: Int,
   let pop = objcAllocInitFrame("NSPopUpButton", frame);
   let n = vecLen(items);
   withRefFromRaw(pop, (pr: local (Ref NSPopUpButton)) -> {
-    let i = cell 0;
-    while (@i < n) {
-      nsPopUpButtonAddItemWithTitle(pr, nsString(vecGetOr(items, @i, "")));
-      i <- @i + 1
+    for (i = 0) {
+      if (i < n) {
+        nsPopUpButtonAddItemWithTitle(pr, nsString(vecGetOr(items, i, "")));
+        continue(i + 1)
+      }
     };
     if (!nfhIsNull(font)) nsControlSetFont(pr, optFontId(font));
     if (selectedIdx >= 0 && selectedIdx < n) nsPopUpButtonSelectItemAtIndex(pr, selectedIdx)

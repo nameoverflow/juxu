@@ -45,33 +45,36 @@ def vecContainsBundleId(ids: Vec String, target: String): Bool = {
   let normTarget = asciiLower(strTrim(target));
   if (strLen(normTarget) == 0) false
   else {
-    let i = cell 0;
     let found = cell false;
-    while (@i < vecLen(ids) && !@found) {
-      if (asciiLower(strTrim(vecGetOr(ids, @i, ""))) == normTarget) found <- true;
-      i <- @i + 1
+    for (i = 0) {
+      if (i < vecLen(ids) && !@found) {
+        if (asciiLower(strTrim(vecGetOr(ids, i, ""))) == normTarget) found <- true;
+        continue(i + 1)
+      }
     };
     @found
   }
 }
 
 def vecContainsStringExact(xs: Vec String, target: String): Bool = {
-  let i = cell 0;
   let found = cell false;
-  while (@i < vecLen(xs) && !@found) {
-    if (vecGetOr(xs, @i, "") == target) found <- true;
-    i <- @i + 1
+  for (i = 0) {
+    if (i < vecLen(xs) && !@found) {
+      if (vecGetOr(xs, i, "") == target) found <- true;
+      continue(i + 1)
+    }
   };
   @found
 }
 
 pub def quickReplyNormalizeBundleIds(rawIds: Vec String): Vec String = {
   let out: Vec String = vecWithCap(vecLen(rawIds));
-  let i = cell 0;
-  while (@i < vecLen(rawIds)) {
-    let trimmed = strTrim(vecGetOr(rawIds, @i, ""));
-    if (strLen(trimmed) > 0 && !vecContainsBundleId(out, trimmed)) vecPush(out, trimmed);
-    i <- @i + 1
+  for (i = 0) {
+    if (i < vecLen(rawIds)) {
+      let trimmed = strTrim(vecGetOr(rawIds, i, ""));
+      if (strLen(trimmed) > 0 && !vecContainsBundleId(out, trimmed)) vecPush(out, trimmed);
+      continue(i + 1)
+    }
   };
   out
 }
@@ -79,19 +82,23 @@ pub def quickReplyNormalizeBundleIds(rawIds: Vec String): Vec String = {
 pub def quickReplyParseBundleIdsCsv(raw: String): Vec String = {
   let n = strLen(raw);
   let out: Vec String = vecNew();
-  let pos = cell 0;
-  while (@pos < n) {
-    let start = @pos;
-    let tokEnd = cell start;
-    let scanning = cell true;
-    while (@tokEnd < n && @scanning) {
-      let b = strByteAt(raw, @tokEnd);
-      if (b == 44 || b == 59 || b == 10 || b == 13 || b == 9 || b == 32) scanning <- false
-      else tokEnd <- @tokEnd + 1
-    };
-    let tok = strTrim(strSlice(raw, start, @tokEnd));
-    if (strLen(tok) > 0 && !vecContainsBundleId(out, tok)) vecPush(out, tok);
-    pos <- @tokEnd + 1
+  for (pos = 0) {
+    if (pos < n) {
+      let start = pos;
+      let tokEnd = cell start;
+      let scanning = cell true;
+      for () {
+        if (@tokEnd < n && @scanning) {
+          let b = strByteAt(raw, @tokEnd);
+          if (b == 44 || b == 59 || b == 10 || b == 13 || b == 9 || b == 32) scanning <- false
+          else tokEnd <- @tokEnd + 1;
+          continue()
+        }
+      };
+      let tok = strTrim(strSlice(raw, start, @tokEnd));
+      if (strLen(tok) > 0 && !vecContainsBundleId(out, tok)) vecPush(out, tok);
+      continue(@tokEnd + 1)
+    }
   };
   out
 }
@@ -103,14 +110,15 @@ pub def quickReplyHasDedicatedForApp(cfg: QuickReplyConfig, bundleId: String): B
   let normTarget = asciiLower(strTrim(bundleId));
   if (strLen(normTarget) == 0) false
   else {
-    let i = cell 0;
     let found = cell false;
-    while (@i < vecLen(cfg.qrcItems) && !@found) {
-      match vecGet(cfg.qrcItems, @i) {
-        Some(item) if (quickReplyItemAppliesToApp(item, normTarget)) -> found <- true,
-        _ -> (),
-      };
-      i <- @i + 1
+    for (i = 0) {
+      if (i < vecLen(cfg.qrcItems) && !@found) {
+        match vecGet(cfg.qrcItems, i) {
+          Some(item) if (quickReplyItemAppliesToApp(item, normTarget)) -> found <- true,
+          _ -> (),
+        };
+        continue(i + 1)
+      }
     };
     @found
   }
@@ -143,22 +151,24 @@ pub def quickReplyMatchForMacApp(cfg: QuickReplyConfig, bundleId: String): Vec Q
       }
     };
     // Pass 1: App-dedicated items
-    let i = cell 0;
-    while (@i < vecLen(cfg.qrcItems)) {
-      match vecGet(cfg.qrcItems, @i) {
-        Some(item) if (quickReplyItemAppliesToApp(item, bundleId)) -> pushUnique(item),
-        _ -> (),
-      };
-      i <- @i + 1
+    for (i = 0) {
+      if (i < vecLen(cfg.qrcItems)) {
+        match vecGet(cfg.qrcItems, i) {
+          Some(item) if (quickReplyItemAppliesToApp(item, bundleId)) -> pushUnique(item),
+          _ -> (),
+        };
+        continue(i + 1)
+      }
     };
     // Pass 2: Global items
-    let j = cell 0;
-    while (@j < vecLen(cfg.qrcItems)) {
-      match vecGet(cfg.qrcItems, @j) {
-        Some(item) if (vecLen(item.qrBundleIds) == 0) -> pushUnique(item),
-        _ -> (),
-      };
-      j <- @j + 1
+    for (j = 0) {
+      if (j < vecLen(cfg.qrcItems)) {
+        match vecGet(cfg.qrcItems, j) {
+          Some(item) if (vecLen(item.qrBundleIds) == 0) -> pushUnique(item),
+          _ -> (),
+        };
+        continue(j + 1)
+      }
     };
     out
   }
@@ -166,20 +176,22 @@ pub def quickReplyMatchForMacApp(cfg: QuickReplyConfig, bundleId: String): Vec Q
 /// Collect all distinct Bundle IDs referenced by dedicated items (preserving first-seen order).
 pub def quickReplyDedicatedAppBundleIds(cfg: QuickReplyConfig): Vec String = {
   let out: Vec String = vecNew();
-  let i = cell 0;
-  while (@i < vecLen(cfg.qrcItems)) {
-    match vecGet(cfg.qrcItems, @i) {
-      Some(item) if (strLen(strTrim(item.qrText)) > 0) -> {
-        let j = cell 0;
-        while (@j < vecLen(item.qrBundleIds)) {
-          let bid = strTrim(vecGetOr(item.qrBundleIds, @j, ""));
-          if (strLen(bid) > 0 && !vecContainsBundleId(out, bid)) vecPush(out, bid);
-          j <- @j + 1
-        }
-      },
-      _ -> (),
-    };
-    i <- @i + 1
+  for (i = 0) {
+    if (i < vecLen(cfg.qrcItems)) {
+      match vecGet(cfg.qrcItems, i) {
+        Some(item) if (strLen(strTrim(item.qrText)) > 0) -> {
+          for (j = 0) {
+            if (j < vecLen(item.qrBundleIds)) {
+              let bid = strTrim(vecGetOr(item.qrBundleIds, j, ""));
+              if (strLen(bid) > 0 && !vecContainsBundleId(out, bid)) vecPush(out, bid);
+              continue(j + 1)
+            }
+          }
+        },
+        _ -> (),
+      };
+      continue(i + 1)
+    }
   };
   out
 }
@@ -189,20 +201,21 @@ pub def quickReplyItemsForIOS(cfg: QuickReplyConfig): Vec QuickReplyItem = {
   let out: Vec QuickReplyItem = vecWithCap(vecLen(cfg.qrcItems));
   let seenIds: Vec String = vecWithCap(vecLen(cfg.qrcItems));
   let seenTexts: Vec String = vecWithCap(vecLen(cfg.qrcItems));
-  let i = cell 0;
-  while (@i < vecLen(cfg.qrcItems)) {
-    match vecGet(cfg.qrcItems, @i) {
-      Some(item) -> {
-        let trimmed = strTrim(item.qrText);
-        if (strLen(trimmed) > 0 && !vecContainsStringExact(seenIds, item.qrId) && !vecContainsStringExact(seenTexts, item.qrText)) {
-          vecPush(seenIds, item.qrId);
-          vecPush(seenTexts, item.qrText);
-          vecPush(out, item)
-        }
-      },
-      None -> (),
-    };
-    i <- @i + 1
+  for (i = 0) {
+    if (i < vecLen(cfg.qrcItems)) {
+      match vecGet(cfg.qrcItems, i) {
+        Some(item) -> {
+          let trimmed = strTrim(item.qrText);
+          if (strLen(trimmed) > 0 && !vecContainsStringExact(seenIds, item.qrId) && !vecContainsStringExact(seenTexts, item.qrText)) {
+            vecPush(seenIds, item.qrId);
+            vecPush(seenTexts, item.qrText);
+            vecPush(out, item)
+          }
+        },
+        None -> (),
+      };
+      continue(i + 1)
+    }
   };
   out
 }
@@ -218,14 +231,15 @@ pub def quickReplySingleLinePreview(text: String, maxChars: Int): String = {
 // ============================================================================
 
 def idExistsInItems(items: Vec QuickReplyItem, candId: String): Bool = {
-  let i = cell 0;
   let found = cell false;
-  while (@i < vecLen(items) && !@found) {
-    match vecGet(items, @i) {
-      Some(it) if (it.qrId == candId) -> found <- true,
-      _ -> (),
-    };
-    i <- @i + 1
+  for (i = 0) {
+    if (i < vecLen(items) && !@found) {
+      match vecGet(items, i) {
+        Some(it) if (it.qrId == candId) -> found <- true,
+        _ -> (),
+      };
+      continue(i + 1)
+    }
   };
   @found
 }
@@ -233,19 +247,23 @@ def idExistsInItems(items: Vec QuickReplyItem, candId: String): Bool = {
 pub def quickReplyNextId(cfg: QuickReplyConfig): String = {
   let n = cell (vecLen(cfg.qrcItems) + 1);
   let cand = cell ("qr-" + intToStr(@n));
-  while (idExistsInItems(cfg.qrcItems, @cand)) {
-    n <- @n + 1;
-    cand <- "qr-" + intToStr(@n)
+  for () {
+    if (idExistsInItems(cfg.qrcItems, @cand)) {
+      n <- @n + 1;
+      cand <- "qr-" + intToStr(@n);
+      continue()
+    }
   };
   @cand
 }
 
 def cloneItems(items: Vec QuickReplyItem): Vec QuickReplyItem = {
   let out: Vec QuickReplyItem = vecWithCap(vecLen(items) + 1);
-  let i = cell 0;
-  while (@i < vecLen(items)) {
-    match vecGet(items, @i) { Some(it) -> vecPush(out, it), None -> () };
-    i <- @i + 1
+  for (i = 0) {
+    if (i < vecLen(items)) {
+      match vecGet(items, i) { Some(it) -> vecPush(out, it), None -> () };
+      continue(i + 1)
+    }
   };
   out
 }
@@ -271,15 +289,16 @@ pub def quickReplyUpdateItem(cfg: QuickReplyConfig, id: String, newText: String,
   else {
     let normBids = quickReplyNormalizeBundleIds(newBundleIds);
     let out: Vec QuickReplyItem = vecWithCap(vecLen(cfg.qrcItems));
-    let i = cell 0;
-    while (@i < vecLen(cfg.qrcItems)) {
-      match vecGet(cfg.qrcItems, @i) {
-        Some(it) ->
-          if (it.qrId == id) vecPush(out, QuickReplyItem { qrId: it.qrId, qrText: trimmed, qrBundleIds: normBids })
-          else vecPush(out, it),
-        None -> (),
-      };
-      i <- @i + 1
+    for (i = 0) {
+      if (i < vecLen(cfg.qrcItems)) {
+        match vecGet(cfg.qrcItems, i) {
+          Some(it) ->
+            if (it.qrId == id) vecPush(out, QuickReplyItem { qrId: it.qrId, qrText: trimmed, qrBundleIds: normBids })
+            else vecPush(out, it),
+          None -> (),
+        };
+        continue(i + 1)
+      }
     };
     QuickReplyConfig { ..cfg, qrcItems: out }
   }
@@ -287,13 +306,14 @@ pub def quickReplyUpdateItem(cfg: QuickReplyConfig, id: String, newText: String,
 
 pub def quickReplyRemoveItem(cfg: QuickReplyConfig, id: String): QuickReplyConfig = {
   let out: Vec QuickReplyItem = vecWithCap(vecLen(cfg.qrcItems));
-  let i = cell 0;
-  while (@i < vecLen(cfg.qrcItems)) {
-    match vecGet(cfg.qrcItems, @i) {
-      Some(it) if (it.qrId != id) -> vecPush(out, it),
-      _ -> (),
-    };
-    i <- @i + 1
+  for (i = 0) {
+    if (i < vecLen(cfg.qrcItems)) {
+      match vecGet(cfg.qrcItems, i) {
+        Some(it) if (it.qrId != id) -> vecPush(out, it),
+        _ -> (),
+      };
+      continue(i + 1)
+    }
   };
   QuickReplyConfig { ..cfg, qrcItems: out }
 }
@@ -301,24 +321,26 @@ pub def quickReplyRemoveItem(cfg: QuickReplyConfig, id: String): QuickReplyConfi
 pub def quickReplyMoveItem(cfg: QuickReplyConfig, id: String, delta: Int): QuickReplyConfig = {
   let n = vecLen(cfg.qrcItems);
   let idxCell = cell -1;
-  let i = cell 0;
-  while (@i < n && @idxCell < 0) {
-    match vecGet(cfg.qrcItems, @i) {
-      Some(it) if (it.qrId == id) -> idxCell <- @i,
-      _ -> (),
-    };
-    i <- @i + 1
+  for (i = 0) {
+    if (i < n && @idxCell < 0) {
+      match vecGet(cfg.qrcItems, i) {
+        Some(it) if (it.qrId == id) -> idxCell <- i,
+        _ -> (),
+      };
+      continue(i + 1)
+    }
   };
   let idx = @idxCell;
   let target = idx + delta;
   if (idx < 0 || target < 0 || target >= n || idx == target) cfg
   else {
     let out: Vec QuickReplyItem = vecWithCap(n);
-    let j = cell 0;
-    while (@j < n) {
-      let pickIdx = if (@j == idx) target else if (@j == target) idx else @j;
-      match vecGet(cfg.qrcItems, pickIdx) { Some(it) -> vecPush(out, it), None -> () };
-      j <- @j + 1
+    for (j = 0) {
+      if (j < n) {
+        let pickIdx = if (j == idx) target else if (j == target) idx else j;
+        match vecGet(cfg.qrcItems, pickIdx) { Some(it) -> vecPush(out, it), None -> () };
+        continue(j + 1)
+      }
     };
     QuickReplyConfig { ..cfg, qrcItems: out }
   }
@@ -336,11 +358,12 @@ pub def quickReplyAddEnabledGlobalApp(cfg: QuickReplyConfig, bundleId: String): 
 
 pub def quickReplyRemoveEnabledGlobalApp(cfg: QuickReplyConfig, bundleId: String): QuickReplyConfig = {
   let out: Vec String = vecWithCap(vecLen(cfg.qrcEnabledGlobalTabBundleIds));
-  let i = cell 0;
-  while (@i < vecLen(cfg.qrcEnabledGlobalTabBundleIds)) {
-    let cur = vecGetOr(cfg.qrcEnabledGlobalTabBundleIds, @i, "");
-    if (!quickReplyBundleIdMatches(cur, bundleId)) vecPush(out, cur);
-    i <- @i + 1
+  for (i = 0) {
+    if (i < vecLen(cfg.qrcEnabledGlobalTabBundleIds)) {
+      let cur = vecGetOr(cfg.qrcEnabledGlobalTabBundleIds, i, "");
+      if (!quickReplyBundleIdMatches(cur, bundleId)) vecPush(out, cur);
+      continue(i + 1)
+    }
   };
   QuickReplyConfig { ..cfg, qrcEnabledGlobalTabBundleIds: out }
 }
@@ -354,10 +377,11 @@ pub def quickReplySetSingleDirectCommit(cfg: QuickReplyConfig, enabled: Bool): Q
 
 def vecStrToJsonValue(xs: Vec String): Value = {
   let acc: Cell (List Value) = cell Nil;
-  let i = cell (vecLen(xs) - 1);
-  while (@i >= 0) {
-    acc <- Cons(VStr(vecGetOr(xs, @i, "")), @acc);
-    i <- @i - 1
+  for (i = (vecLen(xs) - 1)) {
+    if (i >= 0) {
+      acc <- Cons(VStr(vecGetOr(xs, i, "")), @acc);
+      continue(i - 1)
+    }
   };
   VArr(@acc)
 }
@@ -372,13 +396,14 @@ def itemToJsonValue(item: QuickReplyItem): Value =
 
 pub def quickReplyEncodeJson(cfg: QuickReplyConfig): String = {
   let itemsList: Cell (List Value) = cell Nil;
-  let i = cell (vecLen(cfg.qrcItems) - 1);
-  while (@i >= 0) {
-    match vecGet(cfg.qrcItems, @i) {
-      Some(it) -> itemsList <- Cons(itemToJsonValue(it), @itemsList),
-      None -> (),
-    };
-    i <- @i - 1
+  for (i = (vecLen(cfg.qrcItems) - 1)) {
+    if (i >= 0) {
+      match vecGet(cfg.qrcItems, i) {
+        Some(it) -> itemsList <- Cons(itemToJsonValue(it), @itemsList),
+        None -> (),
+      };
+      continue(i - 1)
+    }
   };
   let root = VObj(
     Cons(("version", VInt(1)),
@@ -406,16 +431,15 @@ def decodeStrArray(valOpt: Option Value): Vec String =
   match valOpt {
     Some(VArr(xs)) -> {
       let out: Vec String = vecNew();
-      let cur = cell xs;
-      while (true) {
-        match @cur {
-          Nil -> break,
+      for (cur = xs) {
+        match cur {
+          Nil -> (),
           Cons(VStr(s), rest) -> {
             let t = strTrim(s);
             if (strLen(t) > 0 && !vecContainsBundleId(out, t)) vecPush(out, t);
-            cur <- rest
+            continue(rest)
           },
-          Cons(_, rest) -> cur <- rest,
+          Cons(_, rest) -> continue(rest),
         }
       };
       out
@@ -436,10 +460,9 @@ pub def quickReplyDecodeJson(raw: String): QuickReplyConfig =
       let nextFallbackId = cell 1;
       match lookupField(fs, "items") {
         Some(VArr(xs)) -> {
-          let cur = cell xs;
-          while (true) {
-            match @cur {
-              Nil -> break,
+          for (cur = xs) {
+            match cur {
+              Nil -> (),
               Cons(VObj(ifs), rest) -> {
                 let text = match lookupField(ifs, "text") { Some(VStr(s)) -> strTrim(s), _ -> "" };
                 if (strLen(text) > 0) {
@@ -447,13 +470,14 @@ pub def quickReplyDecodeJson(raw: String): QuickReplyConfig =
                   let finalId =
                     if (strLen(rawId) > 0 && !idExistsInItems(items, rawId)) rawId
                     else {
-                      let cand = cell ("qr-" + intToStr(@nextFallbackId));
-                      while (idExistsInItems(items, @cand)) {
-                        nextFallbackId <- @nextFallbackId + 1;
-                        cand <- "qr-" + intToStr(@nextFallbackId)
+                      let cand = for (c = "qr-" + intToStr(@nextFallbackId)) {
+                        if (idExistsInItems(items, c)) {
+                          nextFallbackId <- @nextFallbackId + 1;
+                          continue("qr-" + intToStr(@nextFallbackId))
+                        } else c
                       };
                       nextFallbackId <- @nextFallbackId + 1;
-                      @cand
+                      cand
                     };
                   let bids = decodeStrArray(lookupField2(ifs, "bundleIds", "bundle_ids"));
                   vecPush(items, QuickReplyItem {
@@ -462,9 +486,9 @@ pub def quickReplyDecodeJson(raw: String): QuickReplyConfig =
                     qrBundleIds: bids,
                   })
                 };
-                cur <- rest
+                continue(rest)
               },
-              Cons(_, rest) -> cur <- rest,
+              Cons(_, rest) -> continue(rest),
             }
           }
         },

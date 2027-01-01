@@ -101,10 +101,11 @@ pub def punctuationCursorStaysInPairs(openClosers: Vec String, tail: String, aft
   if (n == 0) true
   else {
     let b = bufNew();
-    let i = cellNew(n - 1);
-    while (cellGet(i) >= 0) {
-      bufPushStr(b, vecGetOr(openClosers, cellGet(i), ""));
-      cellSet(i, cellGet(i) - 1)
+    for (i = n - 1) {
+      if (i >= 0) {
+        bufPushStr(b, vecGetOr(openClosers, i, ""));
+        continue(i - 1)
+      }
     };
     bufPushStr(b, tail);
     let expected = bufToString(b);
@@ -174,15 +175,16 @@ pub def autoSpaceOptionsFromConfig(cfg: JuxuConfig): AutoSpaceOptions =
 def alnumRunContainsLetter(s: String, fromEnd: Bool): Bool = {
   let scs = utf8ToScalars(s);
   let n = vecLen(scs);
-  let i = cellNew(if (fromEnd) n - 1 else 0);
   let step = if (fromEnd) -1 else 1;
   let found = cellNew(false);
   let stop = cellNew(false);
-  while (cellGet(i) >= 0 && cellGet(i) < n && !cellGet(found) && !cellGet(stop)) {
-    let c = classifyScalar(vecGetOr(scs, cellGet(i), 0));
-    if (c == CAsciiLetter) cellSet(found, true)
-    else if (c != CAsciiDigit) cellSet(stop, true);
-    cellSet(i, cellGet(i) + step)
+  for (i = if (fromEnd) n - 1 else 0) {
+    if (i >= 0 && i < n && !cellGet(found) && !cellGet(stop)) {
+      let c = classifyScalar(vecGetOr(scs, i, 0));
+      if (c == CAsciiLetter) cellSet(found, true)
+      else if (c != CAsciiDigit) cellSet(stop, true);
+      continue(i + step)
+    }
   };
   cellGet(found)
 }
@@ -191,12 +193,13 @@ def findSchemeColonSlashSlash(token: String): Option Int = {
   let n = strLen(token);
   if (n < 4) None
   else {
-    let i = cellNew(0);
     let res: Cell (Option Int) = cellNew(None);
-    while (cellGet(i) <= n - 3 && match cellGet(res) { None -> true, Some(_) -> false }) {
-      let idx = cellGet(i);
-      if (strSlice(token, idx, idx + 3) == "://") cellSet(res, Some(idx));
-      cellSet(i, idx + 1)
+    for (i = 0) {
+      if (i <= n - 3 && match cellGet(res) { None -> true, Some(_) -> false }) {
+        let idx = i;
+        if (strSlice(token, idx, idx + 3) == "://") cellSet(res, Some(idx));
+        continue(idx + 1)
+      }
     };
     cellGet(res)
   }
@@ -205,33 +208,34 @@ def findSchemeColonSlashSlash(token: String): Option Int = {
 def isInsideCJKURL(before: String): Bool = {
   let scs = utf8ToScalars(before);
   let n = vecLen(scs);
-  let startIdx = cellNew(n);
-  while (cellGet(startIdx) > 0 && classifyScalar(vecGetOr(scs, cellGet(startIdx) - 1, 0)) != CWhitespace) {
-    cellSet(startIdx, cellGet(startIdx) - 1)
+  let startIdx = for (startIdx = n) {
+    if (startIdx > 0 && classifyScalar(vecGetOr(scs, startIdx - 1, 0)) != CWhitespace) continue(startIdx - 1) else startIdx
   };
-  let sIdx = cellGet(startIdx);
+  let sIdx = startIdx;
   if (sIdx >= n) false
   else {
     let token = scalarsToUtf8(scs, sIdx, n);
     match findSchemeColonSlashSlash(token) {
       Some(colonByte) if (colonByte > 0) -> {
         let schemeOk = cellNew(true);
-        let k = cellNew(0);
-        while (cellGet(k) < colonByte && cellGet(schemeOk)) {
-          let b = strByteAt(token, cellGet(k));
-          let valid = (b >= 0x41 && b <= 0x5A) || (b >= 0x61 && b <= 0x7A)
-            || (b >= 0x30 && b <= 0x39) || b == 0x2B || b == 0x2D || b == 0x2E;
-          if (!valid) cellSet(schemeOk, false);
-          cellSet(k, cellGet(k) + 1)
+        for (k = 0) {
+          if (k < colonByte && cellGet(schemeOk)) {
+            let b = strByteAt(token, k);
+            let valid = (b >= 0x41 && b <= 0x5A) || (b >= 0x61 && b <= 0x7A)
+              || (b >= 0x30 && b <= 0x39) || b == 0x2B || b == 0x2D || b == 0x2E;
+            if (!valid) cellSet(schemeOk, false);
+            continue(k + 1)
+          }
         };
         if (!cellGet(schemeOk)) false
         else {
           let afterScs = utf8ToScalars(strSlice(token, colonByte + 3, strLen(token)));
-          let j = cellNew(0);
           let hasCjk = cellNew(false);
-          while (cellGet(j) < vecLen(afterScs) && !cellGet(hasCjk)) {
-            if (classifyScalar(vecGetOr(afterScs, cellGet(j), 0)) == CCjk) cellSet(hasCjk, true);
-            cellSet(j, cellGet(j) + 1)
+          for (j = 0) {
+            if (j < vecLen(afterScs) && !cellGet(hasCjk)) {
+              if (classifyScalar(vecGetOr(afterScs, j, 0)) == CCjk) cellSet(hasCjk, true);
+              continue(j + 1)
+            }
           };
           cellGet(hasCjk)
         }
@@ -264,17 +268,18 @@ def endsWithNumberPercent(before: String): Bool = {
   let n = vecLen(scs);
   if (n < 2 || vecGetOr(scs, n - 1, 0) != 37) false
   else {
-    let i = cellNew(n - 2);
     let sawDigit = cellNew(false);
     let rejected = cellNew(false);
     let done = cellNew(false);
-    while (cellGet(i) >= 0 && !cellGet(done) && !cellGet(rejected)) {
-      let s = vecGetOr(scs, cellGet(i), 0);
-      if (classifyScalar(s) == CAsciiDigit) cellSet(sawDigit, true)
-      else if (s == 46 && cellGet(sawDigit)) ()
-      else if (s == 37) cellSet(rejected, true)
-      else cellSet(done, true);
-      cellSet(i, cellGet(i) - 1)
+    for (i = n - 2) {
+      if (i >= 0 && !cellGet(done) && !cellGet(rejected)) {
+        let s = vecGetOr(scs, i, 0);
+        if (classifyScalar(s) == CAsciiDigit) cellSet(sawDigit, true)
+        else if (s == 46 && cellGet(sawDigit)) ()
+        else if (s == 37) cellSet(rejected, true)
+        else cellSet(done, true);
+        continue(i - 1)
+      }
     };
     !cellGet(rejected) && cellGet(sawDigit)
   }
@@ -322,18 +327,19 @@ pub def formatAutoSpaceFull(
     let out = bufWithCap(strLen(inserting) + 4);
     let lastAnchor: Cell (Option String) = cellNew(None);
     let scs = utf8ToScalars(inserting);
-    let idx = cellNew(0);
-    while (cellGet(idx) < vecLen(scs)) {
-      let i = cellGet(idx);
-      let s = scalarToString(vecGetOr(scs, i, 0));
-      let curAcc = cellGet(acc);
-      if (!(i == 0 && suppressLeading) && shouldInsertLeadingSpace(curAcc, s, opts)) {
-        cellSet(lastAnchor, Some(curAcc));
-        bufPushByte(out, 32);
-        cellSet(acc, curAcc + " " + s)
-      } else cellSet(acc, curAcc + s);
-      bufPushStr(out, s);
-      cellSet(idx, i + 1)
+    for (idx = 0) {
+      if (idx < vecLen(scs)) {
+        let i = idx;
+        let s = scalarToString(vecGetOr(scs, i, 0));
+        let curAcc = cellGet(acc);
+        if (!(i == 0 && suppressLeading) && shouldInsertLeadingSpace(curAcc, s, opts)) {
+          cellSet(lastAnchor, Some(curAcc));
+          bufPushByte(out, 32);
+          cellSet(acc, curAcc + " " + s)
+        } else cellSet(acc, curAcc + s);
+        bufPushStr(out, s);
+        continue(i + 1)
+      }
     };
     (bufToString(out), cellGet(lastAnchor))
   }

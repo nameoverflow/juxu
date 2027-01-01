@@ -84,13 +84,14 @@ def layoutFmtContainer(box: ViewHandle, rows: Vec FmtRowItem, viewW: Float, y: F
   let innerW = viewW - pad * 2.0;
   let curY = cell 0.0;
   let dummy = FriDivider(vhNull());
-  let i = cell 0;
-  while (@i < vecLen(rows)) {
-    match vecGetOr(rows, @i, dummy) {
-      FriToggle(r) -> curY <- layoutToggleRow(r, pad, @curY, innerW),
-      FriDivider(d) -> curY <- layoutHairline(d, pad, @curY, viewW - pad),
-    };
-    i <- @i + 1
+  for (i = 0) {
+    if (i < vecLen(rows)) {
+      match vecGetOr(rows, i, dummy) {
+        FriToggle(r) -> curY <- layoutToggleRow(r, pad, @curY, innerW),
+        FriDivider(d) -> curY <- layoutHairline(d, pad, @curY, viewW - pad),
+      };
+      continue(i + 1)
+    }
   };
   vhSetFrame(box, cgRect(0.0, y, viewW, @curY));
   y + @curY

@@ -58,10 +58,11 @@ pub def alternatesViewNew(): IOSKeyAlternatesView = {
 pub def alternatesSelectedText(av: IOSKeyAlternatesView): Option String = vecGet(av.avItems, cellGet(av.avSelectedIndex))
 
 def removeAndClearLabels(av: IOSKeyAlternatesView): Void = {
-  let i = cellNew(0);
-  while (cellGet(i) < vecLen(av.avLabels)) {
-    match vecGet(av.avLabels, cellGet(i)) { Some(lbl) -> vhRemoveFromSuperview(lbl), None -> () };
-    cellSet(i, cellGet(i) + 1)
+  for (i = 0) {
+    if (i < vecLen(av.avLabels)) {
+      match vecGet(av.avLabels, i) { Some(lbl) -> vhRemoveFromSuperview(lbl), None -> () };
+      continue(i + 1)
+    }
   };
   vecClear(av.avLabels)
 }
@@ -70,14 +71,15 @@ def alternatesSelect(av: IOSKeyAlternatesView, idx: Int): Void = {
   cellSet(av.avSelectedIndex, idx);
   let dark = cellGet(av.avIsDarkStyle);
   match vecGet(av.avLabels, idx) { Some(selLbl) -> vhSetFrame(av.avHighlight, rectInset(vhFrame(selLbl), 2.0, 4.0)), None -> () };
-  let i = cellNew(0);
-  while (cellGet(i) < vecLen(av.avLabels)) {
-    let cur = cellGet(i);
-    match vecGet(av.avLabels, cur) {
-      Some(lbl) -> lblSetTextColor(lbl, if (cur == idx || dark) chPureWhite() else chBlack()),
-      None -> (),
-    };
-    cellSet(i, cur + 1)
+  for (i = 0) {
+    if (i < vecLen(av.avLabels)) {
+      let cur = i;
+      match vecGet(av.avLabels, cur) {
+        Some(lbl) -> lblSetTextColor(lbl, if (cur == idx || dark) chPureWhite() else chBlack()),
+        None -> (),
+      };
+      continue(cur + 1)
+    }
   }
 }
 
@@ -85,8 +87,12 @@ pub def alternatesPresent(av: IOSKeyAlternatesView, items: Vec String, defaultIn
   if (!viewHandleIsNull(av.avView)) {
     removeAndClearLabels(av); vecClear(av.avItems);
     let n = vecLen(items);
-    let k = cellNew(0);
-    while (cellGet(k) < n) { match vecGet(items, cellGet(k)) { Some(it) -> vecPush(av.avItems, it), None -> () }; cellSet(k, cellGet(k) + 1) };
+    for (k = 0) {
+      if (k < n) {
+        match vecGet(items, k) { Some(it) -> vecPush(av.avItems, it), None -> () };
+        continue(k + 1)
+      }
+    };
     let f = keyAlternatesStripFrame(keyFrame, n, defaultIndex, containerWidth);
     vhSetFrame(av.avView, f);
     vhSetBgColor(av.avView, if (dark) chRgba(0.29, 0.29, 0.30, 1.0) else chPureWhite());
@@ -95,15 +101,17 @@ pub def alternatesPresent(av: IOSKeyAlternatesView, items: Vec String, defaultIn
     lhSetShadowPath(layer, bpRoundedRect(cgRect(0.0, 0.0, f.size.width, f.size.height), 13.0));
     let cellW = f.size.width / intToFloat(if (n > 1) n else 1);
     let font = fhSystem(23.0, 0);
-    let idx = cellNew(0);
-    while (cellGet(idx) < n) {
-      let i = cellGet(idx);
-      let lbl = vhLabelAllocInitFrame(cgRect(intToFloat(i) * cellW, 0.0, cellW, f.size.height));
-      if (!viewHandleIsNull(lbl)) {
-        lblSetText(lbl, match vecGet(av.avItems, i) { Some(s) -> s, None -> "" });
-        lblSetAlignment(lbl, 1); lblSetFont(lbl, font); lblSetAdjustsFontSize(lbl, true, 0.5); vhAddSubview(av.avView, lbl)
-      };
-      vecPush(av.avLabels, lbl); cellSet(idx, i + 1)
+    for (idx = 0) {
+      if (idx < n) {
+        let i = idx;
+        let lbl = vhLabelAllocInitFrame(cgRect(intToFloat(i) * cellW, 0.0, cellW, f.size.height));
+        if (!viewHandleIsNull(lbl)) {
+          lblSetText(lbl, match vecGet(av.avItems, i) { Some(s) -> s, None -> "" });
+          lblSetAlignment(lbl, 1); lblSetFont(lbl, font); lblSetAdjustsFontSize(lbl, true, 0.5); vhAddSubview(av.avView, lbl)
+        };
+        vecPush(av.avLabels, lbl);
+        continue(i + 1)
+      }
     };
     vhSetHidden(av.avView, false); cellSet(av.avIsDarkStyle, dark); alternatesSelect(av, defaultIndex)
   }

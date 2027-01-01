@@ -275,17 +275,18 @@ pub def ribbonStarterWords(): Vec String = {
 
 def idleEntriesFromWords(words: Vec String): Vec IOSIdleRibbonEntry = {
   let out: Vec IOSIdleRibbonEntry = vecWithCap(vecLen(words));
-  let i = cell 0;
-  while (@i < vecLen(words)) {
-    let w = vecGetOr(words, @i, "");
-    if (strLen(w) > 0) {
-      vecPush(out, IOSIdleRibbonEntry {
-        ireDisplayText: w,
-        ireCommitText: w,
-        ireIsQuickReply: false,
-      })
-    };
-    i <- @i + 1
+  for (i = 0) {
+    if (i < vecLen(words)) {
+      let w = vecGetOr(words, i, "");
+      if (strLen(w) > 0) {
+        vecPush(out, IOSIdleRibbonEntry {
+          ireDisplayText: w,
+          ireCommitText: w,
+          ireIsQuickReply: false,
+        })
+      };
+      continue(i + 1)
+    }
   };
   out
 }
@@ -312,17 +313,18 @@ pub def iosResolveIdleRibbonEntries(
     let qrs = quickReplyItemsForIOS(qrCfg);
     if (vecLen(qrs) > 0) {
       let out: Vec IOSIdleRibbonEntry = vecWithCap(vecLen(qrs));
-      let i = cell 0;
-      while (@i < vecLen(qrs)) {
-        match vecGet(qrs, @i) {
-          Some(it) -> vecPush(out, IOSIdleRibbonEntry {
-            ireDisplayText: quickReplySingleLinePreview(it.qrText, 18),
-            ireCommitText: it.qrText,
-            ireIsQuickReply: true,
-          }),
-          None -> (),
-        };
-        i <- @i + 1
+      for (i = 0) {
+        if (i < vecLen(qrs)) {
+          match vecGet(qrs, i) {
+            Some(it) -> vecPush(out, IOSIdleRibbonEntry {
+              ireDisplayText: quickReplySingleLinePreview(it.qrText, 18),
+              ireCommitText: it.qrText,
+              ireIsQuickReply: true,
+            }),
+            None -> (),
+          };
+          continue(i + 1)
+        }
       };
       out
     } else if (isAsciiMode) vecNew()
@@ -429,13 +431,14 @@ def ribbonLayoutSubviewsImpl(rv: IOSCandidateRibbonView): Void =
 
     let visibleSlots: Vec IOSRibbonSlotControl = vecNew();
     let totalSlotWidths = cellNew(0.0);
-    let si = cellNew(0);
-    while (cellGet(si) < vecLen(rv.rvSlotControls)) {
-      match vecGet(rv.rvSlotControls, cellGet(si)) {
-        Some(slot) if (!vhIsHidden(slot.rscView)) -> { vecPush(visibleSlots, slot); cellSet(totalSlotWidths, cellGet(totalSlotWidths) + cellGet(slot.rscSlotWidth)) },
-        _ -> (),
-      };
-      cellSet(si, cellGet(si) + 1)
+    for (si = 0) {
+      if (si < vecLen(rv.rvSlotControls)) {
+        match vecGet(rv.rvSlotControls, si) {
+          Some(slot) if (!vhIsHidden(slot.rscView)) -> { vecPush(visibleSlots, slot); cellSet(totalSlotWidths, cellGet(totalSlotWidths) + cellGet(slot.rscSlotWidth)) },
+          _ -> (),
+        };
+        continue(si + 1)
+      }
     };
     let visCount = vecLen(visibleSlots);
     let preeditWasEmpty = match cellGet(rv.rvLastPreeditEmpty) { Some(v) -> v, None -> false };
@@ -447,31 +450,33 @@ def ribbonLayoutSubviewsImpl(rv: IOSCandidateRibbonView): Void =
     let divH = minFloat(18.0, maxFloat(12.0, slotH - 16.0));
     let divY = slotY + (slotH - divH) * 0.5;
     let x = cellNew(6.0);
-    let vi = cellNew(0);
-    while (cellGet(vi) < visCount) {
-      let idx = cellGet(vi);
-      match vecGet(visibleSlots, idx) {
-        Some(slot) -> {
-          let sf = cgRect(cellGet(x), slotY, cellGet(slot.rscSlotWidth), slotH);
-          vhSetFrame(slot.rscView, sf);
-          let sMaxX = rectMaxX(sf);
-          if (idx + 1 < visCount) match vecGet(rv.rvSlotDividers, idx) {
-            Some(div) -> {
-              vhSetHidden(div, false);
-              vhSetFrame(div, cgRect(roundHalf((sMaxX + spacing * 0.5) * scale) / scale, roundHalf(divY * scale) / scale, hairline, roundHalf(divH * scale) / scale))
-            },
-            None -> (),
-          };
-          cellSet(x, sMaxX + spacing)
-        },
-        None -> (),
-      };
-      cellSet(vi, idx + 1)
+    for (vi = 0) {
+      if (vi < visCount) {
+        let idx = vi;
+        match vecGet(visibleSlots, idx) {
+          Some(slot) -> {
+            let sf = cgRect(cellGet(x), slotY, cellGet(slot.rscSlotWidth), slotH);
+            vhSetFrame(slot.rscView, sf);
+            let sMaxX = rectMaxX(sf);
+            if (idx + 1 < visCount) match vecGet(rv.rvSlotDividers, idx) {
+              Some(div) -> {
+                vhSetHidden(div, false);
+                vhSetFrame(div, cgRect(roundHalf((sMaxX + spacing * 0.5) * scale) / scale, roundHalf(divY * scale) / scale, hairline, roundHalf(divH * scale) / scale))
+              },
+              None -> (),
+            };
+            cellSet(x, sMaxX + spacing)
+          },
+          None -> (),
+        };
+        continue(idx + 1)
+      }
     };
-    let di = cellNew(maxInt(0, visCount - 1));
-    while (cellGet(di) < vecLen(rv.rvSlotDividers)) {
-      match vecGet(rv.rvSlotDividers, cellGet(di)) { Some(div) -> vhSetHidden(div, true), None -> () };
-      cellSet(di, cellGet(di) + 1)
+    for (di = maxInt(0, visCount - 1)) {
+      if (di < vecLen(rv.rvSlotDividers)) {
+        match vecGet(rv.rvSlotDividers, di) { Some(div) -> vhSetHidden(div, true), None -> () };
+        continue(di + 1)
+      }
     };
     let cw = maxFloat(0.0, cellGet(x) - spacing + 10.0);
     cellSet(rv.rvContentWidth, cw);
@@ -481,23 +486,29 @@ def ribbonLayoutSubviewsImpl(rv: IOSCandidateRibbonView): Void =
   }
 
 def ribbonEnsureSlotCapacity(rv: IOSCandidateRibbonView, count: Int): Void = {
-  while (vecLen(rv.rvSlotControls) < count) {
-    let ctrl = ribbonSlotNew();
-    if (!viewHandleIsNull(ctrl.rscView)) {
-      vhAddControlTap(ctrl.rscView, () -> match cellGet(ctrl.rscIdleEntry) {
-        Some(entry) ->
-          if (entry.ireIsQuickReply) match @(rv.rvOnSelectQuickReply) { Some(cb) -> cb(entry.ireCommitText), None -> () }
-          else match cellGet(rv.rvOnSelectStarterWord) { Some(cb) -> cb(entry.ireCommitText), None -> () },
-        None -> match cellGet(rv.rvOnSelectCandidate) { Some(cb) -> cb(cellGet(ctrl.rscSlotIndex)), None -> () },
-      });
-      vhSetHidden(ctrl.rscView, true); ownedViewMount(rv.rvContentTrack, ctrl.rscOwner)
-    };
-    vecPush(rv.rvSlotControls, ctrl)
+  for () {
+    if (vecLen(rv.rvSlotControls) < count) {
+      let ctrl = ribbonSlotNew();
+      if (!viewHandleIsNull(ctrl.rscView)) {
+        vhAddControlTap(ctrl.rscView, () -> match cellGet(ctrl.rscIdleEntry) {
+          Some(entry) ->
+            if (entry.ireIsQuickReply) match @(rv.rvOnSelectQuickReply) { Some(cb) -> cb(entry.ireCommitText), None -> () }
+            else match cellGet(rv.rvOnSelectStarterWord) { Some(cb) -> cb(entry.ireCommitText), None -> () },
+          None -> match cellGet(rv.rvOnSelectCandidate) { Some(cb) -> cb(cellGet(ctrl.rscSlotIndex)), None -> () },
+        });
+        vhSetHidden(ctrl.rscView, true); ownedViewMount(rv.rvContentTrack, ctrl.rscOwner)
+      };
+      vecPush(rv.rvSlotControls, ctrl);
+      continue()
+    }
   };
-  while (vecLen(rv.rvSlotDividers) < maxInt(0, count - 1)) {
-    let div = vhAllocInitFrame(cgRect(0.0, 0.0, 0.0, 0.0));
-    if (!viewHandleIsNull(div)) { vhSetUserInteraction(div, false); vhSetHidden(div, true); vhAddSubview(rv.rvContentTrack, div) };
-    vecPush(rv.rvSlotDividers, div)
+  for () {
+    if (vecLen(rv.rvSlotDividers) < maxInt(0, count - 1)) {
+      let div = vhAllocInitFrame(cgRect(0.0, 0.0, 0.0, 0.0));
+      if (!viewHandleIsNull(div)) { vhSetUserInteraction(div, false); vhSetHidden(div, true); vhAddSubview(rv.rvContentTrack, div) };
+      vecPush(rv.rvSlotDividers, div);
+      continue()
+    }
   }
 }
 
@@ -513,16 +524,17 @@ def rvPointInside(rv: IOSCandidateRibbonView, pt: CGPoint): Bool =
     } else if (cellGet(rv.rvContentWidth) <= vhBounds(rv.rvClipContainer).size.width + 2.0) {
       let maxVisMaxX = cellNew(0.0);
       let scrollX = cellGet(rv.rvScrollOffsetX);
-      let i = cellNew(0);
-      while (cellGet(i) < vecLen(rv.rvSlotControls)) {
-        match vecGet(rv.rvSlotControls, cellGet(i)) {
-          Some(slot) if (!vhIsHidden(slot.rscView)) -> {
-            let mx = rectMaxX(vhFrame(slot.rscView)) - scrollX;
-            if (mx > cellGet(maxVisMaxX)) cellSet(maxVisMaxX, mx)
-          },
-          _ -> (),
-        };
-        cellSet(i, cellGet(i) + 1)
+      for (i = 0) {
+        if (i < vecLen(rv.rvSlotControls)) {
+          match vecGet(rv.rvSlotControls, i) {
+            Some(slot) if (!vhIsHidden(slot.rscView)) -> {
+              let mx = rectMaxX(vhFrame(slot.rscView)) - scrollX;
+              if (mx > cellGet(maxVisMaxX)) cellSet(maxVisMaxX, mx)
+            },
+            _ -> (),
+          };
+          continue(i + 1)
+        }
       };
       !(pt.x > cellGet(maxVisMaxX) + 10.0 && pt.y >= b.size.height * 0.45)
     } else true
@@ -545,17 +557,18 @@ def rvHitTest(rv: IOSCandidateRibbonView, superHitOpt: Option ViewHandle, pt: CG
           let trackPt = vhConvertPoint(rv.rvView, pt, rv.rvContentTrack);
           let bestSlot: Cell (Option ViewHandle) = cellNew(None);
           let bestDx = cellNew(1.0e18);
-          let i = cellNew(0);
-          while (cellGet(i) < vecLen(rv.rvSlotControls)) {
-            match vecGet(rv.rvSlotControls, cellGet(i)) {
-              Some(slot) if (!vhIsHidden(slot.rscView)) -> {
-                let sf = vhFrame(slot.rscView);
-                let dx = maxFloat(sf.origin.x - trackPt.x, maxFloat(0.0, trackPt.x - rectMaxX(sf)));
-                if (dx <= 10.0 && dx < cellGet(bestDx)) { cellSet(bestDx, dx); cellSet(bestSlot, Some(slot.rscView)) }
-              },
-              _ -> (),
-            };
-            cellSet(i, cellGet(i) + 1)
+          for (i = 0) {
+            if (i < vecLen(rv.rvSlotControls)) {
+              match vecGet(rv.rvSlotControls, i) {
+                Some(slot) if (!vhIsHidden(slot.rscView)) -> {
+                  let sf = vhFrame(slot.rscView);
+                  let dx = maxFloat(sf.origin.x - trackPt.x, maxFloat(0.0, trackPt.x - rectMaxX(sf)));
+                  if (dx <= 10.0 && dx < cellGet(bestDx)) { cellSet(bestDx, dx); cellSet(bestSlot, Some(slot.rscView)) }
+                },
+                _ -> (),
+              };
+              continue(i + 1)
+            }
           };
           match cellGet(bestSlot) { Some(n) -> Some(n), None -> Some(superHit) }
         } else Some(superHit),
@@ -657,13 +670,14 @@ pub def candidateRibbonTeardown(rv: IOSCandidateRibbonView): Void = {
   vhDetachCallbacks(rv.rvChevronBtn.rcbView);
   vhDetachCallbacks(rv.rvClipboardPill.cpcView);
   vhDetachCallbacks(rv.rvClipboardDismissBtn);
-  let i = cellNew(0);
-  while (cellGet(i) < vecLen(rv.rvSlotControls)) {
-    match vecGet(rv.rvSlotControls, cellGet(i)) {
-      Some(slot) -> { vhDetachCallbacks(slot.rscView); ownedViewDisposeIfUnmounted(slot.rscOwner) },
-      None -> (),
-    };
-    cellSet(i, cellGet(i) + 1)
+  for (i = 0) {
+    if (i < vecLen(rv.rvSlotControls)) {
+      match vecGet(rv.rvSlotControls, i) {
+        Some(slot) -> { vhDetachCallbacks(slot.rscView); ownedViewDisposeIfUnmounted(slot.rscOwner) },
+        None -> (),
+      };
+      continue(i + 1)
+    }
   };
   vhRemoveAllConstraints(rv.rvView);
   vhRemoveFromSuperview(rv.rvView);
@@ -681,14 +695,15 @@ def vecEqBy(a: Vec a, b: Vec a): Bool = {
   let n = vecLen(a);
   if (n != vecLen(b)) false
   else {
-    let i = cellNew(0);
     let same = cellNew(true);
-    while (cellGet(i) < n && cellGet(same)) {
-      match (vecGet(a, cellGet(i)), vecGet(b, cellGet(i))) {
-        (Some(x), Some(y)) -> if (x != y) cellSet(same, false),
-        _ -> cellSet(same, false),
-      };
-      cellSet(i, cellGet(i) + 1)
+    for (i = 0) {
+      if (i < n && cellGet(same)) {
+        match (vecGet(a, i), vecGet(b, i)) {
+          (Some(x), Some(y)) -> if (x != y) cellSet(same, false),
+          _ -> cellSet(same, false),
+        };
+        continue(i + 1)
+      }
     };
     cellGet(same)
   }
@@ -696,8 +711,12 @@ def vecEqBy(a: Vec a, b: Vec a): Bool = {
 
 def cloneVec(src: Vec a): Vec a = {
   let out = vecWithCap(vecLen(src));
-  let i = cellNew(0);
-  while (cellGet(i) < vecLen(src)) { match vecGet(src, cellGet(i)) { Some(x) -> vecPush(out, x), None -> () }; cellSet(i, cellGet(i) + 1) };
+  for (i = 0) {
+    if (i < vecLen(src)) {
+      match vecGet(src, i) { Some(x) -> vecPush(out, x), None -> () };
+      continue(i + 1)
+    }
+  };
   out
 }
 
@@ -710,11 +729,12 @@ pub def candidateRibbonUpdate(rv: IOSCandidateRibbonView, st: JuxuActionState, d
       None -> {
         let sw = ribbonStarterWords();
         let out: Vec IOSIdleRibbonEntry = vecWithCap(vecLen(sw));
-        let k = cell 0;
-        while (@k < vecLen(sw)) {
-          let w = vecGetOr(sw, @k, "");
-          vecPush(out, IOSIdleRibbonEntry { ireDisplayText: w, ireCommitText: w, ireIsQuickReply: false });
-          k <- @k + 1
+        for (k = 0) {
+          if (k < vecLen(sw)) {
+            let w = vecGetOr(sw, k, "");
+            vecPush(out, IOSIdleRibbonEntry { ireDisplayText: w, ireCommitText: w, ireIsQuickReply: false });
+            continue(k + 1)
+          }
         };
         out
       },
@@ -752,41 +772,43 @@ pub def candidateRibbonUpdate(rv: IOSCandidateRibbonView, st: JuxuActionState, d
             vhSetHidden(rv.rvClipboardDismissBtn, true); cellSet(rv.rvLastClipboardCompact, None);
             let cnt = if (isEmpty) vecLen(resolvedIdleEntries) else vecLen(st.asCandidates);
             ribbonEnsureSlotCapacity(rv, cnt);
-            let i = cellNew(0);
-            while (cellGet(i) < vecLen(rv.rvSlotControls)) {
-              let idx = cellGet(i);
-              match vecGet(rv.rvSlotControls, idx) {
-                Some(ctrl) -> if (idx < cnt) {
-                  cellSet(ctrl.rscSlotIndex, idx);
-                  if (isEmpty) {
-                    match vecGet(resolvedIdleEntries, idx) {
-                      Some(entry) -> {
-                        cellSet(ctrl.rscIdleEntry, Some(entry));
-                        let fontSize = if (entry.ireIsQuickReply) (if (compactBar) 14.5 else 15.5) else (if (compactBar) 17.0 else 19.0);
-                        let maxW = if (entry.ireIsQuickReply) 176.0 else 0.0;
-                        ribbonSlotSetContent(ctrl, entry.ireDisplayText, "", fontSize, false, if (entry.ireIsQuickReply) primaryCol else secondaryCol, subtleCol, dark, maxW);
+            for (i = 0) {
+              if (i < vecLen(rv.rvSlotControls)) {
+                let idx = i;
+                match vecGet(rv.rvSlotControls, idx) {
+                  Some(ctrl) -> if (idx < cnt) {
+                    cellSet(ctrl.rscSlotIndex, idx);
+                    if (isEmpty) {
+                      match vecGet(resolvedIdleEntries, idx) {
+                        Some(entry) -> {
+                          cellSet(ctrl.rscIdleEntry, Some(entry));
+                          let fontSize = if (entry.ireIsQuickReply) (if (compactBar) 14.5 else 15.5) else (if (compactBar) 17.0 else 19.0);
+                          let maxW = if (entry.ireIsQuickReply) 176.0 else 0.0;
+                          ribbonSlotSetContent(ctrl, entry.ireDisplayText, "", fontSize, false, if (entry.ireIsQuickReply) primaryCol else secondaryCol, subtleCol, dark, maxW);
+                          vhSetHidden(ctrl.rscView, false)
+                        },
+                        None -> vhSetHidden(ctrl.rscView, true),
+                      }
+                    } else match vecGet(st.asCandidates, idx) {
+                      Some(item) -> {
+                        cellSet(ctrl.rscIdleEntry, None);
+                        ribbonSlotSetContent(ctrl, item.text, cleanCandidateAnnotation(item), if (compactBar) 17.5 else 19.5, idx == 0, if (idx == 0) primaryCol else secondaryCol, subtleCol, dark, 0.0);
                         vhSetHidden(ctrl.rscView, false)
                       },
                       None -> vhSetHidden(ctrl.rscView, true),
                     }
-                  } else match vecGet(st.asCandidates, idx) {
-                    Some(item) -> {
-                      cellSet(ctrl.rscIdleEntry, None);
-                      ribbonSlotSetContent(ctrl, item.text, cleanCandidateAnnotation(item), if (compactBar) 17.5 else 19.5, idx == 0, if (idx == 0) primaryCol else secondaryCol, subtleCol, dark, 0.0);
-                      vhSetHidden(ctrl.rscView, false)
-                    },
-                    None -> vhSetHidden(ctrl.rscView, true),
-                  }
-                } else vhSetHidden(ctrl.rscView, true),
-                None -> (),
-              };
-              cellSet(i, idx + 1)
+                  } else vhSetHidden(ctrl.rscView, true),
+                  None -> (),
+                };
+                continue(idx + 1)
+              }
             };
             let slotDivCol = if (dark) chWhite(1.0, 0.16) else chWhite(0.0, 0.14);
-            let di = cellNew(0);
-            while (cellGet(di) < vecLen(rv.rvSlotDividers)) {
-              match vecGet(rv.rvSlotDividers, cellGet(di)) { Some(div) -> vhSetBgColor(div, slotDivCol), None -> () };
-              cellSet(di, cellGet(di) + 1)
+            for (di = 0) {
+              if (di < vecLen(rv.rvSlotDividers)) {
+                match vecGet(rv.rvSlotDividers, di) { Some(div) -> vhSetBgColor(div, slotDivCol), None -> () };
+                continue(di + 1)
+              }
             }
           },
         };
@@ -893,14 +915,17 @@ pub data IOSExpandedCandidateView {
 }
 
 def expandedGridEnsureCapacity(eg: IOSExpandedCandidateView, count: Int): Void =
-  while (vecLen(eg.egCellPool) < count) {
-    let btn = expandedCellNew(false);
-    if (!viewHandleIsNull(btn.ecbView)) {
-      vhSetHidden(btn.ecbView, true);
-      vhAddControlTap(btn.ecbView, () -> match cellGet(eg.egOnSelectAbsCandidate) { Some(cb) -> cb(cellGet(btn.ecbCandidateIndex)), None -> () });
-      vhAddSubview(eg.egScrollView, btn.ecbView)
-    };
-    vecPush(eg.egCellPool, btn)
+  for () {
+    if (vecLen(eg.egCellPool) < count) {
+      let btn = expandedCellNew(false);
+      if (!viewHandleIsNull(btn.ecbView)) {
+        vhSetHidden(btn.ecbView, true);
+        vhAddControlTap(btn.ecbView, () -> match cellGet(eg.egOnSelectAbsCandidate) { Some(cb) -> cb(cellGet(btn.ecbCandidateIndex)), None -> () });
+        vhAddSubview(eg.egScrollView, btn.ecbView)
+      };
+      vecPush(eg.egCellPool, btn);
+      continue()
+    }
   }
 
 def expandedGridLayoutImpl(eg: IOSExpandedCandidateView): Void =
@@ -916,43 +941,45 @@ def expandedGridLayoutImpl(eg: IOSExpandedCandidateView): Void =
         if (cellGet(y) > 0.0) cellSet(y, cellGet(y) + 8.0);
         let rowH = cellGet(compactRowH);
         let curY = cellGet(y);
-        let ci = cellNew(0);
-        while (cellGet(ci) < vecLen(compactIndices)) {
-          let col = cellGet(ci);
-          match vecGet(eg.egCellPool, vecGetOr(compactIndices, col, 0)) {
-            Some(btn) -> { vhSetFrame(btn.ecbView, cgRect(intToFloat(col) * (cellWidth + 6.0), curY, cellWidth, rowH)); vhSetNeedsLayout(btn.ecbView); vhLayoutIfNeeded(btn.ecbView) },
-            None -> (),
-          };
-          cellSet(ci, col + 1)
+        for (ci = 0) {
+          if (ci < vecLen(compactIndices)) {
+            let col = ci;
+            match vecGet(eg.egCellPool, vecGetOr(compactIndices, col, 0)) {
+              Some(btn) -> { vhSetFrame(btn.ecbView, cgRect(intToFloat(col) * (cellWidth + 6.0), curY, cellWidth, rowH)); vhSetNeedsLayout(btn.ecbView); vhLayoutIfNeeded(btn.ecbView) },
+              None -> (),
+            };
+            continue(col + 1)
+          }
         };
         cellSet(y, curY + rowH); vecClear(compactIndices); cellSet(compactRowH, 0.0)
       };
       let candidateFont = fhSystem(17.5, 0);
       let firstFont = fhSystem(17.5, 1);
       uiPerformWithoutAnimation(() -> {
-        let i = cellNew(0);
-        while (cellGet(i) < vecLen(eg.egCandidates)) {
-          let index = cellGet(i);
-          match (vecGet(eg.egCandidates, index), vecGet(eg.egCellPool, index)) {
-            (Some(item), Some(btn)) -> {
-              let fullWidth = fhMeasureWidth(item.text, if (index == 0) firstFont else candidateFont) > cellWidth - 20.0 || strContains(item.text, "\n");
-              let height = expandedCellMeasureHeight(btn, if (fullWidth) width else cellWidth, fullWidth, 10.0);
-              if (fullWidth) {
-                flushCompactRow();
-                if (cellGet(y) > 0.0) cellSet(y, cellGet(y) + 8.0);
-                let curY = cellGet(y);
-                vhSetFrame(btn.ecbView, cgRect(0.0, curY, width, height));
-                vhSetNeedsLayout(btn.ecbView); vhLayoutIfNeeded(btn.ecbView);
-                cellSet(y, curY + height)
-              } else {
-                vecPush(compactIndices, index);
-                if (height > cellGet(compactRowH)) cellSet(compactRowH, height);
-                if (vecLen(compactIndices) == 4) flushCompactRow()
-              }
-            },
-            _ -> (),
-          };
-          cellSet(i, index + 1)
+        for (i = 0) {
+          if (i < vecLen(eg.egCandidates)) {
+            let index = i;
+            match (vecGet(eg.egCandidates, index), vecGet(eg.egCellPool, index)) {
+              (Some(item), Some(btn)) -> {
+                let fullWidth = fhMeasureWidth(item.text, if (index == 0) firstFont else candidateFont) > cellWidth - 20.0 || strContains(item.text, "\n");
+                let height = expandedCellMeasureHeight(btn, if (fullWidth) width else cellWidth, fullWidth, 10.0);
+                if (fullWidth) {
+                  flushCompactRow();
+                  if (cellGet(y) > 0.0) cellSet(y, cellGet(y) + 8.0);
+                  let curY = cellGet(y);
+                  vhSetFrame(btn.ecbView, cgRect(0.0, curY, width, height));
+                  vhSetNeedsLayout(btn.ecbView); vhLayoutIfNeeded(btn.ecbView);
+                  cellSet(y, curY + height)
+                } else {
+                  vecPush(compactIndices, index);
+                  if (height > cellGet(compactRowH)) cellSet(compactRowH, height);
+                  if (vecLen(compactIndices) == 4) flushCompactRow()
+                }
+              },
+              _ -> (),
+            };
+            continue(index + 1)
+          }
         };
         flushCompactRow();
         svSetContentSize(eg.egScrollView, cgSize(width, cellGet(y)))
@@ -1029,36 +1056,42 @@ pub def expandedCandidateReload(eg: IOSExpandedCandidateView, candidates: Vec Ca
   if (!viewHandleIsNull(eg.egView)) {
     vecClear(eg.egCandidates);
     let n = vecLen(candidates);
-    let ci = cellNew(0);
-    while (cellGet(ci) < n) { match vecGet(candidates, cellGet(ci)) { Some(c) -> vecPush(eg.egCandidates, c), None -> () }; cellSet(ci, cellGet(ci) + 1) };
+    for (ci = 0) {
+      if (ci < n) {
+        match vecGet(candidates, ci) { Some(c) -> vecPush(eg.egCandidates, c), None -> () };
+        continue(ci + 1)
+      }
+    };
     cellSet(eg.egDark, dark);
     let textCol = if (dark) chPureWhite() else chBlack();
-    let rbi = cellNew(0);
-    while (cellGet(rbi) < vecLen(eg.egRailButtons)) {
-      match vecGet(eg.egRailButtons, cellGet(rbi)) {
-        Some(rb) -> { cellSet(rb.ecbIsDark, dark); ecbUpdateSurface(rb); vhSetTintColor(rb.ecbView, textCol); btnSetTitleColor(rb.ecbView, textCol); lhSetShadowOpacity(vhLayer(rb.ecbView), 0.0) },
-        None -> (),
-      };
-      cellSet(rbi, cellGet(rbi) + 1)
+    for (rbi = 0) {
+      if (rbi < vecLen(eg.egRailButtons)) {
+        match vecGet(eg.egRailButtons, rbi) {
+          Some(rb) -> { cellSet(rb.ecbIsDark, dark); ecbUpdateSurface(rb); vhSetTintColor(rb.ecbView, textCol); btnSetTitleColor(rb.ecbView, textCol); lhSetShadowOpacity(vhLayer(rb.ecbView), 0.0) },
+          None -> (),
+        };
+        continue(rbi + 1)
+      }
     };
     expandedGridEnsureCapacity(eg, n);
     let candidateFont = fhSystem(17.5, 0);
     let firstFont = fhSystem(17.5, 1);
     uiPerformWithoutAnimation(() -> {
-      let idx = cellNew(0);
-      while (cellGet(idx) < vecLen(eg.egCellPool)) {
-        let i = cellGet(idx);
-        match vecGet(eg.egCellPool, i) {
-          Some(btn) -> if (i < n) match vecGet(eg.egCandidates, i) {
-            Some(item) -> {
-              expandedCellConfigureCandidate(btn, item.text, expandedCandidateDisplayHint(item), i, if (i == 0) firstFont else candidateFont, dark);
-              vhSetHidden(btn.ecbView, false)
-            },
-            None -> vhSetHidden(btn.ecbView, true),
-          } else vhSetHidden(btn.ecbView, true),
-          None -> (),
-        };
-        cellSet(idx, i + 1)
+      for (idx = 0) {
+        if (idx < vecLen(eg.egCellPool)) {
+          let i = idx;
+          match vecGet(eg.egCellPool, i) {
+            Some(btn) -> if (i < n) match vecGet(eg.egCandidates, i) {
+              Some(item) -> {
+                expandedCellConfigureCandidate(btn, item.text, expandedCandidateDisplayHint(item), i, if (i == 0) firstFont else candidateFont, dark);
+                vhSetHidden(btn.ecbView, false)
+              },
+              None -> vhSetHidden(btn.ecbView, true),
+            } else vhSetHidden(btn.ecbView, true),
+            None -> (),
+          };
+          continue(i + 1)
+        }
       }
     });
     cellSet(eg.egNeedsRelayout, true); svSetContentOffsetZero(eg.egScrollView); vhSetNeedsLayout(eg.egView)
@@ -1069,27 +1102,33 @@ pub def expandedCandidateTrimPool(eg: IOSExpandedCandidateView, maxKeep: Int): V
   let poolLen = vecLen(eg.egCellPool);
   if (poolLen > target) {
     let kept: Vec IOSExpandedCellButton = vecWithCap(target);
-    let i = cellNew(0);
-    while (cellGet(i) < poolLen) {
-      let idx = cellGet(i);
-      match vecGet(eg.egCellPool, idx) {
-        Some(btn) -> if (idx < target) vecPush(kept, btn) else if (!viewHandleIsNull(btn.ecbView)) { vhDetachCallbacks(btn.ecbView); vhRemoveFromSuperview(btn.ecbView) },
-        None -> (),
-      };
-      cellSet(i, idx + 1)
+    for (i = 0) {
+      if (i < poolLen) {
+        let idx = i;
+        match vecGet(eg.egCellPool, idx) {
+          Some(btn) -> if (idx < target) vecPush(kept, btn) else if (!viewHandleIsNull(btn.ecbView)) { vhDetachCallbacks(btn.ecbView); vhRemoveFromSuperview(btn.ecbView) },
+          None -> (),
+        };
+        continue(idx + 1)
+      }
     };
     vecClear(eg.egCellPool);
-    let j = cellNew(0);
-    while (cellGet(j) < vecLen(kept)) { match vecGet(kept, cellGet(j)) { Some(c) -> vecPush(eg.egCellPool, c), None -> () }; cellSet(j, cellGet(j) + 1) }
+    for (j = 0) {
+      if (j < vecLen(kept)) {
+        match vecGet(kept, j) { Some(c) -> vecPush(eg.egCellPool, c), None -> () };
+        continue(j + 1)
+      }
+    }
   }
 }
 
 pub def expandedCandidateClearAndTrim(eg: IOSExpandedCandidateView, maxKeep: Int): Void = {
   vecClear(eg.egCandidates);
-  let i = cellNew(0);
-  while (cellGet(i) < vecLen(eg.egCellPool)) {
-    match vecGet(eg.egCellPool, cellGet(i)) { Some(c) -> vhSetHidden(c.ecbView, true), None -> () };
-    cellSet(i, cellGet(i) + 1)
+  for (i = 0) {
+    if (i < vecLen(eg.egCellPool)) {
+      match vecGet(eg.egCellPool, i) { Some(c) -> vhSetHidden(c.ecbView, true), None -> () };
+      continue(i + 1)
+    }
   };
   expandedCandidateTrimPool(eg, maxKeep);
   if (!viewHandleIsNull(eg.egScrollView)) svSetContentSize(eg.egScrollView, cgSize(0.0, 0.0))
@@ -1103,15 +1142,17 @@ pub def expandedCandidateTeardown(eg: IOSExpandedCandidateView): Void = {
   cellSet(eg.egOnOpenSettings, None);
   vhDetachCallbacks(eg.egView);
   vhDetachCallbacks(eg.egScrollView);
-  let i = cellNew(0);
-  while (cellGet(i) < vecLen(eg.egCellPool)) {
-    match vecGet(eg.egCellPool, cellGet(i)) { Some(btn) -> vhDetachCallbacks(btn.ecbView), None -> () };
-    cellSet(i, cellGet(i) + 1)
+  for (i = 0) {
+    if (i < vecLen(eg.egCellPool)) {
+      match vecGet(eg.egCellPool, i) { Some(btn) -> vhDetachCallbacks(btn.ecbView), None -> () };
+      continue(i + 1)
+    }
   };
-  let j = cellNew(0);
-  while (cellGet(j) < vecLen(eg.egRailButtons)) {
-    match vecGet(eg.egRailButtons, cellGet(j)) { Some(btn) -> vhDetachCallbacks(btn.ecbView), None -> () };
-    cellSet(j, cellGet(j) + 1)
+  for (j = 0) {
+    if (j < vecLen(eg.egRailButtons)) {
+      match vecGet(eg.egRailButtons, j) { Some(btn) -> vhDetachCallbacks(btn.ecbView), None -> () };
+      continue(j + 1)
+    }
   };
   vecClear(eg.egCellPool);
   vecClear(eg.egRailButtons);

@@ -363,11 +363,12 @@ pub def vhRemoveAllSubviews(container: ViewHandle): Void =
     withRefFromRaw(container.raw, (cr: local (Ref UIView)) -> {
       let subs = uiViewSubviews(cr);
       let n = nsArrayCount(subs);
-      let i = cell (n - 1);
-      while (@i >= 0) {
-        let child = nsArrayObjectAtIndex(subs, @i);
-        withId(child, (cp: local Ptr) -> { let v: local(Ref UIView) = Ref(cp); uiViewRemoveFromSuperview(v) });
-        i <- @i - 1
+      for (i = (n - 1)) {
+        if (i >= 0) {
+          let child = nsArrayObjectAtIndex(subs, i);
+          withId(child, (cp: local Ptr) -> { let v: local(Ref UIView) = Ref(cp); uiViewRemoveFromSuperview(v) });
+          continue(i - 1)
+        }
       }
     })
   }
@@ -476,19 +477,20 @@ pub def isSystemKeyboardEnabled(): Bool =
         else {
           let expectedId = mainBundleIdentifier("im.juxu.app") + ".keyboard";
           let n = msgSendI64_0(arr, objcSel("count"));
-          let i = cell 0;
           let found = cell false;
-          while (@i < n && !@found) {
-            let obj = msgSend1I64_1Ptr(arr, objcSel("objectAtIndex:"), @i, ptrNull());
-            if (!ptrIsNull(obj)) {
-              let kbId = asciiLower(nsStrPtrToString(obj));
-              if (kbId == asciiLower(expectedId)
-                || strEndsWith(kbId, ".juxu.keyboard")
-                || strEndsWith(kbId, ".juxu.app.keyboard")) {
-                found <- true
-              }
-            };
-            i <- @i + 1
+          for (i = 0) {
+            if (i < n && !@found) {
+              let obj = msgSend1I64_1Ptr(arr, objcSel("objectAtIndex:"), i, ptrNull());
+              if (!ptrIsNull(obj)) {
+                let kbId = asciiLower(nsStrPtrToString(obj));
+                if (kbId == asciiLower(expectedId)
+                  || strEndsWith(kbId, ".juxu.keyboard")
+                  || strEndsWith(kbId, ".juxu.app.keyboard")) {
+                  found <- true
+                }
+              };
+              continue(i + 1)
+            }
           };
           @found
         }
@@ -555,10 +557,11 @@ pub def drawFillPolygon(pts: Vec CGPoint, col: ColorHandle): Void = {
     let path = uiBezierPathBezierPath();
     let p0 = vecGetOr(pts, 0, cgPoint(0.0, 0.0));
     uiBezierPathMoveToPoint(path, toSdkPt(p0));
-    let i = cell 1;
-    while (@i < n) {
-      uiBezierPathAddLineToPoint(path, toSdkPt(vecGetOr(pts, @i, p0)));
-      i <- @i + 1
+    for (i = 1) {
+      if (i < n) {
+        uiBezierPathAddLineToPoint(path, toSdkPt(vecGetOr(pts, i, p0)));
+        continue(i + 1)
+      }
     };
     uiBezierPathClosePath(path);
     withRefFromRaw(col.raw, (c: local (Ref UIColor)) -> uiColorSetFill(c));
@@ -755,10 +758,11 @@ pub def vhCreateSlider(title: String, minVal: Float, maxVal: Float, curVal: Floa
 
 pub def vhCreateSegmentedControl(items: Vec String, selectedIdx: Int, onChanged: (Int) -> Void): ViewHandle = {
   let arr = nsMutableArrayArrayWithCapacity(vecLen(items));
-  let i = cell 0;
-  while (@i < vecLen(items)) {
-    nsMutableArrayAddObject(arr, nsString(vecGetOr(items, @i, "")));
-    i <- @i + 1
+  for (i = 0) {
+    if (i < vecLen(items)) {
+      nsMutableArrayAddObject(arr, nsString(vecGetOr(items, i, "")));
+      continue(i + 1)
+    }
   };
   let seg = uiSegmentedControlInitWithItems(Some(asNSArray(arr)));
   let attrs = nsMutableDictionaryDictionaryWithCapacity(1);
@@ -1018,16 +1022,17 @@ def dispatchDeepLinkUrl(nsUrl: Ptr): Bool =
 def dispatchOpenUrlContextsRef(sr: local (Ref sdk.classes.NSSet)): Void = {
   let arr = nsSetAllObjects(sr);
   let n = nsArrayCount(arr);
-  let i = cell 0;
-  while (@i < n) {
-    let ctx = nsArrayObjectAtIndex(arr, @i);
-    withId(ctx, (cp: local Ptr) -> {
-      let cr: local (Ref UIOpenURLContext) = Ref(cp);
-      let url = uiOpenURLContextURL(cr);
-      let _ = dispatchDeepLinkUrlRef(url);
-      ()
-    });
-    i <- @i + 1
+  for (i = 0) {
+    if (i < n) {
+      let ctx = nsArrayObjectAtIndex(arr, i);
+      withId(ctx, (cp: local Ptr) -> {
+        let cr: local (Ref UIOpenURLContext) = Ref(cp);
+        let url = uiOpenURLContextURL(cr);
+        let _ = dispatchDeepLinkUrlRef(url);
+        ()
+      });
+      continue(i + 1)
+    }
   }
 }
 
@@ -1141,13 +1146,14 @@ def gVCClassCallbacks: Cell (Vec (String, HostedVCCallbacks)) = cell vecWithCap(
 def withVCCb(self: Ptr, f: (HostedVCCallbacks, VCHandle) -> Void): Void = {
   let clsPtr = msgSend0(self, objcSel("class"));
   let items = @gVCClassCallbacks;
-  let i = cell 0;
   let noop = (_v: VCHandle) -> ();
   let dummy = HostedVCCallbacks { vcOnDidLoad: noop, vcOnWillAppear: noop, vcOnDidAppear: noop, vcOnDidLayout: noop, vcOnTraitChanged: noop };
-  while (@i < vecLen(items)) {
-    let (name, cb) = vecGetOr(items, @i, ("", dummy));
-    if (ptrEq(objcClass(name), clsPtr)) f(cb, VCHandle { raw: self });
-    i <- @i + 1
+  for (i = 0) {
+    if (i < vecLen(items)) {
+      let (name, cb) = vecGetOr(items, i, ("", dummy));
+      if (ptrEq(objcClass(name), clsPtr)) f(cb, VCHandle { raw: self });
+      continue(i + 1)
+    }
   }
 }
 

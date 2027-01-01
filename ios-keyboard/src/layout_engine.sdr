@@ -137,14 +137,22 @@ pub def targetRibbonHeight(width: Float): Float = if (width > 540.0) 40.0 else 5
 
 def makeFilledIntVec(n: Int, val: Int): Vec Int = {
   let v: Vec Int = vecWithCap(n);
-  let i = cellNew(0);
-  while (cellGet(i) < n) { vecPush(v, val); cellSet(i, cellGet(i) + 1) };
+  for (i = 0) {
+    if (i < n) {
+      vecPush(v, val);
+      continue(i + 1)
+    }
+  };
   v
 }
 def makeFilledFloatVec(n: Int, val: Float): Vec Float = {
   let v: Vec Float = vecWithCap(n);
-  let i = cellNew(0);
-  while (cellGet(i) < n) { vecPush(v, val); cellSet(i, cellGet(i) + 1) };
+  for (i = 0) {
+    if (i < n) {
+      vecPush(v, val);
+      continue(i + 1)
+    }
+  };
   v
 }
 
@@ -235,12 +243,13 @@ def isAllNumberScalars(s: String): Bool = {
   let scs = utf8ToScalars(s);
   if (vecLen(scs) == 0) false
   else {
-    let i = cellNew(0);
     let ok = cellNew(true);
-    while (cellGet(i) < vecLen(scs) && cellGet(ok)) {
-      let cp = vecGetOr(scs, cellGet(i), 0);
-      if (!((cp >= 48 && cp <= 57) || (cp >= 0xFF10 && cp <= 0xFF19))) cellSet(ok, false);
-      cellSet(i, cellGet(i) + 1)
+    for (i = 0) {
+      if (i < vecLen(scs) && cellGet(ok)) {
+        let cp = vecGetOr(scs, i, 0);
+        if (!((cp >= 48 && cp <= 57) || (cp >= 0xFF10 && cp <= 0xFF19))) cellSet(ok, false);
+        continue(i + 1)
+      }
     };
     cellGet(ok)
   }
@@ -362,12 +371,13 @@ def formatLetter(eng: IOSKeyboardLayoutEngine, ascii: Int): String =
   } else asciiByteToLetterStr(ascii, shiftIsUppercase(cellGet(eng.leShiftState)))
 
 def appendTenRow(labels: Vec String, rowIdx: Int, rowY: Float, outerX: Float, pitchX: Float, keyW: Float, keyH: Float, trackpad: Bool, specs: Vec IOSKeySpec): Void = {
-  let c = cellNew(0);
-  while (cellGet(c) < vecLen(labels)) {
-    let idx = cellGet(c);
-    let s = vecGetOr(labels, idx, "");
-    vecPush(specs, keySpecSimple("S_" + intToStr(rowIdx) + "_" + intToStr(idx), KeySymbol(s), cgRect(outerX + intToFloat(idx) * pitchX, rowY, keyW, keyH), if (trackpad) "" else s));
-    cellSet(c, idx + 1)
+  for (c = 0) {
+    if (c < vecLen(labels)) {
+      let idx = c;
+      let s = vecGetOr(labels, idx, "");
+      vecPush(specs, keySpecSimple("S_" + intToStr(rowIdx) + "_" + intToStr(idx), KeySymbol(s), cgRect(outerX + intToFloat(idx) * pitchX, rowY, keyW, keyH), if (trackpad) "" else s));
+      continue(idx + 1)
+    }
   }
 }
 
@@ -375,12 +385,13 @@ def appendSpanSymbols(labels: Vec String, rowY: Float, minX: Float, maxX: Float,
   let cnt = vecLen(labels);
   if (cnt > 0) {
     let kw = ((maxX - minX) - gapX * intToFloat(cnt - 1)) / intToFloat(cnt);
-    let i = cellNew(0);
-    while (cellGet(i) < cnt) {
-      let idx = cellGet(i);
-      let s = vecGetOr(labels, idx, "");
-      vecPush(specs, keySpecSimple("SM_" + intToStr(idx), KeySymbol(s), cgRect(minX + intToFloat(idx) * (kw + gapX), rowY, kw, keyH), if (trackpad) "" else s));
-      cellSet(i, idx + 1)
+    for (i = 0) {
+      if (i < cnt) {
+        let idx = i;
+        let s = vecGetOr(labels, idx, "");
+        vecPush(specs, keySpecSimple("SM_" + intToStr(idx), KeySymbol(s), cgRect(minX + intToFloat(idx) * (kw + gapX), rowY, kw, keyH), if (trackpad) "" else s));
+        continue(idx + 1)
+      }
     }
   }
 }
@@ -504,14 +515,15 @@ def computeNumpadNineGridLayout(eng: IOSKeyboardLayoutEngine, w: Float, h: Float
 }
 
 def appendLetterRow(eng: IOSKeyboardLayoutEngine, chars: String, startX: Float, rowY: Float, pitchX: Float, stdKeyW: Float, keyH: Float, ascii: Bool, trackpad: Bool, swipeOn: Bool, specs: Vec IOSKeySpec): Void = {
-  let i = cellNew(0);
-  while (cellGet(i) < strLen(chars)) {
-    let c = cellGet(i);
-    let b = strByteAt(chars, c);
-    vecPush(specs, makeKeySpec("L_" + intToStr(b), KeyLetter(b), cgRect(startX + intToFloat(c) * pitchX, rowY, stdKeyW, keyH),
-      formatLetter(eng, b), None, None, formatWubiRadicals(eng, b), None, false,
-      if (trackpad || !swipeOn) None else swipeUpSymbolForLetter(b, ascii), false));
-    cellSet(i, c + 1)
+  for (i = 0) {
+    if (i < strLen(chars)) {
+      let c = i;
+      let b = strByteAt(chars, c);
+      vecPush(specs, makeKeySpec("L_" + intToStr(b), KeyLetter(b), cgRect(startX + intToFloat(c) * pitchX, rowY, stdKeyW, keyH),
+        formatLetter(eng, b), None, None, formatWubiRadicals(eng, b), None, false,
+        if (trackpad || !swipeOn) None else swipeUpSymbolForLetter(b, ascii), false));
+      continue(c + 1)
+    }
   }
 }
 
@@ -582,19 +594,24 @@ def appendStandardBottomRow(eng: IOSKeyboardLayoutEngine, plane: IOSKeyPlane, w:
 def buildCanonicalCenters52(): Vec Float = {
   let arr = arrayNew(52, 0.0);
   let fillRow = (rowStr: String, xBias: Float, yRow: Float) -> {
-    let i = cellNew(0);
-    while (cellGet(i) < strLen(rowStr)) {
-      let c = cellGet(i);
-      let idx = strByteAt(rowStr, c) - 97;
-      arraySet(arr, idx * 2, intToFloat(c) + xBias);
-      arraySet(arr, idx * 2 + 1, yRow);
-      cellSet(i, c + 1)
+    for (i = 0) {
+      if (i < strLen(rowStr)) {
+        let c = i;
+        let idx = strByteAt(rowStr, c) - 97;
+        arraySet(arr, idx * 2, intToFloat(c) + xBias);
+        arraySet(arr, idx * 2 + 1, yRow);
+        continue(c + 1)
+      }
     }
   };
   fillRow("qwertyuiop", 0.0, 0.0); fillRow("asdfghjkl", 0.5, 1.0); fillRow("zxcvbnm", 1.5, 2.0);
   let out: Vec Float = vecWithCap(52);
-  let k = cellNew(0);
-  while (cellGet(k) < 52) { vecPush(out, arrayGet(arr, cellGet(k))); cellSet(k, cellGet(k) + 1) };
+  for (k = 0) {
+    if (k < 52) {
+      vecPush(out, arrayGet(arr, k));
+      continue(k + 1)
+    }
+  };
   out
 }
 

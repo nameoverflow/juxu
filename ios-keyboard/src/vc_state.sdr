@@ -197,13 +197,14 @@ pub def reloadExpandedGrid(st: KeyboardVCState): Void = {
     let entries = iosResolveIdleRibbonEntries(bridgeGetQuickReplies(st.vcBridge), predicted, hasCtx, actionSt.asAsciiMode);
     cellSet(st.vcExpandedIdleEntries, Some(entries));
     let items: Vec Candidate = vecWithCap(vecLen(entries));
-    let i = cellNew(0);
-    while (cellGet(i) < vecLen(entries)) {
-      match vecGet(entries, cellGet(i)) {
-        Some(e) -> vecPush(items, MkCandidate { text: e.ireDisplayText, comment: "", badge: 0, confidence: 1.0, isExact: true }),
-        None -> (),
-      };
-      cellSet(i, cellGet(i) + 1)
+    for (i = 0) {
+      if (i < vecLen(entries)) {
+        match vecGet(entries, i) {
+          Some(e) -> vecPush(items, MkCandidate { text: e.ireDisplayText, comment: "", badge: 0, confidence: 1.0, isExact: true }),
+          None -> (),
+        };
+        continue(i + 1)
+      }
     };
     expandedCandidateReload(st.vcExpandedGrid, items, dark)
   } else {

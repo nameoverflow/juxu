@@ -66,39 +66,43 @@ pub def parseEvalLogSummary(text: String): EvalLogSummary = {
   let backspaceAfterCommit = cellNew(0);
   let abandons = cellNew(0);
   let pos = cellNew(0);
-  while (cellGet(pos) < n) {
-    let start = cellGet(pos);
-    let end = cellNew(start);
-    while (cellGet(end) < n && strByteAt(text, cellGet(end)) != 10) cellSet(end, cellGet(end) + 1);
-    let line = strTrim(strSlice(text, start, cellGet(end)));
-    cellSet(pos, cellGet(end) + 1);
-    if (strStartsWith(line, "{")) {
-      match parse(line) {
-        Ok(VObj(fs)) -> {
-          inc(totalEvents);
-          match lookupJsonField(fs, "event") {
-            Some(VStr(ev)) if (ev == "commit" || ev == "partial_commit") -> {
-              inc(commits);
-              match lookupJsonField(fs, "rank") {
-                Some(VInt(r)) if (r == intToI64(0)) -> inc(top1Hits),
-                _ -> inc(manualSelects),
-              };
-              match lookupJsonField(fs, "lm_overruled") {
-                Some(VBool(true)) -> inc(lmOverruled),
-                _ -> (),
-              };
-              match lookupJsonField(fs, "typo") {
-                Some(VStr(tp)) if (tp != "none" && strLen(tp) > 0) -> inc(typoTriggered),
-                _ -> (),
-              }
-            },
-            Some(VStr("backspace_after_commit")) -> inc(backspaceAfterCommit),
-            Some(VStr("abandon")) -> inc(abandons),
-            _ -> (),
-          }
-        },
-        _ -> (),
-      }
+  for () {
+    if (cellGet(pos) < n) {
+      let start = cellGet(pos);
+      let end = for (end = start) {
+        if (end < n && strByteAt(text, end) != 10) continue(end + 1) else end
+      };
+      let line = strTrim(strSlice(text, start, end));
+      cellSet(pos, end + 1);
+      if (strStartsWith(line, "{")) {
+        match parse(line) {
+          Ok(VObj(fs)) -> {
+            inc(totalEvents);
+            match lookupJsonField(fs, "event") {
+              Some(VStr(ev)) if (ev == "commit" || ev == "partial_commit") -> {
+                inc(commits);
+                match lookupJsonField(fs, "rank") {
+                  Some(VInt(r)) if (r == intToI64(0)) -> inc(top1Hits),
+                  _ -> inc(manualSelects),
+                };
+                match lookupJsonField(fs, "lm_overruled") {
+                  Some(VBool(true)) -> inc(lmOverruled),
+                  _ -> (),
+                };
+                match lookupJsonField(fs, "typo") {
+                  Some(VStr(tp)) if (tp != "none" && strLen(tp) > 0) -> inc(typoTriggered),
+                  _ -> (),
+                }
+              },
+              Some(VStr("backspace_after_commit")) -> inc(backspaceAfterCommit),
+              Some(VStr("abandon")) -> inc(abandons),
+              _ -> (),
+            }
+          },
+          _ -> (),
+        }
+      };
+      continue()
     }
   };
   EvalLogSummary {
@@ -144,8 +148,12 @@ pub data JuxuActionState {
 
 def vecRepeat(count: Int, val: a): Vec a = {
   let v: Vec a = vecWithCap(count);
-  let i = cellNew(0);
-  while (cellGet(i) < count) { vecPush(v, val); cellSet(i, cellGet(i) + 1) };
+  for (i = 0) {
+    if (i < count) {
+      vecPush(v, val);
+      continue(i + 1)
+    }
+  };
   v
 }
 
@@ -169,12 +177,15 @@ def findLastBoxBarEnd(s: String): Option Int = {
   else {
     let i = cellNew(0);
     let lastEnd: Cell (Option Int) = cellNew(None);
-    while (cellGet(i) <= n - sepLen) {
-      let idx = cellGet(i);
-      if (strSlice(s, idx, idx + sepLen) == sep) {
-        cellSet(lastEnd, Some(idx + sepLen));
-        cellSet(i, idx + sepLen)
-      } else cellSet(i, idx + 1)
+    for () {
+      if (cellGet(i) <= n - sepLen) {
+        let idx = cellGet(i);
+        if (strSlice(s, idx, idx + sepLen) == sep) {
+          cellSet(lastEnd, Some(idx + sepLen));
+          cellSet(i, idx + sepLen)
+        } else cellSet(i, idx + 1);
+        continue()
+      }
     };
     cellGet(lastEnd)
   }
@@ -194,15 +205,16 @@ pub def snapshotToActionState(snap: EngineSnapshot, freshTouchOpt: Option (Vec K
   let touch52 = match freshTouchOpt {
     Some(samples) -> {
       let v: Vec Float = vecWithCap(52);
-      let i = cellNew(0);
-      while (cellGet(i) < 26) {
-        let off = match vecGet(samples, cellGet(i)) {
-          Some(s) if (s.offset.samples > 0) -> s.offset,
-          _ -> touchKeyOffsetZero(),
-        };
-        vecPush(v, off.dx);
-        vecPush(v, off.dy);
-        cellSet(i, cellGet(i) + 1)
+      for (i = 0) {
+        if (i < 26) {
+          let off = match vecGet(samples, i) {
+            Some(s) if (s.offset.samples > 0) -> s.offset,
+            _ -> touchKeyOffsetZero(),
+          };
+          vecPush(v, off.dx);
+          vecPush(v, off.dy);
+          continue(i + 1)
+        }
       };
       v
     },
@@ -291,21 +303,23 @@ pub def allSchemaOptions(): Vec InputSchemaOption = {
 pub def schemaOptionsForCategory(cat: InputSchemaCategory): Vec InputSchemaOption = {
   let all = allSchemaOptions();
   let out: Vec InputSchemaOption = vecWithCap(3);
-  let i = cellNew(0);
-  while (cellGet(i) < vecLen(all)) {
-    match vecGet(all, cellGet(i)) { Some(item) if (item.isoCategory == cat) -> vecPush(out, item), _ -> () };
-    cellSet(i, cellGet(i) + 1)
+  for (i = 0) {
+    if (i < vecLen(all)) {
+      match vecGet(all, i) { Some(item) if (item.isoCategory == cat) -> vecPush(out, item), _ -> () };
+      continue(i + 1)
+    }
   };
   out
 }
 
 pub def schemaOptionForId(sid: Int): Option InputSchemaOption = {
   let all = allSchemaOptions();
-  let i = cellNew(0);
   let res: Cell (Option InputSchemaOption) = cellNew(None);
-  while (cellGet(i) < vecLen(all) && match cellGet(res) { None -> true, Some(_) -> false }) {
-    match vecGet(all, cellGet(i)) { Some(item) if (item.isoId == sid) -> cellSet(res, Some(item)), _ -> () };
-    cellSet(i, cellGet(i) + 1)
+  for (i = 0) {
+    if (i < vecLen(all) && match cellGet(res) { None -> true, Some(_) -> false }) {
+      match vecGet(all, i) { Some(item) if (item.isoId == sid) -> cellSet(res, Some(item)), _ -> () };
+      continue(i + 1)
+    }
   };
   cellGet(res)
 }

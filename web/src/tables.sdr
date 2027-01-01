@@ -18,39 +18,40 @@ use models.{GlyphEntry, SentenceToken, SentenceSpec}
 pub def cangjieRoots(code: String): String = {
   let n = strLen(code);
   let out = bytesWithCap(n * 3);
-  let i = cell 0;
-  while (@i < n) {
-    let b = strByteAt(code, @i);
-    let r =
-      if (b == 97) "日"
-      else if (b == 98) "月"
-      else if (b == 99) "金"
-      else if (b == 100) "木"
-      else if (b == 101) "水"
-      else if (b == 102) "火"
-      else if (b == 103) "土"
-      else if (b == 104) "竹"
-      else if (b == 105) "戈"
-      else if (b == 106) "十"
-      else if (b == 107) "大"
-      else if (b == 108) "中"
-      else if (b == 109) "一"
-      else if (b == 110) "弓"
-      else if (b == 111) "人"
-      else if (b == 112) "心"
-      else if (b == 113) "手"
-      else if (b == 114) "口"
-      else if (b == 115) "尸"
-      else if (b == 116) "廿"
-      else if (b == 117) "山"
-      else if (b == 118) "女"
-      else if (b == 119) "田"
-      else if (b == 120) "難"
-      else if (b == 121) "卜"
-      else if (b == 122) "重"
-      else "";
-    bytesPushStr(out, r);
-    i <- @i + 1
+  for (i = 0) {
+    if (i < n) {
+      let b = strByteAt(code, i);
+      let r =
+        if (b == 97) "日"
+        else if (b == 98) "月"
+        else if (b == 99) "金"
+        else if (b == 100) "木"
+        else if (b == 101) "水"
+        else if (b == 102) "火"
+        else if (b == 103) "土"
+        else if (b == 104) "竹"
+        else if (b == 105) "戈"
+        else if (b == 106) "十"
+        else if (b == 107) "大"
+        else if (b == 108) "中"
+        else if (b == 109) "一"
+        else if (b == 110) "弓"
+        else if (b == 111) "人"
+        else if (b == 112) "心"
+        else if (b == 113) "手"
+        else if (b == 114) "口"
+        else if (b == 115) "尸"
+        else if (b == 116) "廿"
+        else if (b == 117) "山"
+        else if (b == 118) "女"
+        else if (b == 119) "田"
+        else if (b == 120) "難"
+        else if (b == 121) "卜"
+        else if (b == 122) "重"
+        else "";
+      bytesPushStr(out, r);
+      continue(i + 1)
+    }
   };
   bytesToString(out)
 }
@@ -60,29 +61,32 @@ pub def stripPinyinTones(py: String): String = {
   let n = strLen(py);
   let out = bytesWithCap(n);
   let i = cell 0;
-  while (@i < n) {
-    let b0 = strByteAt(py, @i);
-    if (b0 < 128) {
-      bytesPushByte(out, b0);
-      i <- @i + 1
-    } else {
-      let step =
-        if ((b0 & 0xE0) == 0xC0) 2
-        else if ((b0 & 0xF0) == 0xE0) 3
-        else if ((b0 & 0xF8) == 0xF0) 4
-        else 1;
-      let end = if (@i + step <= n) @i + step else n;
-      let ch = strSlice(py, @i, end);
-      let mapped =
-        if (ch == "ā" || ch == "á" || ch == "ǎ" || ch == "à") "a"
-        else if (ch == "ē" || ch == "é" || ch == "ě" || ch == "è") "e"
-        else if (ch == "ī" || ch == "í" || ch == "ǐ" || ch == "ì") "i"
-        else if (ch == "ō" || ch == "ó" || ch == "ǒ" || ch == "ò") "o"
-        else if (ch == "ū" || ch == "ú" || ch == "ǔ" || ch == "ù") "u"
-        else if (ch == "ǖ" || ch == "ǘ" || ch == "ǚ" || ch == "ǜ" || ch == "ü") "v"
-        else ch;
-      bytesPushStr(out, mapped);
-      i <- end
+  for () {
+    if (@i < n) {
+      let b0 = strByteAt(py, @i);
+      if (b0 < 128) {
+        bytesPushByte(out, b0);
+        i <- @i + 1
+      } else {
+        let step =
+          if ((b0 & 0xE0) == 0xC0) 2
+          else if ((b0 & 0xF0) == 0xE0) 3
+          else if ((b0 & 0xF8) == 0xF0) 4
+          else 1;
+        let end = if (@i + step <= n) @i + step else n;
+        let ch = strSlice(py, @i, end);
+        let mapped =
+          if (ch == "ā" || ch == "á" || ch == "ǎ" || ch == "à") "a"
+          else if (ch == "ē" || ch == "é" || ch == "ě" || ch == "è") "e"
+          else if (ch == "ī" || ch == "í" || ch == "ǐ" || ch == "ì") "i"
+          else if (ch == "ō" || ch == "ó" || ch == "ǒ" || ch == "ò") "o"
+          else if (ch == "ū" || ch == "ú" || ch == "ǔ" || ch == "ù") "u"
+          else if (ch == "ǖ" || ch == "ǘ" || ch == "ǚ" || ch == "ǜ" || ch == "ü") "v"
+          else ch;
+        bytesPushStr(out, mapped);
+        i <- end
+      };
+      continue()
     }
   };
   bytesToString(out)
@@ -146,17 +150,13 @@ def isPureAsciiLower(s: String): Bool = {
   let n = strLen(s);
   if (n == 0) false
   else {
-    let ok = cell true;
-    let i = cell 0;
-    while (@i < n) {
-      let b = strByteAt(s, @i);
-      if (!(b >= 97 && b <= 122)) {
-        ok <- false;
-        break
-      };
-      i <- @i + 1
-    };
-    @ok
+    for (i = 0) {
+      if (i < n) {
+        let b = strByteAt(s, i);
+        if (!(b >= 97 && b <= 122)) false
+        else continue(i + 1)
+      } else true
+    }
   }
 }
 
@@ -177,19 +177,20 @@ def isSingleUtf8Char(s: String): Bool = {
 
 def splitUtf8Chars(s: String): List String = {
   let n = strLen(s);
-  let i = cell 0;
   let rev: Cell (List String) = cell Nil;
-  while (@i < n) {
-    let b0 = strByteAt(s, @i);
-    let step =
-      if (b0 < 128) 1
-      else if ((b0 & 0xE0) == 0xC0) 2
-      else if ((b0 & 0xF0) == 0xE0) 3
-      else if ((b0 & 0xF8) == 0xF0) 4
-      else 1;
-    let end = if (@i + step <= n) @i + step else n;
-    rev <- Cons(strSlice(s, @i, end), @rev);
-    i <- end
+  for (i = 0) {
+    if (i < n) {
+      let b0 = strByteAt(s, i);
+      let step =
+        if (b0 < 128) 1
+        else if ((b0 & 0xE0) == 0xC0) 2
+        else if ((b0 & 0xF0) == 0xE0) 3
+        else if ((b0 & 0xF8) == 0xF0) 4
+        else 1;
+      let end = if (i + step <= n) i + step else n;
+      rev <- Cons(strSlice(s, i, end), @rev);
+      continue(end)
+    }
   };
   listRev(@rev)
 }
@@ -205,48 +206,49 @@ def parseYamlTableFiltered(
   let pos = cell 0;
   let inBody = cell false;
 
-  while (@pos < n) {
-    let start = @pos;
-    let end = cell start;
-    while (@end < n && strByteAt(content, @end) != 10) {
-      end <- @end + 1
-    };
-    let rawEnd = if (@end > start && strByteAt(content, @end - 1) == 13) @end - 1 else @end;
-    let line = strSlice(content, start, rawEnd);
-    pos <- if (@end < n) @end + 1 else n;
-
-    if (!@inBody) {
-      if (line == "...") { inBody <- true }
-    } else if (strLen(line) > 0 && strByteAt(line, 0) != 35) {
-      // Find first tab and optional second tab
-      let ln = strLen(line);
-      let t1 = cell (-1);
-      let t2 = cell (-1);
-      let i = cell 0;
-      while (@i < ln) {
-        if (strByteAt(line, @i) == 9) {
-          if (@t1 < 0) { t1 <- @i }
-          else if (@t2 < 0) { t2 <- @i; break }
-        };
-        i <- @i + 1
+  for () {
+    if (@pos < n) {
+      let start = @pos;
+      let end = for (end = start) {
+        if (end < n && strByteAt(content, end) != 10) continue(end + 1) else end
       };
-      if (@t1 > 0) {
-        let col0 = strSlice(line, 0, @t1);
-        let col1End = if (@t2 > 0) @t2 else ln;
-        let col1 = strSlice(line, @t1 + 1, col1End);
-        let (ch, code) = if (reversedCols) (col1, col0) else (col0, col1);
-        if (isSingleUtf8Char(ch) && mapContains(wanted, ch) && isPureAsciiLower(code)) {
-          match mapGet(dest, ch) {
-            None -> mapInsert(dest, ch, code),
-            Some(prev) ->
-              if (preferLongest) {
-                if (strLen(code) > strLen(prev)) { mapInsert(dest, ch, code) }
-              } else {
-                if (strLen(code) < strLen(prev)) { mapInsert(dest, ch, code) }
-              },
+      let rawEnd = if (end > start && strByteAt(content, end - 1) == 13) end - 1 else end;
+      let line = strSlice(content, start, rawEnd);
+      pos <- if (end < n) end + 1 else n;
+
+      if (!@inBody) {
+        if (line == "...") { inBody <- true }
+      } else if (strLen(line) > 0 && strByteAt(line, 0) != 35) {
+        // Find first tab and optional second tab
+        let ln = strLen(line);
+        let (t1, t2) = for (i = 0, t1 = -1, t2 = -1) {
+          if (i < ln) {
+            if (strByteAt(line, i) == 9) {
+              if (t1 < 0) continue(i + 1, i, t2)
+              else if (t2 < 0) (t1, i)
+              else continue(i + 1, t1, t2)
+            } else continue(i + 1, t1, t2)
+          } else (t1, t2)
+        };
+        if (t1 > 0) {
+          let col0 = strSlice(line, 0, t1);
+          let col1End = if (t2 > 0) t2 else ln;
+          let col1 = strSlice(line, t1 + 1, col1End);
+          let (ch, code) = if (reversedCols) (col1, col0) else (col0, col1);
+          if (isSingleUtf8Char(ch) && mapContains(wanted, ch) && isPureAsciiLower(code)) {
+            match mapGet(dest, ch) {
+              None -> mapInsert(dest, ch, code),
+              Some(prev) ->
+                if (preferLongest) {
+                  if (strLen(code) > strLen(prev)) { mapInsert(dest, ch, code) }
+                } else {
+                  if (strLen(code) < strLen(prev)) { mapInsert(dest, ch, code) }
+                },
+            }
           }
         }
-      }
+      };
+      continue()
     }
   }
 }
@@ -261,48 +263,49 @@ def parseFlypyFiltered(
   let pos = cell 0;
   let inBody = cell false;
 
-  while (@pos < n) {
-    let start = @pos;
-    let end = cell start;
-    while (@end < n && strByteAt(content, @end) != 10) {
-      end <- @end + 1
-    };
-    let rawEnd = if (@end > start && strByteAt(content, @end - 1) == 13) @end - 1 else @end;
-    let line = strSlice(content, start, rawEnd);
-    pos <- if (@end < n) @end + 1 else n;
-
-    if (!@inBody) {
-      if (line == "...") { inBody <- true }
-    } else if (strLen(line) > 0 && strByteAt(line, 0) != 35) {
-      let ln = strLen(line);
-      let t1 = cell (-1);
-      let t2 = cell (-1);
-      let i = cell 0;
-      while (@i < ln) {
-        if (strByteAt(line, @i) == 9) {
-          if (@t1 < 0) { t1 <- @i }
-          else if (@t2 < 0) { t2 <- @i; break }
-        };
-        i <- @i + 1
+  for () {
+    if (@pos < n) {
+      let start = @pos;
+      let end = for (end = start) {
+        if (end < n && strByteAt(content, end) != 10) continue(end + 1) else end
       };
-      if (@t1 > 0) {
-        let ch = strSlice(line, 0, @t1);
-        let col1End = if (@t2 > 0) @t2 else ln;
-        let code = strSlice(line, @t1 + 1, col1End);
-        if (isSingleUtf8Char(ch) && mapContains(wanted, ch) && strLen(code) == 4 && isPureAsciiLower(code)) {
-          let wantSp = match mapGet(spMap, ch) { Some(s) -> s, None -> "" };
-          let matchesSp = strLen(wantSp) > 0 && strStartsWith(code, wantSp);
-          match mapGet(dest, ch) {
-            None -> mapInsert(dest, ch, code),
-            Some(prev) -> {
-              let prevMatches = strLen(wantSp) > 0 && strStartsWith(prev, wantSp);
-              if (matchesSp && !prevMatches) {
-                mapInsert(dest, ch, code)
-              }
-            },
+      let rawEnd = if (end > start && strByteAt(content, end - 1) == 13) end - 1 else end;
+      let line = strSlice(content, start, rawEnd);
+      pos <- if (end < n) end + 1 else n;
+
+      if (!@inBody) {
+        if (line == "...") { inBody <- true }
+      } else if (strLen(line) > 0 && strByteAt(line, 0) != 35) {
+        let ln = strLen(line);
+        let (t1, t2) = for (i = 0, t1 = -1, t2 = -1) {
+          if (i < ln) {
+            if (strByteAt(line, i) == 9) {
+              if (t1 < 0) continue(i + 1, i, t2)
+              else if (t2 < 0) (t1, i)
+              else continue(i + 1, t1, t2)
+            } else continue(i + 1, t1, t2)
+          } else (t1, t2)
+        };
+        if (t1 > 0) {
+          let ch = strSlice(line, 0, t1);
+          let col1End = if (t2 > 0) t2 else ln;
+          let code = strSlice(line, t1 + 1, col1End);
+          if (isSingleUtf8Char(ch) && mapContains(wanted, ch) && strLen(code) == 4 && isPureAsciiLower(code)) {
+            let wantSp = match mapGet(spMap, ch) { Some(s) -> s, None -> "" };
+            let matchesSp = strLen(wantSp) > 0 && strStartsWith(code, wantSp);
+            match mapGet(dest, ch) {
+              None -> mapInsert(dest, ch, code),
+              Some(prev) -> {
+                let prevMatches = strLen(wantSp) > 0 && strStartsWith(prev, wantSp);
+                if (matchesSp && !prevMatches) {
+                  mapInsert(dest, ch, code)
+                }
+              },
+            }
           }
         }
-      }
+      };
+      continue()
     }
   }
 }
@@ -314,46 +317,47 @@ def parseMandarinPinyinFiltered(
 ): Void = {
   let n = strLen(content);
   let pos = cell 0;
-  while (@pos < n) {
-    let start = @pos;
-    let end = cell start;
-    while (@end < n && strByteAt(content, @end) != 10) {
-      end <- @end + 1
-    };
-    let rawEnd = if (@end > start && strByteAt(content, @end - 1) == 13) @end - 1 else @end;
-    let line = strSlice(content, start, rawEnd);
-    pos <- if (@end < n) @end + 1 else n;
-
-    if (strStartsWith(line, "U+")) {
-      let ln = strLen(line);
-      let colon = cell (-1);
-      let hash = cell (-1);
-      let i = cell 0;
-      while (@i < ln) {
-        let b = strByteAt(line, @i);
-        if (b == 58 && @colon < 0) { colon <- @i }
-        else if (b == 35 && @hash < 0) { hash <- @i; break };
-        i <- @i + 1
+  for () {
+    if (@pos < n) {
+      let start = @pos;
+      let end = for (end = start) {
+        if (end < n && strByteAt(content, end) != 10) continue(end + 1) else end
       };
-      if (@colon > 0 && @hash > @colon) {
-        let ch = strTrim(strSlice(line, @hash + 1, ln));
-        if (mapContains(wanted, ch)) {
-          let pyRaw = strTrim(strSlice(line, @colon + 1, @hash));
-          // Take first reading before comma if multiple
-          let pn = strLen(pyRaw);
-          let comma = cell pn;
-          let j = cell 0;
-          while (@j < pn) {
-            let b = strByteAt(pyRaw, @j);
-            if (b == 44 || b == 32) { comma <- @j; break };
-            j <- @j + 1
-          };
-          let py = strSlice(pyRaw, 0, @comma);
-          if (strLen(py) > 0 && !mapContains(dest, ch)) {
-            mapInsert(dest, ch, py)
+      let rawEnd = if (end > start && strByteAt(content, end - 1) == 13) end - 1 else end;
+      let line = strSlice(content, start, rawEnd);
+      pos <- if (end < n) end + 1 else n;
+
+      if (strStartsWith(line, "U+")) {
+        let ln = strLen(line);
+        let (colon, hash) = for (i = 0, colon = -1, hash = -1) {
+          if (i < ln) {
+            let b = strByteAt(line, i);
+            if (b == 58 && colon < 0) continue(i + 1, i, hash)
+            else if (b == 35 && hash < 0) (colon, i)
+            else continue(i + 1, colon, hash)
+          } else (colon, hash)
+        };
+        if (colon > 0 && hash > colon) {
+          let ch = strTrim(strSlice(line, hash + 1, ln));
+          if (mapContains(wanted, ch)) {
+            let pyRaw = strTrim(strSlice(line, colon + 1, hash));
+            // Take first reading before comma if multiple
+            let pn = strLen(pyRaw);
+            let comma = for (j = 0) {
+              if (j < pn) {
+                let b = strByteAt(pyRaw, j);
+                if (b == 44 || b == 32) j
+                else continue(j + 1)
+              } else pn
+            };
+            let py = strSlice(pyRaw, 0, comma);
+            if (strLen(py) > 0 && !mapContains(dest, ch)) {
+              mapInsert(dest, ch, py)
+            }
           }
         }
-      }
+      };
+      continue()
     }
   }
 }

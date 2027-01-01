@@ -135,34 +135,35 @@ def rebuildQuickReplyRows(ui: QuickRepliesPageUi): Void = {
   vhSetHidden(ui.qruEmptyLbl, n > 0);
   vhSetHidden(ui.qruBotDiv, n == 0);
   let dummy = QuickReplyItem { qrId: "", qrText: "", qrBundleIds: vecNew() };
-  let i = cell 0;
-  while (@i < n) {
-    let it = vecGetOr(items, @i, dummy);
-    let itId = it.qrId;
-    let div = vhCreateDivider();
-    let rowBox = vhCreatePlainView(cgRect(0.0, 0.0, 300.0, minRowHeight()));
-    vhSetBackgroundColor(rowBox, chClear());
-    vhAddSwipeLeftGesture(rowBox, () -> deleteQuickReplyById(ui, itId));
+  for (i = 0) {
+    if (i < n) {
+      let it = vecGetOr(items, i, dummy);
+      let itId = it.qrId;
+      let div = vhCreateDivider();
+      let rowBox = vhCreatePlainView(cgRect(0.0, 0.0, 300.0, minRowHeight()));
+      vhSetBackgroundColor(rowBox, chClear());
+      vhAddSwipeLeftGesture(rowBox, () -> deleteQuickReplyById(ui, itId));
 
-    let textLbl = vhCreateLabel(it.qrText, fhSystem(15.5, fontWeightRegular()), chLabel(), 0);
-    let editBtn = vhCreateActionButton("编辑", fhSystem(14.0, fontWeightMedium()), chAccent(), () -> beginEditingItem(ui, it));
-    vhSetAccessibility(editBtn, true, "", "编辑快捷回复", "");
+      let textLbl = vhCreateLabel(it.qrText, fhSystem(15.5, fontWeightRegular()), chLabel(), 0);
+      let editBtn = vhCreateActionButton("编辑", fhSystem(14.0, fontWeightMedium()), chAccent(), () -> beginEditingItem(ui, it));
+      vhSetAccessibility(editBtn, true, "", "编辑快捷回复", "");
 
-    let delBtn = vhCreatePlainButton(cgRect(0.0, 0.0, 44.0, 44.0), () -> deleteQuickReplyById(ui, itId));
-    vhSetAccessibility(delBtn, true, "", "删除快捷回复", "");
-    let delSym = makeNonInteractiveChild(vhCreateSymbolImageView("xmark.circle.fill", 16.0, 4, chTertiaryLabel()));
-    vhAddOwnedSubview(delBtn, delSym);
+      let delBtn = vhCreatePlainButton(cgRect(0.0, 0.0, 44.0, 44.0), () -> deleteQuickReplyById(ui, itId));
+      vhSetAccessibility(delBtn, true, "", "删除快捷回复", "");
+      let delSym = makeNonInteractiveChild(vhCreateSymbolImageView("xmark.circle.fill", 16.0, 4, chTertiaryLabel()));
+      vhAddOwnedSubview(delBtn, delSym);
 
-    vhAddOwnedSubview(rowBox, textLbl);
-    vhAddOwnedSubview(rowBox, editBtn);
-    vhAddOwnedSubview(rowBox, delBtn);
-    vhAddOwnedSubview(ui.qruRowsContainer, div);
-    vhAddOwnedSubview(ui.qruRowsContainer, rowBox);
-    vecPush(ui.qruRows, QuickReplyRowViews {
-      qrvDiv: div, qrvRowBox: rowBox, qrvTextLbl: textLbl,
-      qrvEditBtn: editBtn, qrvDelBtn: delBtn, qrvDelSym: delSym,
-    });
-    i <- @i + 1
+      vhAddOwnedSubview(rowBox, textLbl);
+      vhAddOwnedSubview(rowBox, editBtn);
+      vhAddOwnedSubview(rowBox, delBtn);
+      vhAddOwnedSubview(ui.qruRowsContainer, div);
+      vhAddOwnedSubview(ui.qruRowsContainer, rowBox);
+      vecPush(ui.qruRows, QuickReplyRowViews {
+        qrvDiv: div, qrvRowBox: rowBox, qrvTextLbl: textLbl,
+        qrvEditBtn: editBtn, qrvDelBtn: delBtn, qrvDelSym: delSym,
+      });
+      continue(i + 1)
+    }
   }
 }
 
@@ -231,35 +232,34 @@ def layoutQuickRepliesPage(ui: QuickRepliesPageUi): Void = {
       curY <- @curY + 4.0 + emptySz.height + 32.0
     } else {
       vhSetHidden(ui.qruRowsContainer, false);
-      let rCurY = cell 0.0;
       let dummy = QuickReplyRowViews {
         qrvDiv: vhNull(), qrvRowBox: vhNull(), qrvTextLbl: vhNull(),
         qrvEditBtn: vhNull(), qrvDelBtn: vhNull(), qrvDelSym: vhNull(),
       };
-      let i = cell 0;
-      while (@i < n) {
-        let idx = @i;
-        let r = vecGetOr(ui.qruRows, idx, dummy);
-        let divX = if (idx == 0) 0.0 else pad;
-        vhSetFrame(r.qrvDiv, cgRect(divX, @rCurY, viewW - divX, hh));
-        let rowTop = @rCurY + hh;
-        let editW = 46.0;
-        let delW = 44.0;
-        let textW = contentW - editW - delW - 8.0;
-        let safeTextW = if (textW > 80.0) textW else 80.0;
-        let txtSz = vhMeasureSize(r.qrvTextLbl, safeTextW);
-        let rawH = txtSz.height + 24.0;
-        let rowH = if (rawH > minRowHeight()) rawH else minRowHeight();
-        vhSetFrame(r.qrvRowBox, cgRect(0.0, rowTop, viewW, rowH));
-        vhSetFrame(r.qrvTextLbl, cgRect(pad, roundPx((rowH - txtSz.height) * 0.5), safeTextW, txtSz.height));
-        vhSetFrame(r.qrvEditBtn, cgRect(viewW - pad - delW - editW, roundPx((rowH - 44.0) * 0.5), editW, 44.0));
-        vhSetFrame(r.qrvDelBtn, cgRect(viewW - pad - delW + 10.0, roundPx((rowH - 44.0) * 0.5), delW, 44.0));
-        vhSetFrame(r.qrvDelSym, cgRect(13.0, 13.0, 18.0, 18.0));
-        rCurY <- rowTop + rowH;
-        i <- idx + 1
+      let rCurY = for (rCurY = 0.0, i = 0) {
+        if (i < n) {
+          let idx = i;
+          let r = vecGetOr(ui.qruRows, idx, dummy);
+          let divX = if (idx == 0) 0.0 else pad;
+          vhSetFrame(r.qrvDiv, cgRect(divX, rCurY, viewW - divX, hh));
+          let rowTop = rCurY + hh;
+          let editW = 46.0;
+          let delW = 44.0;
+          let textW = contentW - editW - delW - 8.0;
+          let safeTextW = if (textW > 80.0) textW else 80.0;
+          let txtSz = vhMeasureSize(r.qrvTextLbl, safeTextW);
+          let rawH = txtSz.height + 24.0;
+          let rowH = if (rawH > minRowHeight()) rawH else minRowHeight();
+          vhSetFrame(r.qrvRowBox, cgRect(0.0, rowTop, viewW, rowH));
+          vhSetFrame(r.qrvTextLbl, cgRect(pad, roundPx((rowH - txtSz.height) * 0.5), safeTextW, txtSz.height));
+          vhSetFrame(r.qrvEditBtn, cgRect(viewW - pad - delW - editW, roundPx((rowH - 44.0) * 0.5), editW, 44.0));
+          vhSetFrame(r.qrvDelBtn, cgRect(viewW - pad - delW + 10.0, roundPx((rowH - 44.0) * 0.5), delW, 44.0));
+          vhSetFrame(r.qrvDelSym, cgRect(13.0, 13.0, 18.0, 18.0));
+          continue(rowTop + rowH, idx + 1)
+        } else rCurY
       };
-      vhSetFrame(ui.qruRowsContainer, cgRect(0.0, @curY, viewW, @rCurY));
-      curY <- @curY + @rCurY;
+      vhSetFrame(ui.qruRowsContainer, cgRect(0.0, @curY, viewW, rCurY));
+      curY <- @curY + rCurY;
       curY <- layoutHairline(ui.qruBotDiv, 0.0, @curY, viewW) + 32.0
     };
     vhSetScrollContentSize(ui.qruScroll, cgSize(viewW, @curY))

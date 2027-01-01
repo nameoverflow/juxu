@@ -259,19 +259,20 @@ pub def qrControllerBuildPanelState(ctrl: QuickReplyController, base: JuxuAction
   let start = page * ps;
   let end = if (start + ps < n) start + ps else n;
   let cands: Vec Candidate = vecWithCap(if (end > start) end - start else 0);
-  let i = cell start;
-  while (@i < end) {
-    match vecGet(items, @i) {
-      Some(it) -> vecPush(cands, MkCandidate {
-        text: it.qrText,
-        comment: "",
-        badge: 0,
-        confidence: 1.0,
-        isExact: true,
-      }),
-      None -> (),
-    };
-    i <- @i + 1
+  for (i = start) {
+    if (i < end) {
+      match vecGet(items, i) {
+        Some(it) -> vecPush(cands, MkCandidate {
+          text: it.qrText,
+          comment: "",
+          badge: 0,
+          confidence: 1.0,
+          isExact: true,
+        }),
+        None -> (),
+      };
+      continue(i + 1)
+    }
   };
   let st = JuxuActionState {
     ..base,

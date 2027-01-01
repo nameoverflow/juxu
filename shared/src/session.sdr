@@ -255,10 +255,13 @@ def writeUserDataFileDirect(path: String, tsv: String): Int64 =
 def dropListStr(xs: List String, n: Int): List String = {
   let cur = cell xs;
   let rem = cell n;
-  while (@rem > 0) {
-    match @cur {
-      Nil -> rem <- 0,
-      Cons(_, rest) -> { cur <- rest; rem <- @rem - 1 },
+  for () {
+    if (@rem > 0) {
+      match @cur {
+        Nil -> rem <- 0,
+        Cons(_, rest) -> { cur <- rest; rem <- @rem - 1 },
+      };
+      continue()
     }
   };
   @cur
@@ -266,7 +269,12 @@ def dropListStr(xs: List String, n: Int): List String = {
 
 def listLen(xs: List a): Int = {
   let cur = cell xs; let n = cell 0;
-  while (match @cur { Cons(_, tl) -> { cur <- tl; n <- @n + 1; true }, Nil -> false }) ();
+  for () {
+    if (match @cur { Cons(_, tl) -> { cur <- tl; n <- @n + 1; true }, Nil -> false }) {
+      ();
+      continue()
+    }
+  };
   @n
 }
 
@@ -399,18 +407,19 @@ pub def bridgeDiscoverDicts(s: JuxuSession, overrideDirOpt: Option String): Void
   vecPush(candidates, "resources/dicts");
   vecPush(candidates, "../resources/dicts");
 
-  let i = cellNew(0);
   let found = cellNew(false);
-  while (cellGet(i) < vecLen(candidates) && !cellGet(found)) {
-    let dir = vecGetOr(candidates, cellGet(i), "");
-    if (strLen(dir) > 0 && fileExists(pathJoin(dir, "wubi86.wbdict"))) {
-      cellSet(s.dictDir, dir);
-      cellSet(found, true);
-      loadAuxDictIfNeeded(s, dir);
-      let pEn = pathJoin(dir, "english.endict");
-      if (fileExists(pEn)) { let _ = loadDict(s.engine, EnglishDict, pEn); () }
-    };
-    cellSet(i, cellGet(i) + 1)
+  for (i = 0) {
+    if (i < vecLen(candidates) && !cellGet(found)) {
+      let dir = vecGetOr(candidates, i, "");
+      if (strLen(dir) > 0 && fileExists(pathJoin(dir, "wubi86.wbdict"))) {
+        cellSet(s.dictDir, dir);
+        cellSet(found, true);
+        loadAuxDictIfNeeded(s, dir);
+        let pEn = pathJoin(dir, "english.endict");
+        if (fileExists(pEn)) { let _ = loadDict(s.engine, EnglishDict, pEn); () }
+      };
+      continue(i + 1)
+    }
   }
 }
 
@@ -498,10 +507,11 @@ pub def bridgeRefreshTouchProfile(s: JuxuSession): Vec KeyTouchSample = {
 
 def extractTouchOffsets(samples: Vec KeyTouchSample): Vec TouchKeyOffset = {
   let offsets: Vec TouchKeyOffset = vecWithCap(26);
-  let i = cellNew(0);
-  while (cellGet(i) < 26) {
-    vecPush(offsets, match vecGet(samples, cellGet(i)) { Some(ks) -> ks.offset, None -> touchKeyOffsetZero() });
-    cellSet(i, cellGet(i) + 1)
+  for (i = 0) {
+    if (i < 26) {
+      vecPush(offsets, match vecGet(samples, i) { Some(ks) -> ks.offset, None -> touchKeyOffsetZero() });
+      continue(i + 1)
+    }
   };
   offsets
 }
@@ -516,11 +526,12 @@ def adoptSharedTouchSamples(s: JuxuSession, samples: Vec KeyTouchSample): Void =
 }
 
 def hasAnyTouchSamples(samples: Vec KeyTouchSample): Bool = {
-  let i = cellNew(0);
   let any = cellNew(false);
-  while (cellGet(i) < vecLen(samples) && !cellGet(any)) {
-    match vecGet(samples, cellGet(i)) { Some(ks) if (ks.offset.samples > 0) -> cellSet(any, true), _ -> () };
-    cellSet(i, cellGet(i) + 1)
+  for (i = 0) {
+    if (i < vecLen(samples) && !cellGet(any)) {
+      match vecGet(samples, i) { Some(ks) if (ks.offset.samples > 0) -> cellSet(any, true), _ -> () };
+      continue(i + 1)
+    }
   };
   cellGet(any)
 }
@@ -1082,11 +1093,12 @@ pub def bridgeReloadConfigAndUserOnAppear(s: JuxuSession, onApplied: () -> Void)
 
 def flatCoordsToPairs(flat: Vec Float, count: Int): Vec (Float, Float) = {
   let pairs: Vec (Float, Float) = vecWithCap(count);
-  let i = cellNew(0);
-  while (cellGet(i) < count) {
-    let idx = cellGet(i);
-    vecPush(pairs, (vecGetOr(flat, idx * 2, 0.0), vecGetOr(flat, idx * 2 + 1, 0.0)));
-    cellSet(i, idx + 1)
+  for (i = 0) {
+    if (i < count) {
+      let idx = i;
+      vecPush(pairs, (vecGetOr(flat, idx * 2, 0.0), vecGetOr(flat, idx * 2 + 1, 0.0)));
+      continue(idx + 1)
+    }
   };
   pairs
 }

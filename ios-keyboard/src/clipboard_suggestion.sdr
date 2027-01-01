@@ -27,19 +27,22 @@ def isAsciiDigitScalar(cp: Int): Bool = cp >= 48 && cp <= 57
 def trimByPred(s: String, pred: Int -> Bool): String = {
   let scs = utf8ToScalars(s);
   let n = vecLen(scs);
-  let lo = cellNew(0);
-  while (cellGet(lo) < n && pred(vecGetOr(scs, cellGet(lo), 0))) cellSet(lo, cellGet(lo) + 1);
-  let hi = cellNew(n);
-  while (cellGet(hi) > cellGet(lo) && pred(vecGetOr(scs, cellGet(hi) - 1, 0))) cellSet(hi, cellGet(hi) - 1);
-  scalarsToUtf8(scs, cellGet(lo), cellGet(hi))
+  let lo = for (lo = 0) {
+    if (lo < n && pred(vecGetOr(scs, lo, 0))) continue(lo + 1) else lo
+  };
+  let hi = for (hi = n) {
+    if (hi > lo && pred(vecGetOr(scs, hi - 1, 0))) continue(hi - 1) else hi
+  };
+  scalarsToUtf8(scs, lo, hi)
 }
 
 def containsWsOrNewline(scs: Vec Int): Bool = {
-  let i = cellNew(0);
   let found = cellNew(false);
-  while (cellGet(i) < vecLen(scs) && !cellGet(found)) {
-    if (isUnicodeWhitespaceScalar(vecGetOr(scs, cellGet(i), 0))) cellSet(found, true);
-    cellSet(i, cellGet(i) + 1)
+  for (i = 0) {
+    if (i < vecLen(scs) && !cellGet(found)) {
+      if (isUnicodeWhitespaceScalar(vecGetOr(scs, i, 0))) cellSet(found, true);
+      continue(i + 1)
+    }
   };
   cellGet(found)
 }
@@ -47,11 +50,12 @@ def containsWsOrNewline(scs: Vec Int): Bool = {
 def allAsciiDigits(scs: Vec Int): Bool =
   if (vecLen(scs) == 0) false
   else {
-    let i = cellNew(0);
     let ok = cellNew(true);
-    while (cellGet(i) < vecLen(scs) && cellGet(ok)) {
-      if (!isAsciiDigitScalar(vecGetOr(scs, cellGet(i), 0))) cellSet(ok, false);
-      cellSet(i, cellGet(i) + 1)
+    for (i = 0) {
+      if (i < vecLen(scs) && cellGet(ok)) {
+        if (!isAsciiDigitScalar(vecGetOr(scs, i, 0))) cellSet(ok, false);
+        continue(i + 1)
+      }
     };
     cellGet(ok)
   }
@@ -64,12 +68,13 @@ pub def clipboardMakeSingleLinePreview(raw: String): String = {
   let sliceScs = utf8ToScalars(headScalars(raw, 240));
   let outScs: Vec Int = vecWithCap(82);
   let prevSpace = cellNew(true);
-  let i = cellNew(0);
-  while (cellGet(i) < vecLen(sliceScs) && vecLen(outScs) < 81) {
-    let cp = vecGetOr(sliceScs, cellGet(i), 0);
-    if (isUnicodeWhitespaceScalar(cp)) { if (!cellGet(prevSpace)) { vecPush(outScs, 32); cellSet(prevSpace, true) } }
-    else { vecPush(outScs, cp); cellSet(prevSpace, false) };
-    cellSet(i, cellGet(i) + 1)
+  for (i = 0) {
+    if (i < vecLen(sliceScs) && vecLen(outScs) < 81) {
+      let cp = vecGetOr(sliceScs, i, 0);
+      if (isUnicodeWhitespaceScalar(cp)) { if (!cellGet(prevSpace)) { vecPush(outScs, 32); cellSet(prevSpace, true) } }
+      else { vecPush(outScs, cp); cellSet(prevSpace, false) };
+      continue(i + 1)
+    }
   };
   let cleaned = trimByPred(scalarsToUtf8(outScs, 0, vecLen(outScs)), isHorizontalWsScalar);
   let cleanedScs = utf8ToScalars(cleaned);
@@ -81,27 +86,32 @@ def appendPatternMatches(pattern: Vec Int, haystack: Vec Int, out: Vec (Int, Int
   let hLen = vecLen(haystack);
   if (pLen > 0 && hLen >= pLen) {
     let allAscii = cellNew(true);
-    let pi = cellNew(0);
-    while (cellGet(pi) < pLen && cellGet(allAscii)) {
-      if (vecGetOr(pattern, cellGet(pi), 0) >= 128) cellSet(allAscii, false);
-      cellSet(pi, cellGet(pi) + 1)
+    for (pi = 0) {
+      if (pi < pLen && cellGet(allAscii)) {
+        if (vecGetOr(pattern, pi, 0) >= 128) cellSet(allAscii, false);
+        continue(pi + 1)
+      }
     };
     let isShortASCII = pLen <= 4 && cellGet(allAscii);
     let i = cellNew(0);
-    while (cellGet(i) <= hLen - pLen) {
-      let idx = cellGet(i);
-      let matched = cellNew(true);
-      let j = cellNew(0);
-      while (cellGet(j) < pLen && cellGet(matched)) {
-        if (vecGetOr(haystack, idx + cellGet(j), -1) != vecGetOr(pattern, cellGet(j), -2)) cellSet(matched, false);
-        cellSet(j, cellGet(j) + 1)
-      };
-      if (cellGet(matched)) {
-        let leftOK = !isShortASCII || idx == 0 || !isLetterScalar(vecGetOr(haystack, idx - 1, 0));
-        let rightOK = !isShortASCII || (idx + pLen == hLen) || !isLetterScalar(vecGetOr(haystack, idx + pLen, 0));
-        if (leftOK && rightOK) vecPush(out, (idx, idx + pLen));
-        cellSet(i, idx + pLen)
-      } else cellSet(i, idx + 1)
+    for () {
+      if (cellGet(i) <= hLen - pLen) {
+        let idx = cellGet(i);
+        let matched = cellNew(true);
+        for (j = 0) {
+          if (j < pLen && cellGet(matched)) {
+            if (vecGetOr(haystack, idx + j, -1) != vecGetOr(pattern, j, -2)) cellSet(matched, false);
+            continue(j + 1)
+          }
+        };
+        if (cellGet(matched)) {
+          let leftOK = !isShortASCII || idx == 0 || !isLetterScalar(vecGetOr(haystack, idx - 1, 0));
+          let rightOK = !isShortASCII || (idx + pLen == hLen) || !isLetterScalar(vecGetOr(haystack, idx + pLen, 0));
+          if (leftOK && rightOK) vecPush(out, (idx, idx + pLen));
+          cellSet(i, idx + pLen)
+        } else cellSet(i, idx + 1);
+        continue()
+      }
     }
   }
 }
@@ -109,9 +119,10 @@ def appendPatternMatches(pattern: Vec Int, haystack: Vec Int, out: Vec (Int, Int
 def isExcludedOTPContext(chars: Vec Int, start: Int, end: Int): Bool =
   if (end < vecLen(chars) && isExcludedTrailingScalar(vecGetOr(chars, end, 0))) true
   else {
-    let tokStart = cellNew(start);
-    while (cellGet(tokStart) > 0 && !isUnicodeWhitespaceScalar(vecGetOr(chars, cellGet(tokStart) - 1, 0))) cellSet(tokStart, cellGet(tokStart) - 1);
-    let tokPref = asciiLower(scalarsToUtf8(chars, cellGet(tokStart), end));
+    let tokStart = for (tokStart = start) {
+      if (tokStart > 0 && !isUnicodeWhitespaceScalar(vecGetOr(chars, tokStart - 1, 0))) continue(tokStart - 1) else tokStart
+    };
+    let tokPref = asciiLower(scalarsToUtf8(chars, tokStart, end));
     if (strContains(tokPref, "http://") || strContains(tokPref, "https://")) true
     else {
       let p = trimByPred(scalarsToUtf8(chars, if (start > 6) start - 6 else 0, start), isHorizontalWsScalar);
@@ -127,11 +138,12 @@ pub def clipboardExtractOTPCode(text: String): Option String = {
   let chars = utf8ToScalars(text);
   let n = vecLen(chars);
   let lowerChars: Vec Int = vecWithCap(n);
-  let li = cellNew(0);
-  while (cellGet(li) < n) {
-    let cp = vecGetOr(chars, cellGet(li), 0);
-    vecPush(lowerChars, if ((cp >= 65 && cp <= 90) || (cp >= 0x00C0 && cp <= 0x00D6) || (cp >= 0x00D8 && cp <= 0x00DE)) cp + 32 else cp);
-    cellSet(li, cellGet(li) + 1)
+  for (li = 0) {
+    if (li < n) {
+      let cp = vecGetOr(chars, li, 0);
+      vecPush(lowerChars, if ((cp >= 65 && cp <= 90) || (cp >= 0x00C0 && cp <= 0x00D6) || (cp >= 0x00D8 && cp <= 0x00DE)) cp + 32 else cp);
+      continue(li + 1)
+    }
   };
   let kwPos: Vec (Int, Int) = vecNew();
   let addZh = (kw) -> appendPatternMatches(utf8ToScalars(kw), chars, kwPos);
@@ -146,49 +158,55 @@ pub def clipboardExtractOTPCode(text: String): Option String = {
   else {
     let cands: Vec OTPCandidate = vecNew();
     let i = cellNew(0);
-    while (cellGet(i) < n) {
-      let cur = cellGet(i);
-      if (isAsciiDigitScalar(vecGetOr(chars, cur, 0))) {
-        let scan = cellNew(cur);
-        while (cellGet(scan) < n && isAsciiDigitScalar(vecGetOr(chars, cellGet(scan), 0))) cellSet(scan, cellGet(scan) + 1);
-        let end = cellGet(scan);
-        let len = end - cur;
-        let sepCp = if (end < n) vecGetOr(chars, end, 0) else 0;
-        if (len == 3 && end + 3 < n && (sepCp == 32 || sepCp == 45)
-          && isAsciiDigitScalar(vecGetOr(chars, end + 1, 0)) && isAsciiDigitScalar(vecGetOr(chars, end + 2, 0))
-          && isAsciiDigitScalar(vecGetOr(chars, end + 3, 0)) && (end + 4 == n || !isAsciiDigitScalar(vecGetOr(chars, end + 4, 0)))) {
-          let gEnd = end + 4;
-          if (!isExcludedOTPContext(chars, cur, gEnd))
-            vecPush(cands, OTPCandidate { ocDigits: scalarsToUtf8(chars, cur, end) + scalarsToUtf8(chars, end + 1, gEnd), ocStart: cur, ocEnd: gEnd });
-          cellSet(i, gEnd)
-        } else {
-          if (len >= 4 && len <= 8 && !isExcludedOTPContext(chars, cur, end))
-            vecPush(cands, OTPCandidate { ocDigits: scalarsToUtf8(chars, cur, end), ocStart: cur, ocEnd: end });
-          cellSet(i, end)
-        }
-      } else cellSet(i, cur + 1)
+    for () {
+      if (cellGet(i) < n) {
+        let cur = cellGet(i);
+        if (isAsciiDigitScalar(vecGetOr(chars, cur, 0))) {
+          let scan = for (scan = cur) {
+            if (scan < n && isAsciiDigitScalar(vecGetOr(chars, scan, 0))) continue(scan + 1) else scan
+          };
+          let end = scan;
+          let len = end - cur;
+          let sepCp = if (end < n) vecGetOr(chars, end, 0) else 0;
+          if (len == 3 && end + 3 < n && (sepCp == 32 || sepCp == 45)
+            && isAsciiDigitScalar(vecGetOr(chars, end + 1, 0)) && isAsciiDigitScalar(vecGetOr(chars, end + 2, 0))
+            && isAsciiDigitScalar(vecGetOr(chars, end + 3, 0)) && (end + 4 == n || !isAsciiDigitScalar(vecGetOr(chars, end + 4, 0)))) {
+            let gEnd = end + 4;
+            if (!isExcludedOTPContext(chars, cur, gEnd))
+              vecPush(cands, OTPCandidate { ocDigits: scalarsToUtf8(chars, cur, end) + scalarsToUtf8(chars, end + 1, gEnd), ocStart: cur, ocEnd: gEnd });
+            cellSet(i, gEnd)
+          } else {
+            if (len >= 4 && len <= 8 && !isExcludedOTPContext(chars, cur, end))
+              vecPush(cands, OTPCandidate { ocDigits: scalarsToUtf8(chars, cur, end), ocStart: cur, ocEnd: end });
+            cellSet(i, end)
+          }
+        } else cellSet(i, cur + 1);
+        continue()
+      }
     };
     if (vecLen(cands) == 0) None
     else {
       let bestCode: Cell (Option String) = cellNew(None);
       let bestScore = cellNew(1.0e18);
       let dummy = OTPCandidate { ocDigits: "", ocStart: 0, ocEnd: 0 };
-      let ci = cellNew(0);
-      while (cellGet(ci) < vecLen(cands)) {
-        let cand = vecGetOr(cands, cellGet(ci), dummy);
-        let ki = cellNew(0);
-        while (cellGet(ki) < vecLen(kwPos)) {
-          let (ks, ke) = vecGetOr(kwPos, cellGet(ki), (0, 0));
-          let (dist, isAfter) = if (cand.ocStart >= ke) (intToFloat(cand.ocStart - ke), true)
-            else if (ks >= cand.ocEnd) (intToFloat(ks - cand.ocEnd), false) else (0.0, true);
-          if (dist <= 36.0) {
-            let dLen = strLen(cand.ocDigits);
-            let score = dist + (if (isAfter) 0.0 else 4.0) + (if (dLen == 6) -1.5 else if (dLen == 4) -0.5 else 0.0);
-            if (score < cellGet(bestScore)) { cellSet(bestScore, score); cellSet(bestCode, Some(cand.ocDigits)) }
+      for (ci = 0) {
+        if (ci < vecLen(cands)) {
+          let cand = vecGetOr(cands, ci, dummy);
+          for (ki = 0) {
+            if (ki < vecLen(kwPos)) {
+              let (ks, ke) = vecGetOr(kwPos, ki, (0, 0));
+              let (dist, isAfter) = if (cand.ocStart >= ke) (intToFloat(cand.ocStart - ke), true)
+                else if (ks >= cand.ocEnd) (intToFloat(ks - cand.ocEnd), false) else (0.0, true);
+              if (dist <= 36.0) {
+                let dLen = strLen(cand.ocDigits);
+                let score = dist + (if (isAfter) 0.0 else 4.0) + (if (dLen == 6) -1.5 else if (dLen == 4) -0.5 else 0.0);
+                if (score < cellGet(bestScore)) { cellSet(bestScore, score); cellSet(bestCode, Some(cand.ocDigits)) }
+              };
+              continue(ki + 1)
+            }
           };
-          cellSet(ki, cellGet(ki) + 1)
-        };
-        cellSet(ci, cellGet(ci) + 1)
+          continue(ci + 1)
+        }
       };
       cellGet(bestCode)
     }

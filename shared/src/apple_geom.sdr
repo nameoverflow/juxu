@@ -111,11 +111,12 @@ pub def optEq(a: Option a, b: Option a): Bool =
 pub def asciiLower(s: String): String = {
   let n = strLen(s);
   let b = bufWithCap(n);
-  let i = cellNew(0);
-  while (cellGet(i) < n) {
-    let ch = strByteAt(s, cellGet(i));
-    bufPushByte(b, if (ch >= 65 && ch <= 90) ch + 32 else ch);
-    cellSet(i, cellGet(i) + 1)
+  for (i = 0) {
+    if (i < n) {
+      let ch = strByteAt(s, i);
+      bufPushByte(b, if (ch >= 65 && ch <= 90) ch + 32 else ch);
+      continue(i + 1)
+    }
   };
   bufToString(b)
 }
@@ -134,14 +135,17 @@ pub def replaceSubstrAll(haystack: String, needle: String, replacement: String):
   else {
     let b = bufWithCap(hLen);
     let i = cellNew(0);
-    while (cellGet(i) < hLen) {
-      let pos = cellGet(i);
-      if (pos + nLen <= hLen && strSlice(haystack, pos, pos + nLen) == needle) {
-        bufPushStr(b, replacement);
-        cellSet(i, pos + nLen)
-      } else {
-        bufPushByte(b, strByteAt(haystack, pos));
-        cellSet(i, pos + 1)
+    for () {
+      if (cellGet(i) < hLen) {
+        let pos = cellGet(i);
+        if (pos + nLen <= hLen && strSlice(haystack, pos, pos + nLen) == needle) {
+          bufPushStr(b, replacement);
+          cellSet(i, pos + nLen)
+        } else {
+          bufPushByte(b, strByteAt(haystack, pos));
+          cellSet(i, pos + 1)
+        };
+        continue()
       }
     };
     bufToString(b)
@@ -151,11 +155,12 @@ pub def replaceSubstrAll(haystack: String, needle: String, replacement: String):
 pub def replaceNewlinesWithSpaces(s: String): String = {
   let n = strLen(s);
   let out = bufWithCap(n);
-  let i = cellNew(0);
-  while (cellGet(i) < n) {
-    let b = strByteAt(s, cellGet(i));
-    bufPushByte(out, if (b == 10 || b == 13) 32 else b);
-    cellSet(i, cellGet(i) + 1)
+  for (i = 0) {
+    if (i < n) {
+      let b = strByteAt(s, i);
+      bufPushByte(out, if (b == 10 || b == 13) 32 else b);
+      continue(i + 1)
+    }
   };
   bufToString(out)
 }
@@ -176,15 +181,13 @@ pub def isUnicodeWhitespaceScalar(v: Int): Bool =
 pub def trimUnicodeWhitespace(s: String): String = {
   let scs = utf8ToScalars(s);
   let n = vecLen(scs);
-  let lo = cellNew(0);
-  while (cellGet(lo) < n && isUnicodeWhitespaceScalar(vecGetOr(scs, cellGet(lo), 0))) {
-    cellSet(lo, cellGet(lo) + 1)
+  let lo = for (lo = 0) {
+    if (lo < n && isUnicodeWhitespaceScalar(vecGetOr(scs, lo, 0))) continue(lo + 1) else lo
   };
-  let hi = cellNew(n);
-  while (cellGet(hi) > cellGet(lo) && isUnicodeWhitespaceScalar(vecGetOr(scs, cellGet(hi) - 1, 0))) {
-    cellSet(hi, cellGet(hi) - 1)
+  let hi = for (hi = n) {
+    if (hi > lo && isUnicodeWhitespaceScalar(vecGetOr(scs, hi - 1, 0))) continue(hi - 1) else hi
   };
-  scalarsToUtf8(scs, cellGet(lo), cellGet(hi))
+  scalarsToUtf8(scs, lo, hi)
 }
 
 pub def cgPoint(x: Float, y: Float): CGPoint =
@@ -515,25 +518,28 @@ pub def strUtf16Len(s: String): Int64 = {
   let n = strLen(s);
   let i = cellNew(0);
   let u16 = cellNew(intToI64(0));
-  while (cellGet(i) < n) {
-    let idx = cellGet(i);
-    let b0 = strByteAt(s, idx);
-    if (b0 < 0x80) {
-      cellSet(u16, cellGet(u16) + intToI64(1));
-      cellSet(i, idx + 1)
-    } else if ((b0 & 0xE0) == 0xC0) {
-      cellSet(u16, cellGet(u16) + intToI64(1));
-      cellSet(i, idx + 2)
-    } else if ((b0 & 0xF0) == 0xE0) {
-      cellSet(u16, cellGet(u16) + intToI64(1));
-      cellSet(i, idx + 3)
-    } else if ((b0 & 0xF8) == 0xF0) {
-      // Astral plane scalar -> UTF-16 surrogate pair (2 code units)
-      cellSet(u16, cellGet(u16) + intToI64(2));
-      cellSet(i, idx + 4)
-    } else {
-      cellSet(u16, cellGet(u16) + intToI64(1));
-      cellSet(i, idx + 1)
+  for () {
+    if (cellGet(i) < n) {
+      let idx = cellGet(i);
+      let b0 = strByteAt(s, idx);
+      if (b0 < 0x80) {
+        cellSet(u16, cellGet(u16) + intToI64(1));
+        cellSet(i, idx + 1)
+      } else if ((b0 & 0xE0) == 0xC0) {
+        cellSet(u16, cellGet(u16) + intToI64(1));
+        cellSet(i, idx + 2)
+      } else if ((b0 & 0xF0) == 0xE0) {
+        cellSet(u16, cellGet(u16) + intToI64(1));
+        cellSet(i, idx + 3)
+      } else if ((b0 & 0xF8) == 0xF0) {
+        // Astral plane scalar -> UTF-16 surrogate pair (2 code units)
+        cellSet(u16, cellGet(u16) + intToI64(2));
+        cellSet(i, idx + 4)
+      } else {
+        cellSet(u16, cellGet(u16) + intToI64(1));
+        cellSet(i, idx + 1)
+      };
+      continue()
     }
   };
   cellGet(u16)
@@ -605,12 +611,13 @@ pub def processArguments(): Vec String = {
       let arr = msgSend0(pi, objcSel("arguments"));
       if (!ptrIsNull(arr)) {
         let n = i64ToInt(msgSendI64_0(arr, objcSel("count")));
-        let i = cellNew(0);
-        while (cellGet(i) < n) {
-          let idx = cellGet(i);
-          let item = msgSend1I64_1Ptr(arr, objcSel("objectAtIndex:"), intToI64(idx), ptrNull());
-          vecPush(out, nsStrPtrToString(item));
-          cellSet(i, idx + 1)
+        for (i = 0) {
+          if (i < n) {
+            let idx = i;
+            let item = msgSend1I64_1Ptr(arr, objcSel("objectAtIndex:"), intToI64(idx), ptrNull());
+            vecPush(out, nsStrPtrToString(item));
+            continue(idx + 1)
+          }
         }
       } else ()
     } else ()
@@ -622,11 +629,12 @@ pub def processArguments(): Vec String = {
 pub def hasProcessArgument(flag: String): Bool = {
   let args = processArguments();
   let n = vecLen(args);
-  let i = cellNew(0);
   let found = cellNew(false);
-  while (cellGet(i) < n && !cellGet(found)) {
-    if (vecGetOr(args, cellGet(i), "") == flag) cellSet(found, true) else ();
-    cellSet(i, cellGet(i) + 1)
+  for (i = 0) {
+    if (i < n && !cellGet(found)) {
+      if (vecGetOr(args, i, "") == flag) cellSet(found, true) else ();
+      continue(i + 1)
+    }
   };
   cellGet(found)
 }
@@ -718,11 +726,10 @@ pub def utf8LastScalar(s: String): (Int, Int) = {
   let n = strLen(s);
   if (n == 0) (0, 0)
   else {
-    let idx = cellNew(n - 1);
-    while (cellGet(idx) > 0 && (strByteAt(s, cellGet(idx)) & 0xC0) == 0x80) {
-      cellSet(idx, cellGet(idx) - 1)
+    let idx = for (idx = n - 1) {
+      if (idx > 0 && (strByteAt(s, idx) & 0xC0) == 0x80) continue(idx - 1) else idx
     };
-    let start = cellGet(idx);
+    let start = idx;
     let (cp, _) = utf8DecodeAt(s, start);
     (cp, start)
   }
@@ -742,11 +749,12 @@ pub def lastCharStr(s: String): String = {
 pub def utf8ToScalars(s: String): Vec Int = {
   let n = strLen(s);
   let out: Vec Int = vecWithCap(n);
-  let off = cellNew(0);
-  while (cellGet(off) < n) {
-    let (cp, nextOff) = utf8DecodeAt(s, cellGet(off));
-    vecPush(out, cp);
-    cellSet(off, nextOff)
+  for (off = 0) {
+    if (off < n) {
+      let (cp, nextOff) = utf8DecodeAt(s, off);
+      vecPush(out, cp);
+      continue(nextOff)
+    }
   };
   out
 }
@@ -754,14 +762,13 @@ pub def utf8ToScalars(s: String): Vec Int = {
 /// Count Unicode scalars in `s`.
 pub def utf8ScalarCount(s: String): Int = {
   let n = strLen(s);
-  let cnt = cellNew(0);
-  let off = cellNew(0);
-  while (cellGet(off) < n) {
-    let (_, nextOff) = utf8DecodeAt(s, cellGet(off));
-    cellSet(cnt, cellGet(cnt) + 1);
-    cellSet(off, nextOff)
+  let cnt = for (cnt = 0, off = 0) {
+    if (off < n) {
+      let (_, nextOff) = utf8DecodeAt(s, off);
+      continue(cnt + 1, nextOff)
+    } else cnt
   };
-  cellGet(cnt)
+  cnt
 }
 
 /// Encode `scalars[start..end]` back into a UTF-8 `String`.
@@ -770,10 +777,11 @@ pub def scalarsToUtf8(scalars: Vec Int, start: Int, end: Int): String = {
   let lo = if (start < 0) 0 else if (start > n) n else start;
   let hi = if (end < lo) lo else if (end > n) n else end;
   let b = bufWithCap((hi - lo) * 3);
-  let i = cellNew(lo);
-  while (cellGet(i) < hi) {
-    bufPushScalar(b, vecGetOr(scalars, cellGet(i), 0));
-    cellSet(i, cellGet(i) + 1)
+  for (i = lo) {
+    if (i < hi) {
+      bufPushScalar(b, vecGetOr(scalars, i, 0));
+      continue(i + 1)
+    }
   };
   bufToString(b)
 }
@@ -822,37 +830,36 @@ pub def utf16SliceContext(
   let selStartU16 = if (selectionLocationUTF16 < 0) 0 else selectionLocationUTF16;
   let selEndU16 = selStartU16 + (if (selectionLengthUTF16 < 0) 0 else selectionLengthUTF16);
 
-  let u16Pos = cellNew(0);
   let startScalarIdx = cellNew(n);
   let endScalarIdx = cellNew(n);
   let foundStart = cellNew(false);
   let foundEnd = cellNew(false);
 
-  let i = cellNew(0);
-  while (cellGet(i) < n) {
-    let idx = cellGet(i);
-    let curU16 = cellGet(u16Pos);
-    if (!cellGet(foundStart) && curU16 >= selStartU16) {
-      cellSet(startScalarIdx, idx);
-      cellSet(foundStart, true)
-    } else ();
-    if (!cellGet(foundEnd) && curU16 >= selEndU16) {
-      cellSet(endScalarIdx, idx);
-      cellSet(foundEnd, true)
-    } else ();
-    let cp = vecGetOr(scs, idx, 0);
-    let w = if (cp >= 0x10000) 2 else 1;
-    // If selection lands inside a surrogate pair, snap cleanly to scalar boundary
-    if (!cellGet(foundStart) && curU16 + w > selStartU16) {
-      cellSet(startScalarIdx, idx);
-      cellSet(foundStart, true)
-    } else ();
-    if (!cellGet(foundEnd) && curU16 + w > selEndU16) {
-      cellSet(endScalarIdx, idx + 1);
-      cellSet(foundEnd, true)
-    } else ();
-    cellSet(u16Pos, curU16 + w);
-    cellSet(i, idx + 1)
+  for (u16Pos = 0, i = 0) {
+    if (i < n) {
+      let idx = i;
+      let curU16 = u16Pos;
+      if (!cellGet(foundStart) && curU16 >= selStartU16) {
+        cellSet(startScalarIdx, idx);
+        cellSet(foundStart, true)
+      } else ();
+      if (!cellGet(foundEnd) && curU16 >= selEndU16) {
+        cellSet(endScalarIdx, idx);
+        cellSet(foundEnd, true)
+      } else ();
+      let cp = vecGetOr(scs, idx, 0);
+      let w = if (cp >= 0x10000) 2 else 1;
+      // If selection lands inside a surrogate pair, snap cleanly to scalar boundary
+      if (!cellGet(foundStart) && curU16 + w > selStartU16) {
+        cellSet(startScalarIdx, idx);
+        cellSet(foundStart, true)
+      } else ();
+      if (!cellGet(foundEnd) && curU16 + w > selEndU16) {
+        cellSet(endScalarIdx, idx + 1);
+        cellSet(foundEnd, true)
+      } else ();
+      continue(curU16 + w, idx + 1)
+    }
   };
 
   let sIdx = cellGet(startScalarIdx);

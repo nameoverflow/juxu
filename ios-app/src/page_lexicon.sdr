@@ -129,37 +129,38 @@ def rebuildPhraseRows(ui: LexiconPageUi): Void = {
   vhSetHidden(ui.lxuRowsBotDiv, totalN == 0);
   let limit = if (totalN < 30) totalN else 30;
   let dummy = UserPhraseInfo { phrase: MkUserPhrase { text: "", count: 0, lastSeq: 0, autoComposed: false }, encodedCode: "" };
-  let i = cell 0;
-  while (@i < limit) {
-    let info = vecGetOr(phrases, @i, dummy);
-    let pText = info.phrase.text;
-    let div = vhCreateDivider();
-    let rowBox = vhCreatePlainView(cgRect(0.0, 0.0, 260.0, minRowHeight()));
-    vhSetBackgroundColor(rowBox, chClear());
-    vhAddSwipeLeftGesture(rowBox, () -> deletePhraseByText(ui, pText));
-    let textLbl = vhCreateLabel(pText, fhSystem(15.5, fontWeightRegular()), chLabel(), 1);
-    let codePillBox = vhCreatePlainView(cgRect(0.0, 0.0, 44.0, 20.0));
-    vhSetBackgroundColor(codePillBox, chPrimary06());
-    let codeLbl = vhCreateLabel(info.encodedCode, fhTabular(12.0, fontWeightRegular()), chSecondaryLabel(), 1);
-    vhAddOwnedSubview(codePillBox, codeLbl);
-    let autoLbl = if (info.phrase.autoComposed) {
-      let al = vhCreateLabel("自动", fhSystem(11.0, fontWeightMedium()), chTeal(), 1);
-      vhAddOwnedSubview(rowBox, al); al
-    } else vhNull();
-    let countLbl = vhCreateLabel(intToStr(info.phrase.count) + " 次", fhTabular(13.0, fontWeightRegular()), chSecondaryLabel(), 1);
-    vhSetTextAlignment(countLbl, 2);
-    let delBtn = vhCreatePlainButton(cgRect(0.0, 0.0, 44.0, 44.0), () -> deletePhraseByText(ui, pText));
-    vhSetAccessibility(delBtn, true, "", "删除 " + pText, "");
-    let delSym = makeNonInteractiveChild(vhCreateSymbolImageView("xmark.circle.fill", 16.0, 4, chTertiaryLabel()));
-    vhAddOwnedSubview(delBtn, delSym);
-    vhAddOwnedSubview(rowBox, textLbl); vhAddOwnedSubview(rowBox, codePillBox);
-    vhAddOwnedSubview(rowBox, countLbl); vhAddOwnedSubview(rowBox, delBtn);
-    vhAddOwnedSubview(ui.lxuRowsContainer, div); vhAddOwnedSubview(ui.lxuRowsContainer, rowBox);
-    vecPush(ui.lxuPhraseRows, PhraseRowViews {
-      prvDiv: div, prvRowBox: rowBox, prvTextLbl: textLbl, prvCodePillBox: codePillBox, prvCodeLbl: codeLbl,
-      prvAutoLbl: autoLbl, prvHasAuto: info.phrase.autoComposed, prvCountLbl: countLbl, prvDelBtn: delBtn, prvDelSym: delSym,
-    });
-    i <- @i + 1
+  for (i = 0) {
+    if (i < limit) {
+      let info = vecGetOr(phrases, i, dummy);
+      let pText = info.phrase.text;
+      let div = vhCreateDivider();
+      let rowBox = vhCreatePlainView(cgRect(0.0, 0.0, 260.0, minRowHeight()));
+      vhSetBackgroundColor(rowBox, chClear());
+      vhAddSwipeLeftGesture(rowBox, () -> deletePhraseByText(ui, pText));
+      let textLbl = vhCreateLabel(pText, fhSystem(15.5, fontWeightRegular()), chLabel(), 1);
+      let codePillBox = vhCreatePlainView(cgRect(0.0, 0.0, 44.0, 20.0));
+      vhSetBackgroundColor(codePillBox, chPrimary06());
+      let codeLbl = vhCreateLabel(info.encodedCode, fhTabular(12.0, fontWeightRegular()), chSecondaryLabel(), 1);
+      vhAddOwnedSubview(codePillBox, codeLbl);
+      let autoLbl = if (info.phrase.autoComposed) {
+        let al = vhCreateLabel("自动", fhSystem(11.0, fontWeightMedium()), chTeal(), 1);
+        vhAddOwnedSubview(rowBox, al); al
+      } else vhNull();
+      let countLbl = vhCreateLabel(intToStr(info.phrase.count) + " 次", fhTabular(13.0, fontWeightRegular()), chSecondaryLabel(), 1);
+      vhSetTextAlignment(countLbl, 2);
+      let delBtn = vhCreatePlainButton(cgRect(0.0, 0.0, 44.0, 44.0), () -> deletePhraseByText(ui, pText));
+      vhSetAccessibility(delBtn, true, "", "删除 " + pText, "");
+      let delSym = makeNonInteractiveChild(vhCreateSymbolImageView("xmark.circle.fill", 16.0, 4, chTertiaryLabel()));
+      vhAddOwnedSubview(delBtn, delSym);
+      vhAddOwnedSubview(rowBox, textLbl); vhAddOwnedSubview(rowBox, codePillBox);
+      vhAddOwnedSubview(rowBox, countLbl); vhAddOwnedSubview(rowBox, delBtn);
+      vhAddOwnedSubview(ui.lxuRowsContainer, div); vhAddOwnedSubview(ui.lxuRowsContainer, rowBox);
+      vecPush(ui.lxuPhraseRows, PhraseRowViews {
+        prvDiv: div, prvRowBox: rowBox, prvTextLbl: textLbl, prvCodePillBox: codePillBox, prvCodeLbl: codeLbl,
+        prvAutoLbl: autoLbl, prvHasAuto: info.phrase.autoComposed, prvCountLbl: countLbl, prvDelBtn: delBtn, prvDelSym: delSym,
+      });
+      continue(i + 1)
+    }
   }
 }
 
@@ -183,14 +184,15 @@ def layoutStrategySection(ui: LexiconPageUi, viewW: Float, y: Float, pad: Float)
   let innerW = viewW - pad * 2.0;
   let curY = cell 0.0;
   let dummy = LsrDivider(vhNull());
-  let i = cell 0;
-  while (@i < vecLen(ui.lxuSec1Rows)) {
-    match vecGetOr(ui.lxuSec1Rows, @i, dummy) {
-      LsrToggle(r) -> curY <- layoutToggleRow(r, pad, @curY, innerW),
-      LsrSegmented(r) -> curY <- layoutSegmentedRow(r, pad, @curY, innerW, 138.0),
-      LsrDivider(d) -> curY <- layoutHairline(d, pad, @curY, viewW - pad),
-    };
-    i <- @i + 1
+  for (i = 0) {
+    if (i < vecLen(ui.lxuSec1Rows)) {
+      match vecGetOr(ui.lxuSec1Rows, i, dummy) {
+        LsrToggle(r) -> curY <- layoutToggleRow(r, pad, @curY, innerW),
+        LsrSegmented(r) -> curY <- layoutSegmentedRow(r, pad, @curY, innerW, 138.0),
+        LsrDivider(d) -> curY <- layoutHairline(d, pad, @curY, viewW - pad),
+      };
+      continue(i + 1)
+    }
   };
   vhSetFrame(ui.lxuSec1Box, cgRect(0.0, y, viewW, @curY));
   y + @curY
@@ -233,48 +235,47 @@ def layoutLexiconPage(ui: LexiconPageUi): Void = {
       vhSetFrame(ui.lxuEmptyLbl, cgRect(pad, @y + 4.0, w, eSz.height));
       y <- @y + 4.0 + eSz.height + 32.0
     } else {
-      let rCurY = cell 0.0;
       let dummy = PhraseRowViews {
         prvDiv: vhNull(), prvRowBox: vhNull(), prvTextLbl: vhNull(), prvCodePillBox: vhNull(),
         prvCodeLbl: vhNull(), prvAutoLbl: vhNull(), prvHasAuto: false, prvCountLbl: vhNull(), prvDelBtn: vhNull(), prvDelSym: vhNull(),
       };
-      let i = cell 0;
-      while (@i < rowsN) {
-        let idx = @i;
-        let r = vecGetOr(ui.lxuPhraseRows, idx, dummy);
-        let divX = if (idx == 0) 0.0 else pad;
-        vhSetFrame(r.prvDiv, cgRect(divX, @rCurY, viewW - divX, hh));
-        let rowTop = @rCurY + hh;
-        let rowH = minRowHeight();
-        vhSetFrame(r.prvRowBox, cgRect(0.0, rowTop, viewW, rowH));
-        let delW = 44.0;
-        vhSetFrame(r.prvDelBtn, cgRect(viewW - pad - delW + 10.0, roundPx((rowH - 44.0) * 0.5), delW, 44.0));
-        vhSetFrame(r.prvDelSym, cgRect(13.0, 13.0, 18.0, 18.0));
-        let cntSz = vhMeasureSize(r.prvCountLbl, 72.0);
-        let cntX = viewW - pad - delW - cntSz.width;
-        vhSetFrame(r.prvCountLbl, cgRect(cntX, roundPx((rowH - cntSz.height) * 0.5), cntSz.width, cntSz.height));
-        let codeSz = vhMeasureSize(r.prvCodeLbl, 100.0);
-        let pillW = codeSz.width + 12.0;
-        let pillH = codeSz.height + 4.0;
-        let autoW = if (r.prvHasAuto && !vhIsNull(r.prvAutoLbl)) vhMeasureSize(r.prvAutoLbl, 56.0).width + 6.0 else 0.0;
-        let maxW = cntX - pad - pillW - autoW - 14.0;
-        let safeMaxW = if (maxW > 40.0) maxW else 40.0;
-        let rawSz = vhMeasureSize(r.prvTextLbl, safeMaxW);
-        let txtW = if (rawSz.width < safeMaxW) rawSz.width else safeMaxW;
-        vhSetFrame(r.prvTextLbl, cgRect(pad, roundPx((rowH - rawSz.height) * 0.5), txtW, rawSz.height));
-        let pillX = pad + txtW + 8.0;
-        vhSetFrame(r.prvCodePillBox, cgRect(pillX, roundPx((rowH - pillH) * 0.5), pillW, pillH));
-        vhSetCornerRadius(r.prvCodePillBox, pillH * 0.5, false);
-        vhSetFrame(r.prvCodeLbl, cgRect(6.0, 2.0, codeSz.width, codeSz.height));
-        if (r.prvHasAuto && !vhIsNull(r.prvAutoLbl)) {
-          let aSz = vhMeasureSize(r.prvAutoLbl, 56.0);
-          vhSetFrame(r.prvAutoLbl, cgRect(pillX + pillW + 6.0, roundPx((rowH - aSz.height) * 0.5), aSz.width, aSz.height))
-        };
-        rCurY <- rowTop + rowH;
-        i <- idx + 1
+      let rCurY = for (rCurY = 0.0, i = 0) {
+        if (i < rowsN) {
+          let idx = i;
+          let r = vecGetOr(ui.lxuPhraseRows, idx, dummy);
+          let divX = if (idx == 0) 0.0 else pad;
+          vhSetFrame(r.prvDiv, cgRect(divX, rCurY, viewW - divX, hh));
+          let rowTop = rCurY + hh;
+          let rowH = minRowHeight();
+          vhSetFrame(r.prvRowBox, cgRect(0.0, rowTop, viewW, rowH));
+          let delW = 44.0;
+          vhSetFrame(r.prvDelBtn, cgRect(viewW - pad - delW + 10.0, roundPx((rowH - 44.0) * 0.5), delW, 44.0));
+          vhSetFrame(r.prvDelSym, cgRect(13.0, 13.0, 18.0, 18.0));
+          let cntSz = vhMeasureSize(r.prvCountLbl, 72.0);
+          let cntX = viewW - pad - delW - cntSz.width;
+          vhSetFrame(r.prvCountLbl, cgRect(cntX, roundPx((rowH - cntSz.height) * 0.5), cntSz.width, cntSz.height));
+          let codeSz = vhMeasureSize(r.prvCodeLbl, 100.0);
+          let pillW = codeSz.width + 12.0;
+          let pillH = codeSz.height + 4.0;
+          let autoW = if (r.prvHasAuto && !vhIsNull(r.prvAutoLbl)) vhMeasureSize(r.prvAutoLbl, 56.0).width + 6.0 else 0.0;
+          let maxW = cntX - pad - pillW - autoW - 14.0;
+          let safeMaxW = if (maxW > 40.0) maxW else 40.0;
+          let rawSz = vhMeasureSize(r.prvTextLbl, safeMaxW);
+          let txtW = if (rawSz.width < safeMaxW) rawSz.width else safeMaxW;
+          vhSetFrame(r.prvTextLbl, cgRect(pad, roundPx((rowH - rawSz.height) * 0.5), txtW, rawSz.height));
+          let pillX = pad + txtW + 8.0;
+          vhSetFrame(r.prvCodePillBox, cgRect(pillX, roundPx((rowH - pillH) * 0.5), pillW, pillH));
+          vhSetCornerRadius(r.prvCodePillBox, pillH * 0.5, false);
+          vhSetFrame(r.prvCodeLbl, cgRect(6.0, 2.0, codeSz.width, codeSz.height));
+          if (r.prvHasAuto && !vhIsNull(r.prvAutoLbl)) {
+            let aSz = vhMeasureSize(r.prvAutoLbl, 56.0);
+            vhSetFrame(r.prvAutoLbl, cgRect(pillX + pillW + 6.0, roundPx((rowH - aSz.height) * 0.5), aSz.width, aSz.height))
+          };
+          continue(rowTop + rowH, idx + 1)
+        } else rCurY
       };
-      vhSetFrame(ui.lxuRowsContainer, cgRect(0.0, @y, viewW, @rCurY));
-      y <- @y + @rCurY;
+      vhSetFrame(ui.lxuRowsContainer, cgRect(0.0, @y, viewW, rCurY));
+      y <- @y + rCurY;
       y <- layoutHairline(ui.lxuRowsBotDiv, 0.0, @y, viewW) + 32.0
     };
     vhSetScrollContentSize(ui.lxuScroll, cgSize(viewW, @y))

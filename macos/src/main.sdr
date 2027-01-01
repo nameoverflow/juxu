@@ -32,10 +32,11 @@ use voice_facade.{voiceInitOnLaunch, voiceShutdownOnTerminate}
 def hasCliFlag(flag: String): Bool = {
   let n = argCount();
   let found = cellNew(false);
-  let i = cellNew(1);
-  while (cellGet(i) < n && !cellGet(found)) {
-    if (argAt(cellGet(i)) == flag) cellSet(found, true) else ();
-    cellSet(i, cellGet(i) + 1)
+  for (i = 1) {
+    if (i < n && !cellGet(found)) {
+      if (argAt(i) == flag) cellSet(found, true) else ();
+      continue(i + 1)
+    }
   };
   cellGet(found)
 }
@@ -45,16 +46,17 @@ def cliFlagValue(flag: String): Option String = {
   let eqPrefix = flag + "=";
   let eqLen = strLen(eqPrefix);
   let res: Cell (Option String) = cellNew(None);
-  let i = cellNew(1);
-  while (cellGet(i) < n && match cellGet(res) { None -> true, Some(_) -> false }) {
-    let idx = cellGet(i);
-    let a = argAt(idx);
-    if (strStartsWith(a, eqPrefix)) {
-      cellSet(res, Some(strSlice(a, eqLen, strLen(a))))
-    } else if (a == flag && idx + 1 < n) {
-      cellSet(res, Some(argAt(idx + 1)))
-    } else ();
-    cellSet(i, idx + 1)
+  for (i = 1) {
+    if (i < n && match cellGet(res) { None -> true, Some(_) -> false }) {
+      let idx = i;
+      let a = argAt(idx);
+      if (strStartsWith(a, eqPrefix)) {
+        cellSet(res, Some(strSlice(a, eqLen, strLen(a))))
+      } else if (a == flag && idx + 1 < n) {
+        cellSet(res, Some(argAt(idx + 1)))
+      } else ();
+      continue(idx + 1)
+    }
   };
   cellGet(res)
 }

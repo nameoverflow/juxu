@@ -120,41 +120,43 @@ pub def cleanText(raw: String): String = {
   let inTag = cellNew(false);
   let prevSpace = cellNew(true);
 
-  while (cellGet(i) < n) {
-    let pos = cellGet(i);
-    let b = strByteAt(raw, pos) & 255;
+  for () {
+    if (cellGet(i) < n) {
+      let pos = cellGet(i);
+      let b = strByteAt(raw, pos) & 255;
 
-    if (b == 60) { // '<'
-      cellSet(inTag, true);
-      cellSet(i, pos + 1)
-    } else if (cellGet(inTag)) {
-      if (b == 62) cellSet(inTag, false) else ();
-      cellSet(i, pos + 1)
-    } else if ((b == 104 && pos + 7 < n && (strByteAt(raw, pos + 1) & 255) == 116 && (strByteAt(raw, pos + 2) & 255) == 116 && (strByteAt(raw, pos + 3) & 255) == 112 && ((strByteAt(raw, pos + 4) & 255) == 58 || (strByteAt(raw, pos + 4) & 255) == 115))
-      || (b == 119 && pos + 4 < n && (strByteAt(raw, pos + 1) & 255) == 119 && (strByteAt(raw, pos + 2) & 255) == 119 && (strByteAt(raw, pos + 3) & 255) == 46)) {
-      // Skip until whitespace
-      let j = cellNew(pos);
-      while (cellGet(j) < n && (strByteAt(raw, cellGet(j)) & 255) > 32) {
-        cellSet(j, cellGet(j) + 1)
+      if (b == 60) { // '<'
+        cellSet(inTag, true);
+        cellSet(i, pos + 1)
+      } else if (cellGet(inTag)) {
+        if (b == 62) cellSet(inTag, false) else ();
+        cellSet(i, pos + 1)
+      } else if ((b == 104 && pos + 7 < n && (strByteAt(raw, pos + 1) & 255) == 116 && (strByteAt(raw, pos + 2) & 255) == 116 && (strByteAt(raw, pos + 3) & 255) == 112 && ((strByteAt(raw, pos + 4) & 255) == 58 || (strByteAt(raw, pos + 4) & 255) == 115))
+        || (b == 119 && pos + 4 < n && (strByteAt(raw, pos + 1) & 255) == 119 && (strByteAt(raw, pos + 2) & 255) == 119 && (strByteAt(raw, pos + 3) & 255) == 46)) {
+        // Skip until whitespace
+        let j = for (j = pos) {
+          if (j < n && (strByteAt(raw, j) & 255) > 32) continue(j + 1) else j
+        };
+        cellSet(i, j)
+      } else if (b == 13 || b == 9 || b == 32) {
+        if (!cellGet(prevSpace)) {
+          bufPushByte(out, 32);
+          cellSet(prevSpace, true)
+        } else ();
+        cellSet(i, pos + 1)
+      } else if (b == 10) {
+        bufPushByte(out, 10);
+        cellSet(prevSpace, true);
+        cellSet(i, pos + 1)
+      } else if (b < 32) {
+        cellSet(i, pos + 1)
+      } else {
+        let (cp, nextPos) = utf8Next(raw, pos, n);
+        bufPushUtf8(out, cp);
+        cellSet(prevSpace, false);
+        cellSet(i, nextPos)
       };
-      cellSet(i, cellGet(j))
-    } else if (b == 13 || b == 9 || b == 32) {
-      if (!cellGet(prevSpace)) {
-        bufPushByte(out, 32);
-        cellSet(prevSpace, true)
-      } else ();
-      cellSet(i, pos + 1)
-    } else if (b == 10) {
-      bufPushByte(out, 10);
-      cellSet(prevSpace, true);
-      cellSet(i, pos + 1)
-    } else if (b < 32) {
-      cellSet(i, pos + 1)
-    } else {
-      let (cp, nextPos) = utf8Next(raw, pos, n);
-      bufPushUtf8(out, cp);
-      cellSet(prevSpace, false);
-      cellSet(i, nextPos)
+      continue()
     }
   };
   bufToString(out)
@@ -164,16 +166,17 @@ def splitLines(s: String): Vec String = {
   let out: Vec String = vecNew();
   let n = strLen(s);
   let cur = cellNew(bufNew());
-  let i = cellNew(0);
-  while (cellGet(i) < n) {
-    let b = strByteAt(s, cellGet(i)) & 255;
-    if (b == 10) {
-      vecPush(out, bufToString(cellGet(cur)));
-      cellSet(cur, bufNew())
-    } else {
-      bufPushByte(cellGet(cur), b)
-    };
-    cellSet(i, cellGet(i) + 1)
+  for (i = 0) {
+    if (i < n) {
+      let b = strByteAt(s, i) & 255;
+      if (b == 10) {
+        vecPush(out, bufToString(cellGet(cur)));
+        cellSet(cur, bufNew())
+      } else {
+        bufPushByte(cellGet(cur), b)
+      };
+      continue(i + 1)
+    }
   };
   if (bufLen(cellGet(cur)) > 0) vecPush(out, bufToString(cellGet(cur))) else ();
   out
@@ -195,32 +198,36 @@ pub def splitParagraphs(text: String, minChars: Int, maxChars: Int): Vec String 
     cellSet(curChars, 0)
   };
 
-  let li = cellNew(0);
-  while (cellGet(li) < vecLen(lines)) {
-    let line = vecGetOr(lines, cellGet(li), "");
-    if (strLen(line) == 0) {
-      // Blank line marks document boundary -> flush current segment so next doc starts with <BOS>
-      flushCur()
-    } else if (!isSpamOrStub(line)) {
-      if (cellGet(curChars) > 0) {
-        // Separate merged lines within the same document with a period (`。` -> tokPeriod)
-        bufPushUtf8(cellGet(cur), 0x3002);
-        cellSet(curChars, cellGet(curChars) + 1)
+  for (li = 0) {
+    if (li < vecLen(lines)) {
+      let line = vecGetOr(lines, li, "");
+      if (strLen(line) == 0) {
+        // Blank line marks document boundary -> flush current segment so next doc starts with <BOS>
+        flushCur()
+      } else if (!isSpamOrStub(line)) {
+        if (cellGet(curChars) > 0) {
+          // Separate merged lines within the same document with a period (`。` -> tokPeriod)
+          bufPushUtf8(cellGet(cur), 0x3002);
+          cellSet(curChars, cellGet(curChars) + 1)
+        } else ();
+        let pos = cellNew(0);
+        let n = strLen(line);
+        for () {
+          if (cellGet(pos) < n) {
+            let (cp, nextPos) = utf8Next(line, cellGet(pos), n);
+            bufPushUtf8(cellGet(cur), cp);
+            cellSet(curChars, cellGet(curChars) + 1);
+            cellSet(pos, nextPos);
+            let isEnd = cp == 0x3002 || cp == 0xFF01 || cp == 0xFF1F || cp == 59; // 。！？;
+            if ((cellGet(curChars) >= maxChars) || (isEnd && cellGet(curChars) >= maxChars - 32)) {
+              flushCur()
+            } else ();
+            continue()
+          }
+        }
       } else ();
-      let pos = cellNew(0);
-      let n = strLen(line);
-      while (cellGet(pos) < n) {
-        let (cp, nextPos) = utf8Next(line, cellGet(pos), n);
-        bufPushUtf8(cellGet(cur), cp);
-        cellSet(curChars, cellGet(curChars) + 1);
-        cellSet(pos, nextPos);
-        let isEnd = cp == 0x3002 || cp == 0xFF01 || cp == 0xFF1F || cp == 59; // 。！？;
-        if ((cellGet(curChars) >= maxChars) || (isEnd && cellGet(curChars) >= maxChars - 32)) {
-          flushCur()
-        } else ()
-      }
-    } else ();
-    cellSet(li, cellGet(li) + 1)
+      continue(li + 1)
+    }
   };
   flushCur();
   out
@@ -237,33 +244,45 @@ def sortIntPairsDesc(v: Vec (Int, Int)): Void = {
   else {
     let stack: Vec (Int, Int) = vecNew();
     vecPush(stack, (0, n - 1));
-    while (vecLen(stack) > 0) {
-      let lastIdx = vecLen(stack) - 1;
-      let (lo, hi) = vecGetOr(stack, lastIdx, (0, 0));
-      let _ = std.vec.vecPop(stack);
-      if (lo < hi) {
-        let mid = lo + (hi - lo) / 2;
-        let (_, pv) = vecGetOr(v, mid, (0, 0));
-        let i = cellNew(lo);
-        let j = cellNew(hi);
-        while (cellGet(i) <= cellGet(j)) {
-          while ({ let (_, ci) = vecGetOr(v, cellGet(i), (0, 0)); ci > pv }) {
-            cellSet(i, cellGet(i) + 1)
+    for () {
+      if (vecLen(stack) > 0) {
+        let lastIdx = vecLen(stack) - 1;
+        let (lo, hi) = vecGetOr(stack, lastIdx, (0, 0));
+        let _ = std.vec.vecPop(stack);
+        if (lo < hi) {
+          let mid = lo + (hi - lo) / 2;
+          let (_, pv) = vecGetOr(v, mid, (0, 0));
+          let i = cellNew(lo);
+          let j = cellNew(hi);
+          for () {
+            if (cellGet(i) <= cellGet(j)) {
+              for () {
+                if ({ let (_, ci) = vecGetOr(v, cellGet(i), (0, 0)); ci > pv }) {
+                  cellSet(i, cellGet(i) + 1);
+                  continue()
+                }
+              };
+              for () {
+                if ({ let (_, cj) = vecGetOr(v, cellGet(j), (0, 0)); cj < pv }) {
+                  cellSet(j, cellGet(j) - 1);
+                  continue()
+                }
+              };
+              if (cellGet(i) <= cellGet(j)) {
+                let tmp = vecGetOr(v, cellGet(i), (0, 0));
+                vecSet(v, cellGet(i), vecGetOr(v, cellGet(j), (0, 0)));
+                vecSet(v, cellGet(j), tmp);
+                cellSet(i, cellGet(i) + 1);
+                cellSet(j, cellGet(j) - 1)
+              } else ();
+              continue()
+            }
           };
-          while ({ let (_, cj) = vecGetOr(v, cellGet(j), (0, 0)); cj < pv }) {
-            cellSet(j, cellGet(j) - 1)
-          };
-          if (cellGet(i) <= cellGet(j)) {
-            let tmp = vecGetOr(v, cellGet(i), (0, 0));
-            vecSet(v, cellGet(i), vecGetOr(v, cellGet(j), (0, 0)));
-            vecSet(v, cellGet(j), tmp);
-            cellSet(i, cellGet(i) + 1);
-            cellSet(j, cellGet(j) - 1)
-          } else ()
-        };
-        if (lo < cellGet(j)) vecPush(stack, (lo, cellGet(j))) else ();
-        if (cellGet(i) < hi) vecPush(stack, (cellGet(i), hi)) else ()
-      } else ()
+          if (lo < cellGet(j)) vecPush(stack, (lo, cellGet(j))) else ();
+          if (cellGet(i) < hi) vecPush(stack, (cellGet(i), hi)) else ()
+        } else ();
+        continue()
+      }
     }
   }
 }
@@ -274,29 +293,45 @@ def sortIntsAsc(v: Vec Int): Void = {
   else {
     let stack: Vec (Int, Int) = vecNew();
     vecPush(stack, (0, n - 1));
-    while (vecLen(stack) > 0) {
-      let lastIdx = vecLen(stack) - 1;
-      let (lo, hi) = vecGetOr(stack, lastIdx, (0, 0));
-      let _ = std.vec.vecPop(stack);
-      if (lo < hi) {
-        let mid = lo + (hi - lo) / 2;
-        let pv = vecGetOr(v, mid, 0);
-        let i = cellNew(lo);
-        let j = cellNew(hi);
-        while (cellGet(i) <= cellGet(j)) {
-          while (vecGetOr(v, cellGet(i), 0) < pv) { cellSet(i, cellGet(i) + 1) };
-          while (vecGetOr(v, cellGet(j), 0) > pv) { cellSet(j, cellGet(j) - 1) };
-          if (cellGet(i) <= cellGet(j)) {
-            let tmp = vecGetOr(v, cellGet(i), 0);
-            vecSet(v, cellGet(i), vecGetOr(v, cellGet(j), 0));
-            vecSet(v, cellGet(j), tmp);
-            cellSet(i, cellGet(i) + 1);
-            cellSet(j, cellGet(j) - 1)
-          } else ()
-        };
-        if (lo < cellGet(j)) vecPush(stack, (lo, cellGet(j))) else ();
-        if (cellGet(i) < hi) vecPush(stack, (cellGet(i), hi)) else ()
-      } else ()
+    for () {
+      if (vecLen(stack) > 0) {
+        let lastIdx = vecLen(stack) - 1;
+        let (lo, hi) = vecGetOr(stack, lastIdx, (0, 0));
+        let _ = std.vec.vecPop(stack);
+        if (lo < hi) {
+          let mid = lo + (hi - lo) / 2;
+          let pv = vecGetOr(v, mid, 0);
+          let i = cellNew(lo);
+          let j = cellNew(hi);
+          for () {
+            if (cellGet(i) <= cellGet(j)) {
+              for () {
+                if (vecGetOr(v, cellGet(i), 0) < pv) {
+                  cellSet(i, cellGet(i) + 1);
+                  continue()
+                }
+              };
+              for () {
+                if (vecGetOr(v, cellGet(j), 0) > pv) {
+                  cellSet(j, cellGet(j) - 1);
+                  continue()
+                }
+              };
+              if (cellGet(i) <= cellGet(j)) {
+                let tmp = vecGetOr(v, cellGet(i), 0);
+                vecSet(v, cellGet(i), vecGetOr(v, cellGet(j), 0));
+                vecSet(v, cellGet(j), tmp);
+                cellSet(i, cellGet(i) + 1);
+                cellSet(j, cellGet(j) - 1)
+              } else ();
+              continue()
+            }
+          };
+          if (lo < cellGet(j)) vecPush(stack, (lo, cellGet(j))) else ();
+          if (cellGet(i) < hi) vecPush(stack, (cellGet(i), hi)) else ()
+        } else ();
+        continue()
+      }
     }
   }
 }
@@ -307,33 +342,45 @@ def sortStrPairsDesc(v: Vec (String, Int)): Void = {
   else {
     let stack: Vec (Int, Int) = vecNew();
     vecPush(stack, (0, n - 1));
-    while (vecLen(stack) > 0) {
-      let lastIdx = vecLen(stack) - 1;
-      let (lo, hi) = vecGetOr(stack, lastIdx, (0, 0));
-      let _ = std.vec.vecPop(stack);
-      if (lo < hi) {
-        let mid = lo + (hi - lo) / 2;
-        let (_, pv) = vecGetOr(v, mid, ("", 0));
-        let i = cellNew(lo);
-        let j = cellNew(hi);
-        while (cellGet(i) <= cellGet(j)) {
-          while ({ let (_, ci) = vecGetOr(v, cellGet(i), ("", 0)); ci > pv }) {
-            cellSet(i, cellGet(i) + 1)
+    for () {
+      if (vecLen(stack) > 0) {
+        let lastIdx = vecLen(stack) - 1;
+        let (lo, hi) = vecGetOr(stack, lastIdx, (0, 0));
+        let _ = std.vec.vecPop(stack);
+        if (lo < hi) {
+          let mid = lo + (hi - lo) / 2;
+          let (_, pv) = vecGetOr(v, mid, ("", 0));
+          let i = cellNew(lo);
+          let j = cellNew(hi);
+          for () {
+            if (cellGet(i) <= cellGet(j)) {
+              for () {
+                if ({ let (_, ci) = vecGetOr(v, cellGet(i), ("", 0)); ci > pv }) {
+                  cellSet(i, cellGet(i) + 1);
+                  continue()
+                }
+              };
+              for () {
+                if ({ let (_, cj) = vecGetOr(v, cellGet(j), ("", 0)); cj < pv }) {
+                  cellSet(j, cellGet(j) - 1);
+                  continue()
+                }
+              };
+              if (cellGet(i) <= cellGet(j)) {
+                let tmp = vecGetOr(v, cellGet(i), ("", 0));
+                vecSet(v, cellGet(i), vecGetOr(v, cellGet(j), ("", 0)));
+                vecSet(v, cellGet(j), tmp);
+                cellSet(i, cellGet(i) + 1);
+                cellSet(j, cellGet(j) - 1)
+              } else ();
+              continue()
+            }
           };
-          while ({ let (_, cj) = vecGetOr(v, cellGet(j), ("", 0)); cj < pv }) {
-            cellSet(j, cellGet(j) - 1)
-          };
-          if (cellGet(i) <= cellGet(j)) {
-            let tmp = vecGetOr(v, cellGet(i), ("", 0));
-            vecSet(v, cellGet(i), vecGetOr(v, cellGet(j), ("", 0)));
-            vecSet(v, cellGet(j), tmp);
-            cellSet(i, cellGet(i) + 1);
-            cellSet(j, cellGet(j) - 1)
-          } else ()
-        };
-        if (lo < cellGet(j)) vecPush(stack, (lo, cellGet(j))) else ();
-        if (cellGet(i) < hi) vecPush(stack, (cellGet(i), hi)) else ()
-      } else ()
+          if (lo < cellGet(j)) vecPush(stack, (lo, cellGet(j))) else ();
+          if (cellGet(i) < hi) vecPush(stack, (cellGet(i), hi)) else ()
+        } else ();
+        continue()
+      }
     }
   }
 }
@@ -382,78 +429,84 @@ pub def encodeMixedLine(
   let prevPunct = cellNew(-1);
   let n = strLen(line);
   let pos = cellNew(0);
-  while (cellGet(pos) < n) {
-    let p = cellGet(pos);
-    let b0 = strByteAt(line, p) & 255;
-    if (b0 < 128) {
-      let nextAlnum = p + 1 < n && isAsciiAlnumByte(strByteAt(line, p + 1) & 255);
-      if ((b0 == 44 || b0 == 59 || b0 == 58) && !nextAlnum) {
-        if (cellGet(prevPunct) != tokComma()) {
-          vecPush(toks, tokComma());
-          cellSet(prevPunct, tokComma())
-        } else ();
-        cellSet(pos, p + 1)
-      } else if ((b0 == 46 || b0 == 63 || b0 == 33) && !nextAlnum) {
-        if (cellGet(prevPunct) != tokPeriod()) {
-          vecPush(toks, tokPeriod());
-          cellSet(prevPunct, tokPeriod())
-        } else ();
-        cellSet(pos, p + 1)
-      } else if (b0 >= 32 && b0 <= 126) {
-        // Greedy longest match in `extMap` (stop before ASCII punctuation not followed by alnum)
-        let maxL = if (n - p < maxExtLen) n - p else maxExtLen;
-        let bestL = cellNew(0);
-        let bestId = cellNew(tokUnk());
-        let l = cellNew(maxL);
-        while (cellGet(l) >= 1 && cellGet(bestL) == 0) {
-          let sub = strSlice(line, p, p + cellGet(l));
-          match mapGet(extMap, sub) {
-            Some(tid) -> {
-              cellSet(bestL, cellGet(l));
-              cellSet(bestId, tid)
-            },
-            None -> cellSet(l, cellGet(l) - 1),
+  for () {
+    if (cellGet(pos) < n) {
+      let p = cellGet(pos);
+      let b0 = strByteAt(line, p) & 255;
+      if (b0 < 128) {
+        let nextAlnum = p + 1 < n && isAsciiAlnumByte(strByteAt(line, p + 1) & 255);
+        if ((b0 == 44 || b0 == 59 || b0 == 58) && !nextAlnum) {
+          if (cellGet(prevPunct) != tokComma()) {
+            vecPush(toks, tokComma());
+            cellSet(prevPunct, tokComma())
+          } else ();
+          cellSet(pos, p + 1)
+        } else if ((b0 == 46 || b0 == 63 || b0 == 33) && !nextAlnum) {
+          if (cellGet(prevPunct) != tokPeriod()) {
+            vecPush(toks, tokPeriod());
+            cellSet(prevPunct, tokPeriod())
+          } else ();
+          cellSet(pos, p + 1)
+        } else if (b0 >= 32 && b0 <= 126) {
+          // Greedy longest match in `extMap` (stop before ASCII punctuation not followed by alnum)
+          let maxL = if (n - p < maxExtLen) n - p else maxExtLen;
+          let bestL = cellNew(0);
+          let bestId = cellNew(tokUnk());
+          let l = cellNew(maxL);
+          for () {
+            if (cellGet(l) >= 1 && cellGet(bestL) == 0) {
+              let sub = strSlice(line, p, p + cellGet(l));
+              match mapGet(extMap, sub) {
+                Some(tid) -> {
+                  cellSet(bestL, cellGet(l));
+                  cellSet(bestId, tid)
+                },
+                None -> cellSet(l, cellGet(l) - 1),
+              };
+              continue()
+            }
+          };
+          if (cellGet(bestL) > 0) {
+            vecPush(toks, cellGet(bestId));
+            cellSet(prevPunct, -1);
+            cellSet(pos, p + cellGet(bestL))
+          } else {
+            vecPush(toks, tokUnk());
+            cellSet(prevPunct, -1);
+            cellSet(pos, p + 1)
           }
-        };
-        if (cellGet(bestL) > 0) {
-          vecPush(toks, cellGet(bestId));
-          cellSet(prevPunct, -1);
-          cellSet(pos, p + cellGet(bestL))
         } else {
-          vecPush(toks, tokUnk());
-          cellSet(prevPunct, -1);
           cellSet(pos, p + 1)
         }
       } else {
-        cellSet(pos, p + 1)
-      }
-    } else {
-      let (cp, nextPos) = utf8Next(line, p, n);
-      if (isCjk(cp)) {
-        let tid = match mapGet(cjkMap, cp) {
-          Some(id) -> id,
-          None -> tokUnk(),
+        let (cp, nextPos) = utf8Next(line, p, n);
+        if (isCjk(cp)) {
+          let tid = match mapGet(cjkMap, cp) {
+            Some(id) -> id,
+            None -> tokUnk(),
+          };
+          vecPush(toks, tid);
+          cellSet(prevPunct, -1)
+        } else if ((cp >= 63744 && cp <= 64255) || (cp >= 131072 && cp <= 262143)) {
+          vecPush(toks, tokUnk());
+          cellSet(prevPunct, -1)
+        } else if (cp == 65292 || cp == 12289 || cp == 65307 || cp == 65306 || cp == 8212) {
+          if (cellGet(prevPunct) != tokComma()) {
+            vecPush(toks, tokComma());
+            cellSet(prevPunct, tokComma())
+          } else ()
+        } else if (cp == 12290 || cp == 65311 || cp == 65281) {
+          if (cellGet(prevPunct) != tokPeriod()) {
+            vecPush(toks, tokPeriod());
+            cellSet(prevPunct, tokPeriod())
+          } else ()
+        } else {
+          // Skip non-CJK quotes/brackets/symbols just like `juxu-core/src/neural.sdr`
+          ()
         };
-        vecPush(toks, tid);
-        cellSet(prevPunct, -1)
-      } else if ((cp >= 63744 && cp <= 64255) || (cp >= 131072 && cp <= 262143)) {
-        vecPush(toks, tokUnk());
-        cellSet(prevPunct, -1)
-      } else if (cp == 65292 || cp == 12289 || cp == 65307 || cp == 65306 || cp == 8212) {
-        if (cellGet(prevPunct) != tokComma()) {
-          vecPush(toks, tokComma());
-          cellSet(prevPunct, tokComma())
-        } else ()
-      } else if (cp == 12290 || cp == 65311 || cp == 65281) {
-        if (cellGet(prevPunct) != tokPeriod()) {
-          vecPush(toks, tokPeriod());
-          cellSet(prevPunct, tokPeriod())
-        } else ()
-      } else {
-        // Skip non-CJK quotes/brackets/symbols just like `juxu-core/src/neural.sdr`
-        ()
+        cellSet(pos, nextPos)
       };
-      cellSet(pos, nextPos)
+      continue()
     }
   };
   toks
@@ -471,40 +524,43 @@ pub def packLinesToDir(
   let asciiCounts: Map String Int = mapNew();
 
   // Pass 1: count CJK codepoints & ASCII words
-  let li = cellNew(0);
-  while (cellGet(li) < vecLen(lines)) {
-    let line = vecGetOr(lines, cellGet(li), "");
-    let n = strLen(line);
-    let pos = cellNew(0);
-    while (cellGet(pos) < n) {
-      let p = cellGet(pos);
-      let b0 = strByteAt(line, p) & 255;
-      if (b0 < 128) {
-        if (isAsciiAlphaNum(b0)) {
-          let j = cellNew(p + 1);
-          while (cellGet(j) < n && isAsciiAlphaNum(strByteAt(line, cellGet(j)) & 255)) {
-            cellSet(j, cellGet(j) + 1)
+  for (li = 0) {
+    if (li < vecLen(lines)) {
+      let line = vecGetOr(lines, li, "");
+      let n = strLen(line);
+      let pos = cellNew(0);
+      for () {
+        if (cellGet(pos) < n) {
+          let p = cellGet(pos);
+          let b0 = strByteAt(line, p) & 255;
+          if (b0 < 128) {
+            if (isAsciiAlphaNum(b0)) {
+              let j = for (j = p + 1) {
+                if (j < n && isAsciiAlphaNum(strByteAt(line, j) & 255)) continue(j + 1) else j
+              };
+              let wLen = j - p;
+              if (wLen >= 2 && wLen <= 24) {
+                let w = strSlice(line, p, j);
+                let prev = match mapGet(asciiCounts, w) { Some(c) -> c, None -> 0 };
+                mapInsert(asciiCounts, w, prev + 1)
+              } else ();
+              cellSet(pos, j)
+            } else {
+              cellSet(pos, p + 1)
+            }
+          } else {
+            let (cp, nextPos) = utf8Next(line, p, n);
+            if (isCjk(cp)) {
+              let prev = match mapGet(cjkCounts, cp) { Some(c) -> c, None -> 0 };
+              mapInsert(cjkCounts, cp, prev + 1)
+            } else ();
+            cellSet(pos, nextPos)
           };
-          let wLen = cellGet(j) - p;
-          if (wLen >= 2 && wLen <= 24) {
-            let w = strSlice(line, p, cellGet(j));
-            let prev = match mapGet(asciiCounts, w) { Some(c) -> c, None -> 0 };
-            mapInsert(asciiCounts, w, prev + 1)
-          } else ();
-          cellSet(pos, cellGet(j))
-        } else {
-          cellSet(pos, p + 1)
+          continue()
         }
-      } else {
-        let (cp, nextPos) = utf8Next(line, p, n);
-        if (isCjk(cp)) {
-          let prev = match mapGet(cjkCounts, cp) { Some(c) -> c, None -> 0 };
-          mapInsert(cjkCounts, cp, prev + 1)
-        } else ();
-        cellSet(pos, nextPos)
-      }
-    };
-    cellSet(li, cellGet(li) + 1)
+      };
+      continue(li + 1)
+    }
   };
 
   // Build top-K CJK vocab sorted by codepoint
@@ -512,29 +568,32 @@ pub def packLinesToDir(
   sortIntPairsDesc(cjkEnts);
   let keepCjkN = if (vecLen(cjkEnts) < maxCjk) vecLen(cjkEnts) else maxCjk;
   let keptCjk: Vec Int = vecWithCap(keepCjkN);
-  let ci = cellNew(0);
-  while (cellGet(ci) < keepCjkN) {
-    let (cp, _) = vecGetOr(cjkEnts, cellGet(ci), (0, 0));
-    vecPush(keptCjk, cp);
-    cellSet(ci, cellGet(ci) + 1)
+  for (ci = 0) {
+    if (ci < keepCjkN) {
+      let (cp, _) = vecGetOr(cjkEnts, ci, (0, 0));
+      vecPush(keptCjk, cp);
+      continue(ci + 1)
+    }
   };
   sortIntsAsc(keptCjk);
 
   let cjkMap: Map Int Int = mapNew();
   let cjkLut: Vec Int = vecWithCap(cjkLutLen());
-  let lInit = cellNew(0);
-  while (cellGet(lInit) < cjkLutLen()) {
-    vecPush(cjkLut, tokUnk());
-    cellSet(lInit, cellGet(lInit) + 1)
+  for (lInit = 0) {
+    if (lInit < cjkLutLen()) {
+      vecPush(cjkLut, tokUnk());
+      continue(lInit + 1)
+    }
   };
-  let ki = cellNew(0);
-  while (cellGet(ki) < vecLen(keptCjk)) {
-    let cp = vecGetOr(keptCjk, cellGet(ki), 0);
-    let tid = cellGet(ki) + 4;
-    mapInsert(cjkMap, cp, tid);
-    let lutIdx = cp - cjkLutBase();
-    if (lutIdx >= 0 && lutIdx < cjkLutLen()) vecSet(cjkLut, lutIdx, tid) else ();
-    cellSet(ki, cellGet(ki) + 1)
+  for (ki = 0) {
+    if (ki < vecLen(keptCjk)) {
+      let cp = vecGetOr(keptCjk, ki, 0);
+      let tid = ki + 4;
+      mapInsert(cjkMap, cp, tid);
+      let lutIdx = cp - cjkLutBase();
+      if (lutIdx >= 0 && lutIdx < cjkLutLen()) vecSet(cjkLut, lutIdx, tid) else ();
+      continue(ki + 1)
+    }
   };
 
   // Build ASCII subword ext_vocab: all 95 printable ASCII single bytes + seeds + top frequent words
@@ -553,36 +612,40 @@ pub def packLinesToDir(
   };
 
   // 1. All printable ASCII single chars (32..126)
-  let ab = cellNew(32);
-  while (cellGet(ab) <= 126) {
-    let sb = bufNew();
-    bufPushByte(sb, cellGet(ab));
-    addExt(bufToString(sb));
-    cellSet(ab, cellGet(ab) + 1)
+  for (ab = 32) {
+    if (ab <= 126) {
+      let sb = bufNew();
+      bufPushByte(sb, ab);
+      addExt(bufToString(sb));
+      continue(ab + 1)
+    }
   };
   // 2. Tech seeds
   let seeds = seedTechAsciiWords();
-  let si = cellNew(0);
-  while (cellGet(si) < vecLen(seeds)) {
-    addExt(vecGetOr(seeds, cellGet(si), ""));
-    cellSet(si, cellGet(si) + 1)
+  for (si = 0) {
+    if (si < vecLen(seeds)) {
+      addExt(vecGetOr(seeds, si, ""));
+      continue(si + 1)
+    }
   };
   // 3. Top frequent ASCII words from corpus
   let ascEnts = mapEntries(asciiCounts);
   sortStrPairsDesc(ascEnts);
-  let ai = cellNew(0);
-  while (cellGet(ai) < vecLen(ascEnts) && vecLen(extVocab) < maxExt) {
-    let (w, _) = vecGetOr(ascEnts, cellGet(ai), ("", 0));
-    addExt(w);
-    cellSet(ai, cellGet(ai) + 1)
+  for (ai = 0) {
+    if (ai < vecLen(ascEnts) && vecLen(extVocab) < maxExt) {
+      let (w, _) = vecGetOr(ascEnts, ai, ("", 0));
+      addExt(w);
+      continue(ai + 1)
+    }
   };
 
   let vocabTotal = extBaseId + vecLen(extVocab);
   let tokCounts: Vec Int = vecWithCap(vocabTotal);
-  let ti = cellNew(0);
-  while (cellGet(ti) < vocabTotal) {
-    vecPush(tokCounts, 1);
-    cellSet(ti, cellGet(ti) + 1)
+  for (ti = 0) {
+    if (ti < vocabTotal) {
+      vecPush(tokCounts, 1);
+      continue(ti + 1)
+    }
   };
 
   // Pass 2: stream all encoded tokens directly to `tokens.bin` (NUL-safe, O(1) RAM)
@@ -590,31 +653,34 @@ pub def packLinesToDir(
   match binOpen(outDir + "/tokens.bin") {
     Err(e) -> Err("open tokens.bin failed: " + e),
     Ok(tokFp) -> {
-      let li2 = cellNew(0);
-      while (cellGet(li2) < vecLen(lines)) {
-        let line = vecGetOr(lines, cellGet(li2), "");
-        let toks = encodeMixedLine(line, cjkMap, extMap, cellGet(maxExtLen));
-        let k = cellNew(0);
-        while (cellGet(k) < vecLen(toks)) {
-          let tid = vecGetOr(toks, cellGet(k), tokUnk());
-          binU16(tokFp, tid);
-          if (tid >= 0 && tid < vocabTotal) {
-            vecSet(tokCounts, tid, vecGetOr(tokCounts, tid, 1) + 1)
-          } else ();
-          cellSet(totalTokens, cellGet(totalTokens) + 1);
-          cellSet(k, cellGet(k) + 1)
-        };
-        cellSet(li2, cellGet(li2) + 1)
+      for (li2 = 0) {
+        if (li2 < vecLen(lines)) {
+          let line = vecGetOr(lines, li2, "");
+          let toks = encodeMixedLine(line, cjkMap, extMap, cellGet(maxExtLen));
+          for (k = 0) {
+            if (k < vecLen(toks)) {
+              let tid = vecGetOr(toks, k, tokUnk());
+              binU16(tokFp, tid);
+              if (tid >= 0 && tid < vocabTotal) {
+                vecSet(tokCounts, tid, vecGetOr(tokCounts, tid, 1) + 1)
+              } else ();
+              totalTokens <- cellGet(totalTokens) + 1;
+              continue(k + 1)
+            }
+          };
+          continue(li2 + 1)
+        }
       };
       let _ = binClose(tokFp);
 
       // Write `cjk_lut.bin`
       match binOpen(outDir + "/cjk_lut.bin") {
         Ok(lutFp) -> {
-          let ui = cellNew(0);
-          while (cellGet(ui) < cjkLutLen()) {
-            binU16(lutFp, vecGetOr(cjkLut, cellGet(ui), tokUnk()));
-            cellSet(ui, cellGet(ui) + 1)
+          for (ui = 0) {
+            if (ui < cjkLutLen()) {
+              binU16(lutFp, vecGetOr(cjkLut, ui, tokUnk()));
+              continue(ui + 1)
+            }
           };
           let _ = binClose(lutFp);
           ()
@@ -626,16 +692,17 @@ pub def packLinesToDir(
       let denom = intToFloat(cellGet(totalTokens) + vocabTotal);
       match binOpen(outDir + "/uni_logp.bin") {
         Ok(uniFp) -> {
-          let vi = cellNew(0);
-          while (cellGet(vi) < vocabTotal) {
-            let idx = cellGet(vi);
-            let lp = if (idx == tokBos() || idx == tokUnk()) {
-              -17.0
-            } else {
-              log(intToFloat(vecGetOr(tokCounts, idx, 1)) / denom)
-            };
-            binF32(uniFp, lp);
-            cellSet(vi, idx + 1)
+          for (vi = 0) {
+            if (vi < vocabTotal) {
+              let idx = vi;
+              let lp = if (idx == tokBos() || idx == tokUnk()) {
+                -17.0
+              } else {
+                log(intToFloat(vecGetOr(tokCounts, idx, 1)) / denom)
+              };
+              binF32(uniFp, lp);
+              continue(idx + 1)
+            }
           };
           let _ = binClose(uniFp);
           ()
@@ -648,12 +715,13 @@ pub def packLinesToDir(
         Ok(extFp) -> {
           binU32(extFp, extBaseId);
           binU32(extFp, vecLen(extVocab));
-          let ei = cellNew(0);
-          while (cellGet(ei) < vecLen(extVocab)) {
-            let s = vecGetOr(extVocab, cellGet(ei), "");
-            binU8(extFp, strLen(s) & 255);
-            binStr(extFp, s);
-            cellSet(ei, cellGet(ei) + 1)
+          for (ei = 0) {
+            if (ei < vecLen(extVocab)) {
+              let s = vecGetOr(extVocab, ei, "");
+              binU8(extFp, strLen(s) & 255);
+              binStr(extFp, s);
+              continue(ei + 1)
+            }
           };
           let _ = binClose(extFp);
           ()
@@ -663,10 +731,11 @@ pub def packLinesToDir(
 
       // Write `vocab.json`
       let extArr: Vec Value = vecNew();
-      let ej = cellNew(0);
-      while (cellGet(ej) < vecLen(extVocab)) {
-        vecPush(extArr, VStr(vecGetOr(extVocab, cellGet(ej), "")));
-        cellSet(ej, cellGet(ej) + 1)
+      for (ej = 0) {
+        if (ej < vecLen(extVocab)) {
+          vecPush(extArr, VStr(vecGetOr(extVocab, ej, "")));
+          continue(ej + 1)
+        }
       };
       let metaFields: Vec (String, Value) = vecNew();
       vecPush(metaFields, ("vocab", VInt(intToI64(vocabTotal))));
@@ -709,71 +778,76 @@ pub def packTextFile(
 
 def utf8CharLen(s: String): Int = {
   let n = strLen(s);
-  let pos = cellNew(0);
-  let cnt = cellNew(0);
-  while (cellGet(pos) < n) {
-    let (_, nextPos) = utf8Next(s, cellGet(pos), n);
-    cellSet(cnt, cellGet(cnt) + 1);
-    cellSet(pos, nextPos)
+  let cnt = for (pos = 0, cnt = 0) {
+    if (pos < n) {
+      let (_, nextPos) = utf8Next(s, pos, n);
+      continue(nextPos, cnt + 1)
+    } else cnt
   };
-  cellGet(cnt)
+  cnt
 }
 
 /// Extract standalone 2..4 CJK-character phrases from lines to strengthen `<BOS>` cold-start priors.
 pub def extractShortPhrases(lines: Vec String, maxPhrases: Int): Vec String = {
   let out: Vec String = vecNew();
   let seen: Map String Int = mapNew();
-  let li = cellNew(0);
-  while (cellGet(li) < vecLen(lines) && vecLen(out) < maxPhrases) {
-    let line = vecGetOr(lines, cellGet(li), "");
-    let n = strLen(line);
-    let pos = cellNew(0);
-    while (cellGet(pos) < n && vecLen(out) < maxPhrases) {
-      let p = cellGet(pos);
-      let (cp, nextPos) = utf8Next(line, p, n);
-      if (isCjk(cp)) {
-        // Collect contiguous CJK run
-        let runStart = p;
-        let runEnd = cellNew(nextPos);
-        let runChars = cellNew(1);
-        let go = cellNew(true);
-        while (cellGet(go) && cellGet(runEnd) < n && cellGet(runChars) < 8) {
-          let (cp2, np2) = utf8Next(line, cellGet(runEnd), n);
-          if (isCjk(cp2)) {
-            cellSet(runEnd, np2);
-            cellSet(runChars, cellGet(runChars) + 1)
+  for (li = 0) {
+    if (li < vecLen(lines) && vecLen(out) < maxPhrases) {
+      let line = vecGetOr(lines, li, "");
+      let n = strLen(line);
+      let pos = cellNew(0);
+      for () {
+        if (cellGet(pos) < n && vecLen(out) < maxPhrases) {
+          let p = cellGet(pos);
+          let (cp, nextPos) = utf8Next(line, p, n);
+          if (isCjk(cp)) {
+            // Collect contiguous CJK run
+            let runStart = p;
+            let runEnd = cellNew(nextPos);
+            let runChars = cellNew(1);
+            let go = cellNew(true);
+            for () {
+              if (cellGet(go) && cellGet(runEnd) < n && cellGet(runChars) < 8) {
+                let (cp2, np2) = utf8Next(line, cellGet(runEnd), n);
+                if (isCjk(cp2)) {
+                  cellSet(runEnd, np2);
+                  cellSet(runChars, cellGet(runChars) + 1)
+                } else {
+                  cellSet(go, false)
+                };
+                continue()
+              }
+            };
+            let rc = cellGet(runChars);
+            if (rc >= 2 && rc <= 4) {
+              let ph = strSlice(line, runStart, cellGet(runEnd));
+              if (!mapContains(seen, ph)) {
+                mapInsert(seen, ph, 1);
+                vecPush(out, ph)
+              } else ()
+            } else if (rc > 4) {
+              // Take leading 2-char and 4-char slices
+              let p2 = for (p2 = runStart, k = 0) {
+                if (k < 2 && p2 < cellGet(runEnd)) {
+                  let (_, np) = utf8Next(line, p2, n);
+                  continue(np, k + 1)
+                } else p2
+              };
+              let ph2 = strSlice(line, runStart, p2);
+              if (!mapContains(seen, ph2)) {
+                mapInsert(seen, ph2, 1);
+                vecPush(out, ph2)
+              } else ()
+            } else ();
+            cellSet(pos, cellGet(runEnd))
           } else {
-            cellSet(go, false)
-          }
-        };
-        let rc = cellGet(runChars);
-        if (rc >= 2 && rc <= 4) {
-          let ph = strSlice(line, runStart, cellGet(runEnd));
-          if (!mapContains(seen, ph)) {
-            mapInsert(seen, ph, 1);
-            vecPush(out, ph)
-          } else ()
-        } else if (rc > 4) {
-          // Take leading 2-char and 4-char slices
-          let p2 = cellNew(runStart);
-          let k = cellNew(0);
-          while (cellGet(k) < 2 && cellGet(p2) < cellGet(runEnd)) {
-            let (_, np) = utf8Next(line, cellGet(p2), n);
-            cellSet(p2, np);
-            cellSet(k, cellGet(k) + 1)
+            cellSet(pos, nextPos)
           };
-          let ph2 = strSlice(line, runStart, cellGet(p2));
-          if (!mapContains(seen, ph2)) {
-            mapInsert(seen, ph2, 1);
-            vecPush(out, ph2)
-          } else ()
-        } else ();
-        cellSet(pos, cellGet(runEnd))
-      } else {
-        cellSet(pos, nextPos)
-      }
-    };
-    cellSet(li, cellGet(li) + 1)
+          continue()
+        }
+      };
+      continue(li + 1)
+    }
   };
   out
 }
@@ -788,27 +862,30 @@ pub def packLinesBalanced(lines: Vec String, targetChars: Int, seed: Int): Vec S
   else {
     // Deterministic Fisher-Yates shuffle on indices first
     let idxs: Vec Int = vecWithCap(n);
-    let i = cellNew(0);
-    while (cellGet(i) < n) {
-      vecPush(idxs, cellGet(i));
-      cellSet(i, cellGet(i) + 1)
+    for (i = 0) {
+      if (i < n) {
+        vecPush(idxs, i);
+        continue(i + 1)
+      }
     };
     let rng = cellNew(intToI64(seed + 9187));
-    let j = cellNew(n - 1);
-    while (cellGet(j) > 0) {
-      let nxt = cellGet(rng) * intToI64(1664525) + intToI64(1013904223);
-      cellSet(rng, nxt);
-      let r = i64ToInt((nxt >>> 16) & intToI64(2147483647)) % (cellGet(j) + 1);
-      let tmp = vecGetOr(idxs, cellGet(j), 0);
-      vecSet(idxs, cellGet(j), vecGetOr(idxs, r, 0));
-      vecSet(idxs, r, tmp);
-      cellSet(j, cellGet(j) - 1)
+    for (j = n - 1) {
+      if (j > 0) {
+        let nxt = cellGet(rng) * intToI64(1664525) + intToI64(1013904223);
+        cellSet(rng, nxt);
+        let r = i64ToInt((nxt >>> 16) & intToI64(2147483647)) % (j + 1);
+        let tmp = vecGetOr(idxs, j, 0);
+        vecSet(idxs, j, vecGetOr(idxs, r, 0));
+        vecSet(idxs, r, tmp);
+        continue(j - 1)
+      }
     };
     let out: Vec String = vecWithCap(n);
-    let k = cellNew(0);
-    while (cellGet(k) < n) {
-      vecPush(out, vecGetOr(lines, vecGetOr(idxs, cellGet(k), 0), ""));
-      cellSet(k, cellGet(k) + 1)
+    for (k = 0) {
+      if (k < n) {
+        vecPush(out, vecGetOr(lines, vecGetOr(idxs, k, 0), ""));
+        continue(k + 1)
+      }
     };
     out
   }
@@ -818,14 +895,13 @@ def appendToCharBudget(dst: Vec String, src: Vec String, budgetChars: Int): Void
   let n = vecLen(src);
   if (n == 0 || budgetChars <= 0) ()
   else {
-    let added = cellNew(0);
-    let idx = cellNew(0);
-    while (cellGet(added) < budgetChars) {
-      let s = vecGetOr(src, cellGet(idx) % n, "");
-      let cl = utf8CharLen(s);
-      vecPush(dst, s);
-      cellSet(added, cellGet(added) + (if (cl > 0) cl else 1));
-      cellSet(idx, cellGet(idx) + 1)
+    for (added = 0, idx = 0) {
+      if (added < budgetChars) {
+        let s = vecGetOr(src, idx % n, "");
+        let cl = utf8CharLen(s);
+        vecPush(dst, s);
+        continue(added + (if (cl > 0) cl else 1), idx + 1)
+      }
     }
   }
 }
@@ -840,27 +916,30 @@ def readCleanedParagraphs(path: String, minChars: Int, maxChars: Int): Result (V
       let chunkMax: Int64 = intToI64(64 * 1024 * 1024);
       let out: Vec String = vecNew();
       let pos: Cell Int64 = cellNew(intToI64(0));
-      while (cellGet(pos) < totalBytes) {
-        let start = cellGet(pos);
-        let rem = totalBytes - start;
-        let basePtr = ptrOffset64(mm.ptr, start);
-        let endOff: Int = if (rem <= chunkMax) {
-          i64ToInt(rem)
-        } else {
-          let probe = cellNew(i64ToInt(chunkMax));
-          while (cellGet(probe) > 0 && (ptrByteAt(basePtr, cellGet(probe) - 1) & 255) != 10) {
-            cellSet(probe, cellGet(probe) - 1)
+      for () {
+        if (cellGet(pos) < totalBytes) {
+          let start = cellGet(pos);
+          let rem = totalBytes - start;
+          let basePtr = ptrOffset64(mm.ptr, start);
+          let endOff: Int = if (rem <= chunkMax) {
+            i64ToInt(rem)
+          } else {
+            let probe = for (probe = i64ToInt(chunkMax)) {
+              if (probe > 0 && (ptrByteAt(basePtr, probe - 1) & 255) != 10) continue(probe - 1) else probe
+            };
+            if (probe > 0) probe else i64ToInt(chunkMax)
           };
-          if (cellGet(probe) > 0) cellGet(probe) else i64ToInt(chunkMax)
-        };
-        let chunk = ptrSliceToString(basePtr, endOff);
-        let lines = splitParagraphs(cleanText(chunk), minChars, maxChars);
-        let li = cellNew(0);
-        while (cellGet(li) < vecLen(lines)) {
-          vecPush(out, vecGetOr(lines, cellGet(li), ""));
-          cellSet(li, cellGet(li) + 1)
-        };
-        cellSet(pos, start + intToI64(endOff))
+          let chunk = ptrSliceToString(basePtr, endOff);
+          let lines = splitParagraphs(cleanText(chunk), minChars, maxChars);
+          for (li = 0) {
+            if (li < vecLen(lines)) {
+              vecPush(out, vecGetOr(lines, li, ""));
+              continue(li + 1)
+            }
+          };
+          cellSet(pos, start + intToI64(endOff));
+          continue()
+        }
       };
       mmapClose(mm);
       Ok(out)
@@ -889,25 +968,23 @@ pub def packCorpusV8(
   match readCleanedParagraphs(modernPath, minChars, maxChars) {
     Err(e) -> Err("read modern corpus failed: " + e),
     Ok(modernLines) -> {
-      let modernChars = cellNew(0);
-      let mi = cellNew(0);
-      while (cellGet(mi) < vecLen(modernLines)) {
-        cellSet(modernChars, cellGet(modernChars) + utf8CharLen(vecGetOr(modernLines, cellGet(mi), "")));
-        cellSet(mi, cellGet(mi) + 1)
+      let modernChars = for (modernChars = 0, mi = 0) {
+        if (mi < vecLen(modernLines)) continue(modernChars + utf8CharLen(vecGetOr(modernLines, mi, "")), mi + 1) else modernChars
       };
 
       let combined: Vec String = vecWithCap(vecLen(modernLines) + 1024);
-      let ci = cellNew(0);
-      while (cellGet(ci) < vecLen(modernLines)) {
-        vecPush(combined, vecGetOr(modernLines, cellGet(ci), ""));
-        cellSet(ci, cellGet(ci) + 1)
+      for (ci = 0) {
+        if (ci < vecLen(modernLines)) {
+          vecPush(combined, vecGetOr(modernLines, ci, ""));
+          continue(ci + 1)
+        }
       };
 
       // Mix Classical / Traditional Chinese corpus if provided
       if (strLen(classicalPath) > 0 && fileExists(classicalPath) && classicalRatio > 0.0) {
         match readCleanedParagraphs(classicalPath, minChars, maxChars) {
           Ok(clsLines) -> {
-            let budget = floatToInt(intToFloat(cellGet(modernChars)) * classicalRatio);
+            let budget = floatToInt(intToFloat(modernChars) * classicalRatio);
             appendToCharBudget(combined, clsLines, budget)
           },
           Err(_) -> (),
@@ -924,7 +1001,7 @@ pub def packCorpusV8(
         } else {
           extractShortPhrases(modernLines, 20000)
         };
-        let swBudget = floatToInt(intToFloat(cellGet(modernChars)) * shortWordsRatio);
+        let swBudget = floatToInt(intToFloat(modernChars) * shortWordsRatio);
         appendToCharBudget(combined, shortLines, swBudget)
       } else ();
 

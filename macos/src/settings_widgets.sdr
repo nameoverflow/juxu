@@ -55,10 +55,11 @@ def drawCardBox(v: NSViewHandle, dividerYs: Vec Float, radius: Float, kind: Card
       drawFillRoundedRect(b, radius, if (isDark) nchRgba(1.0, 1.0, 1.0, 0.048) else nchRgba(0.0, 0.0, 0.0, 0.028));
       drawStrokeRoundedRect(b, radius, 0.6, if (isDark) nchRgba(1.0, 1.0, 1.0, 0.085) else nchRgba(0.0, 0.0, 0.0, 0.065));
       let sep = nchSeparator();
-      let i = cellNew(0);
-      while (cellGet(i) < vecLen(dividerYs)) {
-        drawFillHairlineRect(cgRect(14.0, vecGetOr(dividerYs, cellGet(i), 0.0), maxFloat(0.0, b.size.width - 28.0), 0.5), sep);
-        cellSet(i, cellGet(i) + 1)
+      for (i = 0) {
+        if (i < vecLen(dividerYs)) {
+          drawFillHairlineRect(cgRect(14.0, vecGetOr(dividerYs, i, 0.0), maxFloat(0.0, b.size.width - 28.0), 0.5), sep);
+          continue(i + 1)
+        }
       }
     },
   }
@@ -315,11 +316,12 @@ pub def vsAddFieldRow(
 
 pub def vsCompactPreview(s: String, limit: Int): String = {
   let b = bufNew();
-  let i = cellNew(0);
-  while (cellGet(i) < strLen(s)) {
-    let ch = strByteAt(s, cellGet(i));
-    if (ch == 10) bufPushStr(b, " ⏎ ") else if (ch != 13) bufPushByte(b, ch);
-    cellSet(i, cellGet(i) + 1)
+  for (i = 0) {
+    if (i < strLen(s)) {
+      let ch = strByteAt(s, i);
+      if (ch == 10) bufPushStr(b, " ⏎ ") else if (ch != 13) bufPushByte(b, ch);
+      continue(i + 1)
+    }
   };
   let oneLine = bufToString(b);
   if (utf8ScalarCount(oneLine) <= limit) oneLine else headScalars(oneLine, limit) + "…"
@@ -403,18 +405,20 @@ def rowInfo(r: Int): (String, Float) = match r { 0 -> ("qwertyuiop", 0.0), 1 -> 
 def nearestRawQwertyKey(nx: Float, ny: Float): Int = {
   let bestKey = cellNew(97);
   let bestDist = cellNew(1.0e12);
-  let r = cellNew(0);
-  while (cellGet(r) < 3) {
-    let (rowStr, indent) = rowInfo(cellGet(r));
-    let dy = ny - intToFloat(cellGet(r));
-    let c = cellNew(0);
-    while (cellGet(c) < strLen(rowStr)) {
-      let dx = nx - (intToFloat(cellGet(c)) + indent);
-      let d = dx * dx + dy * dy;
-      if (d < cellGet(bestDist)) { cellSet(bestDist, d); cellSet(bestKey, strByteAt(rowStr, cellGet(c))) };
-      cellSet(c, cellGet(c) + 1)
-    };
-    cellSet(r, cellGet(r) + 1)
+  for (r = 0) {
+    if (r < 3) {
+      let (rowStr, indent) = rowInfo(r);
+      let dy = ny - intToFloat(r);
+      for (c = 0) {
+        if (c < strLen(rowStr)) {
+          let dx = nx - (intToFloat(c) + indent);
+          let d = dx * dx + dy * dy;
+          if (d < cellGet(bestDist)) { cellSet(bestDist, d); cellSet(bestKey, strByteAt(rowStr, c)) };
+          continue(c + 1)
+        }
+      };
+      continue(r + 1)
+    }
   };
   cellGet(bestKey)
 }
@@ -430,22 +434,24 @@ pub def makeTouchSimKeyboardView(frame: CGRect, st: TouchSimKeyState): NSViewHan
     let keyBg = if (isDark) nchRgba(0.18, 0.18, 0.20, 1.0) else nchWhite();
     let keyBorder = if (isDark) nchRgba(1.0, 1.0, 1.0, 0.14) else nchRgba(0.0, 0.0, 0.0, 0.12);
     let keyFont = nfhRounded(14.0, fontWeightRegular());
-    let r = cellNew(0);
-    while (cellGet(r) < 3) {
-      let (rowStr, indent) = rowInfo(cellGet(r));
-      let c = cellNew(0);
-      while (cellGet(c) < strLen(rowStr)) {
-        let cx = (intToFloat(cellGet(c)) + indent + 0.5) * pitchX;
-        let cy = 26.0 + intToFloat(cellGet(r)) * 42.0;
-        let kr = cgRect(cx - keyW * 0.5, cy - 18.0, keyW, 36.0);
-        drawFillRoundedRect(kr, 5.5, keyBg);
-        drawStrokeRoundedRect(kr, 5.5, 0.65, keyBorder);
-        let up = scalarToString(strByteAt(rowStr, cellGet(c)) - 32);
-        let sz = measureTextSize(up, keyFont);
-        drawTextAtPoint(up, cgPoint(cx - sz.width * 0.5, cy - sz.height * 0.5), keyFont, nchLabel());
-        cellSet(c, cellGet(c) + 1)
-      };
-      cellSet(r, cellGet(r) + 1)
+    for (r = 0) {
+      if (r < 3) {
+        let (rowStr, indent) = rowInfo(r);
+        for (c = 0) {
+          if (c < strLen(rowStr)) {
+            let cx = (intToFloat(c) + indent + 0.5) * pitchX;
+            let cy = 26.0 + intToFloat(r) * 42.0;
+            let kr = cgRect(cx - keyW * 0.5, cy - 18.0, keyW, 36.0);
+            drawFillRoundedRect(kr, 5.5, keyBg);
+            drawStrokeRoundedRect(kr, 5.5, 0.65, keyBorder);
+            let up = scalarToString(strByteAt(rowStr, c) - 32);
+            let sz = measureTextSize(up, keyFont);
+            drawTextAtPoint(up, cgPoint(cx - sz.width * 0.5, cy - sz.height * 0.5), keyFont, nchLabel());
+            continue(c + 1)
+          }
+        };
+        continue(r + 1)
+      }
     };
     let botY = 134.0;
     let spaceRect = cgRect(12.0, botY, maxFloat(80.0, w - 88.0), 32.0);

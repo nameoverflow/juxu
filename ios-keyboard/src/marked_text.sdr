@@ -309,12 +309,13 @@ def findFirstSubstringEndByte(haystack: String, needle: String): Option Int = {
   let nLen = strLen(needle);
   if (nLen == 0 || hLen < nLen) None
   else {
-    let i = cellNew(0);
     let found: Cell (Option Int) = cellNew(None);
-    while (cellGet(i) <= hLen - nLen && match cellGet(found) { None -> true, Some(_) -> false }) {
-      let idx = cellGet(i);
-      if (strSlice(haystack, idx, idx + nLen) == needle) cellSet(found, Some(idx + nLen));
-      cellSet(i, idx + 1)
+    for (i = 0) {
+      if (i <= hLen - nLen && match cellGet(found) { None -> true, Some(_) -> false }) {
+        let idx = i;
+        if (strSlice(haystack, idx, idx + nLen) == needle) cellSet(found, Some(idx + nLen));
+        continue(idx + 1)
+      }
     };
     cellGet(found)
   }
@@ -894,8 +895,12 @@ pub def markedSessionPerformIdleBackspace(
       } else {
         autoSpaceTrackerInvalidate(s.msAutoSpaceTracker);
         let nDel = acceleratedDeleteCount(before);
-        let i = cell 0;
-        while (@i < nDel) { sink.sinkDeleteBackward(); i <- @i + 1 };
+        for (i = 0) {
+          if (i < nDel) {
+            sink.sinkDeleteBackward();
+            continue(i + 1)
+          }
+        };
         IdleBackspaceOutcome {
           iboDeletedText: tailScalars(before, nDel),
           iboNextContext: tailScalars(dropLastScalars(before, nDel), 32),

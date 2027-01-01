@@ -121,23 +121,25 @@ def collectStringsRecursive(view: Ptr, out: Vec String): Void =
     let subs = msgSend0(view, objcSel("subviews"));
     if (!ptrIsNull(subs)) {
       let n = i64ToInt(msgSendI64_0(subs, objcSel("count")));
-      let i = cellNew(0);
-      while (cellGet(i) < n) {
-        let child = msgSend1I64_1Ptr(subs, objcSel("objectAtIndex:"), intToI64(cellGet(i)), ptrNull());
-        collectStringsRecursive(child, out);
-        cellSet(i, cellGet(i) + 1)
+      for (i = 0) {
+        if (i < n) {
+          let child = msgSend1I64_1Ptr(subs, objcSel("objectAtIndex:"), intToI64(i), ptrNull());
+          collectStringsRecursive(child, out);
+          continue(i + 1)
+        }
       }
     } else ()
   } else ()
 
 def vecHasSubstring(items: Vec String, needle: String): Bool = {
   let found = cellNew(false);
-  let i = cellNew(0);
-  while (cellGet(i) < vecLen(items) && !cellGet(found)) {
-    if (strContains(vecGetOr(items, cellGet(i), ""), needle)) {
-      cellSet(found, true)
-    } else ();
-    cellSet(i, cellGet(i) + 1)
+  for (i = 0) {
+    if (i < vecLen(items) && !cellGet(found)) {
+      if (strContains(vecGetOr(items, i, ""), needle)) {
+        cellSet(found, true)
+      } else ();
+      continue(i + 1)
+    }
   };
   cellGet(found)
 }
@@ -193,10 +195,11 @@ def rmsFromDB(db: Float): Float = pow(10.0, db / 20.0)
 
 def testVoiceLevelMeter(): Void = {
   let laptopMeter = voiceLevelMeterNew();
-  let k = cellNew(0);
-  while (cellGet(k) < 10) {
-    let _ = voiceLevelMeterProcess(laptopMeter, rmsFromDB(-41.5), 0.1);
-    cellSet(k, cellGet(k) + 1)
+  for (k = 0) {
+    if (k < 10) {
+      let _ = voiceLevelMeterProcess(laptopMeter, rmsFromDB(-41.5), 0.1);
+      continue(k + 1)
+    }
   };
 
   let dbs = vecWithCap(5);
@@ -207,17 +210,15 @@ def testVoiceLevelMeter(): Void = {
   vecPush(dbs, -25.0);
 
   let steps = vecWithCap(5);
-  let i = cellNew(0);
-  while (cellGet(i) < 5) {
-    let db = vecGetOr(dbs, cellGet(i), -41.5);
-    let out = cellNew(0.0);
-    let r = cellNew(0);
-    while (cellGet(r) < 4) {
-      cellSet(out, voiceLevelMeterProcess(laptopMeter, rmsFromDB(db), 0.1));
-      cellSet(r, cellGet(r) + 1)
-    };
-    vecPush(steps, cellGet(out));
-    cellSet(i, cellGet(i) + 1)
+  for (i = 0) {
+    if (i < 5) {
+      let db = vecGetOr(dbs, i, -41.5);
+      let out = for (out = 0.0, r = 0) {
+        if (r < 4) continue(voiceLevelMeterProcess(laptopMeter, rmsFromDB(db), 0.1), r + 1) else out
+      };
+      vecPush(steps, out);
+      continue(i + 1)
+    }
   };
 
   assertTrue(vecGetOr(steps, 0, 1.0) == 0.0, "laptop room noise stays at rest");
@@ -228,17 +229,19 @@ def testVoiceLevelMeter(): Void = {
   assertTrue(vecGetOr(steps, 2, 0.0) >= 0.35 && vecGetOr(steps, 4, 0.0) >= 0.85, "laptop speech spans clear visual range");
 
   let closeMic = voiceLevelMeterNew();
-  let c = cellNew(0);
-  while (cellGet(c) < 10) {
-    let _ = voiceLevelMeterProcess(closeMic, rmsFromDB(-56.0), 0.1);
-    cellSet(c, cellGet(c) + 1)
+  for (c = 0) {
+    if (c < 10) {
+      let _ = voiceLevelMeterProcess(closeMic, rmsFromDB(-56.0), 0.1);
+      continue(c + 1)
+    }
   };
   assertTrue(voiceLevelMeterProcess(closeMic, rmsFromDB(-56.0), 0.1) == 0.0, "quiet room stays at rest");
 
-  let h = cellNew(0);
-  while (cellGet(h) < 6) {
-    let _ = voiceLevelMeterProcess(closeMic, rmsFromDB(-12.0), 0.1);
-    cellSet(h, cellGet(h) + 1)
+  for (h = 0) {
+    if (h < 6) {
+      let _ = voiceLevelMeterProcess(closeMic, rmsFromDB(-12.0), 0.1);
+      continue(h + 1)
+    }
   };
   let closeLoud = voiceLevelMeterProcess(closeMic, rmsFromDB(-12.0), 0.1);
   let closeNormal = voiceLevelMeterProcess(closeMic, rmsFromDB(-26.0), 0.1);
@@ -255,11 +258,12 @@ def testVoiceLevelMeter(): Void = {
 
 def makeSineTone(frameLen: Int, sampleRate: Float, hz: Float, amp: Float): Vec Float = {
   let out = vecWithCap(frameLen);
-  let i = cellNew(0);
-  while (cellGet(i) < frameLen) {
-    let idx = cellGet(i);
-    vecPush(out, amp * sin(2.0 * pi() * hz * intToFloat(idx) / sampleRate));
-    cellSet(i, idx + 1)
+  for (i = 0) {
+    if (i < frameLen) {
+      let idx = i;
+      vecPush(out, amp * sin(2.0 * pi() * hz * intToFloat(idx) / sampleRate));
+      continue(idx + 1)
+    }
   };
   out
 }
@@ -268,26 +272,29 @@ def testVoiceSpectrumAnalyzer(): Void = {
   let sampleRate = 16000.0;
   let frameLen = 512;
   let quietFloor = vecWithCap(frameLen);
-  let i = cellNew(0);
-  while (cellGet(i) < frameLen) {
-    let idx = cellGet(i);
-    vecPush(quietFloor, 0.008 * sin(intToFloat(idx) * 0.13));
-    cellSet(i, idx + 1)
+  for (i = 0) {
+    if (i < frameLen) {
+      let idx = i;
+      vecPush(quietFloor, 0.008 * sin(intToFloat(idx) * 0.13));
+      continue(idx + 1)
+    }
   };
 
   let spectrum = voiceSpectrumNew();
-  let w = cellNew(0);
-  while (cellGet(w) < 12) {
-    let _ = voiceSpectrumProcessFrame(spectrum, quietFloor, sampleRate, None);
-    cellSet(w, cellGet(w) + 1)
+  for (w = 0) {
+    if (w < 12) {
+      let _ = voiceSpectrumProcessFrame(spectrum, quietFloor, sampleRate, None);
+      continue(w + 1)
+    }
   };
   let quietBars = voiceSpectrumProcessFrame(spectrum, quietFloor, sampleRate, None);
   assertTrue(vecLen(quietBars) == 11, "quietBars has 11 bands");
-  let b = cellNew(0);
-  while (cellGet(b) < 11) {
-    let v = vecGetOr(quietBars, cellGet(b), 1.0);
-    assertTrue(v < 0.05, "steady room noise stays at rest on bar " + intToStr(cellGet(b)) + ", got " + floatToStr(v));
-    cellSet(b, cellGet(b) + 1)
+  for (b = 0) {
+    if (b < 11) {
+      let v = vecGetOr(quietBars, b, 1.0);
+      assertTrue(v < 0.05, "steady room noise stays at rest on bar " + intToStr(b) + ", got " + floatToStr(v));
+      continue(b + 1)
+    }
   };
 
   let lowVowel = makeSineTone(frameLen, sampleRate, 520.0, 0.05);
@@ -384,10 +391,11 @@ def testVoiceHUDViewAndPanelController(): Void = {
   assertTrue(nwhIsVisible(ctrl.vhpcPanel), "HUD NSPanel visible after show");
 
   let specFrame = vecWithCap(11);
-  let si = cellNew(0);
-  while (cellGet(si) < 11) {
-    vecPush(specFrame, 0.6);
-    cellSet(si, cellGet(si) + 1)
+  for (si = 0) {
+    if (si < 11) {
+      vecPush(specFrame, 0.6);
+      continue(si + 1)
+    }
   };
   let specBatch: Vec (Vec Float) = vecNew();
   vecPush(specBatch, specFrame);
@@ -684,20 +692,22 @@ def testVoiceSettingsPageAllModes(): Void = withAutoreleasePool(() -> {
 })
 
 def testSpectrumAnalyzerRepeatedLifecycle(): Void = {
-  let i = cellNew(0);
-  while (cellGet(i) < 64) {
-    withAutoreleasePool(() -> {
-      let sa = voiceSpectrumNew();
-      let samples: Vec Float = vecWithCap(400);
-      let k = cellNew(0);
-      while (cellGet(k) < 400) {
-        vecPush(samples, sin(2.0 * pi() * 520.0 * intToFloat(cellGet(k)) / 16000.0) * 0.25);
-        cellSet(k, cellGet(k) + 1)
-      };
-      let bars = voiceSpectrumProcessFrame(sa, samples, 16000.0, None);
-      assertTrue(vecLen(bars) == 11, "spectrum lifecycle frame has 11 bars")
-    });
-    cellSet(i, cellGet(i) + 1)
+  for (i = 0) {
+    if (i < 64) {
+      withAutoreleasePool(() -> {
+        let sa = voiceSpectrumNew();
+        let samples: Vec Float = vecWithCap(400);
+        for (k = 0) {
+          if (k < 400) {
+            vecPush(samples, sin(2.0 * pi() * 520.0 * intToFloat(k) / 16000.0) * 0.25);
+            continue(k + 1)
+          }
+        };
+        let bars = voiceSpectrumProcessFrame(sa, samples, 16000.0, None);
+        assertTrue(vecLen(bars) == 11, "spectrum lifecycle frame has 11 bars")
+      });
+      continue(i + 1)
+    }
   }
 }
 

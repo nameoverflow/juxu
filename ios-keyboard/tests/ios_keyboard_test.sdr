@@ -128,14 +128,15 @@ def dummyKey(): IOSKeySpec =
 
 def findKeyByKind(snap: LayoutSnapshot, kind: IOSKeyKind): IOSKeySpec = {
   let n = vecLen(snap.lsKeys);
-  let i = cellNew(0);
   let found: Cell (Option IOSKeySpec) = cellNew(None);
-  while (cellGet(i) < n && match cellGet(found) { None -> true, Some(_) -> false }) {
-    match vecGet(snap.lsKeys, cellGet(i)) {
-      Some(k) -> if (k.ksKind == kind) cellSet(found, Some(k)) else (),
-      None -> (),
-    };
-    cellSet(i, cellGet(i) + 1)
+  for (i = 0) {
+    if (i < n && match cellGet(found) { None -> true, Some(_) -> false }) {
+      match vecGet(snap.lsKeys, i) {
+        Some(k) -> if (k.ksKind == kind) cellSet(found, Some(k)) else (),
+        None -> (),
+      };
+      continue(i + 1)
+    }
   };
   match cellGet(found) {
     Some(k) -> k,
@@ -148,14 +149,15 @@ def findKeyByKind(snap: LayoutSnapshot, kind: IOSKeyKind): IOSKeySpec = {
 
 def findKeyOptById(snap: LayoutSnapshot, id: String): Option IOSKeySpec = {
   let n = vecLen(snap.lsKeys);
-  let i = cellNew(0);
   let found: Cell (Option IOSKeySpec) = cellNew(None);
-  while (cellGet(i) < n && match cellGet(found) { None -> true, Some(_) -> false }) {
-    match vecGet(snap.lsKeys, cellGet(i)) {
-      Some(k) -> if (k.ksId == id) cellSet(found, Some(k)) else (),
-      None -> (),
-    };
-    cellSet(i, cellGet(i) + 1)
+  for (i = 0) {
+    if (i < n && match cellGet(found) { None -> true, Some(_) -> false }) {
+      match vecGet(snap.lsKeys, i) {
+        Some(k) -> if (k.ksId == id) cellSet(found, Some(k)) else (),
+        None -> (),
+      };
+      continue(i + 1)
+    }
   };
   cellGet(found)
 }
@@ -171,39 +173,42 @@ def findKeyById(snap: LayoutSnapshot, id: String): IOSKeySpec =
 
 def hasPrimaryLabel(snap: LayoutSnapshot, lbl: String): Bool = {
   let n = vecLen(snap.lsKeys);
-  let i = cellNew(0);
   let ok = cellNew(false);
-  while (cellGet(i) < n && !cellGet(ok)) {
-    match vecGet(snap.lsKeys, cellGet(i)) {
-      Some(k) -> if (k.ksPrimaryLabel == lbl) cellSet(ok, true) else (),
-      None -> (),
-    };
-    cellSet(i, cellGet(i) + 1)
+  for (i = 0) {
+    if (i < n && !cellGet(ok)) {
+      match vecGet(snap.lsKeys, i) {
+        Some(k) -> if (k.ksPrimaryLabel == lbl) cellSet(ok, true) else (),
+        None -> (),
+      };
+      continue(i + 1)
+    }
   };
   cellGet(ok)
 }
 
 def hasSymbolKey(snap: LayoutSnapshot, sym: String): Bool = {
   let n = vecLen(snap.lsKeys);
-  let i = cellNew(0);
   let ok = cellNew(false);
-  while (cellGet(i) < n && !cellGet(ok)) {
-    match vecGet(snap.lsKeys, cellGet(i)) {
-      Some(k) -> if (k.ksKind == KeySymbol(sym)) cellSet(ok, true) else (),
-      None -> (),
-    };
-    cellSet(i, cellGet(i) + 1)
+  for (i = 0) {
+    if (i < n && !cellGet(ok)) {
+      match vecGet(snap.lsKeys, i) {
+        Some(k) -> if (k.ksKind == KeySymbol(sym)) cellSet(ok, true) else (),
+        None -> (),
+      };
+      continue(i + 1)
+    }
   };
   cellGet(ok)
 }
 
 def vecContainsStr(v: Vec String, target: String): Bool = {
   let n = vecLen(v);
-  let i = cellNew(0);
   let found = cellNew(false);
-  while (cellGet(i) < n && !cellGet(found)) {
-    if (vecGetOr(v, cellGet(i), "") == target) cellSet(found, true) else ();
-    cellSet(i, cellGet(i) + 1)
+  for (i = 0) {
+    if (i < n && !cellGet(found)) {
+      if (vecGetOr(v, i, "") == target) cellSet(found, true) else ();
+      continue(i + 1)
+    }
   };
   cellGet(found)
 }
@@ -211,53 +216,54 @@ def vecContainsStr(v: Vec String, target: String): Bool = {
 def vecStrEquals(a: Vec String, b: Vec String): Bool =
   if (vecLen(a) != vecLen(b)) false
   else {
-    let i = cellNew(0);
     let ok = cellNew(true);
-    while (cellGet(i) < vecLen(a) && cellGet(ok)) {
-      if (vecGetOr(a, cellGet(i), "") != vecGetOr(b, cellGet(i), "")) cellSet(ok, false) else ();
-      cellSet(i, cellGet(i) + 1)
+    for (i = 0) {
+      if (i < vecLen(a) && cellGet(ok)) {
+        if (vecGetOr(a, i, "") != vecGetOr(b, i, "")) cellSet(ok, false) else ();
+        continue(i + 1)
+      }
     };
     cellGet(ok)
   }
 
 def makeIntVecFilled(n: Int, val: Int): Vec Int = {
   let v: Vec Int = vecWithCap(n);
-  let i = cellNew(0);
-  while (cellGet(i) < n) {
-    vecPush(v, val);
-    cellSet(i, cellGet(i) + 1)
+  for (i = 0) {
+    if (i < n) {
+      vecPush(v, val);
+      continue(i + 1)
+    }
   };
   v
 }
 
 def makeFloatVecFilled(n: Int, val: Float): Vec Float = {
   let v: Vec Float = vecWithCap(n);
-  let i = cellNew(0);
-  while (cellGet(i) < n) {
-    vecPush(v, val);
-    cellSet(i, cellGet(i) + 1)
+  for (i = 0) {
+    if (i < n) {
+      vecPush(v, val);
+      continue(i + 1)
+    }
   };
   v
 }
 
 def repeatStr(unit: String, count: Int): String = {
-  let s = cellNew("");
-  let i = cellNew(0);
-  while (cellGet(i) < count) {
-    cellSet(s, cellGet(s) + unit);
-    cellSet(i, cellGet(i) + 1)
+  let s = for (s = "", i = 0) {
+    if (i < count) continue(s + unit, i + 1) else s
   };
-  cellGet(s)
+  s
 }
 
 def containsAsciiLetter(s: String): Bool = {
   let n = strLen(s);
-  let i = cellNew(0);
   let found = cellNew(false);
-  while (cellGet(i) < n && !cellGet(found)) {
-    let b = strByteAt(s, cellGet(i));
-    if ((b >= 65 && b <= 90) || (b >= 97 && b <= 122)) cellSet(found, true) else ();
-    cellSet(i, cellGet(i) + 1)
+  for (i = 0) {
+    if (i < n && !cellGet(found)) {
+      let b = strByteAt(s, i);
+      if ((b >= 65 && b <= 90) || (b >= 97 && b <= 122)) cellSet(found, true) else ();
+      continue(i + 1)
+    }
   };
   cellGet(found)
 }
@@ -282,18 +288,21 @@ def utf16ScalarIndexAt(scs: Vec Int, targetU16: Int64): Int = {
   let u16 = cellNew(intToI64(0));
   let idx = cellNew(0);
   let stop = cellNew(false);
-  while (cellGet(idx) < n && !cellGet(stop)) {
-    if (cellGet(u16) >= targetU16) {
-      cellSet(stop, true)
-    } else {
-      let cp = vecGetOr(scs, cellGet(idx), 0);
-      let w = if (cp >= 0x10000) intToI64(2) else intToI64(1);
-      if (cellGet(u16) + w > targetU16) {
+  for () {
+    if (cellGet(idx) < n && !cellGet(stop)) {
+      if (cellGet(u16) >= targetU16) {
         cellSet(stop, true)
       } else {
-        cellSet(u16, cellGet(u16) + w);
-        cellSet(idx, cellGet(idx) + 1)
-      }
+        let cp = vecGetOr(scs, cellGet(idx), 0);
+        let w = if (cp >= 0x10000) intToI64(2) else intToI64(1);
+        if (cellGet(u16) + w > targetU16) {
+          cellSet(stop, true)
+        } else {
+          cellSet(u16, cellGet(u16) + w);
+          cellSet(idx, cellGet(idx) + 1)
+        }
+      };
+      continue()
     }
   };
   cellGet(idx)
@@ -302,14 +311,13 @@ def utf16ScalarIndexAt(scs: Vec Int, targetU16: Int64): Int = {
 def scalarIdxToUtf16(scs: Vec Int, scalarIdx: Int): Int64 = {
   let n = vecLen(scs);
   let end = if (scalarIdx < 0) 0 else if (scalarIdx > n) n else scalarIdx;
-  let u16 = cellNew(intToI64(0));
-  let i = cellNew(0);
-  while (cellGet(i) < end) {
-    let cp = vecGetOr(scs, cellGet(i), 0);
-    cellSet(u16, cellGet(u16) + (if (cp >= 0x10000) intToI64(2) else intToI64(1)));
-    cellSet(i, cellGet(i) + 1)
+  let u16 = for (u16 = intToI64(0), i = 0) {
+    if (i < end) {
+      let cp = vecGetOr(scs, i, 0);
+      continue(u16 + (if (cp >= 0x10000) intToI64(2) else intToI64(1)), i + 1)
+    } else u16
   };
-  cellGet(u16)
+  u16
 }
 
 def utf16Substring(s: String, locU16: Int64, lenU16: Int64): String = {
@@ -534,13 +542,14 @@ def tiFlushXPCBatch(ti: TIKeyboardOutputMock): Void = {
   check(@(ti.tiReorderedAfterMarkedCount) == 0,
     "XPC batch invariant violated: emitted keyboardOutputs after setMarkedText/unmarkText in same RunLoop turn");
   let ops: Vec KeyboardOutputOp = vecWithCap(vecLen(ti.tiOutputs));
-  let oi = cell 0;
-  while (@oi < vecLen(ti.tiOutputs)) {
-    match vecGet(ti.tiOutputs, @oi) {
-      Some(op) -> vecPush(ops, op),
-      None -> (),
-    };
-    oi <- @oi + 1
+  for (oi = 0) {
+    if (oi < vecLen(ti.tiOutputs)) {
+      match vecGet(ti.tiOutputs, oi) {
+        Some(op) -> vecPush(ops, op),
+        None -> (),
+      };
+      continue(oi + 1)
+    }
   };
   vecClear(ti.tiOutputs);
   ti.tiDeleteCount <- 0;
@@ -549,15 +558,16 @@ def tiFlushXPCBatch(ti: TIKeyboardOutputMock): Void = {
   let unm = @(ti.tiUnmark);
   ti.tiMarked <- None;
   ti.tiUnmark <- false;
-  let i = cell 0;
-  while (@i < vecLen(ops)) {
-    match vecGet(ops, @i) {
-      Some(KoAdjust(off)) -> ti.tiHost.sinkAdjustTextPosition(off),
-      Some(KoDelete) -> ti.tiHost.sinkDeleteBackward(),
-      Some(KoInsert(ins)) -> ti.tiHost.sinkInsertText(ins),
-      None -> (),
-    };
-    i <- @i + 1
+  for (i = 0) {
+    if (i < vecLen(ops)) {
+      match vecGet(ops, i) {
+        Some(KoAdjust(off)) -> ti.tiHost.sinkAdjustTextPosition(off),
+        Some(KoDelete) -> ti.tiHost.sinkDeleteBackward(),
+        Some(KoInsert(ins)) -> ti.tiHost.sinkInsertText(ins),
+        None -> (),
+      };
+      continue(i + 1)
+    }
   };
   match mkOpt {
     Some((txt, rng)) -> ti.tiHost.sinkSetMarkedText(txt, rng),
@@ -1010,20 +1020,23 @@ def main(): Void = {
   let t9KeyCount = cellNew(0);
   let hasT9Clear = cellNew(false);
   let ti = cellNew(0);
-  while (cellGet(ti) < vecLen(t9Snap.lsKeys)) {
-    match vecGet(t9Snap.lsKeys, cellGet(ti)) {
-      Some(k) -> {
-        match k.ksKind {
-          KeyT9(_) -> cellSet(t9KeyCount, cellGet(t9KeyCount) + 1),
-          KeyT9Clear -> cellSet(hasT9Clear, true),
-          _ -> (),
-        };
-        check(!rectIntersectsRect(k.ksFrame, t9Snap.lsT9SidebarFrame), "T9 key does not overlap sidebar");
-        check(rectMaxY(k.ksFrame) <= 220.0, "T9 key <= 220pt")
-      },
-      None -> (),
-    };
-    cellSet(ti, cellGet(ti) + 1)
+  for () {
+    if (cellGet(ti) < vecLen(t9Snap.lsKeys)) {
+      match vecGet(t9Snap.lsKeys, cellGet(ti)) {
+        Some(k) -> {
+          match k.ksKind {
+            KeyT9(_) -> cellSet(t9KeyCount, cellGet(t9KeyCount) + 1),
+            KeyT9Clear -> cellSet(hasT9Clear, true),
+            _ -> (),
+          };
+          check(!rectIntersectsRect(k.ksFrame, t9Snap.lsT9SidebarFrame), "T9 key does not overlap sidebar");
+          check(rectMaxY(k.ksFrame) <= 220.0, "T9 key <= 220pt")
+        },
+        None -> (),
+      };
+      cellSet(ti, cellGet(ti) + 1);
+      continue()
+    }
   };
   check(cellGet(t9KeyCount) == 9 && cellGet(hasT9Clear), "9 T9 keys + T9 clear");
   check(optStrEq(findKeyByKind(t9Snap, KeySpace).ksCornerSubscript, Some("九")), "T9 space corner 九");
@@ -1061,12 +1074,13 @@ def main(): Void = {
   check(optStrEq(swipeUpSymbolForLetter(118, false), Some("》")), "swipe v zh -> 》");
   check(optStrEq(swipeUpSymbolForLetter(118, true), Some("&")), "swipe v en -> &");
   check(optStrEq(swipeUpSymbolForLetter(108, true), Some("\"")), "swipe l en -> \"");
-  let ab = cellNew(97);
-  while (cellGet(ab) <= 122) {
-    let ch = cellGet(ab);
-    match swipeUpSymbolForLetter(ch, false) { Some(_) -> (), None -> check(false, "Missing zh swipe") };
-    match swipeUpSymbolForLetter(ch, true) { Some(_) -> (), None -> check(false, "Missing en swipe") };
-    cellSet(ab, ch + 1)
+  for (ab = 97) {
+    if (ab <= 122) {
+      let ch = ab;
+      match swipeUpSymbolForLetter(ch, false) { Some(_) -> (), None -> check(false, "Missing zh swipe") };
+      match swipeUpSymbolForLetter(ch, true) { Some(_) -> (), None -> check(false, "Missing en swipe") };
+      continue(ch + 1)
+    }
   };
   let oPt = cgPoint(100.0, 100.0);
   check(!swipeUpIsActive(oPt, cgPoint(101.0, 80.0), 45.0, false, false), "20pt roll stays tap");
@@ -1152,11 +1166,12 @@ def main(): Void = {
   check(optStrEq(lineClearUndoTake(startUndo, "", docA), Some("整行")), "Undo document-start");
   lineClearUndoPush(startUndo, "", "", docA);
   check(lineClearUndoCount(startUndo) == 0, "Empty text ignored");
-  let ui = cellNew(0);
-  while (cellGet(ui) < lineClearUndoMaxRecords() + 3) {
-    let idx = cellGet(ui);
-    lineClearUndoPush(startUndo, intToStr(idx), "x", docA);
-    cellSet(ui, idx + 1)
+  for (ui = 0) {
+    if (ui < lineClearUndoMaxRecords() + 3) {
+      let idx = ui;
+      lineClearUndoPush(startUndo, intToStr(idx), "x", docA);
+      continue(idx + 1)
+    }
   };
   check(lineClearUndoCount(startUndo) == lineClearUndoMaxRecords(), "Capped at 8 records");
   check(optStrEq(lineClearUndoTake(startUndo, "x", docA), Some(intToStr(lineClearUndoMaxRecords() + 2))), "Most recent record popped");
@@ -1223,288 +1238,301 @@ def main(): Void = {
   bridgeApplyAndSaveConfig(bridge, wb86ManualCfg, false);
 
   // 21a. Bilibili comment box repro #1 on BOTH YYTextView and StandardUITextView
-  let modeIdx = cellNew(0);
-  while (cellGet(modeIdx) < 2) {
-    let isYY = cellGet(modeIdx) == 0;
-    let host = hostMockNew(isYY, "", None);
-    let ti = tiOutputMockNew(hostMockSink(host));
-    let proxy = tiOutputSink(ti);
-    let sess = markedSessionNew();
-    bridgeClearComposition(bridge);
+  for (modeIdx = 0) {
+    if (modeIdx < 2) {
+      let isYY = modeIdx == 0;
+      let host = hostMockNew(isYY, "", None);
+      let ti = tiOutputMockNew(hostMockSink(host));
+      let proxy = tiOutputSink(ti);
+      let sess = markedSessionNew();
+      bridgeClearComposition(bridge);
 
-    let dhfg = "dhfg";
-    let ci = cellNew(0);
-    while (cellGet(ci) < strLen(dhfg)) {
-      let st = bridgeHandleKey(bridge, 0, strByteAt(dhfg, cellGet(ci)), false, intToI64(8000));
-      let _ = markedSessionApplyEngineState(sess, st.asCommitText, activeInlinePreedit(st), onOpts, proxy);
+      let dhfg = "dhfg";
+      for (ci = 0) {
+        if (ci < strLen(dhfg)) {
+          let st = bridgeHandleKey(bridge, 0, strByteAt(dhfg, ci), false, intToI64(8000));
+          let _ = markedSessionApplyEngineState(sess, st.asCommitText, activeInlinePreedit(st), onOpts, proxy);
+          tiDrainTurn(ti, sess);
+          continue(ci + 1)
+        }
+      };
+      let commitPh = bridgeHandleKey(bridge, 0x31, 32, false, intToI64(8050));
+      check(commitPh.asCommitText == "破坏", "dhfg -> 破坏");
+      let _ = markedSessionApplyEngineState(sess, commitPh.asCommitText, activeInlinePreedit(commitPh), onOpts, proxy);
       tiDrainTurn(ti, sess);
-      cellSet(ci, cellGet(ci) + 1)
-    };
-    let commitPh = bridgeHandleKey(bridge, 0x31, 32, false, intToI64(8050));
-    check(commitPh.asCommitText == "破坏", "dhfg -> 破坏");
-    let _ = markedSessionApplyEngineState(sess, commitPh.asCommitText, activeInlinePreedit(commitPh), onOpts, proxy);
-    tiDrainTurn(ti, sess);
 
-    bridgeAcceptPrediction(bridge, "计算", intToI64(8080));
-    let _ = markedSessionInsertTextWithAutoSpace(sess, "计算", true, None, onOpts, proxy);
-    tiDrainTurn(ti, sess);
-
-    let sm = "sm";
-    let si = cellNew(0);
-    while (cellGet(si) < strLen(sm)) {
-      let st = bridgeHandleKey(bridge, 0, strByteAt(sm, cellGet(si)), false, intToI64(8100));
-      let _ = markedSessionApplyEngineState(sess, st.asCommitText, activeInlinePreedit(st), onOpts, proxy);
+      bridgeAcceptPrediction(bridge, "计算", intToI64(8080));
+      let _ = markedSessionInsertTextWithAutoSpace(sess, "计算", true, None, onOpts, proxy);
       tiDrainTurn(ti, sess);
-      cellSet(si, cellGet(si) + 1)
-    };
-    let commitJi = bridgeHandleKey(bridge, 0x31, 32, false, intToI64(8150));
-    check(commitJi.asCommitText == "机", "sm -> 机");
-    let _ = markedSessionApplyEngineState(sess, commitJi.asCommitText, activeInlinePreedit(commitJi), onOpts, proxy);
-    tiDrainTurn(ti, sess);
 
-    check(cellGet(host.hmStorage) == "破坏计算机", "Expected '破坏计算机', got " + cellGet(host.hmStorage));
-    check(!cellGet(host.hmHasMarked), "Expected nil markedRange");
-    check(cellGet(host.hmSelLoc) == intToI64(5) && cellGet(host.hmSelLen) == intToI64(0), "Cursor at 5");
-    cellSet(modeIdx, cellGet(modeIdx) + 1)
+      let sm = "sm";
+      for (si = 0) {
+        if (si < strLen(sm)) {
+          let st = bridgeHandleKey(bridge, 0, strByteAt(sm, si), false, intToI64(8100));
+          let _ = markedSessionApplyEngineState(sess, st.asCommitText, activeInlinePreedit(st), onOpts, proxy);
+          tiDrainTurn(ti, sess);
+          continue(si + 1)
+        }
+      };
+      let commitJi = bridgeHandleKey(bridge, 0x31, 32, false, intToI64(8150));
+      check(commitJi.asCommitText == "机", "sm -> 机");
+      let _ = markedSessionApplyEngineState(sess, commitJi.asCommitText, activeInlinePreedit(commitJi), onOpts, proxy);
+      tiDrainTurn(ti, sess);
+
+      check(cellGet(host.hmStorage) == "破坏计算机", "Expected '破坏计算机', got " + cellGet(host.hmStorage));
+      check(!cellGet(host.hmHasMarked), "Expected nil markedRange");
+      check(cellGet(host.hmSelLoc) == intToI64(5) && cellGet(host.hmSelLen) == intToI64(0), "Cursor at 5");
+      continue(modeIdx + 1)
+    }
   };
 
   // 21b. Spaceless Wubi streaming under TIKeyboardOutput coalescing
   let wb86StreamCfg = configFromTomlStr(configToTomlString(wb86ManualCfg) + "\nspaceless = true\n");
   bridgeApplyAndSaveConfig(bridge, wb86StreamCfg, false);
 
-  let smIdx = cellNew(0);
-  while (cellGet(smIdx) < 2) {
-    let isYY = cellGet(smIdx) == 0;
-    let host = hostMockNew(isYY, "", None);
-    let ti = tiOutputMockNew(hostMockSink(host));
-    let proxy = tiOutputSink(ti);
-    let streamSess = markedSessionNew();
-    bridgeClearComposition(bridge);
-    bridgeSetContext(bridge, "");
+  for (smIdx = 0) {
+    if (smIdx < 2) {
+      let isYY = smIdx == 0;
+      let host = hostMockNew(isYY, "", None);
+      let ti = tiOutputMockNew(hostMockSink(host));
+      let proxy = tiOutputSink(ti);
+      let streamSess = markedSessionNew();
+      bridgeClearComposition(bridge);
+      bridgeSetContext(bridge, "");
 
-    let codes = "dhfgytsmtxxyldjdaqtf" + "txxyldjdaqtf";
-    let ki = cellNew(0);
-    while (cellGet(ki) < strLen(codes)) {
-      let st = bridgeHandleKey(bridge, 0, strByteAt(codes, cellGet(ki)), false, intToI64(9000));
-      let _ = markedSessionApplyEngineState(streamSess, st.asCommitText, activeInlinePreedit(st), onOpts, proxy);
+      let codes = "dhfgytsmtxxyldjdaqtf" + "txxyldjdaqtf";
+      for (ki = 0) {
+        if (ki < strLen(codes)) {
+          let st = bridgeHandleKey(bridge, 0, strByteAt(codes, ki), false, intToI64(9000));
+          let _ = markedSessionApplyEngineState(streamSess, st.asCommitText, activeInlinePreedit(st), onOpts, proxy);
+          tiDrainTurn(ti, streamSess);
+          continue(ki + 1)
+        }
+      };
+      let tailMarked = markedSessionMarkedCode(streamSess);
+      check(strLen(tailMarked) > 0, "Expected active inline tail in spaceless stream");
+      let curText = cellGet(host.hmStorage);
+      check(strStartsWith(curText, "破坏"), "Committed prefix at start");
+      check(strEndsWith(curText, tailMarked), "Marked tail at end");
+      let prefixBeforeMarked = dropLastScalars(curText, strLen(tailMarked));
+      check(!containsAsciiLetter(prefixBeforeMarked), "Zero leaked ASCII in committed prefix");
+
+      let finishSt = bridgeHandleKey(bridge, 0x31, 32, false, intToI64(9100));
+      let _ = markedSessionApplyEngineState(streamSess, finishSt.asCommitText, activeInlinePreedit(finishSt), onOpts, proxy);
       tiDrainTurn(ti, streamSess);
-      cellSet(ki, cellGet(ki) + 1)
-    };
-    let tailMarked = markedSessionMarkedCode(streamSess);
-    check(strLen(tailMarked) > 0, "Expected active inline tail in spaceless stream");
-    let curText = cellGet(host.hmStorage);
-    check(strStartsWith(curText, "破坏"), "Committed prefix at start");
-    check(strEndsWith(curText, tailMarked), "Marked tail at end");
-    let prefixBeforeMarked = dropLastScalars(curText, strLen(tailMarked));
-    check(!containsAsciiLetter(prefixBeforeMarked), "Zero leaked ASCII in committed prefix");
-
-    let finishSt = bridgeHandleKey(bridge, 0x31, 32, false, intToI64(9100));
-    let _ = markedSessionApplyEngineState(streamSess, finishSt.asCommitText, activeInlinePreedit(finishSt), onOpts, proxy);
-    tiDrainTurn(ti, streamSess);
-    check(!cellGet(host.hmHasMarked) && strLen(markedSessionMarkedCode(streamSess)) == 0, "Stream finalized cleanly");
-    check(!containsAsciiLetter(cellGet(host.hmStorage)) && strStartsWith(cellGet(host.hmStorage), "破坏计算机"), "Finalized text clean");
-    cellSet(smIdx, cellGet(smIdx) + 1)
+      check(!cellGet(host.hmHasMarked) && strLen(markedSessionMarkedCode(streamSess)) == 0, "Stream finalized cleanly");
+      check(!containsAsciiLetter(cellGet(host.hmStorage)) && strStartsWith(cellGet(host.hmStorage), "破坏计算机"), "Finalized text clean");
+      continue(smIdx + 1)
+    }
   };
 
   // 21c. Mid-text insertion ("hello|后缀"), 5th-code push + same-turn `commitPendingFirst` + `insertPassthrough("，")`
   bridgeApplyAndSaveConfig(bridge, wb86ManualCfg, false);
-  let midIdx = cellNew(0);
-  while (cellGet(midIdx) < 2) {
-    let isYY = cellGet(midIdx) == 0;
-    let host = hostMockNew(isYY, "hello后缀", Some(intToI64(5)));
-    let ti = tiOutputMockNew(hostMockSink(host));
-    let proxy = tiOutputSink(ti);
-    let midSess = markedSessionNew();
-    bridgeClearComposition(bridge);
-    markedSessionReconcileExternalContext(midSess, proxy.sinkGetBefore());
+  for (midIdx = 0) {
+    if (midIdx < 2) {
+      let isYY = midIdx == 0;
+      let host = hostMockNew(isYY, "hello后缀", Some(intToI64(5)));
+      let ti = tiOutputMockNew(hostMockSink(host));
+      let proxy = tiOutputSink(ti);
+      let midSess = markedSessionNew();
+      bridgeClearComposition(bridge);
+      markedSessionReconcileExternalContext(midSess, proxy.sinkGetBefore());
 
-    let lgyia = "lgyia";
-    let li = cellNew(0);
-    while (cellGet(li) < strLen(lgyia)) {
-      let st = bridgeHandleKey(bridge, 0, strByteAt(lgyia, cellGet(li)), false, intToI64(9200));
-      let _ = markedSessionApplyEngineState(midSess, st.asCommitText, activeInlinePreedit(st), onOpts, proxy);
+      let lgyia = "lgyia";
+      for (li = 0) {
+        if (li < strLen(lgyia)) {
+          let st = bridgeHandleKey(bridge, 0, strByteAt(lgyia, li), false, intToI64(9200));
+          let _ = markedSessionApplyEngineState(midSess, st.asCommitText, activeInlinePreedit(st), onOpts, proxy);
+          tiDrainTurn(ti, midSess);
+          continue(li + 1)
+        }
+      };
+      check(cellGet(host.hmStorage) == "hello 国a后缀", "5th-code push in middle of text: " + cellGet(host.hmStorage));
+
+      let topCand = match vecGet(cellGet(bridge.jsState).asCandidates, 0) {
+        Some(c) -> c.text,
+        None -> "",
+      };
+      let _ = markedSessionCommitPendingFirst(midSess, topCand, onOpts, proxy);
+      let _ = markedSessionInsertPassthrough(midSess, "，", proxy);
+      bridgeClearComposition(bridge);
       tiDrainTurn(ti, midSess);
-      cellSet(li, cellGet(li) + 1)
-    };
-    check(cellGet(host.hmStorage) == "hello 国a后缀", "5th-code push in middle of text: " + cellGet(host.hmStorage));
 
-    let topCand = match vecGet(cellGet(bridge.jsState).asCandidates, 0) {
-      Some(c) -> c.text,
-      None -> "",
-    };
-    let _ = markedSessionCommitPendingFirst(midSess, topCand, onOpts, proxy);
-    let _ = markedSessionInsertPassthrough(midSess, "，", proxy);
-    bridgeClearComposition(bridge);
-    tiDrainTurn(ti, midSess);
-
-    markedSessionReconcileExternalContext(midSess, Some("hello 国"));
-    check(
-      autoSpaceTrackerEffectiveBefore(midSess.msAutoSpaceTracker, Some("hello 国"), false) == "hello 国工，",
-      "Stale XPC optimistic context preserved"
-    );
-    check(cellGet(host.hmStorage) == "hello 国工，后缀" && !cellGet(host.hmHasMarked), "Mid-text final: " + cellGet(host.hmStorage));
-    check(cellGet(host.hmSelLoc) == intToI64(9) && cellGet(host.hmSelLen) == intToI64(0), "Cursor at 9");
-    cellSet(midIdx, cellGet(midIdx) + 1)
+      markedSessionReconcileExternalContext(midSess, Some("hello 国"));
+      check(
+        autoSpaceTrackerEffectiveBefore(midSess.msAutoSpaceTracker, Some("hello 国"), false) == "hello 国工，",
+        "Stale XPC optimistic context preserved"
+      );
+      check(cellGet(host.hmStorage) == "hello 国工，后缀" && !cellGet(host.hmHasMarked), "Mid-text final: " + cellGet(host.hmStorage));
+      check(cellGet(host.hmSelLoc) == intToI64(9) && cellGet(host.hmSelLen) == intToI64(0), "Cursor at 9");
+      continue(midIdx + 1)
+    }
   };
 
   // Restore default 4th-code auto-commit
   bridgeApplyAndSaveConfig(bridge, defaultConfig(), false);
 
   // Single-letter preedit + Backspace leaves empty text
-  let bsIdx = cellNew(0);
-  while (cellGet(bsIdx) < 2) {
-    let host = hostMockNew(cellGet(bsIdx) == 0, "", None);
-    let ti = tiOutputMockNew(hostMockSink(host));
-    let proxy = tiOutputSink(ti);
-    let bsSess = markedSessionNew();
-    bridgeClearComposition(bridge);
-    let st1 = bridgeHandleKey(bridge, 0, 100, false, intToI64(9300));
-    let _ = markedSessionApplyEngineState(bsSess, st1.asCommitText, activeInlinePreedit(st1), onOpts, proxy);
-    tiDrainTurn(ti, bsSess);
-    let stBs = bridgeHandleKey(bridge, 0x33, 0, false, intToI64(9350));
-    let _ = markedSessionApplyEngineState(bsSess, stBs.asCommitText, activeInlinePreedit(stBs), onOpts, proxy);
-    tiDrainTurn(ti, bsSess);
-    check(strLen(cellGet(host.hmStorage)) == 0 && !cellGet(host.hmHasMarked), "Single-letter backspace clean");
-    cellSet(bsIdx, cellGet(bsIdx) + 1)
+  for (bsIdx = 0) {
+    if (bsIdx < 2) {
+      let host = hostMockNew(bsIdx == 0, "", None);
+      let ti = tiOutputMockNew(hostMockSink(host));
+      let proxy = tiOutputSink(ti);
+      let bsSess = markedSessionNew();
+      bridgeClearComposition(bridge);
+      let st1 = bridgeHandleKey(bridge, 0, 100, false, intToI64(9300));
+      let _ = markedSessionApplyEngineState(bsSess, st1.asCommitText, activeInlinePreedit(st1), onOpts, proxy);
+      tiDrainTurn(ti, bsSess);
+      let stBs = bridgeHandleKey(bridge, 0x33, 0, false, intToI64(9350));
+      let _ = markedSessionApplyEngineState(bsSess, stBs.asCommitText, activeInlinePreedit(stBs), onOpts, proxy);
+      tiDrainTurn(ti, bsSess);
+      check(strLen(cellGet(host.hmStorage)) == 0 && !cellGet(host.hmHasMarked), "Single-letter backspace clean");
+      continue(bsIdx + 1)
+    }
   };
 
   // 21e. Focus-loss, keyboard disappear, cross-instance orphan sweep, TextKit 2 caret restore & selection guard
-  let foIdx = cellNew(0);
-  while (cellGet(foIdx) < 2) {
-    let isYY = cellGet(foIdx) == 0;
-    resetSharedOrphanedState();
-    bridgeClearComposition(bridge);
-    let host = hostMockNew(isYY, "", None);
-    let ti = tiOutputMockNew(hostMockSink(host));
-    let proxy = tiOutputSink(ti);
-    let focusSess = markedSessionNew();
+  for (foIdx = 0) {
+    if (foIdx < 2) {
+      let isYY = foIdx == 0;
+      resetSharedOrphanedState();
+      bridgeClearComposition(bridge);
+      let host = hostMockNew(isYY, "", None);
+      let ti = tiOutputMockNew(hostMockSink(host));
+      let proxy = tiOutputSink(ti);
+      let focusSess = markedSessionNew();
 
-    let trwukhk = "trwukhk";
-    let fi = cellNew(0);
-    while (cellGet(fi) < strLen(trwukhk)) {
-      let st = bridgeHandleKey(bridge, 0, strByteAt(trwukhk, cellGet(fi)), false, intToI64(9400));
-      let _ = markedSessionApplyEngineState(focusSess, st.asCommitText, activeInlinePreedit(st), onOpts, proxy);
-      tiDrainTurn(ti, focusSess);
-      cellSet(fi, cellGet(fi) + 1)
-    };
-    check(
-      cellGet(host.hmStorage) == "我们khk"
-      && cellGet(host.hmHasMarked)
-      && cellGet(host.hmMarkedLoc) == intToI64(2)
-      && cellGet(host.hmMarkedLen) == intToI64(3),
-      "Pre-blur marked 'khk'"
-    );
+      let trwukhk = "trwukhk";
+      for (fi = 0) {
+        if (fi < strLen(trwukhk)) {
+          let st = bridgeHandleKey(bridge, 0, strByteAt(trwukhk, fi), false, intToI64(9400));
+          let _ = markedSessionApplyEngineState(focusSess, st.asCommitText, activeInlinePreedit(st), onOpts, proxy);
+          tiDrainTurn(ti, focusSess);
+          continue(fi + 1)
+        }
+      };
+      check(
+        cellGet(host.hmStorage) == "我们khk"
+        && cellGet(host.hmHasMarked)
+        && cellGet(host.hmMarkedLoc) == intToI64(2)
+        && cellGet(host.hmMarkedLen) == intToI64(3),
+        "Pre-blur marked 'khk'"
+      );
 
-    markedSessionRecordKeyboardDisappear(focusSess);
-    bridgeAbandonComposition(bridge, intToI64(9450));
-    if (!isYY) cellSet(host.hmSimulateEmptyMarkedJump, true) else ();
+      markedSessionRecordKeyboardDisappear(focusSess);
+      bridgeAbandonComposition(bridge, intToI64(9450));
+      if (!isYY) cellSet(host.hmSimulateEmptyMarkedJump, true) else ();
 
-    let reopenedSess = markedSessionNew();
-    check(markedSessionNeedsAppearanceSweep(reopenedSess), "Cross-instance needsAppearanceSweep");
-    let (needsFlush, expTail) = markedSessionSweepOrphanedMarkedText(reopenedSess, proxy);
-    check(needsFlush && expTail == "我们", "Sweep outcome tail == '我们'");
-    tiDrainTurn(ti, reopenedSess);
-    markedSessionRestoreCaretAfterOrphanedSweepIfNeeded(reopenedSess, expTail, proxy);
-    tiFlushXPCBatch(ti);
-
-    check(
-      cellGet(host.hmStorage) == "我们"
-      && !cellGet(host.hmHasMarked)
-      && cellGet(host.hmSelLoc) == intToI64(2)
-      && cellGet(host.hmSelLen) == intToI64(0),
-      "Orphan cleared & TextKit 2 caret restored to {2, 0}"
-    );
-
-    let _ = markedSessionInsertPassthrough(reopenedSess, " ", proxy);
-    tiDrainTurn(ti, reopenedSess);
-    let trwu = "trwu";
-    let ti2 = cellNew(0);
-    while (cellGet(ti2) < strLen(trwu)) {
-      let st = bridgeHandleKey(bridge, 0, strByteAt(trwu, cellGet(ti2)), false, intToI64(9500));
-      let _ = markedSessionApplyEngineState(reopenedSess, st.asCommitText, activeInlinePreedit(st), onOpts, proxy);
+      let reopenedSess = markedSessionNew();
+      check(markedSessionNeedsAppearanceSweep(reopenedSess), "Cross-instance needsAppearanceSweep");
+      let (needsFlush, expTail) = markedSessionSweepOrphanedMarkedText(reopenedSess, proxy);
+      check(needsFlush && expTail == "我们", "Sweep outcome tail == '我们'");
       tiDrainTurn(ti, reopenedSess);
-      cellSet(ti2, cellGet(ti2) + 1)
-    };
-    check(cellGet(host.hmStorage) == "我们 我们" && !cellGet(host.hmHasMarked), "Follow-up typing clean");
+      markedSessionRestoreCaretAfterOrphanedSweepIfNeeded(reopenedSess, expTail, proxy);
+      tiFlushXPCBatch(ti);
 
-    // Multi-field selection guard + same-turn refocus + key 't'
-    resetSharedOrphanedState();
-    bridgeClearComposition(bridge);
-    let field1 = hostMockNew(isYY, "你好", None);
-    let field2 = hostMockNew(isYY, "第二框", None);
-    let field3 = hostMockNew(isYY, "选中文字", Some(intToI64(0)));
-    cellSet(field3.hmSelLen, intToI64(2));
+      check(
+        cellGet(host.hmStorage) == "我们"
+        && !cellGet(host.hmHasMarked)
+        && cellGet(host.hmSelLoc) == intToI64(2)
+        && cellGet(host.hmSelLen) == intToI64(0),
+        "Orphan cleared & TextKit 2 caret restored to {2, 0}"
+      );
 
-    let ti1 = tiOutputMockNew(hostMockSink(field1));
-    let ti2m = tiOutputMockNew(hostMockSink(field2));
-    let ti3 = tiOutputMockNew(hostMockSink(field3));
-    let p1 = tiOutputSink(ti1);
-    let p2 = tiOutputSink(ti2m);
-    let p3 = tiOutputSink(ti3);
+      let _ = markedSessionInsertPassthrough(reopenedSess, " ", proxy);
+      tiDrainTurn(ti, reopenedSess);
+      let trwu = "trwu";
+      for (ti2 = 0) {
+        if (ti2 < strLen(trwu)) {
+          let st = bridgeHandleKey(bridge, 0, strByteAt(trwu, ti2), false, intToI64(9500));
+          let _ = markedSessionApplyEngineState(reopenedSess, st.asCommitText, activeInlinePreedit(st), onOpts, proxy);
+          tiDrainTurn(ti, reopenedSess);
+          continue(ti2 + 1)
+        }
+      };
+      check(cellGet(host.hmStorage) == "我们 我们" && !cellGet(host.hmHasMarked), "Follow-up typing clean");
 
-    let mfSess = markedSessionNew();
-    markedSessionReconcileExternalContext(mfSess, p1.sinkGetBefore());
-    let khk = "khk";
-    let ki2 = cellNew(0);
-    while (cellGet(ki2) < strLen(khk)) {
-      let st = bridgeHandleKey(bridge, 0, strByteAt(khk, cellGet(ki2)), false, intToI64(9600));
-      let _ = markedSessionApplyEngineState(mfSess, st.asCommitText, activeInlinePreedit(st), onOpts, p1);
+      // Multi-field selection guard + same-turn refocus + key 't'
+      resetSharedOrphanedState();
+      bridgeClearComposition(bridge);
+      let field1 = hostMockNew(isYY, "你好", None);
+      let field2 = hostMockNew(isYY, "第二框", None);
+      let field3 = hostMockNew(isYY, "选中文字", Some(intToI64(0)));
+      cellSet(field3.hmSelLen, intToI64(2));
+
+      let ti1 = tiOutputMockNew(hostMockSink(field1));
+      let ti2m = tiOutputMockNew(hostMockSink(field2));
+      let ti3 = tiOutputMockNew(hostMockSink(field3));
+      let p1 = tiOutputSink(ti1);
+      let p2 = tiOutputSink(ti2m);
+      let p3 = tiOutputSink(ti3);
+
+      let mfSess = markedSessionNew();
+      markedSessionReconcileExternalContext(mfSess, p1.sinkGetBefore());
+      let khk = "khk";
+      for (ki2 = 0) {
+        if (ki2 < strLen(khk)) {
+          let st = bridgeHandleKey(bridge, 0, strByteAt(khk, ki2), false, intToI64(9600));
+          let _ = markedSessionApplyEngineState(mfSess, st.asCommitText, activeInlinePreedit(st), onOpts, p1);
+          tiDrainTurn(ti1, mfSess);
+          continue(ki2 + 1)
+        }
+      };
+      check(markedSessionRecordFocusLoss(mfSess), "recordFocusLoss true");
+      bridgeAbandonComposition(bridge, intToI64(9620));
+
+      for (ki3 = 0) {
+        if (ki3 < strLen(trwu)) {
+          let st = bridgeHandleKey(bridge, 0, strByteAt(trwu, ki3), false, intToI64(9630));
+          let _ = markedSessionApplyEngineState(mfSess, st.asCommitText, activeInlinePreedit(st), onOpts, p2);
+          tiDrainTurn(ti2m, mfSess);
+          continue(ki3 + 1)
+        }
+      };
+      check(cellGet(field2.hmStorage) == "第二框我们" && markedSessionHasOrphanedMarked(mfSess), "Field 2 clean + orphan flag preserved");
+
+      let selGuard = markedSessionNew();
+      let dummyHost = hostMockNew(false, "", None);
+      let _ = markedSessionApplyEngineState(selGuard, "", "khk", onOpts, hostMockSink(dummyHost));
+      let _ = markedSessionRecordFocusLoss(selGuard);
+      let _ = markedSessionSweepOrphanedMarkedText(selGuard, p3);
+      tiDrainTurn(ti3, selGuard);
+      check(
+        cellGet(field3.hmStorage) == "选中文字"
+        && cellGet(field3.hmSelLoc) == intToI64(0)
+        && cellGet(field3.hmSelLen) == intToI64(2),
+        "Active selection preserved during sweep"
+      );
+
+      let rearm = markedSessionNew();
+      markedSessionReconcileExternalContext(rearm, Some("你好"));
+      let _ = markedSessionApplyEngineState(rearm, "", "khk", onOpts, hostMockSink(hostMockNew(false, "你好", None)));
+      let _ = markedSessionRecordFocusLoss(rearm);
+
+      let _ = markedSessionSweepOrphanedMarkedText(mfSess, p1);
+      let stT = bridgeHandleKey(bridge, 0, 116, false, intToI64(9650));
+      let _ = markedSessionApplyEngineState(mfSess, stT.asCommitText, activeInlinePreedit(stT), onOpts, p1);
       tiDrainTurn(ti1, mfSess);
-      cellSet(ki2, cellGet(ki2) + 1)
-    };
-    check(markedSessionRecordFocusLoss(mfSess), "recordFocusLoss true");
-    bridgeAbandonComposition(bridge, intToI64(9620));
+      check(
+        cellGet(field1.hmStorage) == "你好t"
+        && cellGet(field1.hmHasMarked)
+        && cellGet(field1.hmMarkedLoc) == intToI64(2)
+        && cellGet(field1.hmMarkedLen) == intToI64(1),
+        "Same-turn refocus + 't' clears 'khk' and marks 't'"
+      );
 
-    let ki3 = cellNew(0);
-    while (cellGet(ki3) < strLen(trwu)) {
-      let st = bridgeHandleKey(bridge, 0, strByteAt(trwu, cellGet(ki3)), false, intToI64(9630));
-      let _ = markedSessionApplyEngineState(mfSess, st.asCommitText, activeInlinePreedit(st), onOpts, p2);
-      tiDrainTurn(ti2m, mfSess);
-      cellSet(ki3, cellGet(ki3) + 1)
-    };
-    check(cellGet(field2.hmStorage) == "第二框我们" && markedSessionHasOrphanedMarked(mfSess), "Field 2 clean + orphan flag preserved");
-
-    let selGuard = markedSessionNew();
-    let dummyHost = hostMockNew(false, "", None);
-    let _ = markedSessionApplyEngineState(selGuard, "", "khk", onOpts, hostMockSink(dummyHost));
-    let _ = markedSessionRecordFocusLoss(selGuard);
-    let _ = markedSessionSweepOrphanedMarkedText(selGuard, p3);
-    tiDrainTurn(ti3, selGuard);
-    check(
-      cellGet(field3.hmStorage) == "选中文字"
-      && cellGet(field3.hmSelLoc) == intToI64(0)
-      && cellGet(field3.hmSelLen) == intToI64(2),
-      "Active selection preserved during sweep"
-    );
-
-    let rearm = markedSessionNew();
-    markedSessionReconcileExternalContext(rearm, Some("你好"));
-    let _ = markedSessionApplyEngineState(rearm, "", "khk", onOpts, hostMockSink(hostMockNew(false, "你好", None)));
-    let _ = markedSessionRecordFocusLoss(rearm);
-
-    let _ = markedSessionSweepOrphanedMarkedText(mfSess, p1);
-    let stT = bridgeHandleKey(bridge, 0, 116, false, intToI64(9650));
-    let _ = markedSessionApplyEngineState(mfSess, stT.asCommitText, activeInlinePreedit(stT), onOpts, p1);
-    tiDrainTurn(ti1, mfSess);
-    check(
-      cellGet(field1.hmStorage) == "你好t"
-      && cellGet(field1.hmHasMarked)
-      && cellGet(field1.hmMarkedLoc) == intToI64(2)
-      && cellGet(field1.hmMarkedLen) == intToI64(1),
-      "Same-turn refocus + 't' clears 'khk' and marks 't'"
-    );
-
-    let rwu = "rwu";
-    let ri = cellNew(0);
-    while (cellGet(ri) < strLen(rwu)) {
-      let st = bridgeHandleKey(bridge, 0, strByteAt(rwu, cellGet(ri)), false, intToI64(9680));
-      let _ = markedSessionApplyEngineState(mfSess, st.asCommitText, activeInlinePreedit(st), onOpts, p1);
-      tiDrainTurn(ti1, mfSess);
-      cellSet(ri, cellGet(ri) + 1)
-    };
-    check(cellGet(field1.hmStorage) == "你好我们" && !cellGet(field1.hmHasMarked), "Field 1 finalized '你好我们'");
-
-    cellSet(foIdx, cellGet(foIdx) + 1)
+      let rwu = "rwu";
+      for (ri = 0) {
+        if (ri < strLen(rwu)) {
+          let st = bridgeHandleKey(bridge, 0, strByteAt(rwu, ri), false, intToI64(9680));
+          let _ = markedSessionApplyEngineState(mfSess, st.asCommitText, activeInlinePreedit(st), onOpts, p1);
+          tiDrainTurn(ti1, mfSess);
+          continue(ri + 1)
+        }
+      };
+      check(cellGet(field1.hmStorage) == "你好我们" && !cellGet(field1.hmHasMarked), "Field 1 finalized '你好我们'");
+      continue(foIdx + 1)
+    }
   };
 
   // 22. IOSKeyboardTrackpadHold & `spaceCommaKeyEnabled` WeChat bottom row
@@ -1525,29 +1553,30 @@ def main(): Void = {
 
   // Bottom-row comma key (`B_comma` tap `,`/`，`, swipe `.`/`。` regardless of `swipeUpInputEnabled`)
   let commaSize = cgSize(440.0, 220.0);
-  let comboIdx = cellNew(0);
-  while (cellGet(comboIdx) < 4) {
-    let c = cellGet(comboIdx);
-    let ascii = (c & 1) != 0;
-    let swipeToggle = (c & 2) != 0;
-    let tapSym = if (ascii) "," else "，";
-    let swipeSym = if (ascii) "." else "。";
-    let eng = layoutEngineNew();
-    cellSet(eng.leSpaceCommaKeyEnabled, true);
-    cellSet(eng.leAsciiMode, ascii);
-    cellSet(eng.leSwipeUpInputEnabled, swipeToggle);
-    let cSnap = computeLayout(eng, commaSize);
-    let bComma = findKeyById(cSnap, "B_comma");
-    check(bComma.ksKind == KeySymbol(tapSym), "B_comma tap symbol");
-    check(optStrEq(bComma.ksSwipeUpSymbol, Some(swipeSym)), "B_comma swipe ignores swipeUpInputEnabled");
-    match hitTest(cgPoint(rectMidX(bComma.ksFrame), rectMidY(bComma.ksFrame)), cSnap) {
-      Some(hk) -> check(hk.ksId == "B_comma", "Center hit B_comma"),
-      None -> check(false, "Expected B_comma hit"),
-    };
-    let qCheck = findKeyByKind(cSnap, KeyLetter(113));
-    let hasLetterHint = match qCheck.ksSwipeUpSymbol { Some(_) -> true, None -> false };
-    check(hasLetterHint == swipeToggle, "Letter hints still follow swipeUpInputEnabled");
-    cellSet(comboIdx, c + 1)
+  for (comboIdx = 0) {
+    if (comboIdx < 4) {
+      let c = comboIdx;
+      let ascii = (c & 1) != 0;
+      let swipeToggle = (c & 2) != 0;
+      let tapSym = if (ascii) "," else "，";
+      let swipeSym = if (ascii) "." else "。";
+      let eng = layoutEngineNew();
+      cellSet(eng.leSpaceCommaKeyEnabled, true);
+      cellSet(eng.leAsciiMode, ascii);
+      cellSet(eng.leSwipeUpInputEnabled, swipeToggle);
+      let cSnap = computeLayout(eng, commaSize);
+      let bComma = findKeyById(cSnap, "B_comma");
+      check(bComma.ksKind == KeySymbol(tapSym), "B_comma tap symbol");
+      check(optStrEq(bComma.ksSwipeUpSymbol, Some(swipeSym)), "B_comma swipe ignores swipeUpInputEnabled");
+      match hitTest(cgPoint(rectMidX(bComma.ksFrame), rectMidY(bComma.ksFrame)), cSnap) {
+        Some(hk) -> check(hk.ksId == "B_comma", "Center hit B_comma"),
+        None -> check(false, "Expected B_comma hit"),
+      };
+      let qCheck = findKeyByKind(cSnap, KeyLetter(113));
+      let hasLetterHint = match qCheck.ksSwipeUpSymbol { Some(_) -> true, None -> false };
+      check(hasLetterHint == swipeToggle, "Letter hints still follow swipeUpInputEnabled");
+      continue(c + 1)
+    }
   };
 
   let commaOn = layoutEngineNew();
@@ -1609,13 +1638,14 @@ def main(): Void = {
     Some(_) -> check(false, "No B_comma when off"),
     None -> (),
   };
-  let pi = cellNew(0);
-  while (cellGet(pi) < vecLen(plainSnap.lsKeys)) {
-    match vecGet(plainSnap.lsKeys, cellGet(pi)) {
-      Some(pk) -> check(!pk.ksUsesFunctionFill, "usesFunctionFill must be false on all 32 keys when spaceCommaKey is off"),
-      None -> (),
-    };
-    cellSet(pi, cellGet(pi) + 1)
+  for (pi = 0) {
+    if (pi < vecLen(plainSnap.lsKeys)) {
+      match vecGet(plainSnap.lsKeys, pi) {
+        Some(pk) -> check(!pk.ksUsesFunctionFill, "usesFunctionFill must be false on all 32 keys when spaceCommaKey is off"),
+        None -> (),
+      };
+      continue(pi + 1)
+    }
   };
 
   // On 123 & #+= planes with spaceCommaKey: B_comma omitted, Space expands, frames of B_plane/B_mode/B_return stay identical!
@@ -1640,73 +1670,74 @@ def main(): Void = {
 
   // 23. Selection replacement on both standard & append-on-selection UITextInput hosts (+ stale-selection !didCommit guard)
   bridgeApplyAndSaveConfig(bridge, defaultConfig(), false);
-  let selCase = cellNew(0);
-  while (cellGet(selCase) < 4) {
-    let isPrefix = cellGet(selCase) < 2;
-    let isYY = (cellGet(selCase) % 2) == 1;
-    let initTxt = "hello world";
-    let selStart = if (isPrefix) intToI64(0) else intToI64(6);
-    let host = hostMockNew(isYY, initTxt, Some(selStart));
-    cellSet(host.hmSelLen, intToI64(5));
-    let baseSink = hostMockSink(host);
-    // Simulate a UITextInput/UIKeyboardImpl host whose setMarkedText appends after selectedRange when selection > 0
-    let buggySelSink = IOSMarkedTextSink {
-      sinkGetBefore: () -> baseSink.sinkGetBefore(),
-      sinkGetAfter: () -> baseSink.sinkGetAfter(),
-      sinkGetSelected: () -> baseSink.sinkGetSelected(),
-      sinkGetHasText: () -> baseSink.sinkGetHasText(),
-      sinkSetMarkedText: (markedText: String, relSel: NSRange) -> {
-        if (!cellGet(host.hmHasMarked) && cellGet(host.hmSelLen) > intToI64(0)) {
-          let appendAt = cellGet(host.hmSelLoc) + cellGet(host.hmSelLen);
-          let mLen = strUtf16Len(markedText);
-          cellSet(host.hmHasMarked, mLen > intToI64(0));
-          cellSet(host.hmMarkedLoc, appendAt);
-          cellSet(host.hmMarkedLen, mLen);
-          cellSet(host.hmStorage, utf16ReplaceRange(cellGet(host.hmStorage), appendAt, intToI64(0), markedText));
-          cellSet(host.hmSelLoc, appendAt + relSel.location);
-          cellSet(host.hmSelLen, relSel.length)
-        } else {
-          baseSink.sinkSetMarkedText(markedText, relSel)
-        }
-      },
-      sinkUnmarkText: () -> baseSink.sinkUnmarkText(),
-      sinkInsertText: (t: String) -> baseSink.sinkInsertText(t),
-      sinkAdjustTextPosition: (off: Int) -> baseSink.sinkAdjustTextPosition(off),
-      sinkDeleteBackward: () -> baseSink.sinkDeleteBackward(),
-    };
-    let ti = tiOutputMockNew(buggySelSink);
-    let proxy = tiOutputSink(ti);
-    let selSess = markedSessionNew();
-    bridgeClearComposition(bridge);
-    markedSessionReconcileExternalContext(selSess, proxy.sinkGetBefore());
+  for (selCase = 0) {
+    if (selCase < 4) {
+      let isPrefix = selCase < 2;
+      let isYY = (selCase % 2) == 1;
+      let initTxt = "hello world";
+      let selStart = if (isPrefix) intToI64(0) else intToI64(6);
+      let host = hostMockNew(isYY, initTxt, Some(selStart));
+      cellSet(host.hmSelLen, intToI64(5));
+      let baseSink = hostMockSink(host);
+      // Simulate a UITextInput/UIKeyboardImpl host whose setMarkedText appends after selectedRange when selection > 0
+      let buggySelSink = IOSMarkedTextSink {
+        sinkGetBefore: () -> baseSink.sinkGetBefore(),
+        sinkGetAfter: () -> baseSink.sinkGetAfter(),
+        sinkGetSelected: () -> baseSink.sinkGetSelected(),
+        sinkGetHasText: () -> baseSink.sinkGetHasText(),
+        sinkSetMarkedText: (markedText: String, relSel: NSRange) -> {
+          if (!cellGet(host.hmHasMarked) && cellGet(host.hmSelLen) > intToI64(0)) {
+            let appendAt = cellGet(host.hmSelLoc) + cellGet(host.hmSelLen);
+            let mLen = strUtf16Len(markedText);
+            cellSet(host.hmHasMarked, mLen > intToI64(0));
+            cellSet(host.hmMarkedLoc, appendAt);
+            cellSet(host.hmMarkedLen, mLen);
+            cellSet(host.hmStorage, utf16ReplaceRange(cellGet(host.hmStorage), appendAt, intToI64(0), markedText));
+            cellSet(host.hmSelLoc, appendAt + relSel.location);
+            cellSet(host.hmSelLen, relSel.length)
+          } else {
+            baseSink.sinkSetMarkedText(markedText, relSel)
+          }
+        },
+        sinkUnmarkText: () -> baseSink.sinkUnmarkText(),
+        sinkInsertText: (t: String) -> baseSink.sinkInsertText(t),
+        sinkAdjustTextPosition: (off: Int) -> baseSink.sinkAdjustTextPosition(off),
+        sinkDeleteBackward: () -> baseSink.sinkDeleteBackward(),
+      };
+      let ti = tiOutputMockNew(buggySelSink);
+      let proxy = tiOutputSink(ti);
+      let selSess = markedSessionNew();
+      bridgeClearComposition(bridge);
+      markedSessionReconcileExternalContext(selSess, proxy.sinkGetBefore());
 
-    let st1 = bridgeHandleKey(bridge, 0, 119, false, intToI64(9400));
-    let _ = markedSessionApplyEngineState(selSess, st1.asCommitText, activeInlinePreedit(st1), onOpts, proxy);
-    tiDrainTurn(ti, selSess);
-    check(
-      cellGet(host.hmSelLen) == intToI64(0) && cellGet(host.hmHasMarked),
-      "Selection cleared on first marked preedit"
-    );
-    if (isPrefix) {
-      check(cellGet(host.hmStorage) == "w world", "Prefix selection replaced by preedit: " + cellGet(host.hmStorage))
-    } else {
-      check(cellGet(host.hmStorage) == "hello w", "Suffix selection replaced by preedit: " + cellGet(host.hmStorage))
-    };
+      let st1 = bridgeHandleKey(bridge, 0, 119, false, intToI64(9400));
+      let _ = markedSessionApplyEngineState(selSess, st1.asCommitText, activeInlinePreedit(st1), onOpts, proxy);
+      tiDrainTurn(ti, selSess);
+      check(
+        cellGet(host.hmSelLen) == intToI64(0) && cellGet(host.hmHasMarked),
+        "Selection cleared on first marked preedit"
+      );
+      if (isPrefix) {
+        check(cellGet(host.hmStorage) == "w world", "Prefix selection replaced by preedit: " + cellGet(host.hmStorage))
+      } else {
+        check(cellGet(host.hmStorage) == "hello w", "Suffix selection replaced by preedit: " + cellGet(host.hmStorage))
+      };
 
-    let st2 = bridgeHandleKey(bridge, 0, 113, false, intToI64(9410));
-    let _ = markedSessionApplyEngineState(selSess, st2.asCommitText, activeInlinePreedit(st2), onOpts, proxy);
-    tiDrainTurn(ti, selSess);
-    let stCommit = bridgeHandleKey(bridge, 0x31, 32, false, intToI64(9420));
-    let _ = markedSessionApplyEngineState(selSess, stCommit.asCommitText, activeInlinePreedit(stCommit), onOpts, proxy);
-    tiDrainTurn(ti, selSess);
-    check(!cellGet(host.hmHasMarked) && strLen(markedSessionMarkedCode(selSess)) == 0, "Committed cleanly");
-    let afterSel = cellGet(host.hmStorage);
-    if (isPrefix) {
-      check(afterSel == "你 world", "Prefix selection replaced cleanly: " + afterSel)
-    } else {
-      check(afterSel == "hello 你", "Suffix selection replaced cleanly: " + afterSel)
-    };
-    cellSet(selCase, cellGet(selCase) + 1)
+      let st2 = bridgeHandleKey(bridge, 0, 113, false, intToI64(9410));
+      let _ = markedSessionApplyEngineState(selSess, st2.asCommitText, activeInlinePreedit(st2), onOpts, proxy);
+      tiDrainTurn(ti, selSess);
+      let stCommit = bridgeHandleKey(bridge, 0x31, 32, false, intToI64(9420));
+      let _ = markedSessionApplyEngineState(selSess, stCommit.asCommitText, activeInlinePreedit(stCommit), onOpts, proxy);
+      tiDrainTurn(ti, selSess);
+      check(!cellGet(host.hmHasMarked) && strLen(markedSessionMarkedCode(selSess)) == 0, "Committed cleanly");
+      let afterSel = cellGet(host.hmStorage);
+      if (isPrefix) {
+        check(afterSel == "你 world", "Prefix selection replaced cleanly: " + afterSel)
+      } else {
+        check(afterSel == "hello 你", "Suffix selection replaced cleanly: " + afterSel)
+      };
+      continue(selCase + 1)
+    }
   };
 
   // 23b. Stale XPC sinkGetSelected() after didCommit must NOT emit deleteBackward
@@ -1733,54 +1764,54 @@ def main(): Void = {
   check(cellGet(guardHost.hmStorage) == "hello 啊b", "Direct commit + preedit replaces selection without extra deletion: " + cellGet(guardHost.hmStorage));
 
   // 24. Bidirectional auto-space in IOSInlineMarkedTextSession (both YYTextView & StandardUITextView)
-  let biMode = cellNew(0);
-  while (cellGet(biMode) < 2) {
-    let isYY = cellGet(biMode) == 0;
-    // 24a. Letter-by-letter English "abc" inserted between "你好" and "世界", then Space + "de"
-    let h1 = hostMockNew(isYY, "你好世界", Some(intToI64(2)));
-    let ti1 = tiOutputMockNew(hostMockSink(h1));
-    let p1 = tiOutputSink(ti1);
-    let s1 = markedSessionNew();
-    let _ = markedSessionInsertTextWithAutoSpace(s1, "a", false, None, onOpts, p1);
-    tiDrainTurn(ti1, s1);
-    check(cellGet(h1.hmStorage) == "你好 a 世界" && cellGet(h1.hmSelLoc) == intToI64(4), "24a after a: " + cellGet(h1.hmStorage));
-    let _ = markedSessionInsertTextWithAutoSpace(s1, "b", false, None, onOpts, p1);
-    tiDrainTurn(ti1, s1);
-    let _ = markedSessionInsertTextWithAutoSpace(s1, "c", false, None, onOpts, p1);
-    tiDrainTurn(ti1, s1);
-    check(cellGet(h1.hmStorage) == "你好 abc 世界" && cellGet(h1.hmSelLoc) == intToI64(6), "24a after abc: " + cellGet(h1.hmStorage));
-    // Pressing Space skips over the pending trailing space instead of doubling it
-    let _ = markedSessionInsertPassthrough(s1, " ", p1);
-    tiDrainTurn(ti1, s1);
-    check(cellGet(h1.hmStorage) == "你好 abc 世界" && cellGet(h1.hmSelLoc) == intToI64(7), "24a after space skip: " + cellGet(h1.hmStorage));
-    let _ = markedSessionInsertTextWithAutoSpace(s1, "d", false, None, onOpts, p1);
-    tiDrainTurn(ti1, s1);
-    let _ = markedSessionInsertTextWithAutoSpace(s1, "e", false, None, onOpts, p1);
-    tiDrainTurn(ti1, s1);
-    check(cellGet(h1.hmStorage) == "你好 abc de 世界" && cellGet(h1.hmSelLoc) == intToI64(9), "24a after de: " + cellGet(h1.hmStorage));
-    // Inserting Chinese comma deletes the pending trailing space
-    let _ = markedSessionInsertPassthrough(s1, "，", p1);
-    tiDrainTurn(ti1, s1);
-    check(cellGet(h1.hmStorage) == "你好 abc de，世界" && cellGet(h1.hmSelLoc) == intToI64(10), "24a after comma: " + cellGet(h1.hmStorage));
+  for (biMode = 0) {
+    if (biMode < 2) {
+      let isYY = biMode == 0;
+      // 24a. Letter-by-letter English "abc" inserted between "你好" and "世界", then Space + "de"
+      let h1 = hostMockNew(isYY, "你好世界", Some(intToI64(2)));
+      let ti1 = tiOutputMockNew(hostMockSink(h1));
+      let p1 = tiOutputSink(ti1);
+      let s1 = markedSessionNew();
+      let _ = markedSessionInsertTextWithAutoSpace(s1, "a", false, None, onOpts, p1);
+      tiDrainTurn(ti1, s1);
+      check(cellGet(h1.hmStorage) == "你好 a 世界" && cellGet(h1.hmSelLoc) == intToI64(4), "24a after a: " + cellGet(h1.hmStorage));
+      let _ = markedSessionInsertTextWithAutoSpace(s1, "b", false, None, onOpts, p1);
+      tiDrainTurn(ti1, s1);
+      let _ = markedSessionInsertTextWithAutoSpace(s1, "c", false, None, onOpts, p1);
+      tiDrainTurn(ti1, s1);
+      check(cellGet(h1.hmStorage) == "你好 abc 世界" && cellGet(h1.hmSelLoc) == intToI64(6), "24a after abc: " + cellGet(h1.hmStorage));
+      // Pressing Space skips over the pending trailing space instead of doubling it
+      let _ = markedSessionInsertPassthrough(s1, " ", p1);
+      tiDrainTurn(ti1, s1);
+      check(cellGet(h1.hmStorage) == "你好 abc 世界" && cellGet(h1.hmSelLoc) == intToI64(7), "24a after space skip: " + cellGet(h1.hmStorage));
+      let _ = markedSessionInsertTextWithAutoSpace(s1, "d", false, None, onOpts, p1);
+      tiDrainTurn(ti1, s1);
+      let _ = markedSessionInsertTextWithAutoSpace(s1, "e", false, None, onOpts, p1);
+      tiDrainTurn(ti1, s1);
+      check(cellGet(h1.hmStorage) == "你好 abc de 世界" && cellGet(h1.hmSelLoc) == intToI64(9), "24a after de: " + cellGet(h1.hmStorage));
+      // Inserting Chinese comma deletes the pending trailing space
+      let _ = markedSessionInsertPassthrough(s1, "，", p1);
+      tiDrainTurn(ti1, s1);
+      check(cellGet(h1.hmStorage) == "你好 abc de，世界" && cellGet(h1.hmSelLoc) == intToI64(10), "24a after comma: " + cellGet(h1.hmStorage));
 
-    // 24b. Inline preedit commit of English "mac" between "我用" and "开发", followed by Chinese "系统"
-    let h2 = hostMockNew(isYY, "我用开发", Some(intToI64(2)));
-    let ti2 = tiOutputMockNew(hostMockSink(h2));
-    let p2 = tiOutputSink(ti2);
-    let s2 = markedSessionNew();
-    let _ = markedSessionApplyEngineState(s2, "", "mac", onOpts, p2);
-    tiDrainTurn(ti2, s2);
-    let _ = markedSessionApplyEngineState(s2, "mac", "", onOpts, p2);
-    tiDrainTurn(ti2, s2);
-    check(cellGet(h2.hmStorage) == "我用 mac 开发" && cellGet(h2.hmSelLoc) == intToI64(6), "24b after mac commit: " + cellGet(h2.hmStorage));
-    // Now compose and commit Chinese "系统" right after "mac" -> trailing space before "开发" is cleaned up!
-    let _ = markedSessionApplyEngineState(s2, "", "xt", onOpts, p2);
-    tiDrainTurn(ti2, s2);
-    let _ = markedSessionApplyEngineState(s2, "系统", "", onOpts, p2);
-    tiDrainTurn(ti2, s2);
-    check(cellGet(h2.hmStorage) == "我用 mac 系统开发" && cellGet(h2.hmSelLoc) == intToI64(9), "24b after 系统 commit: " + cellGet(h2.hmStorage));
-
-    cellSet(biMode, cellGet(biMode) + 1)
+      // 24b. Inline preedit commit of English "mac" between "我用" and "开发", followed by Chinese "系统"
+      let h2 = hostMockNew(isYY, "我用开发", Some(intToI64(2)));
+      let ti2 = tiOutputMockNew(hostMockSink(h2));
+      let p2 = tiOutputSink(ti2);
+      let s2 = markedSessionNew();
+      let _ = markedSessionApplyEngineState(s2, "", "mac", onOpts, p2);
+      tiDrainTurn(ti2, s2);
+      let _ = markedSessionApplyEngineState(s2, "mac", "", onOpts, p2);
+      tiDrainTurn(ti2, s2);
+      check(cellGet(h2.hmStorage) == "我用 mac 开发" && cellGet(h2.hmSelLoc) == intToI64(6), "24b after mac commit: " + cellGet(h2.hmStorage));
+      // Now compose and commit Chinese "系统" right after "mac" -> trailing space before "开发" is cleaned up!
+      let _ = markedSessionApplyEngineState(s2, "", "xt", onOpts, p2);
+      tiDrainTurn(ti2, s2);
+      let _ = markedSessionApplyEngineState(s2, "系统", "", onOpts, p2);
+      tiDrainTurn(ti2, s2);
+      check(cellGet(h2.hmStorage) == "我用 mac 系统开发" && cellGet(h2.hmSelLoc) == intToI64(9), "24b after 系统 commit: " + cellGet(h2.hmStorage));
+      continue(biMode + 1)
+    }
   };
 
   // An editor may collapse the marked selection at the end on unmark, or
@@ -1976,165 +2007,165 @@ def main(): Void = {
 
   // 27. Existing boundary single-space re-anchoring & bidirectional manual-delete suppression on iOS
   //     (tested on BOTH YYTextView & StandardUITextView through real XPC TIKeyboardOutputMock)
-  let reMode = cell 0;
-  while (@reMode < 2) {
-    let isYY = @reMode == 0;
+  for (reMode = 0) {
+    if (reMode < 2) {
+      let isYY = reMode == 0;
 
-    // 27a. `abc| 中文` + inline preedit commit `测试` -> `abc 测试|中文`
-    let hR = hostMockNew(isYY, "abc 中文", Some(3));
-    let tiR = tiOutputMockNew(hostMockSink(hR));
-    let pR = tiOutputSink(tiR);
-    let sR = markedSessionNew();
-    let _ = markedSessionApplyEngineState(sR, "", "ceui", onOpts, pR);
-    tiDrainTurn(tiR, sR);
-    let _ = markedSessionApplyEngineState(sR, "测试", "", onOpts, pR);
-    tiDrainTurn(tiR, sR);
-    check(@(hR.hmStorage) == "abc 测试中文" && @(hR.hmSelLoc) == 6 && !(@(hR.hmHasMarked)), "27a abc| 中文 + 测试 -> abc 测试|中文: " + @(hR.hmStorage));
+      // 27a. `abc| 中文` + inline preedit commit `测试` -> `abc 测试|中文`
+      let hR = hostMockNew(isYY, "abc 中文", Some(3));
+      let tiR = tiOutputMockNew(hostMockSink(hR));
+      let pR = tiOutputSink(tiR);
+      let sR = markedSessionNew();
+      let _ = markedSessionApplyEngineState(sR, "", "ceui", onOpts, pR);
+      tiDrainTurn(tiR, sR);
+      let _ = markedSessionApplyEngineState(sR, "测试", "", onOpts, pR);
+      tiDrainTurn(tiR, sR);
+      check(@(hR.hmStorage) == "abc 测试中文" && @(hR.hmSelLoc) == 6 && !(@(hR.hmHasMarked)), "27a abc| 中文 + 测试 -> abc 测试|中文: " + @(hR.hmStorage));
 
-    // 27b. `abc |中文` + inline preedit commit `测试` -> `abc 测试|中文` (identical result)
-    let hR2 = hostMockNew(isYY, "abc 中文", Some(4));
-    let tiR2 = tiOutputMockNew(hostMockSink(hR2));
-    let pR2 = tiOutputSink(tiR2);
-    let sR2 = markedSessionNew();
-    let _ = markedSessionApplyEngineState(sR2, "", "ceui", onOpts, pR2);
-    tiDrainTurn(tiR2, sR2);
-    let _ = markedSessionApplyEngineState(sR2, "测试", "", onOpts, pR2);
-    tiDrainTurn(tiR2, sR2);
-    check(@(hR2.hmStorage) == "abc 测试中文" && @(hR2.hmSelLoc) == 6 && !(@(hR2.hmHasMarked)), "27b abc |中文 + 测试 -> abc 测试|中文: " + @(hR2.hmStorage));
+      // 27b. `abc |中文` + inline preedit commit `测试` -> `abc 测试|中文` (identical result)
+      let hR2 = hostMockNew(isYY, "abc 中文", Some(4));
+      let tiR2 = tiOutputMockNew(hostMockSink(hR2));
+      let pR2 = tiOutputSink(tiR2);
+      let sR2 = markedSessionNew();
+      let _ = markedSessionApplyEngineState(sR2, "", "ceui", onOpts, pR2);
+      tiDrainTurn(tiR2, sR2);
+      let _ = markedSessionApplyEngineState(sR2, "测试", "", onOpts, pR2);
+      tiDrainTurn(tiR2, sR2);
+      check(@(hR2.hmStorage) == "abc 测试中文" && @(hR2.hmSelLoc) == 6 && !(@(hR2.hmHasMarked)), "27b abc |中文 + 测试 -> abc 测试|中文: " + @(hR2.hmStorage));
 
-    // 27c. `中文 |abc` + inline preedit commit `测试` -> `中文测试| abc`, then `一下` -> `中文测试一下| abc`
-    let hL = hostMockNew(isYY, "中文 abc", Some(3));
-    let tiL = tiOutputMockNew(hostMockSink(hL));
-    let pL = tiOutputSink(tiL);
-    let sL = markedSessionNew();
-    let _ = markedSessionApplyEngineState(sL, "", "ceui", onOpts, pL);
-    tiDrainTurn(tiL, sL);
-    let _ = markedSessionApplyEngineState(sL, "测试", "", onOpts, pL);
-    tiDrainTurn(tiL, sL);
-    check(@(hL.hmStorage) == "中文测试 abc" && @(hL.hmSelLoc) == 4 && !(@(hL.hmHasMarked)), "27c 中文 |abc + 测试 -> 中文测试| abc: " + @(hL.hmStorage));
-    let _ = markedSessionApplyEngineState(sL, "", "yx", onOpts, pL);
-    tiDrainTurn(tiL, sL);
-    let _ = markedSessionApplyEngineState(sL, "一下", "", onOpts, pL);
-    tiDrainTurn(tiL, sL);
-    check(@(hL.hmStorage) == "中文测试一下 abc" && @(hL.hmSelLoc) == 6 && !(@(hL.hmHasMarked)), "27c 中文测试| abc + 一下 -> 中文测试一下| abc: " + @(hL.hmStorage));
+      // 27c. `中文 |abc` + inline preedit commit `测试` -> `中文测试| abc`, then `一下` -> `中文测试一下| abc`
+      let hL = hostMockNew(isYY, "中文 abc", Some(3));
+      let tiL = tiOutputMockNew(hostMockSink(hL));
+      let pL = tiOutputSink(tiL);
+      let sL = markedSessionNew();
+      let _ = markedSessionApplyEngineState(sL, "", "ceui", onOpts, pL);
+      tiDrainTurn(tiL, sL);
+      let _ = markedSessionApplyEngineState(sL, "测试", "", onOpts, pL);
+      tiDrainTurn(tiL, sL);
+      check(@(hL.hmStorage) == "中文测试 abc" && @(hL.hmSelLoc) == 4 && !(@(hL.hmHasMarked)), "27c 中文 |abc + 测试 -> 中文测试| abc: " + @(hL.hmStorage));
+      let _ = markedSessionApplyEngineState(sL, "", "yx", onOpts, pL);
+      tiDrainTurn(tiL, sL);
+      let _ = markedSessionApplyEngineState(sL, "一下", "", onOpts, pL);
+      tiDrainTurn(tiL, sL);
+      check(@(hL.hmStorage) == "中文测试一下 abc" && @(hL.hmSelLoc) == 6 && !(@(hL.hmHasMarked)), "27c 中文测试| abc + 一下 -> 中文测试一下| abc: " + @(hL.hmStorage));
 
-    // 27d. `中文 |abc` + direct commit (no preedit) `测试` -> `中文测试| abc`, and mixed `测试x` -> `中文测试 x|abc`
-    let hLd = hostMockNew(isYY, "中文 abc", Some(3));
-    let tiLd = tiOutputMockNew(hostMockSink(hLd));
-    let pLd = tiOutputSink(tiLd);
-    let sLd = markedSessionNew();
-    let _ = markedSessionInsertTextWithAutoSpace(sLd, "测试", true, None, onOpts, pLd);
-    tiDrainTurn(tiLd, sLd);
-    check(@(hLd.hmStorage) == "中文测试 abc" && @(hLd.hmSelLoc) == 4, "27d direct 中文 |abc + 测试: " + @(hLd.hmStorage));
+      // 27d. `中文 |abc` + direct commit (no preedit) `测试` -> `中文测试| abc`, and mixed `测试x` -> `中文测试 x|abc`
+      let hLd = hostMockNew(isYY, "中文 abc", Some(3));
+      let tiLd = tiOutputMockNew(hostMockSink(hLd));
+      let pLd = tiOutputSink(tiLd);
+      let sLd = markedSessionNew();
+      let _ = markedSessionInsertTextWithAutoSpace(sLd, "测试", true, None, onOpts, pLd);
+      tiDrainTurn(tiLd, sLd);
+      check(@(hLd.hmStorage) == "中文测试 abc" && @(hLd.hmSelLoc) == 4, "27d direct 中文 |abc + 测试: " + @(hLd.hmStorage));
 
-    let hLm = hostMockNew(isYY, "中文 abc", Some(3));
-    let tiLm = tiOutputMockNew(hostMockSink(hLm));
-    let pLm = tiOutputSink(tiLm);
-    let sLm = markedSessionNew();
-    let _ = markedSessionApplyEngineState(sLm, "", "ceui", onOpts, pLm);
-    tiDrainTurn(tiLm, sLm);
-    let _ = markedSessionApplyEngineState(sLm, "测试x", "", onOpts, pLm);
-    tiDrainTurn(tiLm, sLm);
-    check(@(hLm.hmStorage) == "中文测试 xabc" && @(hLm.hmSelLoc) == 6, "27d mixed 中文 |abc + 测试x -> 中文测试 x|abc: " + @(hLm.hmStorage));
+      let hLm = hostMockNew(isYY, "中文 abc", Some(3));
+      let tiLm = tiOutputMockNew(hostMockSink(hLm));
+      let pLm = tiOutputSink(tiLm);
+      let sLm = markedSessionNew();
+      let _ = markedSessionApplyEngineState(sLm, "", "ceui", onOpts, pLm);
+      tiDrainTurn(tiLm, sLm);
+      let _ = markedSessionApplyEngineState(sLm, "测试x", "", onOpts, pLm);
+      tiDrainTurn(tiLm, sLm);
+      check(@(hLm.hmStorage) == "中文测试 xabc" && @(hLm.hmSelLoc) == 6, "27d mixed 中文 |abc + 测试x -> 中文测试 x|abc: " + @(hLm.hmStorage));
 
-    // 27e. `中文 |abc` + English `def` -> `中文 def|abc` (left space preserved)
-    let hLe = hostMockNew(isYY, "中文 abc", Some(3));
-    let tiLe = tiOutputMockNew(hostMockSink(hLe));
-    let pLe = tiOutputSink(tiLe);
-    let sLe = markedSessionNew();
-    let _ = markedSessionInsertTextWithAutoSpace(sLe, "def", false, None, onOpts, pLe);
-    tiDrainTurn(tiLe, sLe);
-    check(@(hLe.hmStorage) == "中文 defabc" && @(hLe.hmSelLoc) == 6, "27e 中文 |abc + def -> 中文 def|abc: " + @(hLe.hmStorage));
+      // 27e. `中文 |abc` + English `def` -> `中文 def|abc` (left space preserved)
+      let hLe = hostMockNew(isYY, "中文 abc", Some(3));
+      let tiLe = tiOutputMockNew(hostMockSink(hLe));
+      let pLe = tiOutputSink(tiLe);
+      let sLe = markedSessionNew();
+      let _ = markedSessionInsertTextWithAutoSpace(sLe, "def", false, None, onOpts, pLe);
+      tiDrainTurn(tiLe, sLe);
+      check(@(hLe.hmStorage) == "中文 defabc" && @(hLe.hmSelLoc) == 6, "27e 中文 |abc + def -> 中文 def|abc: " + @(hLe.hmStorage));
 
-    // 27f. Fullwidth CJK punctuation passthrough at existing boundaries vs English space & double space
-    let hPr = hostMockNew(isYY, "abc 中文", Some(3));
-    let tiPr = tiOutputMockNew(hostMockSink(hPr));
-    let pPr = tiOutputSink(tiPr);
-    let sPr = markedSessionNew();
-    let _ = markedSessionInsertPassthroughWithOpts(sPr, "，", onOpts, true, pPr);
-    tiDrainTurn(tiPr, sPr);
-    check(@(hPr.hmStorage) == "abc，中文" && @(hPr.hmSelLoc) == 4, "27f abc| 中文 + ， -> abc，|中文: " + @(hPr.hmStorage));
+      // 27f. Fullwidth CJK punctuation passthrough at existing boundaries vs English space & double space
+      let hPr = hostMockNew(isYY, "abc 中文", Some(3));
+      let tiPr = tiOutputMockNew(hostMockSink(hPr));
+      let pPr = tiOutputSink(tiPr);
+      let sPr = markedSessionNew();
+      let _ = markedSessionInsertPassthroughWithOpts(sPr, "，", onOpts, true, pPr);
+      tiDrainTurn(tiPr, sPr);
+      check(@(hPr.hmStorage) == "abc，中文" && @(hPr.hmSelLoc) == 4, "27f abc| 中文 + ， -> abc，|中文: " + @(hPr.hmStorage));
 
-    let hPl = hostMockNew(isYY, "中文 abc", Some(3));
-    let tiPl = tiOutputMockNew(hostMockSink(hPl));
-    let pPl = tiOutputSink(tiPl);
-    let sPl = markedSessionNew();
-    let _ = markedSessionInsertPassthroughWithOpts(sPl, "，", onOpts, true, pPl);
-    tiDrainTurn(tiPl, sPl);
-    check(@(hPl.hmStorage) == "中文，abc" && @(hPl.hmSelLoc) == 3, "27f 中文 |abc + ， -> 中文，|abc: " + @(hPl.hmStorage));
+      let hPl = hostMockNew(isYY, "中文 abc", Some(3));
+      let tiPl = tiOutputMockNew(hostMockSink(hPl));
+      let pPl = tiOutputSink(tiPl);
+      let sPl = markedSessionNew();
+      let _ = markedSessionInsertPassthroughWithOpts(sPl, "，", onOpts, true, pPl);
+      tiDrainTurn(tiPl, sPl);
+      check(@(hPl.hmStorage) == "中文，abc" && @(hPl.hmSelLoc) == 3, "27f 中文 |abc + ， -> 中文，|abc: " + @(hPl.hmStorage));
 
-    let hPen = hostMockNew(isYY, "foo bar", Some(3));
-    let tiPen = tiOutputMockNew(hostMockSink(hPen));
-    let pPen = tiOutputSink(tiPen);
-    let sPen = markedSessionNew();
-    let _ = markedSessionInsertPassthroughWithOpts(sPen, "，", onOpts, true, pPen);
-    tiDrainTurn(tiPen, sPen);
-    check(@(hPen.hmStorage) == "foo， bar" && @(hPen.hmSelLoc) == 4, "27f foo| bar + ， preserves space: " + @(hPen.hmStorage));
+      let hPen = hostMockNew(isYY, "foo bar", Some(3));
+      let tiPen = tiOutputMockNew(hostMockSink(hPen));
+      let pPen = tiOutputSink(tiPen);
+      let sPen = markedSessionNew();
+      let _ = markedSessionInsertPassthroughWithOpts(sPen, "，", onOpts, true, pPen);
+      tiDrainTurn(tiPen, sPen);
+      check(@(hPen.hmStorage) == "foo， bar" && @(hPen.hmSelLoc) == 4, "27f foo| bar + ， preserves space: " + @(hPen.hmStorage));
 
-    let hDbl = hostMockNew(isYY, "abc  中文", Some(3));
-    let tiDbl = tiOutputMockNew(hostMockSink(hDbl));
-    let pDbl = tiOutputSink(tiDbl);
-    let sDbl = markedSessionNew();
-    let _ = markedSessionApplyEngineState(sDbl, "", "ceui", onOpts, pDbl);
-    tiDrainTurn(tiDbl, sDbl);
-    let _ = markedSessionApplyEngineState(sDbl, "测试", "", onOpts, pDbl);
-    tiDrainTurn(tiDbl, sDbl);
-    check(@(hDbl.hmStorage) == "abc 测试  中文" && @(hDbl.hmSelLoc) == 6, "27f abc|  中文 preserves double space: " + @(hDbl.hmStorage));
+      let hDbl = hostMockNew(isYY, "abc  中文", Some(3));
+      let tiDbl = tiOutputMockNew(hostMockSink(hDbl));
+      let pDbl = tiOutputSink(tiDbl);
+      let sDbl = markedSessionNew();
+      let _ = markedSessionApplyEngineState(sDbl, "", "ceui", onOpts, pDbl);
+      tiDrainTurn(tiDbl, sDbl);
+      let _ = markedSessionApplyEngineState(sDbl, "测试", "", onOpts, pDbl);
+      tiDrainTurn(tiDbl, sDbl);
+      check(@(hDbl.hmStorage) == "abc 测试  中文" && @(hDbl.hmSelLoc) == 6, "27f abc|  中文 preserves double space: " + @(hDbl.hmStorage));
 
-    // 27g. Bidirectional manual Backspace suppression + external move recovery
-    let hSupL = hostMockNew(isYY, "abc 中文", Some(4));
-    let tiSupL = tiOutputMockNew(hostMockSink(hSupL));
-    let pSupL = tiOutputSink(tiSupL);
-    let sSupL = markedSessionNew();
-    let _ = markedSessionPerformIdleBackspace(sSupL, punctuationTrackerNew(), false, false, onOpts, pSupL);
-    tiDrainTurn(tiSupL, sSupL);
-    check(@(hSupL.hmStorage) == "abc中文" && @(hSupL.hmSelLoc) == 3, "27g BS abc |中文 -> abc|中文");
-    markedSessionReconcileExternalContext(sSupL, pSupL.sinkGetBefore());
-    let _ = markedSessionApplyEngineState(sSupL, "", "ceui", onOpts, pSupL);
-    tiDrainTurn(tiSupL, sSupL);
-    let _ = markedSessionApplyEngineState(sSupL, "测试", "", onOpts, pSupL);
-    tiDrainTurn(tiSupL, sSupL);
-    check(@(hSupL.hmStorage) == "abc测试中文" && @(hSupL.hmSelLoc) == 5, "27g abc |中文 -> BS -> 测试 suppresses leading space: " + @(hSupL.hmStorage));
+      // 27g. Bidirectional manual Backspace suppression + external move recovery
+      let hSupL = hostMockNew(isYY, "abc 中文", Some(4));
+      let tiSupL = tiOutputMockNew(hostMockSink(hSupL));
+      let pSupL = tiOutputSink(tiSupL);
+      let sSupL = markedSessionNew();
+      let _ = markedSessionPerformIdleBackspace(sSupL, punctuationTrackerNew(), false, false, onOpts, pSupL);
+      tiDrainTurn(tiSupL, sSupL);
+      check(@(hSupL.hmStorage) == "abc中文" && @(hSupL.hmSelLoc) == 3, "27g BS abc |中文 -> abc|中文");
+      markedSessionReconcileExternalContext(sSupL, pSupL.sinkGetBefore());
+      let _ = markedSessionApplyEngineState(sSupL, "", "ceui", onOpts, pSupL);
+      tiDrainTurn(tiSupL, sSupL);
+      let _ = markedSessionApplyEngineState(sSupL, "测试", "", onOpts, pSupL);
+      tiDrainTurn(tiSupL, sSupL);
+      check(@(hSupL.hmStorage) == "abc测试中文" && @(hSupL.hmSelLoc) == 5, "27g abc |中文 -> BS -> 测试 suppresses leading space: " + @(hSupL.hmStorage));
 
-    let hSupR = hostMockNew(isYY, "中文 abc", Some(3));
-    let tiSupR = tiOutputMockNew(hostMockSink(hSupR));
-    let pSupR = tiOutputSink(tiSupR);
-    let sSupR = markedSessionNew();
-    let _ = markedSessionPerformIdleBackspace(sSupR, punctuationTrackerNew(), false, false, onOpts, pSupR);
-    tiDrainTurn(tiSupR, sSupR);
-    check(@(hSupR.hmStorage) == "中文abc" && @(hSupR.hmSelLoc) == 2, "27g BS 中文 |abc -> 中文|abc");
-    markedSessionReconcileExternalContext(sSupR, pSupR.sinkGetBefore());
-    let _ = markedSessionApplyEngineState(sSupR, "", "ceui", onOpts, pSupR);
-    tiDrainTurn(tiSupR, sSupR);
-    let _ = markedSessionApplyEngineState(sSupR, "测试", "", onOpts, pSupR);
-    tiDrainTurn(tiSupR, sSupR);
-    check(@(hSupR.hmStorage) == "中文测试abc" && @(hSupR.hmSelLoc) == 4, "27g 中文 |abc -> BS -> 测试 suppresses trailing space: " + @(hSupR.hmStorage));
-    let _ = markedSessionApplyEngineState(sSupR, "", "yx", onOpts, pSupR);
-    tiDrainTurn(tiSupR, sSupR);
-    let _ = markedSessionApplyEngineState(sSupR, "一下", "", onOpts, pSupR);
-    tiDrainTurn(tiSupR, sSupR);
-    check(@(hSupR.hmStorage) == "中文测试一下abc" && @(hSupR.hmSelLoc) == 6, "27g 中文测试|abc + 一下 keeps suppressing trailing space: " + @(hSupR.hmStorage));
+      let hSupR = hostMockNew(isYY, "中文 abc", Some(3));
+      let tiSupR = tiOutputMockNew(hostMockSink(hSupR));
+      let pSupR = tiOutputSink(tiSupR);
+      let sSupR = markedSessionNew();
+      let _ = markedSessionPerformIdleBackspace(sSupR, punctuationTrackerNew(), false, false, onOpts, pSupR);
+      tiDrainTurn(tiSupR, sSupR);
+      check(@(hSupR.hmStorage) == "中文abc" && @(hSupR.hmSelLoc) == 2, "27g BS 中文 |abc -> 中文|abc");
+      markedSessionReconcileExternalContext(sSupR, pSupR.sinkGetBefore());
+      let _ = markedSessionApplyEngineState(sSupR, "", "ceui", onOpts, pSupR);
+      tiDrainTurn(tiSupR, sSupR);
+      let _ = markedSessionApplyEngineState(sSupR, "测试", "", onOpts, pSupR);
+      tiDrainTurn(tiSupR, sSupR);
+      check(@(hSupR.hmStorage) == "中文测试abc" && @(hSupR.hmSelLoc) == 4, "27g 中文 |abc -> BS -> 测试 suppresses trailing space: " + @(hSupR.hmStorage));
+      let _ = markedSessionApplyEngineState(sSupR, "", "yx", onOpts, pSupR);
+      tiDrainTurn(tiSupR, sSupR);
+      let _ = markedSessionApplyEngineState(sSupR, "一下", "", onOpts, pSupR);
+      tiDrainTurn(tiSupR, sSupR);
+      check(@(hSupR.hmStorage) == "中文测试一下abc" && @(hSupR.hmSelLoc) == 6, "27g 中文测试|abc + 一下 keeps suppressing trailing space: " + @(hSupR.hmStorage));
 
-    // External cursor move restores normal auto-spacing
-    let hRec = hostMockNew(isYY, "别的xyz", Some(2));
-    let tiRec = tiOutputMockNew(hostMockSink(hRec));
-    let pRec = tiOutputSink(tiRec);
-    markedSessionReconcileExternalContext(sSupR, pRec.sinkGetBefore());
-    let _ = markedSessionInsertTextWithAutoSpace(sSupR, "测试", true, None, onOpts, pRec);
-    tiDrainTurn(tiRec, sSupR);
-    check(@(hRec.hmStorage) == "别的测试 xyz" && @(hRec.hmSelLoc) == 4, "27g external move restores auto-space: " + @(hRec.hmStorage));
+      // External cursor move restores normal auto-spacing
+      let hRec = hostMockNew(isYY, "别的xyz", Some(2));
+      let tiRec = tiOutputMockNew(hostMockSink(hRec));
+      let pRec = tiOutputSink(tiRec);
+      markedSessionReconcileExternalContext(sSupR, pRec.sinkGetBefore());
+      let _ = markedSessionInsertTextWithAutoSpace(sSupR, "测试", true, None, onOpts, pRec);
+      tiDrainTurn(tiRec, sSupR);
+      check(@(hRec.hmStorage) == "别的测试 xyz" && @(hRec.hmSelLoc) == 4, "27g external move restores auto-space: " + @(hRec.hmStorage));
 
-    // 27h. Non-empty selection must NEVER trigger leading space cleanup
-    let hSel = hostMockNew(isYY, "中文 abcdef", Some(3));
-    hSel.hmSelLen <- 3; // selects "abc"
-    let tiSel = tiOutputMockNew(hostMockSink(hSel));
-    let pSel = tiOutputSink(tiSel);
-    let sSel = markedSessionNew();
-    let _ = markedSessionInsertTextWithAutoSpace(sSel, "测试", true, None, onOpts, pSel);
-    tiDrainTurn(tiSel, sSel);
-    check(@(hSel.hmStorage) == "中文 测试def", "27h active selection does not delete left space: " + @(hSel.hmStorage));
-
-    reMode <- @reMode + 1
+      // 27h. Non-empty selection must NEVER trigger leading space cleanup
+      let hSel = hostMockNew(isYY, "中文 abcdef", Some(3));
+      hSel.hmSelLen <- 3; // selects "abc"
+      let tiSel = tiOutputMockNew(hostMockSink(hSel));
+      let pSel = tiOutputSink(tiSel);
+      let sSel = markedSessionNew();
+      let _ = markedSessionInsertTextWithAutoSpace(sSel, "测试", true, None, onOpts, pSel);
+      tiDrainTurn(tiSel, sSel);
+      check(@(hSel.hmStorage) == "中文 测试def", "27h active selection does not delete left space: " + @(hSel.hmStorage));
+      continue(reMode + 1)
+    }
   };
 
   // 28. Bug 1: iOS Chrome Omnibox URL selection / pre-edit replacement (both OmniboxTextFieldIOS & OmniboxTextViewIOS)
@@ -2915,19 +2946,23 @@ def main(): Void = {
   check(220.0 - rectMaxY(k0.ksFrame) >= 6.5, "33b >= 6.5pt bottom catch margin");
 
   // Pairwise non-overlap & sidebar non-overlap & flat usesFunctionFill == false
-  let ni = cell 0;
-  while (@ni < vecLen(np440.lsKeys)) {
-    let a = vecGetOr(np440.lsKeys, @ni, dummyKey());
-    check(!a.ksUsesFunctionFill, "33b flat numpad key has usesFunctionFill == false");
-    check(!rectIntersectsRect(a.ksFrame, np440.lsT9SidebarFrame), "33b numpad key does not overlap sidebar");
-    check(a.ksFrame.origin.x >= 0.0 && rectMaxX(a.ksFrame) <= 440.01 && a.ksFrame.origin.y >= 0.0 && rectMaxY(a.ksFrame) <= 220.01, "33b key inside 440x220");
-    let nj = cell (@ni + 1);
-    while (@nj < vecLen(np440.lsKeys)) {
-      let b = vecGetOr(np440.lsKeys, @nj, dummyKey());
-      check(!rectIntersectsRect(a.ksFrame, b.ksFrame), "33b numpad keys pairwise disjoint");
-      nj <- @nj + 1
-    };
-    ni <- @ni + 1
+  for (ni = 0) {
+    if (ni < vecLen(np440.lsKeys)) {
+      let a = vecGetOr(np440.lsKeys, ni, dummyKey());
+      check(!a.ksUsesFunctionFill, "33b flat numpad key has usesFunctionFill == false");
+      check(!rectIntersectsRect(a.ksFrame, np440.lsT9SidebarFrame), "33b numpad key does not overlap sidebar");
+      check(a.ksFrame.origin.x >= 0.0 && rectMaxX(a.ksFrame) <= 440.01 && a.ksFrame.origin.y >= 0.0 && rectMaxY(a.ksFrame) <= 220.01, "33b key inside 440x220");
+      let nj = cell (ni + 1);
+      for () {
+        if (@nj < vecLen(np440.lsKeys)) {
+          let b = vecGetOr(np440.lsKeys, @nj, dummyKey());
+          check(!rectIntersectsRect(a.ksFrame, b.ksFrame), "33b numpad keys pairwise disjoint");
+          nj <- @nj + 1;
+          continue()
+        }
+      };
+      continue(ni + 1)
+    }
   };
 
   // Normal Return role & Trackpad active hides labels
@@ -3060,10 +3095,11 @@ def main(): Void = {
   vecPush(seqIds, "N9_4"); vecPush(seqIds, "N9_5"); vecPush(seqIds, "N9_6");
   vecPush(seqIds, "N9_7"); vecPush(seqIds, "N9_8"); vecPush(seqIds, "N9_9");
   vecPush(seqIds, "N9_dot"); vecPush(seqIds, "N9_0");
-  let si = cell 0;
-  while (@si < vecLen(seqIds)) {
-    tapKeyId(800 + @si, vecGetOr(seqIds, @si, ""), 80.0 + intToFloat(@si) * 0.1);
-    si <- @si + 1
+  for (si = 0) {
+    if (si < vecLen(seqIds)) {
+      tapKeyId(800 + si, vecGetOr(seqIds, si, ""), 80.0 + intToFloat(si) * 0.1);
+      continue(si + 1)
+    }
   };
   check(@typedDigits == "123456789.0" && @(npFlowEng.lePlane) == PlaneNumbers, "33e tapping 1-9 . 0 inputs all digits and stays on PlaneNumbers");
   tapKeyId(820, "B_space", 82.0);
@@ -3124,92 +3160,98 @@ def main(): Void = {
   vecPush(sizes, (700.0, 168.0));
   vecPush(sizes, (844.0, 168.0));
   vecPush(sizes, (1024.0, 204.0));
-  let szIdx = cell 0;
-  while (@szIdx < vecLen(sizes)) {
-    let (sw, sh) = vecGetOr(sizes, @szIdx, (700.0, 168.0));
-    let lEng = layoutEngineNew();
-    lEng.leNumpadNineGrid <- true;
-    lEng.leReturnRole <- ReturnSearch;
-    layoutSwitchPlane(lEng, PlaneNumbers);
-    let lSnap = computeLayout(lEng, cgSize(sw, sh));
-    check(lSnap.lsIsNumpadNineGrid && vecLen(lSnap.lsKeys) == 16, "33f wide numpad has 16 keys");
-    let l0 = findKeyById(lSnap, "N9_0");
-    let lRet = findKeyById(lSnap, "B_return");
-    check(l0.ksFrame.size.height >= 34.0 && l0.ksFrame.size.width > 135.0, "33f wide numpad key dimensions valid");
-    check(lRet.ksPrimaryLabel == "搜索" && lRet.ksIsBlueAccent && lRet.ksFrame.size.height > l0.ksFrame.size.height * 2.0, "33f wide Return spans 2 rows with ReturnSearch");
-    check(lSnap.lsT9SidebarFrame.size.width > 100.0 && lSnap.lsT9SidebarFrame.size.height > 110.0, "33f wide sidebar valid");
-    let li = cell 0;
-    while (@li < vecLen(lSnap.lsKeys)) {
-      let ka = vecGetOr(lSnap.lsKeys, @li, dummyKey());
-      check(!rectIntersectsRect(ka.ksFrame, lSnap.lsT9SidebarFrame), "33f wide key avoids sidebar");
-      check(ka.ksFrame.origin.x >= 0.0 && rectMaxX(ka.ksFrame) <= sw + 0.01 && ka.ksFrame.origin.y >= 0.0 && rectMaxY(ka.ksFrame) <= sh + 0.01, "33f wide key within bounds");
-      li <- @li + 1
-    };
-    szIdx <- @szIdx + 1
+  for (szIdx = 0) {
+    if (szIdx < vecLen(sizes)) {
+      let (sw, sh) = vecGetOr(sizes, szIdx, (700.0, 168.0));
+      let lEng = layoutEngineNew();
+      lEng.leNumpadNineGrid <- true;
+      lEng.leReturnRole <- ReturnSearch;
+      layoutSwitchPlane(lEng, PlaneNumbers);
+      let lSnap = computeLayout(lEng, cgSize(sw, sh));
+      check(lSnap.lsIsNumpadNineGrid && vecLen(lSnap.lsKeys) == 16, "33f wide numpad has 16 keys");
+      let l0 = findKeyById(lSnap, "N9_0");
+      let lRet = findKeyById(lSnap, "B_return");
+      check(l0.ksFrame.size.height >= 34.0 && l0.ksFrame.size.width > 135.0, "33f wide numpad key dimensions valid");
+      check(lRet.ksPrimaryLabel == "搜索" && lRet.ksIsBlueAccent && lRet.ksFrame.size.height > l0.ksFrame.size.height * 2.0, "33f wide Return spans 2 rows with ReturnSearch");
+      check(lSnap.lsT9SidebarFrame.size.width > 100.0 && lSnap.lsT9SidebarFrame.size.height > 110.0, "33f wide sidebar valid");
+      for (li = 0) {
+        if (li < vecLen(lSnap.lsKeys)) {
+          let ka = vecGetOr(lSnap.lsKeys, li, dummyKey());
+          check(!rectIntersectsRect(ka.ksFrame, lSnap.lsT9SidebarFrame), "33f wide key avoids sidebar");
+          check(ka.ksFrame.origin.x >= 0.0 && rectMaxX(ka.ksFrame) <= sw + 0.01 && ka.ksFrame.origin.y >= 0.0 && rectMaxY(ka.ksFrame) <= sh + 0.01, "33f wide key within bounds");
+          continue(li + 1)
+        }
+      };
+      continue(szIdx + 1)
+    }
   };
 
   // 34. Numpad Nine-Grid Full Two-Page Symbol Keyboard Parity & Navigation
   // 34a. Complete symbol parity: every KeySymbol reachable when numpadNineGrid == false
   //      must remain reachable when numpadNineGrid == true (ZH & EN).
   let collectSymbols = (snap: LayoutSnapshot, out: Vec String) -> {
-    let idx = cell 0;
-    while (@idx < vecLen(snap.lsKeys)) {
-      let k = vecGetOr(snap.lsKeys, @idx, dummyKey());
-      match k.ksKind {
-        KeySymbol(s) -> vecPush(out, s),
-        _ -> (),
-      };
-      idx <- @idx + 1
+    for (idx = 0) {
+      if (idx < vecLen(snap.lsKeys)) {
+        let k = vecGetOr(snap.lsKeys, idx, dummyKey());
+        match k.ksKind {
+          KeySymbol(s) -> vecPush(out, s),
+          _ -> (),
+        };
+        continue(idx + 1)
+      }
     }
   };
   let collectSidebar = (syms: Vec String, out: Vec String) -> {
-    let idx = cell 0;
-    while (@idx < vecLen(syms)) {
-      vecPush(out, vecGetOr(syms, @idx, ""));
-      idx <- @idx + 1
+    for (idx = 0) {
+      if (idx < vecLen(syms)) {
+        vecPush(out, vecGetOr(syms, idx, ""));
+        continue(idx + 1)
+      }
     }
   };
   let asciiModes: Vec Bool = vecWithCap(2);
   vecPush(asciiModes, false);
   vecPush(asciiModes, true);
-  let ami = cell 0;
-  while (@ami < vecLen(asciiModes)) {
-    let isAscii = vecGetOr(asciiModes, @ami, false);
-    let stdSyms: Vec String = vecNew();
-    let npSyms: Vec String = vecNew();
+  for (ami = 0) {
+    if (ami < vecLen(asciiModes)) {
+      let isAscii = vecGetOr(asciiModes, ami, false);
+      let stdSyms: Vec String = vecNew();
+      let npSyms: Vec String = vecNew();
 
-    let stdE = layoutEngineNew();
-    stdE.leAsciiMode <- isAscii;
-    stdE.leNumpadNineGrid <- false;
-    layoutSwitchPlane(stdE, PlaneNumbers);
-    collectSymbols(computeLayout(stdE, cgSize(393.0, 220.0)), stdSyms);
-    layoutSwitchPlane(stdE, PlaneSymbols);
-    collectSymbols(computeLayout(stdE, cgSize(393.0, 220.0)), stdSyms);
+      let stdE = layoutEngineNew();
+      stdE.leAsciiMode <- isAscii;
+      stdE.leNumpadNineGrid <- false;
+      layoutSwitchPlane(stdE, PlaneNumbers);
+      collectSymbols(computeLayout(stdE, cgSize(393.0, 220.0)), stdSyms);
+      layoutSwitchPlane(stdE, PlaneSymbols);
+      collectSymbols(computeLayout(stdE, cgSize(393.0, 220.0)), stdSyms);
 
-    let npE = layoutEngineNew();
-    npE.leAsciiMode <- isAscii;
-    npE.leNumpadNineGrid <- true;
-    layoutSwitchPlane(npE, PlaneNumbers);
-    collectSymbols(computeLayout(npE, cgSize(393.0, 220.0)), npSyms);
-    collectSidebar(numpadSidebarSymbols(isAscii), npSyms);
-    layoutSwitchPlane(npE, PlaneSymbols);
-    let p1Snap = computeLayout(npE, cgSize(393.0, 220.0));
-    collectSymbols(p1Snap, npSyms);
-    layoutSwitchPlane(npE, PlaneSymbolsMore);
-    let p2Snap = computeLayout(npE, cgSize(393.0, 220.0));
-    collectSymbols(p2Snap, npSyms);
+      let npE = layoutEngineNew();
+      npE.leAsciiMode <- isAscii;
+      npE.leNumpadNineGrid <- true;
+      layoutSwitchPlane(npE, PlaneNumbers);
+      collectSymbols(computeLayout(npE, cgSize(393.0, 220.0)), npSyms);
+      collectSidebar(numpadSidebarSymbols(isAscii), npSyms);
+      layoutSwitchPlane(npE, PlaneSymbols);
+      let p1Snap = computeLayout(npE, cgSize(393.0, 220.0));
+      collectSymbols(p1Snap, npSyms);
+      layoutSwitchPlane(npE, PlaneSymbolsMore);
+      let p2Snap = computeLayout(npE, cgSize(393.0, 220.0));
+      collectSymbols(p2Snap, npSyms);
 
-    let ci = cell 0;
-    while (@ci < vecLen(stdSyms)) {
-      let sym = vecGetOr(stdSyms, @ci, "");
-      check(vecContainsStr(npSyms, sym), "34a numpad+2-page symbols missing standard symbol: " + sym);
-      ci <- @ci + 1
-    };
-    check(findKeyById(p1Snap, "P_numbers").ksPrimaryLabel == "123", "34a page 1 has 123");
-    check(findKeyById(p1Snap, "P_symbols_more").ksPrimaryLabel == "更多", "34a page 1 has 更多");
-    check(findKeyById(p2Snap, "P_numbers").ksPrimaryLabel == "123", "34a page 2 has 123");
-    check(findKeyById(p2Snap, "P_symbols_common").ksPrimaryLabel == "常用", "34a page 2 has 常用");
-    ami <- @ami + 1
+      for (ci = 0) {
+        if (ci < vecLen(stdSyms)) {
+          let sym = vecGetOr(stdSyms, ci, "");
+          check(vecContainsStr(npSyms, sym), "34a numpad+2-page symbols missing standard symbol: " + sym);
+          continue(ci + 1)
+        }
+      };
+      check(findKeyById(p1Snap, "P_numbers").ksPrimaryLabel == "123", "34a page 1 has 123");
+      check(findKeyById(p1Snap, "P_symbols_more").ksPrimaryLabel == "更多", "34a page 1 has 更多");
+      check(findKeyById(p2Snap, "P_numbers").ksPrimaryLabel == "123", "34a page 2 has 123");
+      check(findKeyById(p2Snap, "P_symbols_common").ksPrimaryLabel == "常用", "34a page 2 has 常用");
+      continue(ami + 1)
+    }
   };
 
   // 34b. Geometry checks across SE (320), portrait (393, 440), landscape (700), iPad (1024)
@@ -3219,33 +3261,39 @@ def main(): Void = {
   vecPush(symSizes, (440.0, 220.0));
   vecPush(symSizes, (700.0, 168.0));
   vecPush(symSizes, (1024.0, 204.0));
-  let ssi = cell 0;
-  while (@ssi < vecLen(symSizes)) {
-    let (sw, sh) = vecGetOr(symSizes, @ssi, (393.0, 220.0));
-    let pIdx = cell 0;
-    while (@pIdx < 2) {
-      let gEng = layoutEngineNew();
-      gEng.leNumpadNineGrid <- true;
-      layoutSwitchPlane(gEng, if (@pIdx == 0) PlaneSymbols else PlaneSymbolsMore);
-      let gSnap = computeLayout(gEng, cgSize(sw, sh));
-      check(!gSnap.lsIsNumpadNineGrid && !gSnap.lsIsT9Layout, "34b symbol page hides sidebar");
-      check(vecLen(gSnap.lsKeys) == 32, "34b numpad symbol page has 32 keys");
-      let ai = cell 0;
-      while (@ai < vecLen(gSnap.lsKeys)) {
-        let ka = vecGetOr(gSnap.lsKeys, @ai, dummyKey());
-        check(!ka.ksUsesFunctionFill, "34b flat symbol key has usesFunctionFill == false");
-        check(ka.ksFrame.origin.x >= 0.0 && rectMaxX(ka.ksFrame) <= sw + 0.01 && ka.ksFrame.origin.y >= 0.0 && rectMaxY(ka.ksFrame) <= sh + 0.01, "34b symbol key inside bounds");
-        let bi = cell (@ai + 1);
-        while (@bi < vecLen(gSnap.lsKeys)) {
-          let kb = vecGetOr(gSnap.lsKeys, @bi, dummyKey());
-          check(!rectIntersectsRect(ka.ksFrame, kb.ksFrame), "34b symbol keys pairwise disjoint");
-          bi <- @bi + 1
-        };
-        ai <- @ai + 1
+  for (ssi = 0) {
+    if (ssi < vecLen(symSizes)) {
+      let (sw, sh) = vecGetOr(symSizes, ssi, (393.0, 220.0));
+      for (pIdx = 0) {
+        if (pIdx < 2) {
+          let gEng = layoutEngineNew();
+          gEng.leNumpadNineGrid <- true;
+          layoutSwitchPlane(gEng, if (pIdx == 0) PlaneSymbols else PlaneSymbolsMore);
+          let gSnap = computeLayout(gEng, cgSize(sw, sh));
+          check(!gSnap.lsIsNumpadNineGrid && !gSnap.lsIsT9Layout, "34b symbol page hides sidebar");
+          check(vecLen(gSnap.lsKeys) == 32, "34b numpad symbol page has 32 keys");
+          for (ai = 0) {
+            if (ai < vecLen(gSnap.lsKeys)) {
+              let ka = vecGetOr(gSnap.lsKeys, ai, dummyKey());
+              check(!ka.ksUsesFunctionFill, "34b flat symbol key has usesFunctionFill == false");
+              check(ka.ksFrame.origin.x >= 0.0 && rectMaxX(ka.ksFrame) <= sw + 0.01 && ka.ksFrame.origin.y >= 0.0 && rectMaxY(ka.ksFrame) <= sh + 0.01, "34b symbol key inside bounds");
+              let bi = cell (ai + 1);
+              for () {
+                if (@bi < vecLen(gSnap.lsKeys)) {
+                  let kb = vecGetOr(gSnap.lsKeys, @bi, dummyKey());
+                  check(!rectIntersectsRect(ka.ksFrame, kb.ksFrame), "34b symbol keys pairwise disjoint");
+                  bi <- @bi + 1;
+                  continue()
+                }
+              };
+              continue(ai + 1)
+            }
+          };
+          continue(pIdx + 1)
+        }
       };
-      pIdx <- @pIdx + 1
-    };
-    ssi <- @ssi + 1
+      continue(ssi + 1)
+    }
   };
 
   // 34c. Interactive navigation: Numpad -> #+= (Page 1) -> 更多 (Page 2) -> 常用 (Page 1) -> 更多 -> 123 (Numpad) -> ABC
@@ -3300,214 +3348,214 @@ def main(): Void = {
   //     - `delta` is NEVER split into `de两个 lta`
   //     - Partial commits with remaining preedit, trailing-space deletion, emoji boundaries, and
   //       paired punctuation closers all land at the exact cursor position.
-  let midHostMode = cell 0;
-  while (@midHostMode < 4) {
-    let mode = @midHostMode;
-    let isYY = mode == 1;
-    let collapsesOnUnmark = mode == 2;
-    let ignoresNegMove = mode == 3;
-    let modeLabel =
-      if (mode == 0) "UITextView"
-      else if (mode == 1) "YYTextView"
-      else if (mode == 2) "WKWebView-collapse"
-      else "IgnoreNegMove";
+  for (midHostMode = 0) {
+    if (midHostMode < 4) {
+      let mode = midHostMode;
+      let isYY = mode == 1;
+      let collapsesOnUnmark = mode == 2;
+      let ignoresNegMove = mode == 3;
+      let modeLabel =
+        if (mode == 0) "UITextView"
+        else if (mode == 1) "YYTextView"
+        else if (mode == 2) "WKWebView-collapse"
+        else "IgnoreNegMove";
 
-    let makeHostSink = (h: HostTextMock) -> {
-      let base = hostMockSink(h);
-      IOSMarkedTextSink {
-        ..base,
-        sinkUnmarkText: () -> {
-          if (collapsesOnUnmark && @(h.hmHasMarked)) {
-            h.hmSelLoc <- @(h.hmMarkedLoc) + @(h.hmMarkedLen);
-            h.hmSelLen <- 0
-          };
-          base.sinkUnmarkText()
-        },
-        sinkAdjustTextPosition: (delta: Int) ->
-          if (!ignoresNegMove || delta > 0) base.sinkAdjustTextPosition(delta),
-      }
-    };
+      let makeHostSink = (h: HostTextMock) -> {
+        let base = hostMockSink(h);
+        IOSMarkedTextSink {
+          ..base,
+          sinkUnmarkText: () -> {
+            if (collapsesOnUnmark && @(h.hmHasMarked)) {
+              h.hmSelLoc <- @(h.hmMarkedLoc) + @(h.hmMarkedLen);
+              h.hmSelLen <- 0
+            };
+            base.sinkUnmarkText()
+          },
+          sinkAdjustTextPosition: (delta: Int) ->
+            if (!ignoresNegMove || delta > 0) base.sinkAdjustTextPosition(delta),
+        }
+      };
 
-    // 35a. Exact screen-recording repro: `这 |delta` + Wubi `gmww·wh` -> commit `两个`
-    let hRepro = hostMockNew(isYY, "这 delta", Some(2));
-    let traceOps: Vec String = vecNew();
-    let rawSink = makeHostSink(hRepro);
-    let tracedSink = IOSMarkedTextSink {
-      ..rawSink,
-      sinkSetMarkedText: (t, r) -> { vecPush(traceOps, "setMarked(" + t + "," + intToStr(r.location) + ")"); rawSink.sinkSetMarkedText(t, r) },
-      sinkUnmarkText: () -> { vecPush(traceOps, "unmark"); rawSink.sinkUnmarkText() },
-      sinkInsertText: (t) -> { vecPush(traceOps, "insert(" + t + ")"); rawSink.sinkInsertText(t) },
-      sinkDeleteBackward: () -> { vecPush(traceOps, "delete"); rawSink.sinkDeleteBackward() },
-      sinkAdjustTextPosition: (o) -> { vecPush(traceOps, "adjust(" + intToStr(o) + ")"); rawSink.sinkAdjustTextPosition(o) },
-    };
-    let tiRepro = tiOutputMockNew(tracedSink);
-    let pRepro = tiOutputSink(tiRepro);
-    let sRepro = markedSessionNew();
-    let _ = markedSessionApplyEngineState(sRepro, "", "gmww·wh", onOpts, pRepro);
-    tiDrainTurn(tiRepro, sRepro);
-    check(@(hRepro.hmStorage) == "这 gmww·whdelta" && @(hRepro.hmHasMarked), "35a " + modeLabel + " preedit setup");
-    vecClear(traceOps);
+      // 35a. Exact screen-recording repro: `这 |delta` + Wubi `gmww·wh` -> commit `两个`
+      let hRepro = hostMockNew(isYY, "这 delta", Some(2));
+      let traceOps: Vec String = vecNew();
+      let rawSink = makeHostSink(hRepro);
+      let tracedSink = IOSMarkedTextSink {
+        ..rawSink,
+        sinkSetMarkedText: (t, r) -> { vecPush(traceOps, "setMarked(" + t + "," + intToStr(r.location) + ")"); rawSink.sinkSetMarkedText(t, r) },
+        sinkUnmarkText: () -> { vecPush(traceOps, "unmark"); rawSink.sinkUnmarkText() },
+        sinkInsertText: (t) -> { vecPush(traceOps, "insert(" + t + ")"); rawSink.sinkInsertText(t) },
+        sinkDeleteBackward: () -> { vecPush(traceOps, "delete"); rawSink.sinkDeleteBackward() },
+        sinkAdjustTextPosition: (o) -> { vecPush(traceOps, "adjust(" + intToStr(o) + ")"); rawSink.sinkAdjustTextPosition(o) },
+      };
+      let tiRepro = tiOutputMockNew(tracedSink);
+      let pRepro = tiOutputSink(tiRepro);
+      let sRepro = markedSessionNew();
+      let _ = markedSessionApplyEngineState(sRepro, "", "gmww·wh", onOpts, pRepro);
+      tiDrainTurn(tiRepro, sRepro);
+      check(@(hRepro.hmStorage) == "这 gmww·whdelta" && @(hRepro.hmHasMarked), "35a " + modeLabel + " preedit setup");
+      vecClear(traceOps);
 
-    let (didC, needsFlush) = markedSessionApplyEngineState(sRepro, "两个", "", onOpts, pRepro);
-    check(didC && needsFlush, "35a " + modeLabel + " leading-space reanchor schedules Turn 2 flush");
-    // Flush Turn 1 ONLY and inspect exact Turn 1 proxy sequence
-    tiFlushXPCBatch(tiRepro);
-    check(@(hRepro.hmStorage) == "这 delta" && !(@(hRepro.hmHasMarked)) && @(hRepro.hmSelLoc) == 2,
-      "35a " + modeLabel + " Turn 1 cleanly clears marked text at cursor: " + @(hRepro.hmStorage));
-    check(vecLen(traceOps) == 2
-      && vecGetOr(traceOps, 0, "") == "setMarked(,0)"
-      && vecGetOr(traceOps, 1, "") == "unmark",
-      "35a " + modeLabel + " Turn 1 emits ONLY setMarked('',0)+unmark");
-    vecClear(traceOps);
+      let (didC, needsFlush) = markedSessionApplyEngineState(sRepro, "两个", "", onOpts, pRepro);
+      check(didC && needsFlush, "35a " + modeLabel + " leading-space reanchor schedules Turn 2 flush");
+      // Flush Turn 1 ONLY and inspect exact Turn 1 proxy sequence
+      tiFlushXPCBatch(tiRepro);
+      check(@(hRepro.hmStorage) == "这 delta" && !(@(hRepro.hmHasMarked)) && @(hRepro.hmSelLoc) == 2,
+        "35a " + modeLabel + " Turn 1 cleanly clears marked text at cursor: " + @(hRepro.hmStorage));
+      check(vecLen(traceOps) == 2
+        && vecGetOr(traceOps, 0, "") == "setMarked(,0)"
+        && vecGetOr(traceOps, 1, "") == "unmark",
+        "35a " + modeLabel + " Turn 1 emits ONLY setMarked('',0)+unmark");
+      vecClear(traceOps);
 
-    // Flush Turn 2 ONLY and inspect exact Turn 2 proxy sequence
-    markedSessionFlushTurnBoundary(sRepro, pRepro);
-    tiFlushXPCBatch(tiRepro);
-    let expectedCaret = if (ignoresNegMove) 4 else 3;
-    check(@(hRepro.hmStorage) == "这两个 delta" && @(hRepro.hmSelLoc) == expectedCaret && !(@(hRepro.hmHasMarked)),
-      "35a " + modeLabel + " Turn 2 produces '这两个| delta' without splitting 'delta': got '"
-      + @(hRepro.hmStorage) + "' caret=" + intToStr(@(hRepro.hmSelLoc)));
-    check(vecLen(traceOps) == 3
-      && vecGetOr(traceOps, 0, "") == "delete"
-      && vecGetOr(traceOps, 1, "") == "insert(两个 )"
-      && vecGetOr(traceOps, 2, "") == "adjust(-1)",
-      "35a " + modeLabel + " Turn 2 emits ONLY delete + insert('两个 ') + adjust(-1)");
+      // Flush Turn 2 ONLY and inspect exact Turn 2 proxy sequence
+      markedSessionFlushTurnBoundary(sRepro, pRepro);
+      tiFlushXPCBatch(tiRepro);
+      let expectedCaret = if (ignoresNegMove) 4 else 3;
+      check(@(hRepro.hmStorage) == "这两个 delta" && @(hRepro.hmSelLoc) == expectedCaret && !(@(hRepro.hmHasMarked)),
+        "35a " + modeLabel + " Turn 2 produces '这两个| delta' without splitting 'delta': got '"
+        + @(hRepro.hmStorage) + "' caret=" + intToStr(@(hRepro.hmSelLoc)));
+      check(vecLen(traceOps) == 3
+        && vecGetOr(traceOps, 0, "") == "delete"
+        && vecGetOr(traceOps, 1, "") == "insert(两个 )"
+        && vecGetOr(traceOps, 2, "") == "adjust(-1)",
+        "35a " + modeLabel + " Turn 2 emits ONLY delete + insert('两个 ') + adjust(-1)");
 
-    // Consecutive follow-up word `新` right after `这两个| delta`
-    let _ = markedSessionApplyEngineState(sRepro, "", "us", onOpts, pRepro);
-    tiDrainTurn(tiRepro, sRepro);
-    let _ = markedSessionApplyEngineState(sRepro, "新", "", onOpts, pRepro);
-    tiDrainTurn(tiRepro, sRepro);
-    let expectedCaret2 = if (ignoresNegMove) 5 else 4;
-    check(@(hRepro.hmStorage) == "这两个新 delta" && @(hRepro.hmSelLoc) == expectedCaret2,
-      "35a " + modeLabel + " consecutive word stays before delta: " + @(hRepro.hmStorage));
+      // Consecutive follow-up word `新` right after `这两个| delta`
+      let _ = markedSessionApplyEngineState(sRepro, "", "us", onOpts, pRepro);
+      tiDrainTurn(tiRepro, sRepro);
+      let _ = markedSessionApplyEngineState(sRepro, "新", "", onOpts, pRepro);
+      tiDrainTurn(tiRepro, sRepro);
+      let expectedCaret2 = if (ignoresNegMove) 5 else 4;
+      check(@(hRepro.hmStorage) == "这两个新 delta" && @(hRepro.hmSelLoc) == expectedCaret2,
+        "35a " + modeLabel + " consecutive word stays before delta: " + @(hRepro.hmStorage));
 
-    // 35b. Partial commit + remaining inline preedit while deleting existing leading space
-    //      (`这 |delta` + partial `两a` + remaining `wh` triggers deleteLeading=true + deferredInlinePreedit="wh" in Turn 2!)
-    let hPart = hostMockNew(isYY, "这 delta", Some(2));
-    let tiPart = tiOutputMockNew(makeHostSink(hPart));
-    let pPart = tiOutputSink(tiPart);
-    let sPart = markedSessionNew();
-    let _ = markedSessionApplyEngineState(sPart, "", "gmww·wh", onOpts, pPart);
-    tiDrainTurn(tiPart, sPart);
-    let _ = markedSessionApplyEngineState(sPart, "两a", "wh", onOpts, pPart);
-    tiDrainTurn(tiPart, sPart);
-    check(@(hPart.hmStorage) == "这两 awhdelta" && @(hPart.hmHasMarked) && @(hPart.hmMarkedLoc) == 4 && @(hPart.hmMarkedLen) == 2,
-      "35b " + modeLabel + " partial commit with deleteLeading + remaining preedit: " + @(hPart.hmStorage));
-    let _ = markedSessionApplyEngineState(sPart, "个", "", onOpts, pPart);
-    tiDrainTurn(tiPart, sPart);
-    check(@(hPart.hmStorage) == "这两 a 个 delta" && !(@(hPart.hmHasMarked)),
-      "35b " + modeLabel + " completing partial commit never splits delta: " + @(hPart.hmStorage));
+      // 35b. Partial commit + remaining inline preedit while deleting existing leading space
+      //      (`这 |delta` + partial `两a` + remaining `wh` triggers deleteLeading=true + deferredInlinePreedit="wh" in Turn 2!)
+      let hPart = hostMockNew(isYY, "这 delta", Some(2));
+      let tiPart = tiOutputMockNew(makeHostSink(hPart));
+      let pPart = tiOutputSink(tiPart);
+      let sPart = markedSessionNew();
+      let _ = markedSessionApplyEngineState(sPart, "", "gmww·wh", onOpts, pPart);
+      tiDrainTurn(tiPart, sPart);
+      let _ = markedSessionApplyEngineState(sPart, "两a", "wh", onOpts, pPart);
+      tiDrainTurn(tiPart, sPart);
+      check(@(hPart.hmStorage) == "这两 awhdelta" && @(hPart.hmHasMarked) && @(hPart.hmMarkedLoc) == 4 && @(hPart.hmMarkedLen) == 2,
+        "35b " + modeLabel + " partial commit with deleteLeading + remaining preedit: " + @(hPart.hmStorage));
+      let _ = markedSessionApplyEngineState(sPart, "个", "", onOpts, pPart);
+      tiDrainTurn(tiPart, sPart);
+      check(@(hPart.hmStorage) == "这两 a 个 delta" && !(@(hPart.hmHasMarked)),
+        "35b " + modeLabel + " completing partial commit never splits delta: " + @(hPart.hmStorage));
 
-    // 35b2. Explicit manual space between two Chinese words is preserved on partial commit (`这 |中文`)
-    let hPartZh = hostMockNew(isYY, "这 中文", Some(2));
-    let tiPartZh = tiOutputMockNew(makeHostSink(hPartZh));
-    let pPartZh = tiOutputSink(tiPartZh);
-    let sPartZh = markedSessionNew();
-    let _ = markedSessionApplyEngineState(sPartZh, "", "gmww·wh", onOpts, pPartZh);
-    tiDrainTurn(tiPartZh, sPartZh);
-    let _ = markedSessionApplyEngineState(sPartZh, "两", "wh", onOpts, pPartZh);
-    tiDrainTurn(tiPartZh, sPartZh);
-    check(@(hPartZh.hmStorage) == "这 两wh中文" && @(hPartZh.hmHasMarked) && @(hPartZh.hmMarkedLoc) == 3 && @(hPartZh.hmMarkedLen) == 2,
-      "35b2 " + modeLabel + " explicit CJK space preserved on partial commit: " + @(hPartZh.hmStorage));
-    let _ = markedSessionApplyEngineState(sPartZh, "个", "", onOpts, pPartZh);
-    tiDrainTurn(tiPartZh, sPartZh);
-    check(@(hPartZh.hmStorage) == "这 两个中文" && !(@(hPartZh.hmHasMarked)) && @(hPartZh.hmSelLoc) == 4,
-      "35b2 " + modeLabel + " completing CJK partial commit: " + @(hPartZh.hmStorage));
+      // 35b2. Explicit manual space between two Chinese words is preserved on partial commit (`这 |中文`)
+      let hPartZh = hostMockNew(isYY, "这 中文", Some(2));
+      let tiPartZh = tiOutputMockNew(makeHostSink(hPartZh));
+      let pPartZh = tiOutputSink(tiPartZh);
+      let sPartZh = markedSessionNew();
+      let _ = markedSessionApplyEngineState(sPartZh, "", "gmww·wh", onOpts, pPartZh);
+      tiDrainTurn(tiPartZh, sPartZh);
+      let _ = markedSessionApplyEngineState(sPartZh, "两", "wh", onOpts, pPartZh);
+      tiDrainTurn(tiPartZh, sPartZh);
+      check(@(hPartZh.hmStorage) == "这 两wh中文" && @(hPartZh.hmHasMarked) && @(hPartZh.hmMarkedLoc) == 3 && @(hPartZh.hmMarkedLen) == 2,
+        "35b2 " + modeLabel + " explicit CJK space preserved on partial commit: " + @(hPartZh.hmStorage));
+      let _ = markedSessionApplyEngineState(sPartZh, "个", "", onOpts, pPartZh);
+      tiDrainTurn(tiPartZh, sPartZh);
+      check(@(hPartZh.hmStorage) == "这 两个中文" && !(@(hPartZh.hmHasMarked)) && @(hPartZh.hmSelLoc) == 4,
+        "35b2 " + modeLabel + " completing CJK partial commit: " + @(hPartZh.hmStorage));
 
-    // 35c. Partial commit + remaining preedit before English (`这 |delta` -> `两` + `wh` -> `个`)
-    let hPartEn = hostMockNew(isYY, "这 delta", Some(2));
-    let tiPartEn = tiOutputMockNew(makeHostSink(hPartEn));
-    let pPartEn = tiOutputSink(tiPartEn);
-    let sPartEn = markedSessionNew();
-    let _ = markedSessionApplyEngineState(sPartEn, "", "gmww·wh", onOpts, pPartEn);
-    tiDrainTurn(tiPartEn, sPartEn);
-    let _ = markedSessionApplyEngineState(sPartEn, "两", "wh", onOpts, pPartEn);
-    tiDrainTurn(tiPartEn, sPartEn);
-    check(@(hPartEn.hmStorage) == "这 两whdelta" && @(hPartEn.hmHasMarked),
-      "35c " + modeLabel + " partial commit before English keeps preedit intact: " + @(hPartEn.hmStorage));
-    let _ = markedSessionApplyEngineState(sPartEn, "个", "", onOpts, pPartEn);
-    tiDrainTurn(tiPartEn, sPartEn);
-    check(@(hPartEn.hmStorage) == "这 两个 delta" && !(@(hPartEn.hmHasMarked)),
-      "35c " + modeLabel + " finishing partial commit before English never splits delta: " + @(hPartEn.hmStorage));
+      // 35c. Partial commit + remaining preedit before English (`这 |delta` -> `两` + `wh` -> `个`)
+      let hPartEn = hostMockNew(isYY, "这 delta", Some(2));
+      let tiPartEn = tiOutputMockNew(makeHostSink(hPartEn));
+      let pPartEn = tiOutputSink(tiPartEn);
+      let sPartEn = markedSessionNew();
+      let _ = markedSessionApplyEngineState(sPartEn, "", "gmww·wh", onOpts, pPartEn);
+      tiDrainTurn(tiPartEn, sPartEn);
+      let _ = markedSessionApplyEngineState(sPartEn, "两", "wh", onOpts, pPartEn);
+      tiDrainTurn(tiPartEn, sPartEn);
+      check(@(hPartEn.hmStorage) == "这 两whdelta" && @(hPartEn.hmHasMarked),
+        "35c " + modeLabel + " partial commit before English keeps preedit intact: " + @(hPartEn.hmStorage));
+      let _ = markedSessionApplyEngineState(sPartEn, "个", "", onOpts, pPartEn);
+      tiDrainTurn(tiPartEn, sPartEn);
+      check(@(hPartEn.hmStorage) == "这 两个 delta" && !(@(hPartEn.hmHasMarked)),
+        "35c " + modeLabel + " finishing partial commit before English never splits delta: " + @(hPartEn.hmStorage));
 
-    // 35d. Trailing space deletion on marked commit (`abc| 中文` -> `测试` and partial `测` + `ui`)
-    let hTr = hostMockNew(isYY, "abc 中文", Some(3));
-    let tiTr = tiOutputMockNew(makeHostSink(hTr));
-    let pTr = tiOutputSink(tiTr);
-    let sTr = markedSessionNew();
-    let _ = markedSessionApplyEngineState(sTr, "", "ceui", onOpts, pTr);
-    tiDrainTurn(tiTr, sTr);
-    let _ = markedSessionApplyEngineState(sTr, "测", "ui", onOpts, pTr);
-    tiDrainTurn(tiTr, sTr);
-    check(@(hTr.hmStorage) == "abc 测ui中文" && @(hTr.hmHasMarked) && @(hTr.hmMarkedLoc) == 5 && @(hTr.hmMarkedLen) == 2,
-      "35d " + modeLabel + " partial commit with trailing space deletion: " + @(hTr.hmStorage));
-    let _ = markedSessionApplyEngineState(sTr, "试", "", onOpts, pTr);
-    tiDrainTurn(tiTr, sTr);
-    check(@(hTr.hmStorage) == "abc 测试中文" && !(@(hTr.hmHasMarked)) && @(hTr.hmSelLoc) == 6,
-      "35d " + modeLabel + " final commit after trailing space deletion: " + @(hTr.hmStorage));
+      // 35d. Trailing space deletion on marked commit (`abc| 中文` -> `测试` and partial `测` + `ui`)
+      let hTr = hostMockNew(isYY, "abc 中文", Some(3));
+      let tiTr = tiOutputMockNew(makeHostSink(hTr));
+      let pTr = tiOutputSink(tiTr);
+      let sTr = markedSessionNew();
+      let _ = markedSessionApplyEngineState(sTr, "", "ceui", onOpts, pTr);
+      tiDrainTurn(tiTr, sTr);
+      let _ = markedSessionApplyEngineState(sTr, "测", "ui", onOpts, pTr);
+      tiDrainTurn(tiTr, sTr);
+      check(@(hTr.hmStorage) == "abc 测ui中文" && @(hTr.hmHasMarked) && @(hTr.hmMarkedLoc) == 5 && @(hTr.hmMarkedLen) == 2,
+        "35d " + modeLabel + " partial commit with trailing space deletion: " + @(hTr.hmStorage));
+      let _ = markedSessionApplyEngineState(sTr, "试", "", onOpts, pTr);
+      tiDrainTurn(tiTr, sTr);
+      check(@(hTr.hmStorage) == "abc 测试中文" && !(@(hTr.hmHasMarked)) && @(hTr.hmSelLoc) == 6,
+        "35d " + modeLabel + " final commit after trailing space deletion: " + @(hTr.hmStorage));
 
-    // 35e. Same-turn commitPendingFirst + paired punctuation closer (`这 [gmww·wh]|delta` + `（` -> `这两个（|）delta`)
-    let hPair = hostMockNew(isYY, "这 delta", Some(2));
-    let tiPair = tiOutputMockNew(makeHostSink(hPair));
-    let pPair = tiOutputSink(tiPair);
-    let sPair = markedSessionNew();
-    let _ = markedSessionApplyEngineState(sPair, "", "gmww·wh", onOpts, pPair);
-    tiDrainTurn(tiPair, sPair);
-    let _ = markedSessionCommitPendingFirst(sPair, "两个", onOpts, pPair);
-    let _ = markedSessionInsertPassthroughWithOpts(sPair, "（", onOpts, true, pPair);
-    let _ = markedSessionInsertPairedCloser(sPair, "）", pPair);
-    tiDrainTurn(tiPair, sPair);
-    let expectedPairCaret = if (ignoresNegMove) 5 else 4;
-    check(@(hPair.hmStorage) == "这两个（）delta" && @(hPair.hmSelLoc) == expectedPairCaret && !(@(hPair.hmHasMarked)),
-      "35e " + modeLabel + " commit + paired closer never reorders XPC: " + @(hPair.hmStorage));
+      // 35e. Same-turn commitPendingFirst + paired punctuation closer (`这 [gmww·wh]|delta` + `（` -> `这两个（|）delta`)
+      let hPair = hostMockNew(isYY, "这 delta", Some(2));
+      let tiPair = tiOutputMockNew(makeHostSink(hPair));
+      let pPair = tiOutputSink(tiPair);
+      let sPair = markedSessionNew();
+      let _ = markedSessionApplyEngineState(sPair, "", "gmww·wh", onOpts, pPair);
+      tiDrainTurn(tiPair, sPair);
+      let _ = markedSessionCommitPendingFirst(sPair, "两个", onOpts, pPair);
+      let _ = markedSessionInsertPassthroughWithOpts(sPair, "（", onOpts, true, pPair);
+      let _ = markedSessionInsertPairedCloser(sPair, "）", pPair);
+      tiDrainTurn(tiPair, sPair);
+      let expectedPairCaret = if (ignoresNegMove) 5 else 4;
+      check(@(hPair.hmStorage) == "这两个（）delta" && @(hPair.hmSelLoc) == expectedPairCaret && !(@(hPair.hmHasMarked)),
+        "35e " + modeLabel + " commit + paired closer never reorders XPC: " + @(hPair.hmStorage));
 
-    // 35f. Boundary positions: start (`|delta`), mid-English (`de|lta`), emoji (`这 |delta` committing `两😀`), end (`这 |`)
-    let hStart = hostMockNew(isYY, "delta", Some(0));
-    let tiStart = tiOutputMockNew(makeHostSink(hStart));
-    let pStart = tiOutputSink(tiStart);
-    let sStart = markedSessionNew();
-    let _ = markedSessionApplyEngineState(sStart, "", "gmww·wh", onOpts, pStart);
-    tiDrainTurn(tiStart, sStart);
-    let _ = markedSessionApplyEngineState(sStart, "两个", "", onOpts, pStart);
-    tiDrainTurn(tiStart, sStart);
-    check(@(hStart.hmStorage) == "两个 delta" && !(@(hStart.hmHasMarked)),
-      "35f " + modeLabel + " start-of-text insert before English: " + @(hStart.hmStorage));
+      // 35f. Boundary positions: start (`|delta`), mid-English (`de|lta`), emoji (`这 |delta` committing `两😀`), end (`这 |`)
+      let hStart = hostMockNew(isYY, "delta", Some(0));
+      let tiStart = tiOutputMockNew(makeHostSink(hStart));
+      let pStart = tiOutputSink(tiStart);
+      let sStart = markedSessionNew();
+      let _ = markedSessionApplyEngineState(sStart, "", "gmww·wh", onOpts, pStart);
+      tiDrainTurn(tiStart, sStart);
+      let _ = markedSessionApplyEngineState(sStart, "两个", "", onOpts, pStart);
+      tiDrainTurn(tiStart, sStart);
+      check(@(hStart.hmStorage) == "两个 delta" && !(@(hStart.hmHasMarked)),
+        "35f " + modeLabel + " start-of-text insert before English: " + @(hStart.hmStorage));
 
-    let hMidEn = hostMockNew(isYY, "delta", Some(2));
-    let tiMidEn = tiOutputMockNew(makeHostSink(hMidEn));
-    let pMidEn = tiOutputSink(tiMidEn);
-    let sMidEn = markedSessionNew();
-    let _ = markedSessionApplyEngineState(sMidEn, "", "gmww·wh", onOpts, pMidEn);
-    tiDrainTurn(tiMidEn, sMidEn);
-    let _ = markedSessionApplyEngineState(sMidEn, "两个", "", onOpts, pMidEn);
-    tiDrainTurn(tiMidEn, sMidEn);
-    check(@(hMidEn.hmStorage) == "de 两个 lta" && !(@(hMidEn.hmHasMarked)),
-      "35f " + modeLabel + " explicit mid-English insert: " + @(hMidEn.hmStorage));
+      let hMidEn = hostMockNew(isYY, "delta", Some(2));
+      let tiMidEn = tiOutputMockNew(makeHostSink(hMidEn));
+      let pMidEn = tiOutputSink(tiMidEn);
+      let sMidEn = markedSessionNew();
+      let _ = markedSessionApplyEngineState(sMidEn, "", "gmww·wh", onOpts, pMidEn);
+      tiDrainTurn(tiMidEn, sMidEn);
+      let _ = markedSessionApplyEngineState(sMidEn, "两个", "", onOpts, pMidEn);
+      tiDrainTurn(tiMidEn, sMidEn);
+      check(@(hMidEn.hmStorage) == "de 两个 lta" && !(@(hMidEn.hmHasMarked)),
+        "35f " + modeLabel + " explicit mid-English insert: " + @(hMidEn.hmStorage));
 
-    let hEmoji = hostMockNew(isYY, "这 delta", Some(2));
-    let tiEmoji = tiOutputMockNew(makeHostSink(hEmoji));
-    let pEmoji = tiOutputSink(tiEmoji);
-    let sEmoji = markedSessionNew();
-    let _ = markedSessionApplyEngineState(sEmoji, "", "gmww", onOpts, pEmoji);
-    tiDrainTurn(tiEmoji, sEmoji);
-    let _ = markedSessionApplyEngineState(sEmoji, "两😀", "", onOpts, pEmoji);
-    tiDrainTurn(tiEmoji, sEmoji);
-    check(@(hEmoji.hmStorage) == "这两😀delta" && @(hEmoji.hmSelLoc) == 4 && !(@(hEmoji.hmHasMarked)),
-      "35f " + modeLabel + " surrogate-pair emoji commit after leading space: " + @(hEmoji.hmStorage));
+      let hEmoji = hostMockNew(isYY, "这 delta", Some(2));
+      let tiEmoji = tiOutputMockNew(makeHostSink(hEmoji));
+      let pEmoji = tiOutputSink(tiEmoji);
+      let sEmoji = markedSessionNew();
+      let _ = markedSessionApplyEngineState(sEmoji, "", "gmww", onOpts, pEmoji);
+      tiDrainTurn(tiEmoji, sEmoji);
+      let _ = markedSessionApplyEngineState(sEmoji, "两😀", "", onOpts, pEmoji);
+      tiDrainTurn(tiEmoji, sEmoji);
+      check(@(hEmoji.hmStorage) == "这两😀delta" && @(hEmoji.hmSelLoc) == 4 && !(@(hEmoji.hmHasMarked)),
+        "35f " + modeLabel + " surrogate-pair emoji commit after leading space: " + @(hEmoji.hmStorage));
 
-    let hEnd = hostMockNew(isYY, "这 ", Some(2));
-    let tiEnd = tiOutputMockNew(makeHostSink(hEnd));
-    let pEnd = tiOutputSink(tiEnd);
-    let sEnd = markedSessionNew();
-    let _ = markedSessionApplyEngineState(sEnd, "", "gmww·wh", onOpts, pEnd);
-    tiDrainTurn(tiEnd, sEnd);
-    let _ = markedSessionApplyEngineState(sEnd, "两个", "", onOpts, pEnd);
-    tiDrainTurn(tiEnd, sEnd);
-    check(@(hEnd.hmStorage) == "这 两个" && @(hEnd.hmSelLoc) == 4 && !(@(hEnd.hmHasMarked)),
-      "35f " + modeLabel + " end-of-text insert: " + @(hEnd.hmStorage));
-
-    midHostMode <- @midHostMode + 1
+      let hEnd = hostMockNew(isYY, "这 ", Some(2));
+      let tiEnd = tiOutputMockNew(makeHostSink(hEnd));
+      let pEnd = tiOutputSink(tiEnd);
+      let sEnd = markedSessionNew();
+      let _ = markedSessionApplyEngineState(sEnd, "", "gmww·wh", onOpts, pEnd);
+      tiDrainTurn(tiEnd, sEnd);
+      let _ = markedSessionApplyEngineState(sEnd, "两个", "", onOpts, pEnd);
+      tiDrainTurn(tiEnd, sEnd);
+      check(@(hEnd.hmStorage) == "这 两个" && @(hEnd.hmSelLoc) == 4 && !(@(hEnd.hmHasMarked)),
+        "35f " + modeLabel + " end-of-text insert: " + @(hEnd.hmStorage));
+      continue(midHostMode + 1)
+    }
   };
 
   printLn("✓ All 35 iOS Keyboard Sidra parity test suites passed!")

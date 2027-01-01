@@ -87,17 +87,21 @@ pub def parseUserDataSeqFromTsv(tsv: String): Int64 = {
   let pos = cellNew(0);
   let found = cellNew(intToI64(0));
   let done = cellNew(false);
-  while (cellGet(pos) < lim && !cellGet(done)) {
-    let start = cellGet(pos);
-    let end = cellNew(start);
-    while (cellGet(end) < lim && strByteAt(tsv, cellGet(end)) != 10) cellSet(end, cellGet(end) + 1);
-    let line = strSlice(tsv, start, cellGet(end));
-    cellSet(pos, cellGet(end) + 1);
-    if (strStartsWith(line, "SEQ\t")) {
-      match parseInt64(strTrim(strSlice(line, 4, strLen(line)))) {
-        Ok(v) -> { cellSet(found, v); cellSet(done, true) },
-        Err(_) -> (),
-      }
+  for () {
+    if (cellGet(pos) < lim && !cellGet(done)) {
+      let start = cellGet(pos);
+      let end = for (end = start) {
+        if (end < lim && strByteAt(tsv, end) != 10) continue(end + 1) else end
+      };
+      let line = strSlice(tsv, start, end);
+      cellSet(pos, end + 1);
+      if (strStartsWith(line, "SEQ\t")) {
+        match parseInt64(strTrim(strSlice(line, 4, strLen(line)))) {
+          Ok(v) -> { cellSet(found, v); cellSet(done, true) },
+          Err(_) -> (),
+        }
+      };
+      continue()
     }
   };
   cellGet(found)
@@ -163,28 +167,31 @@ pub def parseTouchProfileJson(raw: String): Option (Vec KeyTouchSample) =
       let cur = cellNew(items);
       let idx = cellNew(0);
       let valid = cellNew(true);
-      while (match cellGet(cur) { Nil -> false, _ -> cellGet(valid) }) {
-        match cellGet(cur) {
-          Cons(VObj(fs), rest) -> {
-            let i = cellGet(idx);
-            let keyStr = jsonValueToStr(jsonLookupField(fs, "key"), "");
-            let expectedBuf = bufWithCap(1);
-            bufPushByte(expectedBuf, 97 + i);
-            if (i >= 26 || keyStr != bufToString(expectedBuf)) cellSet(valid, false)
-            else {
-              vecPush(out, KeyTouchSample {
-                keyLabel: keyStr,
-                offset: MkTouchKeyOffset {
-                  dx: jsonValueToFloat(jsonLookupField(fs, "dx"), 0.0),
-                  dy: jsonValueToFloat(jsonLookupField(fs, "dy"), 0.0),
-                  samples: jsonValueToInt(jsonLookupField(fs, "samples"), 0),
-                },
-              });
-              cellSet(idx, i + 1)
-            };
-            cellSet(cur, rest)
-          },
-          _ -> cellSet(valid, false),
+      for () {
+        if (match cellGet(cur) { Nil -> false, _ -> cellGet(valid) }) {
+          match cellGet(cur) {
+            Cons(VObj(fs), rest) -> {
+              let i = cellGet(idx);
+              let keyStr = jsonValueToStr(jsonLookupField(fs, "key"), "");
+              let expectedBuf = bufWithCap(1);
+              bufPushByte(expectedBuf, 97 + i);
+              if (i >= 26 || keyStr != bufToString(expectedBuf)) cellSet(valid, false)
+              else {
+                vecPush(out, KeyTouchSample {
+                  keyLabel: keyStr,
+                  offset: MkTouchKeyOffset {
+                    dx: jsonValueToFloat(jsonLookupField(fs, "dx"), 0.0),
+                    dy: jsonValueToFloat(jsonLookupField(fs, "dy"), 0.0),
+                    samples: jsonValueToInt(jsonLookupField(fs, "samples"), 0),
+                  },
+                });
+                cellSet(idx, i + 1)
+              };
+              cellSet(cur, rest)
+            },
+            _ -> cellSet(valid, false),
+          };
+          continue()
         }
       };
       if (cellGet(valid) && vecLen(out) == 26) Some(out) else None
@@ -205,14 +212,16 @@ pub def keychainWriteTouchProfile(samples: Vec KeyTouchSample): Bool =
 pub def splitNonEmptyLines(text: String): Vec String = {
   let n = strLen(text);
   let out: Vec String = vecNew();
-  let pos = cellNew(0);
-  while (cellGet(pos) < n) {
-    let start = cellGet(pos);
-    let end = cellNew(start);
-    while (cellGet(end) < n && strByteAt(text, cellGet(end)) != 10) cellSet(end, cellGet(end) + 1);
-    let line = strSlice(text, start, cellGet(end));
-    if (strLen(line) > 0) vecPush(out, line);
-    cellSet(pos, cellGet(end) + 1)
+  for (pos = 0) {
+    if (pos < n) {
+      let start = pos;
+      let end = for (end = start) {
+        if (end < n && strByteAt(text, end) != 10) continue(end + 1) else end
+      };
+      let line = strSlice(text, start, end);
+      if (strLen(line) > 0) vecPush(out, line);
+      continue(end + 1)
+    }
   };
   out
 }
@@ -222,12 +231,13 @@ pub def joinLines(lines: Vec String): String = {
   if (n == 0) ""
   else {
     let b = bufWithCap(n * 80);
-    let i = cellNew(0);
-    while (cellGet(i) < n) {
-      let idx = cellGet(i);
-      if (idx > 0) bufPushByte(b, 10);
-      bufPushStr(b, vecGetOr(lines, idx, ""));
-      cellSet(i, idx + 1)
+    for (i = 0) {
+      if (i < n) {
+        let idx = i;
+        if (idx > 0) bufPushByte(b, 10);
+        bufPushStr(b, vecGetOr(lines, idx, ""));
+        continue(idx + 1)
+      }
     };
     bufToString(b)
   }

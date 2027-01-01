@@ -76,10 +76,11 @@ def probeStatus(isLlm: Bool, rawPreset: String): VoiceLocalComponentStatus =
     let p2 = sys.ffi.offset(buf, 16);
     let pairStr = nsStrPtrToString(if (isLlm) c_voiceProbeLlm(nsStr(rawPreset), buf, p1, p2) else c_voiceProbeAsr(nsStr(rawPreset), buf, p1, p2));
     let bar = cellNew(-1);
-    let i = cellNew(0);
-    while (cellGet(bar) < 0 && cellGet(i) < strLen(pairStr)) {
-      if ((strByteAt(pairStr, cellGet(i)) & 0xFF) == 124) cellSet(bar, cellGet(i));
-      cellSet(i, cellGet(i) + 1)
+    for (i = 0) {
+      if (cellGet(bar) < 0 && i < strLen(pairStr)) {
+        if ((strByteAt(pairStr, i) & 0xFF) == 124) cellSet(bar, i);
+        continue(i + 1)
+      }
     };
     let idx = cellGet(bar);
     let (depOpt, modOpt) = if (idx < 0) (None, None) else {
@@ -192,8 +193,12 @@ pub def voiceSpectrumNewFfi(): VoiceSpectrumAnalyzer = {
 
 def fillF32Buf(buf: local Ptr, samples: Vec Float): Void = {
   let n = vecLen(samples);
-  let i = cellNew(0);
-  while (cellGet(i) < n) { let idx = cellGet(i); ptrWriteF32Le(buf, idx * 4, vecGetOr(samples, idx, 0.0)); cellSet(i, idx + 1) }
+  for (i = 0) {
+    if (i < n) {
+      let idx = i; ptrWriteF32Le(buf, idx * 4, vecGetOr(samples, idx, 0.0));
+      continue(idx + 1)
+    }
+  }
 }
 
 pub def voiceSpectrumProcessVecFfi(vsa: VoiceSpectrumAnalyzer, samples: Vec Float, sampleRate: Float): Vec (Vec Float) = {
@@ -209,14 +214,19 @@ pub def voiceSpectrumProcessVecFfi(vsa: VoiceSpectrumAnalyzer, samples: Vec Floa
         fillF32Buf(inBuf, samples);
         sys.ffi.withBytes(cap * 11 * 4, (outBuf) -> {
           let nFrames = c_spectrumProcess(vsa.vsaRawPtr, inBuf, n, sampleRate, outBuf, cap);
-          let f = cellNew(0);
-          while (cellGet(f) < nFrames) {
-            let fi = cellGet(f);
-            let bars = vecWithCap(11);
-            let b = cellNew(0);
-            while (cellGet(b) < 11) { vecPush(bars, ptrReadF32Le(outBuf, (fi * 11 + cellGet(b)) * 4)); cellSet(b, cellGet(b) + 1) };
-            vecPush(out, bars);
-            cellSet(f, fi + 1)
+          for (f = 0) {
+            if (f < nFrames) {
+              let fi = f;
+              let bars = vecWithCap(11);
+              for (b = 0) {
+                if (b < 11) {
+                  vecPush(bars, ptrReadF32Le(outBuf, (fi * 11 + b) * 4));
+                  continue(b + 1)
+                }
+              };
+              vecPush(out, bars);
+              continue(fi + 1)
+            }
           }
         })
       });
@@ -230,8 +240,12 @@ pub def voiceSpectrumProcessFrameFfi(vsa: VoiceSpectrumAnalyzer, samples: Vec Fl
   let bars = vecWithCap(11);
   let n = vecLen(samples);
   if (n <= 0 || sampleRate <= 0.0 || ptrIsNull(vsa.vsaRawPtr)) {
-    let z = cellNew(0);
-    while (cellGet(z) < 11) { vecPush(bars, 0.0); cellSet(z, cellGet(z) + 1) };
+    for (z = 0) {
+      if (z < 11) {
+        vecPush(bars, 0.0);
+        continue(z + 1)
+      }
+    };
     bars
   } else {
     let (hasSec, secVal) = match secondsOpt { Some(s) -> (true, floatToF32(s)), None -> (false, floatToF32(0.0)) };
@@ -239,8 +253,12 @@ pub def voiceSpectrumProcessFrameFfi(vsa: VoiceSpectrumAnalyzer, samples: Vec Fl
       fillF32Buf(inBuf, samples);
       sys.ffi.withStack(11 * 4, (outBuf) -> {
         c_spectrumProcessFrame(vsa.vsaRawPtr, inBuf, n, sampleRate, hasSec, secVal, outBuf);
-        let b = cellNew(0);
-        while (cellGet(b) < 11) { vecPush(bars, ptrReadF32Le(outBuf, cellGet(b) * 4)); cellSet(b, cellGet(b) + 1) }
+        for (b = 0) {
+          if (b < 11) {
+            vecPush(bars, ptrReadF32Le(outBuf, b * 4));
+            continue(b + 1)
+          }
+        }
       })
     });
     bars

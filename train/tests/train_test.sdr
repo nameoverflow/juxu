@@ -140,12 +140,13 @@ def testV8PipelineAndMuonDistill(): Void = {
   // Verify CJK LUT reserves 0=BOS, 1=UNK, 2=COMMA, 3=PERIOD and uni_logp clamps BOS/UNK
   match juxu_core.util.mmapOpen(corpDir + "/cjk_lut.bin") {
     Ok(mm) -> {
-      let li = cellNew(0);
-      while (cellGet(li) < 27648) {
-        let off = cellGet(li) * 2;
-        let tid = (ptrByteAt(mm.ptr, off) & 255) | ((ptrByteAt(mm.ptr, off + 1) & 255) << 8);
-        assertTrue(tid != tokComma() && tid != tokPeriod(), "cjk_lut must reserve tid=2 (COMMA) and tid=3 (PERIOD)");
-        cellSet(li, cellGet(li) + 1)
+      for (li = 0) {
+        if (li < 27648) {
+          let off = li * 2;
+          let tid = (ptrByteAt(mm.ptr, off) & 255) | ((ptrByteAt(mm.ptr, off + 1) & 255) << 8);
+          assertTrue(tid != tokComma() && tid != tokPeriod(), "cjk_lut must reserve tid=2 (COMMA) and tid=3 (PERIOD)");
+          continue(li + 1)
+        }
       };
       juxu_core.util.mmapClose(mm)
     },
@@ -209,10 +210,11 @@ def testV8PipelineAndMuonDistill(): Void = {
       vecPush(ids, 2); vecPush(ids, 3); vecPush(ids, 4); vecPush(ids, 5);
       let ps: Vec Int = vecNew();
       vecPush(ps, 32768); vecPush(ps, 16384); vecPush(ps, 9830); vecPush(ps, 6553);
-      let ti = cellNew(0);
-      while (cellGet(ti) < info.totalTokens) {
-        writeTeacherCacheRecord(fp, ids, ps, 4);
-        cellSet(ti, cellGet(ti) + 1)
+      for (ti = 0) {
+        if (ti < info.totalTokens) {
+          writeTeacherCacheRecord(fp, ids, ps, 4);
+          continue(ti + 1)
+        }
       };
       let _ = finishTeacherCache(fp);
       ()

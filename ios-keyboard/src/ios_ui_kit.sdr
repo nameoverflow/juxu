@@ -154,10 +154,13 @@ def nsArrayFromList(items: List Ptr): Ptr = {
   else {
     let arr = msgSend1I64(cls, objcSel("arrayWithCapacity:"), intToI64(4));
     let cur = cellNew(items);
-    while (match cellGet(cur) { Nil -> false, Cons(_, _) -> true }) {
-      match cellGet(cur) {
-        Cons(x, rest) -> { if (!ptrIsNull(x)) msgSendVoid1Ptr(arr, objcSel("addObject:"), x); cellSet(cur, rest) },
-        Nil -> (),
+    for () {
+      if (match cellGet(cur) { Nil -> false, Cons(_, _) -> true }) {
+        match cellGet(cur) {
+          Cons(x, rest) -> { if (!ptrIsNull(x)) msgSendVoid1Ptr(arr, objcSel("addObject:"), x); cellSet(cur, rest) },
+          Nil -> (),
+        };
+        continue()
       }
     };
     arr
@@ -170,10 +173,13 @@ def nsDictFromPairs(pairs: List (Ptr, Ptr)): Ptr = {
   else {
     let dict = msgSend1I64(cls, objcSel("dictionaryWithCapacity:"), intToI64(4));
     let cur = cellNew(pairs);
-    while (match cellGet(cur) { Nil -> false, Cons(_, _) -> true }) {
-      match cellGet(cur) {
-        Cons((k, v), rest) -> { if (!ptrIsNull(k) && !ptrIsNull(v)) msgSendVoid2Ptr(dict, objcSel("setObject:forKey:"), v, k); cellSet(cur, rest) },
-        Nil -> (),
+    for () {
+      if (match cellGet(cur) { Nil -> false, Cons(_, _) -> true }) {
+        match cellGet(cur) {
+          Cons((k, v), rest) -> { if (!ptrIsNull(k) && !ptrIsNull(v)) msgSendVoid2Ptr(dict, objcSel("setObject:forKey:"), v, k); cellSet(cur, rest) },
+          Nil -> (),
+        };
+        continue()
       }
     };
     dict
@@ -491,25 +497,26 @@ pub def hapticDriverNew(scope: ObjcScope, attachingToView: ViewHandle): HapticDr
   let impCls = objcClass("UIImpactFeedbackGenerator");
   if (!ptrIsNull(impCls)) {
     let initViewSel = objcSel("initWithStyle:view:");
-    let i = cellNew(0);
-    while (cellGet(i) < 3) {
-      let allocObj = msgSend0(impCls, objcSel("alloc"));
-      let attached = !ptrIsNull(attachingToView.vhRaw) && responds(allocObj, "initWithStyle:view:");
-      let rawGen = if (attached) {
-        msgSend1I64_1Ptr(allocObj, initViewSel, intToI64(4), attachingToView.vhRaw)
-      } else msgSend1I64(allocObj, objcSel("initWithStyle:"), intToI64(4));
-      if (!ptrIsNull(rawGen)) {
-        let w: WeakId NSObject = objcScopeAdopt(scope, rawGen);
-        // Registered AFTER objcScopeAdopt so LIFO dispose detaches interaction before releasing generator.
-        if (attached) {
-          objcScopeWithWeak(scope, attachingToView.vhRaw, (host) -> {
-            let _ = withWeakId(w, (g) -> if (responds(host, "removeInteraction:")) msgSendVoid1Ptr(host, objcSel("removeInteraction:"), g));
-            ()
-          })
+    for (i = 0) {
+      if (i < 3) {
+        let allocObj = msgSend0(impCls, objcSel("alloc"));
+        let attached = !ptrIsNull(attachingToView.vhRaw) && responds(allocObj, "initWithStyle:view:");
+        let rawGen = if (attached) {
+          msgSend1I64_1Ptr(allocObj, initViewSel, intToI64(4), attachingToView.vhRaw)
+        } else msgSend1I64(allocObj, objcSel("initWithStyle:"), intToI64(4));
+        if (!ptrIsNull(rawGen)) {
+          let w: WeakId NSObject = objcScopeAdopt(scope, rawGen);
+          // Registered AFTER objcScopeAdopt so LIFO dispose detaches interaction before releasing generator.
+          if (attached) {
+            objcScopeWithWeak(scope, attachingToView.vhRaw, (host) -> {
+              let _ = withWeakId(w, (g) -> if (responds(host, "removeInteraction:")) msgSendVoid1Ptr(host, objcSel("removeInteraction:"), g));
+              ()
+            })
+          };
+          vecPush(ring, w)
         };
-        vecPush(ring, w)
-      };
-      cellSet(i, cellGet(i) + 1)
+        continue(i + 1)
+      }
     }
   };
   let rawSel = objcAllocInit("UISelectionFeedbackGenerator");
@@ -520,13 +527,14 @@ pub def hapticDriverNew(scope: ObjcScope, attachingToView: ViewHandle): HapticDr
 }
 
 pub def hapticDriverPrepare(hd: HapticDriver): Void = {
-  let i = cellNew(0);
-  while (cellGet(i) < vecLen(hd.hdRigidRing)) {
-    match vecGet(hd.hdRigidRing, cellGet(i)) {
-      Some(w) -> { let _ = withWeakId(w, (p) -> msgSendVoid0(p, objcSel("prepare"))); () },
-      None -> (),
-    };
-    cellSet(i, cellGet(i) + 1)
+  for (i = 0) {
+    if (i < vecLen(hd.hdRigidRing)) {
+      match vecGet(hd.hdRigidRing, i) {
+        Some(w) -> { let _ = withWeakId(w, (p) -> msgSendVoid0(p, objcSel("prepare"))); () },
+        None -> (),
+      };
+      continue(i + 1)
+    }
   };
   let _ = withWeakId(hd.hdSelectionGen, (p) -> msgSendVoid0(p, objcSel("prepare")));
   ()
@@ -789,15 +797,16 @@ def extractTouchSamples(touchesSet: Ptr, inView: Ptr): Vec TouchSample = {
     let ordered = extractSortedTouches(touchesSet);
     if (!ptrIsNull(ordered)) {
       let count = i64ToInt(msgSendI64_0(ordered, objcSel("count")));
-      let i = cellNew(0);
-      while (cellGet(i) < count) {
-        let touch = msgSend1I64_1Ptr(ordered, objcSel("objectAtIndex:"), intToI64(cellGet(i)), ptrNull());
-        vecPush(out, TouchSample {
-          tsId: ptrToI64(touch), tsTouch: TouchRef { trRaw: touch, trOwner: idRetain(touch) },
-          tsLocation: msgSendPoint1Ptr(touch, objcSel("locationInView:"), inView),
-          tsTimestamp: msgSendFloat0(touch, objcSel("timestamp")),
-        });
-        cellSet(i, cellGet(i) + 1)
+      for (i = 0) {
+        if (i < count) {
+          let touch = msgSend1I64_1Ptr(ordered, objcSel("objectAtIndex:"), intToI64(i), ptrNull());
+          vecPush(out, TouchSample {
+            tsId: ptrToI64(touch), tsTouch: TouchRef { trRaw: touch, trOwner: idRetain(touch) },
+            tsLocation: msgSendPoint1Ptr(touch, objcSel("locationInView:"), inView),
+            tsTimestamp: msgSendFloat0(touch, objcSel("timestamp")),
+          });
+          continue(i + 1)
+        }
       }
     }
   };
@@ -1065,14 +1074,15 @@ pub def vhRemoveAllGestureRecognizers(v: ViewHandle): Void =
       let snap = msgSend0(grs, objcSel("copy"));
       if (!ptrIsNull(snap)) {
         let n = i64ToInt(msgSendI64_0(snap, objcSel("count")));
-        let i = cellNew(0);
-        while (cellGet(i) < n) {
-          let gr = msgSend1I64(snap, objcSel("objectAtIndex:"), intToI64(cellGet(i)));
-          if (!ptrIsNull(gr)) {
-            objcClearAssocHandle(gr, actionTargetAssocKey());
-            msgSendVoid1Ptr(v.vhRaw, objcSel("removeGestureRecognizer:"), gr)
-          };
-          cellSet(i, cellGet(i) + 1)
+        for (i = 0) {
+          if (i < n) {
+            let gr = msgSend1I64(snap, objcSel("objectAtIndex:"), intToI64(i));
+            if (!ptrIsNull(gr)) {
+              objcClearAssocHandle(gr, actionTargetAssocKey());
+              msgSendVoid1Ptr(v.vhRaw, objcSel("removeGestureRecognizer:"), gr)
+            };
+            continue(i + 1)
+          }
         };
         objcReleaseRaw(snap)
       }
@@ -1189,30 +1199,34 @@ pub def ivcIsDarkAppearance(vc: InputVCHandle, tp: TextProxyHandle): Bool =
 pub def ivcDisableContainerTouchDelays(vc: InputVCHandle): Void = {
   let winCls = objcClass("UIWindow");
   let cur = cellNew(if (ptrIsNull(vc.vcRaw)) ptrNull() else msgSend0(vc.vcRaw, objcSel("inputView")));
-  while (!ptrIsNull(cellGet(cur))) {
-    let v = cellGet(cur);
-    // Never mutate gesture recognizers owned by UIWindow (e.g. `_UISystemGestureGateGestureRecognizer`):
-    // UIKit warns this is unsupported and causes touch-gating side effects during system transitions like Spotlight.
-    let isWin = !ptrIsNull(winCls) && msgSendBool1Ptr(v, objcSel("isKindOfClass:"), winCls);
-    if (isWin) cellSet(cur, ptrNull())
-    else {
-      let grs = msgSend0(v, objcSel("gestureRecognizers"));
-      if (!ptrIsNull(grs)) {
-        let n = i64ToInt(msgSendI64_0(grs, objcSel("count")));
-        let i = cellNew(0);
-        while (cellGet(i) < n) {
-          let gr = msgSend1I64(grs, objcSel("objectAtIndex:"), intToI64(cellGet(i)));
-          if (!ptrIsNull(gr) && msgSendBool0(gr, objcSel("delaysTouchesBegan"))) {
-            let clsName = match nsStrPtrToOpt(msgSend0(msgSend0(gr, objcSel("class")), objcSel("description"))) {
-              Some(s) -> s,
-              None -> "",
-            };
-            if (!strContains(clsName, "SystemGestureGate")) msgSendVoid1Bool(gr, objcSel("setDelaysTouchesBegan:"), false)
-          };
-          cellSet(i, cellGet(i) + 1)
-        }
+  for () {
+    if (!ptrIsNull(cellGet(cur))) {
+      let v = cellGet(cur);
+      // Never mutate gesture recognizers owned by UIWindow (e.g. `_UISystemGestureGateGestureRecognizer`):
+      // UIKit warns this is unsupported and causes touch-gating side effects during system transitions like Spotlight.
+      let isWin = !ptrIsNull(winCls) && msgSendBool1Ptr(v, objcSel("isKindOfClass:"), winCls);
+      if (isWin) cellSet(cur, ptrNull())
+      else {
+        let grs = msgSend0(v, objcSel("gestureRecognizers"));
+        if (!ptrIsNull(grs)) {
+          let n = i64ToInt(msgSendI64_0(grs, objcSel("count")));
+          for (i = 0) {
+            if (i < n) {
+              let gr = msgSend1I64(grs, objcSel("objectAtIndex:"), intToI64(i));
+              if (!ptrIsNull(gr) && msgSendBool0(gr, objcSel("delaysTouchesBegan"))) {
+                let clsName = match nsStrPtrToOpt(msgSend0(msgSend0(gr, objcSel("class")), objcSel("description"))) {
+                  Some(s) -> s,
+                  None -> "",
+                };
+                if (!strContains(clsName, "SystemGestureGate")) msgSendVoid1Bool(gr, objcSel("setDelaysTouchesBegan:"), false)
+              };
+              continue(i + 1)
+            }
+          }
+        };
+        cellSet(cur, msgSend0(v, objcSel("superview")))
       };
-      cellSet(cur, msgSend0(v, objcSel("superview")))
+      continue()
     }
   }
 }
@@ -1225,12 +1239,15 @@ pub def ivcOpenHostSettingsURL(vc: InputVCHandle): Void =
       let appCls = objcClass("UIApplication");
       let cur = cellNew(vc.vcRaw);
       let opened = cellNew(false);
-      while (!ptrIsNull(cellGet(cur)) && !cellGet(opened)) {
-        let r = cellGet(cur);
-        if (!ptrIsNull(appCls) && msgSendBool1Ptr(r, objcSel("isKindOfClass:"), appCls)) {
-          msgSendVoid3Ptr(r, objcSel("openURL:options:completionHandler:"), url, msgSend0(objcClass("NSDictionary"), objcSel("dictionary")), ptrNull());
-          cellSet(opened, true)
-        } else cellSet(cur, msgSend0(r, objcSel("nextResponder")))
+      for () {
+        if (!ptrIsNull(cellGet(cur)) && !cellGet(opened)) {
+          let r = cellGet(cur);
+          if (!ptrIsNull(appCls) && msgSendBool1Ptr(r, objcSel("isKindOfClass:"), appCls)) {
+            msgSendVoid3Ptr(r, objcSel("openURL:options:completionHandler:"), url, msgSend0(objcClass("NSDictionary"), objcSel("dictionary")), ptrNull());
+            cellSet(opened, true)
+          } else cellSet(cur, msgSend0(r, objcSel("nextResponder")));
+          continue()
+        }
       };
       if (!cellGet(opened)) {
         let extCtx = msgSend0(vc.vcRaw, objcSel("extensionContext"));

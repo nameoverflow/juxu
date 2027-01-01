@@ -533,25 +533,26 @@ pub def buildHitboxMapView(parent: ViewHandle): HitboxMapView = {
 
   let cells: Vec TouchKeyCellData = vecWithCap(26);
   let addRow = (ri: Int, chars: String, indent: Float) -> {
-    let c = cell 0;
-    while (@c < strLen(chars)) {
-      let ci = @c;
-      let chByte = strByteAt(chars, ci);
-      let lower = singleAsciiChar(chByte);
-      let upper = singleAsciiChar(chByte - 32);
-      let d = TouchKeyCellData {
-        tkdView: vhNull(), tkdKeyLower: lower, tkdKeyUpper: upper, tkdRow: ri, tkdCol: ci, tkdIndent: indent,
-        tkdSamples: cell 0, tkdDx: cell 0.0, tkdDy: cell 0.0, tkdPitchX: cell 32.0, tkdPitchY: cell 40.0,
-      };
-      let kv = vhCreateHostedDrawView(cgRect(0.0, 0.0, 28.0, 34.0), (_v, b) -> drawTouchKeyCell(d, b));
-      vhSetClipsToBounds(kv, false);
-      vhSetAccessibility(kv, true, "TouchCalibration-" + lower, upper, "尚未采样");
-      vhAddOwnedSubview(gridContainer, kv);
-      vecPush(cells, TouchKeyCellData {
-        tkdView: kv, tkdKeyLower: lower, tkdKeyUpper: upper, tkdRow: ri, tkdCol: ci, tkdIndent: indent,
-        tkdSamples: d.tkdSamples, tkdDx: d.tkdDx, tkdDy: d.tkdDy, tkdPitchX: d.tkdPitchX, tkdPitchY: d.tkdPitchY,
-      });
-      c <- ci + 1
+    for (c = 0) {
+      if (c < strLen(chars)) {
+        let ci = c;
+        let chByte = strByteAt(chars, ci);
+        let lower = singleAsciiChar(chByte);
+        let upper = singleAsciiChar(chByte - 32);
+        let d = TouchKeyCellData {
+          tkdView: vhNull(), tkdKeyLower: lower, tkdKeyUpper: upper, tkdRow: ri, tkdCol: ci, tkdIndent: indent,
+          tkdSamples: cell 0, tkdDx: cell 0.0, tkdDy: cell 0.0, tkdPitchX: cell 32.0, tkdPitchY: cell 40.0,
+        };
+        let kv = vhCreateHostedDrawView(cgRect(0.0, 0.0, 28.0, 34.0), (_v, b) -> drawTouchKeyCell(d, b));
+        vhSetClipsToBounds(kv, false);
+        vhSetAccessibility(kv, true, "TouchCalibration-" + lower, upper, "尚未采样");
+        vhAddOwnedSubview(gridContainer, kv);
+        vecPush(cells, TouchKeyCellData {
+          tkdView: kv, tkdKeyLower: lower, tkdKeyUpper: upper, tkdRow: ri, tkdCol: ci, tkdIndent: indent,
+          tkdSamples: d.tkdSamples, tkdDx: d.tkdDx, tkdDy: d.tkdDy, tkdPitchX: d.tkdPitchX, tkdPitchY: d.tkdPitchY,
+        });
+        continue(ci + 1)
+      }
     }
   };
   addRow(0, "qwertyuiop", 0.0);
@@ -563,12 +564,13 @@ pub def buildHitboxMapView(parent: ViewHandle): HitboxMapView = {
 
 def findCalibrationForKey(samples: Vec KeyTouchSample, keyLower: String): Option KeyTouchSample = {
   let dummy = KeyTouchSample { keyLabel: "a", offset: touchKeyOffsetZero() };
-  let i = cell 0;
   let found: Cell (Option KeyTouchSample) = cell None;
-  while (@i < vecLen(samples)) {
-    let item = vecGetOr(samples, @i, dummy);
-    if (item.keyLabel == keyLower) found <- Some(item);
-    i <- @i + 1
+  for (i = 0) {
+    if (i < vecLen(samples)) {
+      let item = vecGetOr(samples, i, dummy);
+      if (item.keyLabel == keyLower) found <- Some(item);
+      continue(i + 1)
+    }
   };
   @found
 }
@@ -580,21 +582,22 @@ def dummyTouchKeyCell(): TouchKeyCellData = TouchKeyCellData {
 
 pub def updateHitboxMapView(hmv: HitboxMapView, samples: Vec KeyTouchSample): Void = {
   let dummy = vecGetOr(hmv.hmvCells, 0, dummyTouchKeyCell());
-  let i = cell 0;
-  while (@i < vecLen(hmv.hmvCells)) {
-    let tk = vecGetOr(hmv.hmvCells, @i, dummy);
-    let (cnt, dx, dy) = match findCalibrationForKey(samples, tk.tkdKeyLower) {
-      Some(cal) -> (cal.offset.samples, cal.offset.dx, cal.offset.dy),
-      None -> (0, 0.0, 0.0),
-    };
-    tk.tkdSamples <- cnt;
-    tk.tkdDx <- dx;
-    tk.tkdDy <- dy;
-    if (!vhIsNull(tk.tkdView)) {
-      vhSetAccessibilityValue(tk.tkdView, if (cnt > 0) intToStr(cnt) + " 次采样" else "尚未采样");
-      vhSetNeedsDisplay(tk.tkdView)
-    };
-    i <- @i + 1
+  for (i = 0) {
+    if (i < vecLen(hmv.hmvCells)) {
+      let tk = vecGetOr(hmv.hmvCells, i, dummy);
+      let (cnt, dx, dy) = match findCalibrationForKey(samples, tk.tkdKeyLower) {
+        Some(cal) -> (cal.offset.samples, cal.offset.dx, cal.offset.dy),
+        None -> (0, 0.0, 0.0),
+      };
+      tk.tkdSamples <- cnt;
+      tk.tkdDx <- dx;
+      tk.tkdDy <- dy;
+      if (!vhIsNull(tk.tkdView)) {
+        vhSetAccessibilityValue(tk.tkdView, if (cnt > 0) intToStr(cnt) + " 次采样" else "尚未采样");
+        vhSetNeedsDisplay(tk.tkdView)
+      };
+      continue(i + 1)
+    }
   }
 }
 
@@ -606,16 +609,17 @@ pub def layoutHitboxMapView(hmv: HitboxMapView, x: Float, y: Float, w: Float): F
   let pitchX = w / 10.0;
   let keyW = if (pitchX - 4.0 > 4.0) pitchX - 4.0 else 4.0;
   let dummy = vecGetOr(hmv.hmvCells, 0, dummyTouchKeyCell());
-  let i = cell 0;
-  while (@i < vecLen(hmv.hmvCells)) {
-    let tk = vecGetOr(hmv.hmvCells, @i, dummy);
-    tk.tkdPitchX <- pitchX;
-    tk.tkdPitchY <- 40.0;
-    if (!vhIsNull(tk.tkdView)) {
-      vhSetFrame(tk.tkdView, cgRect((intToFloat(tk.tkdCol) + tk.tkdIndent + 0.5) * pitchX - keyW * 0.5, 4.0 + intToFloat(tk.tkdRow) * 40.0, keyW, 34.0));
-      vhSetNeedsDisplay(tk.tkdView)
-    };
-    i <- @i + 1
+  for (i = 0) {
+    if (i < vecLen(hmv.hmvCells)) {
+      let tk = vecGetOr(hmv.hmvCells, i, dummy);
+      tk.tkdPitchX <- pitchX;
+      tk.tkdPitchY <- 40.0;
+      if (!vhIsNull(tk.tkdView)) {
+        vhSetFrame(tk.tkdView, cgRect((intToFloat(tk.tkdCol) + tk.tkdIndent + 0.5) * pitchX - keyW * 0.5, 4.0 + intToFloat(tk.tkdRow) * 40.0, keyW, 34.0));
+        vhSetNeedsDisplay(tk.tkdView)
+      };
+      continue(i + 1)
+    }
   };
   let totalH = mapY + 124.0 + 10.0;
   vhSetFrame(hmv.hmvContainer, cgRect(x, y, w, totalH));
@@ -645,15 +649,16 @@ pub def buildEvalMetricStrip(parent: ViewHandle, items: Vec EvalLogMetricItem): 
   vhSetBackgroundColor(cont, chClear());
   let cells: Vec EvalMetricCell = vecWithCap(6);
   let dummy = EvalLogMetricItem { elmId: "", elmTitle: "", elmValue: "0" };
-  let i = cell 0;
-  while (@i < 6) {
-    let it = vecGetOr(items, @i, dummy);
-    let tLbl = vhCreateLabel(it.elmTitle, fhSystem(12.0, fontWeightRegular()), chSecondaryLabel(), 1);
-    let vLbl = vhCreateLabel(it.elmValue, fhTabular(19.0, fontWeightSemibold()), chLabel(), 1);
-    vhAddOwnedSubview(cont, tLbl);
-    vhAddOwnedSubview(cont, vLbl);
-    vecPush(cells, EvalMetricCell { emcTitleLbl: tLbl, emcValueLbl: vLbl });
-    i <- @i + 1
+  for (i = 0) {
+    if (i < 6) {
+      let it = vecGetOr(items, i, dummy);
+      let tLbl = vhCreateLabel(it.elmTitle, fhSystem(12.0, fontWeightRegular()), chSecondaryLabel(), 1);
+      let vLbl = vhCreateLabel(it.elmValue, fhTabular(19.0, fontWeightSemibold()), chLabel(), 1);
+      vhAddOwnedSubview(cont, tLbl);
+      vhAddOwnedSubview(cont, vLbl);
+      vecPush(cells, EvalMetricCell { emcTitleLbl: tLbl, emcValueLbl: vLbl });
+      continue(i + 1)
+    }
   };
   let midDiv = vhCreateDivider();
   vhAddOwnedSubview(cont, midDiv);
@@ -664,13 +669,14 @@ pub def buildEvalMetricStrip(parent: ViewHandle, items: Vec EvalLogMetricItem): 
 pub def updateEvalMetricStrip(strip: EvalMetricStrip, items: Vec EvalLogMetricItem): Void = {
   let dummyM = EvalLogMetricItem { elmId: "", elmTitle: "", elmValue: "0" };
   let dummyC = emptyEvalMetricCell();
-  let i = cell 0;
-  while (@i < 6 && @i < vecLen(strip.emsCells)) {
-    let mc = vecGetOr(strip.emsCells, @i, dummyC);
-    let it = vecGetOr(items, @i, dummyM);
-    vhSetLabelText(mc.emcTitleLbl, it.elmTitle);
-    vhSetLabelText(mc.emcValueLbl, it.elmValue);
-    i <- @i + 1
+  for (i = 0) {
+    if (i < 6 && i < vecLen(strip.emsCells)) {
+      let mc = vecGetOr(strip.emsCells, i, dummyC);
+      let it = vecGetOr(items, i, dummyM);
+      vhSetLabelText(mc.emcTitleLbl, it.elmTitle);
+      vhSetLabelText(mc.emcValueLbl, it.elmValue);
+      continue(i + 1)
+    }
   }
 }
 
@@ -679,17 +685,18 @@ pub def layoutEvalMetricStrip(strip: EvalMetricStrip, x: Float, y: Float, w: Flo
   let dummyC = emptyEvalMetricCell();
   let layoutRow = (baseIdx: Int, rowY: Float) -> {
     let maxH = cell 0.0;
-    let c = cell 0;
-    while (@c < 3) {
-      let mc = vecGetOr(strip.emsCells, baseIdx + @c, dummyC);
-      let cx = intToFloat(@c) * (colW + 8.0);
-      let vSz = vhMeasureSize(mc.emcValueLbl, colW);
-      let tSz = vhMeasureSize(mc.emcTitleLbl, colW);
-      vhSetFrame(mc.emcValueLbl, cgRect(cx, rowY, colW, vSz.height));
-      vhSetFrame(mc.emcTitleLbl, cgRect(cx, rowY + vSz.height + 3.0, colW, tSz.height));
-      let cellH = vSz.height + 3.0 + tSz.height;
-      if (cellH > @maxH) maxH <- cellH;
-      c <- @c + 1
+    for (c = 0) {
+      if (c < 3) {
+        let mc = vecGetOr(strip.emsCells, baseIdx + c, dummyC);
+        let cx = intToFloat(c) * (colW + 8.0);
+        let vSz = vhMeasureSize(mc.emcValueLbl, colW);
+        let tSz = vhMeasureSize(mc.emcTitleLbl, colW);
+        vhSetFrame(mc.emcValueLbl, cgRect(cx, rowY, colW, vSz.height));
+        vhSetFrame(mc.emcTitleLbl, cgRect(cx, rowY + vSz.height + 3.0, colW, tSz.height));
+        let cellH = vSz.height + 3.0 + tSz.height;
+        if (cellH > @maxH) maxH <- cellH;
+        continue(c + 1)
+      }
     };
     @maxH
   };

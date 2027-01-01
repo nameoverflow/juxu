@@ -69,11 +69,12 @@ use juxu_shared.{
 }
 
 def hasSettingKey(keys: Vec IOSSettingKey, target: IOSSettingKey): Bool = {
-  let i = cell 0;
   let found = cell false;
-  while (@i < vecLen(keys) && !@found) {
-    if (vecGetOr(keys, @i, KeyEnableRareCharset) == target) found <- true;
-    i <- @i + 1
+  for (i = 0) {
+    if (i < vecLen(keys) && !@found) {
+      if (vecGetOr(keys, i, KeyEnableRareCharset) == target) found <- true;
+      continue(i + 1)
+    }
   };
   @found
 }
@@ -86,11 +87,12 @@ def strContainsSub(hay: String, needle: String): Bool = {
   if (nLen == 0) true
   else if (hLen < nLen) false
   else {
-    let i = cell 0;
     let found = cell false;
-    while (@i <= hLen - nLen && !@found) {
-      if (strSlice(h, @i, @i + nLen) == n) found <- true;
-      i <- @i + 1
+    for (i = 0) {
+      if (i <= hLen - nLen && !@found) {
+        if (strSlice(h, i, i + nLen) == n) found <- true;
+        continue(i + 1)
+      }
     };
     @found
   }
@@ -531,11 +533,12 @@ def main(): Void = {
   bridgeSwitchSchema(b, 21, false);
   bridgeSetContext(b, "");
   let sp = "ceuiyixx";
-  let k = cellNew(0);
-  while (cellGet(k) < strLen(sp)) {
-    let idx = cellGet(k);
-    let _ = bridgeHandleKey(b, 0, strByteAt(sp, idx), false, intToI64(700 + idx * 20));
-    cellSet(k, idx + 1)
+  for (k = 0) {
+    if (k < strLen(sp)) {
+      let idx = k;
+      let _ = bridgeHandleKey(b, 0, strByteAt(sp, idx), false, intToI64(700 + idx * 20));
+      continue(idx + 1)
+    }
   };
   assertTrue(macOSPreedit(cellGet(b.jsState)) == "ce'ui'yi'xx", "shuangpin raw preedit");
   assertTrue(activeInlinePreedit(cellGet(b.jsState)) == "ce'ui'yi'xx", "activeInlinePreedit");
@@ -908,21 +911,23 @@ def main(): Void = {
   let plainMetrics = iosPlainEvalLogMetrics(nonEmptySum);
   assertTrue(vecLen(plainMetrics) == 6, "plain metrics count 6");
   let dummyMetric = EvalLogMetricItem { elmId: "", elmTitle: "", elmValue: "" };
-  let mi = cell 0;
-  while (@mi < vecLen(plainMetrics)) {
-    assertNoJargon("plain metric", vecGetOr(plainMetrics, @mi, dummyMetric).elmTitle);
-    mi <- @mi + 1
+  for (mi = 0) {
+    if (mi < vecLen(plainMetrics)) {
+      assertNoJargon("plain metric", vecGetOr(plainMetrics, mi, dummyMetric).elmTitle);
+      continue(mi + 1)
+    }
   };
   let sids: Vec Int = vecWithCap(9);
   vecPush(sids, 20); vecPush(sids, 21); vecPush(sids, 10);
   vecPush(sids, 86); vecPush(sids, 98); vecPush(sids, 6);
   vecPush(sids, 33); vecPush(sids, 35); vecPush(sids, 36);
-  let si = cell 0;
-  while (@si < vecLen(sids)) {
-    let desc = iosSchemaPlainDescription(vecGetOr(sids, @si, 20));
-    assertTrue(strLen(desc) > 0, "schema desc non-empty");
-    assertNoJargon("schema desc", desc);
-    si <- @si + 1
+  for (si = 0) {
+    if (si < vecLen(sids)) {
+      let desc = iosSchemaPlainDescription(vecGetOr(sids, si, 20));
+      assertTrue(strLen(desc) > 0, "schema desc non-empty");
+      assertNoJargon("schema desc", desc);
+      continue(si + 1)
+    }
   };
   assertNoJargon("title root", iosSettingsPageTitle(PageRoot));
   assertNoJargon("title schema", iosSettingsPageTitle(PageSchema));

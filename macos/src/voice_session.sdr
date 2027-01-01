@@ -267,10 +267,11 @@ def summaryWithPreview(sum: VoiceContextSummary, pv: VoiceContextPromptPreview):
 
 def splitTabPair(s: String): (String, String) = {
   let idx = cellNew(-1);
-  let i = cellNew(0);
-  while (cellGet(idx) < 0 && cellGet(i) < strLen(s)) {
-    if ((strByteAt(s, cellGet(i)) & 0xFF) == 9) cellSet(idx, cellGet(i));
-    cellSet(i, cellGet(i) + 1)
+  for (i = 0) {
+    if (cellGet(idx) < 0 && i < strLen(s)) {
+      if ((strByteAt(s, i) & 0xFF) == 9) cellSet(idx, i);
+      continue(i + 1)
+    }
   };
   let t = cellGet(idx);
   if (t < 0) (s, "") else (strSlice(s, 0, t), strSlice(s, t + 1, strLen(s)))
@@ -527,13 +528,14 @@ def buildMergedUserVocab(prefs: VoicePreferences): Vec String = {
   if (prefs.vpSyncJuxuLexicon) {
     let phrases = cellGet((bridgeShared()).userPhrases);
     let lim = if (vecLen(phrases) < 40) vecLen(phrases) else 40;
-    let i = cellNew(0);
-    while (cellGet(i) < lim) {
-      match vecGet(phrases, cellGet(i)) {
-        Some(info) -> { let t: UserPhraseInfo = info; if (strLen(t.phrase.text) > 0) vecPush(vocab, t.phrase.text) },
-        None -> (),
-      };
-      cellSet(i, cellGet(i) + 1)
+    for (i = 0) {
+      if (i < lim) {
+        match vecGet(phrases, i) {
+          Some(info) -> { let t: UserPhraseInfo = info; if (strLen(t.phrase.text) > 0) vecPush(vocab, t.phrase.text) },
+          None -> (),
+        };
+        continue(i + 1)
+      }
     }
   };
   vocab

@@ -89,15 +89,16 @@ def rebuildSchemaPage(ui: SchemaPageUi): Void = {
   let opts = schemaOptionsForCategory(activeCat);
   let dummyOpt = InputSchemaOption { isoId: 20, isoCategory: CatPinyin, isoTitle: "", isoShortTitle: "", isoTag: "", isoDesc: "" };
   let dummyRow = CheckRowViews { crBtn: vhNull(), crTitle: vhNull(), crSub: vhNull(), crCheck: vhNull() };
-  let i = cell 0;
-  while (@i < vecLen(ui.spuOptRows)) {
-    let idx = @i;
-    let opt = vecGetOr(opts, idx, dummyOpt);
-    let row = vecGetOr(ui.spuOptRows, idx, dummyRow);
-    let idCell = vecGetOr(ui.spuOptIds, idx, cell 20);
-    idCell <- opt.isoId;
-    updateCheckRowSelected(row, opt.isoTitle, opt.isoDesc, sid == opt.isoId);
-    i <- idx + 1
+  for (i = 0) {
+    if (i < vecLen(ui.spuOptRows)) {
+      let idx = i;
+      let opt = vecGetOr(opts, idx, dummyOpt);
+      let row = vecGetOr(ui.spuOptRows, idx, dummyRow);
+      let idCell = vecGetOr(ui.spuOptIds, idx, cell 20);
+      idCell <- opt.isoId;
+      updateCheckRowSelected(row, opt.isoTitle, opt.isoDesc, sid == opt.isoId);
+      continue(idx + 1)
+    }
   };
   vhSetLabelText(ui.spuSchemaFooter, iosSchemaPlainDescription(sid));
 
@@ -176,14 +177,15 @@ def layoutRuleContainer(box: ViewHandle, rows: Vec SchemaRuleRow, viewW: Float, 
   let innerW = viewW - pad * 2.0;
   let curY = cell 0.0;
   let dummy = SrrDivider(vhNull());
-  let i = cell 0;
-  while (@i < vecLen(rows)) {
-    match vecGetOr(rows, @i, dummy) {
-      SrrToggle(r) -> curY <- layoutToggleRow(r, pad, @curY, innerW),
-      SrrSegmented(r) -> curY <- layoutSegmentedRow(r, pad, @curY, innerW, 148.0),
-      SrrDivider(d) -> curY <- layoutHairline(d, pad, @curY, viewW - pad),
-    };
-    i <- @i + 1
+  for (i = 0) {
+    if (i < vecLen(rows)) {
+      match vecGetOr(rows, i, dummy) {
+        SrrToggle(r) -> curY <- layoutToggleRow(r, pad, @curY, innerW),
+        SrrSegmented(r) -> curY <- layoutSegmentedRow(r, pad, @curY, innerW, 148.0),
+        SrrDivider(d) -> curY <- layoutHairline(d, pad, @curY, viewW - pad),
+      };
+      continue(i + 1)
+    }
   };
   vhSetFrame(box, cgRect(0.0, y, viewW, @curY));
   y + @curY
@@ -202,12 +204,13 @@ def layoutSchemaPage(ui: SchemaPageUi): Void = {
 
     y <- layoutHairline(ui.spuListTopDiv, 0.0, @y, viewW);
     let dummyRow = CheckRowViews { crBtn: vhNull(), crTitle: vhNull(), crSub: vhNull(), crCheck: vhNull() };
-    let i = cell 0;
-    while (@i < vecLen(ui.spuOptRows)) {
-      let idx = @i;
-      if (idx > 0) y <- layoutHairline(vecGetOr(ui.spuOptDivs, idx - 1, vhNull()), pad, @y, viewW - pad);
-      y <- layoutCheckRow(vecGetOr(ui.spuOptRows, idx, dummyRow), viewW, @y, pad);
-      i <- idx + 1
+    for (i = 0) {
+      if (i < vecLen(ui.spuOptRows)) {
+        let idx = i;
+        if (idx > 0) y <- layoutHairline(vecGetOr(ui.spuOptDivs, idx - 1, vhNull()), pad, @y, viewW - pad);
+        y <- layoutCheckRow(vecGetOr(ui.spuOptRows, idx, dummyRow), viewW, @y, pad);
+        continue(idx + 1)
+      }
     };
     y <- layoutHairline(ui.spuListBotDiv, 0.0, @y, viewW) + 8.0;
     y <- layoutSectionFooter(ui.spuSchemaFooter, pad, @y, w) + 24.0;
@@ -235,10 +238,11 @@ def schemaPageViewDidLoad(vc: VCHandle): Void = {
   let (_, sv) = initPageScrollView(vc, false);
   let cats = allSchemaCategories();
   let catLabels: Vec String = vecWithCap(3);
-  let ci = cell 0;
-  while (@ci < vecLen(cats)) {
-    vecPush(catLabels, categoryRawValue(vecGetOr(cats, @ci, CatPinyin)));
-    ci <- @ci + 1
+  for (ci = 0) {
+    if (ci < vecLen(cats)) {
+      vecPush(catLabels, categoryRawValue(vecGetOr(cats, ci, CatPinyin)));
+      continue(ci + 1)
+    }
   };
 
   let catHdr = makeSectionHeaderLabel("选择方案");
@@ -257,24 +261,25 @@ def schemaPageViewDidLoad(vc: VCHandle): Void = {
   let optRows: Vec CheckRowViews = vecWithCap(3);
   let optDivs: Vec ViewHandle = vecWithCap(2);
   let optIds: Vec (Cell Int) = vecWithCap(3);
-  let oi = cell 0;
-  while (@oi < 3) {
-    if (@oi > 0) {
-      let d = vhCreateDivider();
-      vhAddOwnedSubview(sv, d);
-      vecPush(optDivs, d)
-    };
-    let sidCell = cell 20;
-    vecPush(optIds, sidCell);
-    let row = buildCheckRow(sv, "", "", false, () -> {
-      let targetSid = @sidCell;
-      if (schemaId((@((bridgeShared()).jsConfig)).schema) != targetSid) {
-        bridgeSwitchSchema(bridgeShared(), targetSid, true);
-        match @gSchemaPageUi { Some(ui) -> rebuildSchemaPage(ui), None -> () }
-      }
-    });
-    vecPush(optRows, row);
-    oi <- @oi + 1
+  for (oi = 0) {
+    if (oi < 3) {
+      if (oi > 0) {
+        let d = vhCreateDivider();
+        vhAddOwnedSubview(sv, d);
+        vecPush(optDivs, d)
+      };
+      let sidCell = cell 20;
+      vecPush(optIds, sidCell);
+      let row = buildCheckRow(sv, "", "", false, () -> {
+        let targetSid = @sidCell;
+        if (schemaId((@((bridgeShared()).jsConfig)).schema) != targetSid) {
+          bridgeSwitchSchema(bridgeShared(), targetSid, true);
+          match @gSchemaPageUi { Some(ui) -> rebuildSchemaPage(ui), None -> () }
+        }
+      });
+      vecPush(optRows, row);
+      continue(oi + 1)
+    }
   };
   let listBotDiv = vhCreateDivider();
   let schemaFooter = makeSectionFooterLabel("");

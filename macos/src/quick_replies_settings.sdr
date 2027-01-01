@@ -98,11 +98,12 @@ def commonMacApps(): Vec (String, String) = {
 def knownFriendlyName(bundleId: String): String = {
   let commons = commonMacApps();
   let found = cell "";
-  let i = cell 0;
-  while (@i < vecLen(commons) && strLen(@found) == 0) {
-    let (name, bid) = vecGetOr(commons, @i, ("", ""));
-    if (quickReplyBundleIdMatches(bid, bundleId)) found <- name;
-    i <- @i + 1
+  for (i = 0) {
+    if (i < vecLen(commons) && strLen(@found) == 0) {
+      let (name, bid) = vecGetOr(commons, i, ("", ""));
+      if (quickReplyBundleIdMatches(bid, bundleId)) found <- name;
+      continue(i + 1)
+    }
   };
   if (strLen(@found) > 0) @found
   else nsAppDisplayNameForBundleId(bundleId)
@@ -118,13 +119,14 @@ def formatScopeSummary(bundleIds: Vec String): String =
   if (vecLen(bundleIds) == 0) "全局通用"
   else {
     let out = cell "";
-    let i = cell 0;
-    while (@i < vecLen(bundleIds)) {
-      let bid = vecGetOr(bundleIds, @i, "");
-      let label = formatAppDisplay(bid);
-      if (@i == 0) out <- label
-      else out <- @out + " · " + label;
-      i <- @i + 1
+    for (i = 0) {
+      if (i < vecLen(bundleIds)) {
+        let bid = vecGetOr(bundleIds, i, "");
+        let label = formatAppDisplay(bid);
+        if (i == 0) out <- label
+        else out <- @out + " · " + label;
+        continue(i + 1)
+      }
     };
     @out
   }
@@ -134,10 +136,11 @@ def buildAppPickerCandidates(isPreview: Bool): Vec (String, String) = {
   let seen: Vec String = vecNew();
   let addUnique = (name: String, bid: String) -> {
     let dup = cell false;
-    let k = cell 0;
-    while (@k < vecLen(seen) && !@dup) {
-      if (quickReplyBundleIdMatches(vecGetOr(seen, @k, ""), bid)) dup <- true;
-      k <- @k + 1
+    for (k = 0) {
+      if (k < vecLen(seen) && !@dup) {
+        if (quickReplyBundleIdMatches(vecGetOr(seen, k, ""), bid)) dup <- true;
+        continue(k + 1)
+      }
     };
     if (!@dup && strLen(bid) > 0) {
       vecPush(seen, bid);
@@ -146,20 +149,22 @@ def buildAppPickerCandidates(isPreview: Bool): Vec (String, String) = {
   };
   // Common chat/work apps first for instant recognition
   let commons = commonMacApps();
-  let ci = cell 0;
-  while (@ci < vecLen(commons)) {
-    let (nm, bid) = vecGetOr(commons, @ci, ("", ""));
-    addUnique(nm, bid);
-    ci <- @ci + 1
+  for (ci = 0) {
+    if (ci < vecLen(commons)) {
+      let (nm, bid) = vecGetOr(commons, ci, ("", ""));
+      addUnique(nm, bid);
+      continue(ci + 1)
+    }
   };
   // Append currently running GUI apps (skipped in deterministic preview renders)
   if (!isPreview) {
     let running = nsRunningRegularApps();
-    let ri = cell 0;
-    while (@ri < vecLen(running)) {
-      let (nm, bid) = vecGetOr(running, @ri, ("", ""));
-      addUnique(nm, bid);
-      ri <- @ri + 1
+    for (ri = 0) {
+      if (ri < vecLen(running)) {
+        let (nm, bid) = vecGetOr(running, ri, ("", ""));
+        addUnique(nm, bid);
+        continue(ri + 1)
+      }
     }
   };
   out
@@ -169,11 +174,12 @@ def makeAppPickerPopup(frame: CGRect, isPreview: Bool, placeholder: String, onPi
   let apps = buildAppPickerCandidates(isPreview);
   let labels: Vec String = vecWithCap(vecLen(apps) + 1);
   vecPush(labels, placeholder);
-  let i = cell 0;
-  while (@i < vecLen(apps)) {
-    let (nm, bid) = vecGetOr(apps, @i, ("", ""));
-    vecPush(labels, nm + " · " + bid);
-    i <- @i + 1
+  for (i = 0) {
+    if (i < vecLen(apps)) {
+      let (nm, bid) = vecGetOr(apps, i, ("", ""));
+      vecPush(labels, nm + " · " + bid);
+      continue(i + 1)
+    }
   };
   nvhCreatePopUpButton(frame, labels, 0, nfhSystem(11.5, fontWeightRegular()), (selIdx: Int) -> {
     if (selIdx > 0 && selIdx - 1 < vecLen(apps)) {
@@ -193,10 +199,18 @@ def addDraftBundleId(ed: QuickRepliesEditorState, rawBid: String): Void = {
   if (vecLen(parsed) > 0) {
     let cur = @(ed.qreDraftBundleIds);
     let merged: Vec String = vecWithCap(vecLen(cur) + vecLen(parsed));
-    let i = cell 0;
-    while (@i < vecLen(cur)) { vecPush(merged, vecGetOr(cur, @i, "")); i <- @i + 1 };
-    let j = cell 0;
-    while (@j < vecLen(parsed)) { vecPush(merged, vecGetOr(parsed, @j, "")); j <- @j + 1 };
+    for (i = 0) {
+      if (i < vecLen(cur)) {
+        vecPush(merged, vecGetOr(cur, i, ""));
+        continue(i + 1)
+      }
+    };
+    for (j = 0) {
+      if (j < vecLen(parsed)) {
+        vecPush(merged, vecGetOr(parsed, j, ""));
+        continue(j + 1)
+      }
+    };
     ed.qreDraftBundleIds <- quickReplyNormalizeBundleIds(merged)
   }
 }
@@ -204,11 +218,12 @@ def addDraftBundleId(ed: QuickRepliesEditorState, rawBid: String): Void = {
 def removeDraftBundleId(ed: QuickRepliesEditorState, bid: String): Void = {
   let cur = @(ed.qreDraftBundleIds);
   let out: Vec String = vecWithCap(vecLen(cur));
-  let i = cell 0;
-  while (@i < vecLen(cur)) {
-    let item = vecGetOr(cur, @i, "");
-    if (!quickReplyBundleIdMatches(item, bid)) vecPush(out, item);
-    i <- @i + 1
+  for (i = 0) {
+    if (i < vecLen(cur)) {
+      let item = vecGetOr(cur, i, "");
+      if (!quickReplyBundleIdMatches(item, bid)) vecPush(out, item);
+      continue(i + 1)
+    }
   };
   ed.qreDraftBundleIds <- out
 }
@@ -278,26 +293,27 @@ pub def buildQuickRepliesPage(
       let chipX = cell padX;
       let chipY = cell @curY;
       let cFont = nfhSystem(11.5, fontWeightRegular());
-      let bi = cell 0;
-      while (@bi < vecLen(draftBids)) {
-        let bid = vecGetOr(draftBids, @bi, "");
-        let lbl = formatAppDisplay(bid) + "  ×";
-        let chipW = minFloat(w, measureTextSize(lbl, cFont).width + 18.0);
-        if (@chipX + chipW > padX + w && @chipX > padX) {
-          chipX <- padX;
-          chipY <- @chipY + 26.0
-        };
-        let chip = nvhCreateDrawable(cgRect(@chipX, @chipY, chipW, 22.0), (v, _r) -> {
-          let b = nvhBounds(v);
-          drawFillRoundedRect(b, 5.0, nchAlpha(nchAccent(), 0.11))
-        }, (_v, _p) -> {
-          removeDraftBundleId(ed, bid);
-          onRebuild()
-        });
-        nvhAddSubview(chip, nvhCreateStaticLabel(cgRect(8.0, 3.0, chipW - 14.0, 16.0), lbl, cFont, nchAccent(), false));
-        nvhAddSubview(docView, chip);
-        chipX <- @chipX + chipW + 6.0;
-        bi <- @bi + 1
+      for (bi = 0) {
+        if (bi < vecLen(draftBids)) {
+          let bid = vecGetOr(draftBids, bi, "");
+          let lbl = formatAppDisplay(bid) + "  ×";
+          let chipW = minFloat(w, measureTextSize(lbl, cFont).width + 18.0);
+          if (@chipX + chipW > padX + w && @chipX > padX) {
+            chipX <- padX;
+            chipY <- @chipY + 26.0
+          };
+          let chip = nvhCreateDrawable(cgRect(@chipX, @chipY, chipW, 22.0), (v, _r) -> {
+            let b = nvhBounds(v);
+            drawFillRoundedRect(b, 5.0, nchAlpha(nchAccent(), 0.11))
+          }, (_v, _p) -> {
+            removeDraftBundleId(ed, bid);
+            onRebuild()
+          });
+          nvhAddSubview(chip, nvhCreateStaticLabel(cgRect(8.0, 3.0, chipW - 14.0, 16.0), lbl, cFont, nchAccent(), false));
+          nvhAddSubview(docView, chip);
+          chipX <- @chipX + chipW + 6.0;
+          continue(bi + 1)
+        }
       };
       curY <- @chipY + 30.0
     };
@@ -403,65 +419,66 @@ pub def buildQuickRepliesPage(
     let metaFont = nfhSystem(11.5, fontWeightRegular());
     let actionsW = 114.0;
     let colTextW = maxFloat(180.0, w - actionsW - 12.0);
-    let i = cell 0;
-    while (@i < itemCount) {
-      let idx = @i;
-      let it = vecGetOr(items, idx, dummyItem);
-      let itId = it.qrId;
-      let itText = it.qrText;
-      let itBids = it.qrBundleIds;
-      let bodyH = nvhMeasureTextHeight(itText, bodyFont, colTextW, 18.0);
-      let scopeStr = formatScopeSummary(itBids);
-      let rowH = maxFloat(44.0, bodyH + 28.0);
-      let ry = @curY;
+    for (i = 0) {
+      if (i < itemCount) {
+        let idx = i;
+        let it = vecGetOr(items, idx, dummyItem);
+        let itId = it.qrId;
+        let itText = it.qrText;
+        let itBids = it.qrBundleIds;
+        let bodyH = nvhMeasureTextHeight(itText, bodyFont, colTextW, 18.0);
+        let scopeStr = formatScopeSummary(itBids);
+        let rowH = maxFloat(44.0, bodyH + 28.0);
+        let ry = @curY;
 
-      nvhAddSubview(docView, nvhCreateStaticLabel(cgRect(padX, ry + 6.0, colTextW, bodyH), itText, bodyFont, nchLabel(), true));
-      nvhAddSubview(docView, nvhCreateStaticLabel(
-        cgRect(padX, ry + 8.0 + bodyH, colTextW, 16.0),
-        scopeStr, metaFont,
-        if (vecLen(itBids) == 0) nchSecondaryLabel() else nchAccent(),
-        false
-      ));
+        nvhAddSubview(docView, nvhCreateStaticLabel(cgRect(padX, ry + 6.0, colTextW, bodyH), itText, bodyFont, nchLabel(), true));
+        nvhAddSubview(docView, nvhCreateStaticLabel(
+          cgRect(padX, ry + 8.0 + bodyH, colTextW, 16.0),
+          scopeStr, metaFont,
+          if (vecLen(itBids) == 0) nchSecondaryLabel() else nchAccent(),
+          false
+        ));
 
-      let actY = ry + (rowH - 22.0) * 0.5;
-      let ax = padX + w - actionsW;
-      let upBtn = nvhCreatePushButton(cgRect(ax, actY, 20.0, 22.0), "", nfhNull(), 1, false, () -> {
-        bridgeSaveQuickReplies(session, quickReplyMoveItem(bridgeGetQuickReplies(session), itId, -1), true);
-        onRebuild()
-      });
-      nvhSetButtonSymbolImage(upBtn, "chevron.up", 10.5, fontWeightRegular(), if (idx > 0) nchSecondaryLabel() else nchTertiaryLabel());
-      if (idx == 0) nvhSetButtonEnabled(upBtn, false);
-      nvhAddSubview(docView, upBtn);
+        let actY = ry + (rowH - 22.0) * 0.5;
+        let ax = padX + w - actionsW;
+        let upBtn = nvhCreatePushButton(cgRect(ax, actY, 20.0, 22.0), "", nfhNull(), 1, false, () -> {
+          bridgeSaveQuickReplies(session, quickReplyMoveItem(bridgeGetQuickReplies(session), itId, -1), true);
+          onRebuild()
+        });
+        nvhSetButtonSymbolImage(upBtn, "chevron.up", 10.5, fontWeightRegular(), if (idx > 0) nchSecondaryLabel() else nchTertiaryLabel());
+        if (idx == 0) nvhSetButtonEnabled(upBtn, false);
+        nvhAddSubview(docView, upBtn);
 
-      let dnBtn = nvhCreatePushButton(cgRect(ax + 22.0, actY, 20.0, 22.0), "", nfhNull(), 1, false, () -> {
-        bridgeSaveQuickReplies(session, quickReplyMoveItem(bridgeGetQuickReplies(session), itId, 1), true);
-        onRebuild()
-      });
-      nvhSetButtonSymbolImage(dnBtn, "chevron.down", 10.5, fontWeightRegular(), if (idx + 1 < itemCount) nchSecondaryLabel() else nchTertiaryLabel());
-      if (idx + 1 >= itemCount) nvhSetButtonEnabled(dnBtn, false);
-      nvhAddSubview(docView, dnBtn);
+        let dnBtn = nvhCreatePushButton(cgRect(ax + 22.0, actY, 20.0, 22.0), "", nfhNull(), 1, false, () -> {
+          bridgeSaveQuickReplies(session, quickReplyMoveItem(bridgeGetQuickReplies(session), itId, 1), true);
+          onRebuild()
+        });
+        nvhSetButtonSymbolImage(dnBtn, "chevron.down", 10.5, fontWeightRegular(), if (idx + 1 < itemCount) nchSecondaryLabel() else nchTertiaryLabel());
+        if (idx + 1 >= itemCount) nvhSetButtonEnabled(dnBtn, false);
+        nvhAddSubview(docView, dnBtn);
 
-      nvhAddSubview(docView, makeFlatActionBtn(cgRect(ax + 46.0, actY, 42.0, 22.0), "编辑", true, () -> {
-        ed.qreEditingId <- Some(itId);
-        ed.qreDraftText <- itText;
-        ed.qreDraftScopeSpecific <- vecLen(itBids) > 0;
-        ed.qreDraftBundleIds <- quickReplyNormalizeBundleIds(itBids);
-        ed.qreBanner <- "";
-        onRebuild()
-      }));
+        nvhAddSubview(docView, makeFlatActionBtn(cgRect(ax + 46.0, actY, 42.0, 22.0), "编辑", true, () -> {
+          ed.qreEditingId <- Some(itId);
+          ed.qreDraftText <- itText;
+          ed.qreDraftScopeSpecific <- vecLen(itBids) > 0;
+          ed.qreDraftBundleIds <- quickReplyNormalizeBundleIds(itBids);
+          ed.qreBanner <- "";
+          onRebuild()
+        }));
 
-      let delBtn = nvhCreatePushButton(cgRect(ax + 92.0, actY, 22.0, 22.0), "", nfhNull(), 1, false, () -> {
-        bridgeSaveQuickReplies(session, quickReplyRemoveItem(bridgeGetQuickReplies(session), itId), true);
-        match @(ed.qreEditingId) { Some(eid) if (eid == itId) -> resetEditorDraft(ed), _ -> () };
-        ed.qreBanner <- "";
-        onRebuild()
-      });
-      nvhSetButtonSymbolImage(delBtn, "trash", 11.5, fontWeightRegular(), nchSecondaryLabel());
-      nvhAddSubview(docView, delBtn);
+        let delBtn = nvhCreatePushButton(cgRect(ax + 92.0, actY, 22.0, 22.0), "", nfhNull(), 1, false, () -> {
+          bridgeSaveQuickReplies(session, quickReplyRemoveItem(bridgeGetQuickReplies(session), itId), true);
+          match @(ed.qreEditingId) { Some(eid) if (eid == itId) -> resetEditorDraft(ed), _ -> () };
+          ed.qreBanner <- "";
+          onRebuild()
+        });
+        nvhSetButtonSymbolImage(delBtn, "trash", 11.5, fontWeightRegular(), nchSecondaryLabel());
+        nvhAddSubview(docView, delBtn);
 
-      curY <- ry + rowH;
-      if (idx + 1 < itemCount) curY <- addHairline(docView, padX, @curY, w);
-      i <- idx + 1
+        curY <- ry + rowH;
+        if (idx + 1 < itemCount) curY <- addHairline(docView, padX, @curY, w);
+        continue(idx + 1)
+      }
     }
   };
   curY <- @curY + 14.0;
@@ -513,13 +530,10 @@ pub def buildQuickRepliesPage(
       let raw = strTrim(nvhGetStringValue(gBidInner));
       if (strLen(raw) > 0) {
         let ids = quickReplyParseBundleIdsCsv(raw);
-        let acc = cell bridgeGetQuickReplies(session);
-        let k = cell 0;
-        while (@k < vecLen(ids)) {
-          acc <- quickReplyAddEnabledGlobalApp(@acc, vecGetOr(ids, @k, ""));
-          k <- @k + 1
+        let acc = for (acc = bridgeGetQuickReplies(session), k = 0) {
+          if (k < vecLen(ids)) continue(quickReplyAddEnabledGlobalApp(acc, vecGetOr(ids, k, "")), k + 1) else acc
         };
-        bridgeSaveQuickReplies(session, @acc, true);
+        bridgeSaveQuickReplies(session, acc, true);
         ed.qreGlobalAppInput <- "";
         onRebuild()
       }
@@ -536,21 +550,22 @@ pub def buildQuickRepliesPage(
     ));
     curY <- @curY + 24.0
   } else {
-    let ei = cell 0;
-    while (@ei < vecLen(enabledApps)) {
-      let idx = @ei;
-      let bid = vecGetOr(enabledApps, idx, "");
-      let nm = knownFriendlyName(bid);
-      let ry = @curY;
-      nvhAddSubview(docView, nvhCreateStaticLabel(cgRect(padX, ry + 8.0, w - 76.0, 18.0), nm, nfhSystem(13.0, fontWeightMedium()), nchLabel(), false));
-      nvhAddSubview(docView, nvhCreateStaticLabel(cgRect(padX, ry + 26.0, w - 76.0, 15.0), bid, nfhSystem(11.0, fontWeightRegular()), nchSecondaryLabel(), false));
-      nvhAddSubview(docView, makeFlatActionBtn(cgRect(padX + w - 52.0, ry + 12.0, 52.0, 22.0), "移除", true, () -> {
-        bridgeSaveQuickReplies(session, quickReplyRemoveEnabledGlobalApp(bridgeGetQuickReplies(session), bid), true);
-        onRebuild()
-      }));
-      curY <- ry + 46.0;
-      if (idx + 1 < vecLen(enabledApps)) curY <- addHairline(docView, padX, @curY, w);
-      ei <- idx + 1
+    for (ei = 0) {
+      if (ei < vecLen(enabledApps)) {
+        let idx = ei;
+        let bid = vecGetOr(enabledApps, idx, "");
+        let nm = knownFriendlyName(bid);
+        let ry = @curY;
+        nvhAddSubview(docView, nvhCreateStaticLabel(cgRect(padX, ry + 8.0, w - 76.0, 18.0), nm, nfhSystem(13.0, fontWeightMedium()), nchLabel(), false));
+        nvhAddSubview(docView, nvhCreateStaticLabel(cgRect(padX, ry + 26.0, w - 76.0, 15.0), bid, nfhSystem(11.0, fontWeightRegular()), nchSecondaryLabel(), false));
+        nvhAddSubview(docView, makeFlatActionBtn(cgRect(padX + w - 52.0, ry + 12.0, 52.0, 22.0), "移除", true, () -> {
+          bridgeSaveQuickReplies(session, quickReplyRemoveEnabledGlobalApp(bridgeGetQuickReplies(session), bid), true);
+          onRebuild()
+        }));
+        curY <- ry + 46.0;
+        if (idx + 1 < vecLen(enabledApps)) curY <- addHairline(docView, padX, @curY, w);
+        continue(idx + 1)
+      }
     }
   };
 
