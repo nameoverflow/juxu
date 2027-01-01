@@ -8,48 +8,48 @@ use std.str.{parseFloat, strStartsWith, strTrim}
 use juxu_shared.{CGRect, cgRect, systemUptimeSeconds, dispatchMainAfterMs, bridgeShared, asciiLower}
 use macos_ffi.{IMKClientHandle, NSEventInfo, imkNull, imkEq}
 use voice_ffi.{
-    VoiceLevelHandle, voiceLevelHandleNull, voiceLevelHandleNew, voiceLevelHandleFree,
-    voiceSimplifiedFfi, voicePlayCueFfi, voiceProbeAsrStatusFfi, voiceProbeLlmStatusFfi,
-    voiceDeleteModelFileFfi, voiceCheckAppleSpeechFfi, voiceCancelInstallFfi, voiceUnloadEnginesFfi,
-    voiceInstallComponentFfi, voiceReqMicSpeechFfi, voiceRecCancelFfi, voiceRecMuteFfi,
-    voiceRecStartFfi, voiceStopAndTranscribeFfi, voicePolishAsyncFfi,
-    voicePermInputMonFfi, voicePermRequestAllFfi, voiceIsSecureInputFfi,
-    voiceFrontmostInfoFfi, voiceCaptureCtxAsyncFfi, voiceTapStartFfi, voiceTapStopFfi,
-    voiceTapIsListeningFfi, voiceCommitterCaptureRectFfi, voiceCommitterSelectedFfi,
-    voiceCommitterCommitFfi,
+  VoiceLevelHandle, voiceLevelHandleNull, voiceLevelHandleNew, voiceLevelHandleFree,
+  voiceSimplifiedFfi, voicePlayCueFfi, voiceProbeAsrStatusFfi, voiceProbeLlmStatusFfi,
+  voiceDeleteModelFileFfi, voiceCheckAppleSpeechFfi, voiceCancelInstallFfi, voiceUnloadEnginesFfi,
+  voiceInstallComponentFfi, voiceReqMicSpeechFfi, voiceRecCancelFfi, voiceRecMuteFfi,
+  voiceRecStartFfi, voiceStopAndTranscribeFfi, voicePolishAsyncFfi,
+  voicePermInputMonFfi, voicePermRequestAllFfi, voiceIsSecureInputFfi,
+  voiceFrontmostInfoFfi, voiceCaptureCtxAsyncFfi, voiceTapStartFfi, voiceTapStopFfi,
+  voiceTapIsListeningFfi, voiceCommitterCaptureRectFfi, voiceCommitterSelectedFfi,
+  voiceCommitterCommitFfi,
 }
 use juxu_core.{UserPhraseInfo}
 use voice_common.{
-    VoicePreferences, VpmCloudBYOK, VpmHybrid, VpmLocal, vcpDisplayName,
-    VoiceASRBackend, VabCloud, VabLocal, VoicePolishBackend, VpbNone, VpbCloud, VpbLocal,
-    vpEffectiveASRBackend, vpEffectivePolishBackend,
-    VoiceLocalASRModelPreset, VlaQwen3ASR, VlaAppleSpeech, VlaCustomHTTP, vlaToRaw, vlaDisplayName, vlaIsEngineBackend,
-    VoiceLocalLLMPreset, VllQwen15B, VllOllamaHTTP, VllNone, vllToRaw, vllDisplayName,
-    VoiceTriggerKey, VtkRightOption, VtkRightCommand, VtkFnKey, VtkOptionSpace, vtkIsHoldToTalk, vtkModifierKeyCode,
-    VomSmartPolish, VhsRecording, VhsTranscribing, VhsPolishing, VhsNotice,
-    voiceHUDShow, voiceHUDHide, voiceHUDUnload,
-    VoiceLocalComponentStatus, vlcsIsReady,
-    VipIdle, VipInstallingDep, VipDownloadingModel, VipCompleted, VipFailed, vipIsBusy,
-    VoiceGlobalPermStatus, VoiceContextSummary,
-    voicePrefsGet, voiceAxIsTrusted,
-    vpIsGlobalHotkeyEnabled, vpAreVoiceCuesEnabled, vpIsContextCaptureEnabled, vpRespectsContextBlacklist,
-    vpEffectiveCloudASRBaseURL, vpEffectiveCloudASRModel, vpEffectiveCloudLLMBaseURL, vpEffectiveCloudLLMModel,
-    vpEffectiveCloudASRKeyAccount, vpEffectiveCloudLLMKeyAccount, vpParsedCustomVocabulary, voiceKeychainRead,
-    VoiceSessionTimeline, vstNew, vstBegin, vstMark, VtmFirstDraw, VtmHudShown, VtmMicRunning, VtmRelease, VtmFinalDone, VtmInserted,
-    gVoiceOnUnloadHook, gVoiceOnHotkeySyncHook,
-    gVoiceAsrStatusHook, gVoiceLlmStatusHook, gVoiceInstallPhaseCell, voiceNotifyInstallerChanged,
-    gVoiceInstallASRHook, gVoiceInstallLLMHook, gVoiceDeleteModelHook, gVoiceCancelInstallHook,
-    gVoiceGlobalPermCurrentHook, gVoiceGlobalPermRequestHook, gVoiceTestConfigHook,
-    gVoiceInspectorPresented, gVoiceInspectorCapturing, gVoiceInspectorCountdown,
-    gVoiceInspectorLastSummary, voiceNotifyInspectorChanged, gVoiceInspectorTriggerHook, gVoiceInspectorCancelHook,
+  VoicePreferences, VpmCloudBYOK, VpmHybrid, VpmLocal, vcpDisplayName,
+  VoiceASRBackend, VabCloud, VabLocal, VoicePolishBackend, VpbNone, VpbCloud, VpbLocal,
+  vpEffectiveASRBackend, vpEffectivePolishBackend,
+  VoiceLocalASRModelPreset, VlaQwen3ASR, VlaAppleSpeech, VlaCustomHTTP, vlaToRaw, vlaDisplayName, vlaIsEngineBackend,
+  VoiceLocalLLMPreset, VllQwen15B, VllOllamaHTTP, VllNone, vllToRaw, vllDisplayName,
+  VoiceTriggerKey, VtkRightOption, VtkRightCommand, VtkFnKey, VtkOptionSpace, vtkIsHoldToTalk, vtkModifierKeyCode,
+  VomSmartPolish, VhsRecording, VhsTranscribing, VhsPolishing, VhsNotice,
+  voiceHUDShow, voiceHUDHide, voiceHUDUnload,
+  VoiceLocalComponentStatus, vlcsIsReady,
+  VipIdle, VipInstallingDep, VipDownloadingModel, VipCompleted, VipFailed, vipIsBusy,
+  VoiceGlobalPermStatus, VoiceContextSummary,
+  voicePrefsGet, voiceAxIsTrusted,
+  vpIsGlobalHotkeyEnabled, vpAreVoiceCuesEnabled, vpIsContextCaptureEnabled, vpRespectsContextBlacklist,
+  vpEffectiveCloudASRBaseURL, vpEffectiveCloudASRModel, vpEffectiveCloudLLMBaseURL, vpEffectiveCloudLLMModel,
+  vpEffectiveCloudASRKeyAccount, vpEffectiveCloudLLMKeyAccount, vpParsedCustomVocabulary, voiceKeychainRead,
+  VoiceSessionTimeline, vstNew, vstBegin, vstMark, VtmFirstDraw, VtmHudShown, VtmMicRunning, VtmRelease, VtmFinalDone, VtmInserted,
+  gVoiceOnUnloadHook, gVoiceOnHotkeySyncHook,
+  gVoiceAsrStatusHook, gVoiceLlmStatusHook, gVoiceInstallPhaseCell, voiceNotifyInstallerChanged,
+  gVoiceInstallASRHook, gVoiceInstallLLMHook, gVoiceDeleteModelHook, gVoiceCancelInstallHook,
+  gVoiceGlobalPermCurrentHook, gVoiceGlobalPermRequestHook, gVoiceTestConfigHook,
+  gVoiceInspectorPresented, gVoiceInspectorCapturing, gVoiceInspectorCountdown,
+  gVoiceInspectorLastSummary, voiceNotifyInspectorChanged, gVoiceInspectorTriggerHook, gVoiceInspectorCancelHook,
 }
 use juxu_voice.{
-    VoiceContext, emptyVoiceContext, voiceContextWithVocab, vctxMergeSummary,
-    vctxPromptSafe, vctxRestricted, vpRecognitionContext, vpPolishContext,
-    vcpBlacklistReason, vpJoinStrings, vctHead,
-    VatQwen, VatWhisper, VatCloud, vacbRecognitionContext, vacbContextualStrings, vacbIsPromptEcho,
-    VpcbFull, VpcbCompact, vpbPolishPrompts, VoiceContextPromptPreview, buildContextPromptPreview,
-    vhfFiltered, vwspNormalizedTranscript,
+  VoiceContext, emptyVoiceContext, voiceContextWithVocab, vctxMergeSummary,
+  vctxPromptSafe, vctxRestricted, vpRecognitionContext, vpPolishContext,
+  vcpBlacklistReason, vpJoinStrings, vctHead,
+  VatQwen, VatWhisper, VatCloud, vacbRecognitionContext, vacbContextualStrings, vacbIsPromptEcho,
+  VpcbFull, VpcbCompact, vpbPolishPrompts, VoiceContextPromptPreview, buildContextPromptPreview,
+  vhfFiltered, vwspNormalizedTranscript,
 }
 
 pub def voiceSimplified(text: String, lang: String): String = voiceSimplifiedFfi(text, lang)
@@ -61,55 +61,55 @@ pub def voiceSimplified(text: String, lang: String): String = voiceSimplifiedFfi
 pub data VoiceGlobalKeyDecision { VgkdForward, VgkdIgnore, VgkdCancelChord } : Eq
 
 def triggerModifierMask(trigger: VoiceTriggerKey): Option Int64 = match trigger {
-    VtkRightOption -> Some(intToI64(0x80000)),
-    VtkRightCommand -> Some(intToI64(0x100000)),
-    VtkFnKey -> Some(intToI64(0x800000)),
-    VtkOptionSpace -> None,
+  VtkRightOption -> Some(intToI64(0x80000)),
+  VtkRightCommand -> Some(intToI64(0x100000)),
+  VtkFnKey -> Some(intToI64(0x800000)),
+  VtkOptionSpace -> None,
 }
 
 pub def vgkrDecide(isKeyDown: Bool, keyCode: Int, flags: Int64, trigger: VoiceTriggerKey, isSecureInput: Bool, isRecording: Bool): VoiceGlobalKeyDecision =
-    match triggerModifierMask(trigger) {
-        None -> VgkdIgnore,
-        Some(modMask) ->
-            if (isKeyDown) {
-                if (isRecording && keyCode == 0x35) VgkdForward
-                else if (isSecureInput) VgkdIgnore
-                else if (isRecording) { if ((flags & modMask) != intToI64(0)) VgkdCancelChord else VgkdIgnore }
-                else VgkdForward
-            } else if (isSecureInput && !isRecording) VgkdIgnore else VgkdForward,
-    }
+  match triggerModifierMask(trigger) {
+    None -> VgkdIgnore,
+    Some(modMask) ->
+      if (isKeyDown) {
+        if (isRecording && keyCode == 0x35) VgkdForward
+        else if (isSecureInput) VgkdIgnore
+        else if (isRecording) { if ((flags & modMask) != intToI64(0)) VgkdCancelChord else VgkdIgnore }
+        else VgkdForward
+      } else if (isSecureInput && !isRecording) VgkdIgnore else VgkdForward,
+  }
 
 pub data VoiceGlobalInsertRoute { VgirInputMethod, VgirAccessibility, VgirPasteFallback, VgirClipboardOnly(String) } : Eq
 
 pub def vgcpAllowsPasteFallback(bundleIdOpt: Option String, roleOpt: Option String): Bool = {
-    let bid = match bundleIdOpt { Some(r) -> asciiLower(r), None -> "" };
-    if (bid == "com.apple.finder") false
-    else if (strLen(bid) > 0 && (
-        strStartsWith(bid, "com.tencent.xinwechat") || strStartsWith(bid, "com.tencent.wechat")
-        || strStartsWith(bid, "com.tencent.qq") || strStartsWith(bid, "com.electron.")
-        || strStartsWith(bid, "com.bytedance.lark") || strStartsWith(bid, "com.alibaba.dingtalk")
-        || strStartsWith(bid, "com.tinyspeck.slackmacgap") || strStartsWith(bid, "com.hnc.discord")
-        || strStartsWith(bid, "ru.keepcoder.telegram") || strStartsWith(bid, "com.apple.terminal")
-        || strStartsWith(bid, "com.googlecode.iterm2") || strStartsWith(bid, "com.mitchellh.ghostty")
-        || strStartsWith(bid, "dev.warp.warp-stable") || strStartsWith(bid, "net.kovidgoyal.kitty")
-        || strStartsWith(bid, "org.alacritty") || strStartsWith(bid, "com.microsoft.vscode")
-        || strStartsWith(bid, "com.todesktop.230313mzl4w4u92") || strStartsWith(bid, "dev.zed.zed")
-        || strStartsWith(bid, "com.jetbrains.")
-    )) true
-    else match roleOpt {
-        Some(r) -> r == "AXWebArea" || r == "AXGroup" || r == "AXScrollArea" || r == "AXUnknown",
-        None -> false,
-    }
+  let bid = match bundleIdOpt { Some(r) -> asciiLower(r), None -> "" };
+  if (bid == "com.apple.finder") false
+  else if (strLen(bid) > 0 && (
+    strStartsWith(bid, "com.tencent.xinwechat") || strStartsWith(bid, "com.tencent.wechat")
+    || strStartsWith(bid, "com.tencent.qq") || strStartsWith(bid, "com.electron.")
+    || strStartsWith(bid, "com.bytedance.lark") || strStartsWith(bid, "com.alibaba.dingtalk")
+    || strStartsWith(bid, "com.tinyspeck.slackmacgap") || strStartsWith(bid, "com.hnc.discord")
+    || strStartsWith(bid, "ru.keepcoder.telegram") || strStartsWith(bid, "com.apple.terminal")
+    || strStartsWith(bid, "com.googlecode.iterm2") || strStartsWith(bid, "com.mitchellh.ghostty")
+    || strStartsWith(bid, "dev.warp.warp-stable") || strStartsWith(bid, "net.kovidgoyal.kitty")
+    || strStartsWith(bid, "org.alacritty") || strStartsWith(bid, "com.microsoft.vscode")
+    || strStartsWith(bid, "com.todesktop.230313mzl4w4u92") || strStartsWith(bid, "dev.zed.zed")
+    || strStartsWith(bid, "com.jetbrains.")
+  )) true
+  else match roleOpt {
+    Some(r) -> r == "AXWebArea" || r == "AXGroup" || r == "AXScrollArea" || r == "AXUnknown",
+    None -> false,
+  }
 }
 
 pub def vgcpRoute(isSecure: Bool, focusUnchanged: Bool, hasIMClient: Bool, hasAX: Bool, hasTextField: Bool, allowsPaste: Bool): VoiceGlobalInsertRoute =
-    if (isSecure) VgirClipboardOnly("密码框不会写入，文字已放到剪贴板")
-    else if (!focusUnchanged) VgirClipboardOnly("焦点已变化，文字已放到剪贴板")
-    else if (hasIMClient) VgirInputMethod
-    else if (!hasAX) VgirClipboardOnly("未授权辅助功能，文字已放到剪贴板")
-    else if (hasTextField) VgirAccessibility
-    else if (allowsPaste) VgirPasteFallback
-    else VgirClipboardOnly("没有可输入的位置，文字已放到剪贴板")
+  if (isSecure) VgirClipboardOnly("密码框不会写入，文字已放到剪贴板")
+  else if (!focusUnchanged) VgirClipboardOnly("焦点已变化，文字已放到剪贴板")
+  else if (hasIMClient) VgirInputMethod
+  else if (!hasAX) VgirClipboardOnly("未授权辅助功能，文字已放到剪贴板")
+  else if (hasTextField) VgirAccessibility
+  else if (allowsPaste) VgirPasteFallback
+  else VgirClipboardOnly("没有可输入的位置，文字已放到剪贴板")
 
 // ---------------------------------------------------------------------------
 // 2. Local Installer Status & Actions
@@ -119,17 +119,17 @@ pub def voiceProbeAsrStatus(preset: VoiceLocalASRModelPreset): VoiceLocalCompone
 pub def voiceProbeLlmStatus(preset: VoiceLocalLLMPreset): VoiceLocalComponentStatus = voiceProbeLlmStatusFfi(vllToRaw(preset))
 
 def handleInstallerProgress(kind: Int, prog: Float, name: String, detail: String): Void = {
-    let nextPhase = if (kind == 1) VipInstallingDep(name) else if (kind == 2) VipDownloadingModel(name, prog, detail)
-        else if (kind == 3) VipCompleted(detail) else if (kind == 4) VipFailed(detail) else VipIdle;
-    cellSet(gVoiceInstallPhaseCell, nextPhase);
-    voiceNotifyInstallerChanged()
+  let nextPhase = if (kind == 1) VipInstallingDep(name) else if (kind == 2) VipDownloadingModel(name, prog, detail)
+    else if (kind == 3) VipCompleted(detail) else if (kind == 4) VipFailed(detail) else VipIdle;
+  cellSet(gVoiceInstallPhaseCell, nextPhase);
+  voiceNotifyInstallerChanged()
 }
 
 pub def voiceStartInstallASR(preset: VoiceLocalASRModelPreset): Void =
-    if (!vipIsBusy(cellGet(gVoiceInstallPhaseCell))) voiceInstallComponentFfi(false, vlaToRaw(preset), vlaDisplayName(preset), handleInstallerProgress)
+  if (!vipIsBusy(cellGet(gVoiceInstallPhaseCell))) voiceInstallComponentFfi(false, vlaToRaw(preset), vlaDisplayName(preset), handleInstallerProgress)
 
 pub def voiceStartInstallLLM(preset: VoiceLocalLLMPreset): Void =
-    if (!vipIsBusy(cellGet(gVoiceInstallPhaseCell))) voiceInstallComponentFfi(true, vllToRaw(preset), vllDisplayName(preset), handleInstallerProgress)
+  if (!vipIsBusy(cellGet(gVoiceInstallPhaseCell))) voiceInstallComponentFfi(true, vllToRaw(preset), vllDisplayName(preset), handleInstallerProgress)
 
 // ---------------------------------------------------------------------------
 // 3. VoiceSessionController State & Lifecycle
@@ -138,74 +138,74 @@ pub def voiceStartInstallLLM(preset: VoiceLocalLLMPreset): Void =
 pub data VoicePhase { VphIdle, VphRecording, VphProcessing } : Eq
 
 data VoiceSessionRuntime {
-    vsrImSinkOwner: Cell IMKClientHandle, vsrImSinkFn: Cell (Option ((String, Bool) -> Bool)),
-    vsrPhase: Cell VoicePhase, vsrIsStarting: Cell Bool, vsrStartAborted: Cell Bool,
-    vsrSessionGen: Cell Int, vsrHandsFree: Cell Bool,
-    vsrPressTime: Cell (Option Float), vsrSecondPressTime: Cell (Option Float),
-    vsrTapTimerGen: Cell Int, vsrTapWaiting: Cell Bool, vsrHoldCueGen: Cell Int,
-    vsrStartCueDue: Cell Bool, vsrCueSounded: Cell Bool, vsrLastEscCancelUptime: Cell Float,
-    vsrActiveCaretRect: Cell CGRect, vsrActiveWinLevel: Cell (Option Int64),
-    vsrActiveContext: Cell VoiceContext, vsrActiveCommit: Cell (Option ((String, Bool) -> Void)),
-    vsrRecordingStartUptime: Cell Float, vsrLatestLevel: Cell Float, vsrPeakLevel: Cell Float,
-    vsrLatestPartial: Cell String, vsrLevelCbHandle: Cell VoiceLevelHandle,
-    vsrHudTickArmed: Cell Bool, vsrTimeline: VoiceSessionTimeline, vsrInspectorTimerGen: Cell Int,
+  vsrImSinkOwner: Cell IMKClientHandle, vsrImSinkFn: Cell (Option ((String, Bool) -> Bool)),
+  vsrPhase: Cell VoicePhase, vsrIsStarting: Cell Bool, vsrStartAborted: Cell Bool,
+  vsrSessionGen: Cell Int, vsrHandsFree: Cell Bool,
+  vsrPressTime: Cell (Option Float), vsrSecondPressTime: Cell (Option Float),
+  vsrTapTimerGen: Cell Int, vsrTapWaiting: Cell Bool, vsrHoldCueGen: Cell Int,
+  vsrStartCueDue: Cell Bool, vsrCueSounded: Cell Bool, vsrLastEscCancelUptime: Cell Float,
+  vsrActiveCaretRect: Cell CGRect, vsrActiveWinLevel: Cell (Option Int64),
+  vsrActiveContext: Cell VoiceContext, vsrActiveCommit: Cell (Option ((String, Bool) -> Void)),
+  vsrRecordingStartUptime: Cell Float, vsrLatestLevel: Cell Float, vsrPeakLevel: Cell Float,
+  vsrLatestPartial: Cell String, vsrLevelCbHandle: Cell VoiceLevelHandle,
+  vsrHudTickArmed: Cell Bool, vsrTimeline: VoiceSessionTimeline, vsrInspectorTimerGen: Cell Int,
 }
 
 def gRt: VoiceSessionRuntime = VoiceSessionRuntime {
-    vsrImSinkOwner: cellNew(imkNull()), vsrImSinkFn: cellNew(None),
-    vsrPhase: cellNew(VphIdle), vsrIsStarting: cellNew(false), vsrStartAborted: cellNew(false),
-    vsrSessionGen: cellNew(0), vsrHandsFree: cellNew(false),
-    vsrPressTime: cellNew(None), vsrSecondPressTime: cellNew(None),
-    vsrTapTimerGen: cellNew(0), vsrTapWaiting: cellNew(false), vsrHoldCueGen: cellNew(0),
-    vsrStartCueDue: cellNew(false), vsrCueSounded: cellNew(false), vsrLastEscCancelUptime: cellNew(0.0),
-    vsrActiveCaretRect: cellNew(cgRect(0.0, 0.0, 0.0, 0.0)), vsrActiveWinLevel: cellNew(None),
-    vsrActiveContext: cellNew(emptyVoiceContext()), vsrActiveCommit: cellNew(None),
-    vsrRecordingStartUptime: cellNew(0.0), vsrLatestLevel: cellNew(0.0), vsrPeakLevel: cellNew(0.0),
-    vsrLatestPartial: cellNew(""), vsrLevelCbHandle: cellNew(voiceLevelHandleNull()),
-    vsrHudTickArmed: cellNew(false), vsrTimeline: vstNew(), vsrInspectorTimerGen: cellNew(0),
+  vsrImSinkOwner: cellNew(imkNull()), vsrImSinkFn: cellNew(None),
+  vsrPhase: cellNew(VphIdle), vsrIsStarting: cellNew(false), vsrStartAborted: cellNew(false),
+  vsrSessionGen: cellNew(0), vsrHandsFree: cellNew(false),
+  vsrPressTime: cellNew(None), vsrSecondPressTime: cellNew(None),
+  vsrTapTimerGen: cellNew(0), vsrTapWaiting: cellNew(false), vsrHoldCueGen: cellNew(0),
+  vsrStartCueDue: cellNew(false), vsrCueSounded: cellNew(false), vsrLastEscCancelUptime: cellNew(0.0),
+  vsrActiveCaretRect: cellNew(cgRect(0.0, 0.0, 0.0, 0.0)), vsrActiveWinLevel: cellNew(None),
+  vsrActiveContext: cellNew(emptyVoiceContext()), vsrActiveCommit: cellNew(None),
+  vsrRecordingStartUptime: cellNew(0.0), vsrLatestLevel: cellNew(0.0), vsrPeakLevel: cellNew(0.0),
+  vsrLatestPartial: cellNew(""), vsrLevelCbHandle: cellNew(voiceLevelHandleNull()),
+  vsrHudTickArmed: cellNew(false), vsrTimeline: vstNew(), vsrInspectorTimerGen: cellNew(0),
 }
 
 def freeLevelHandleIfAny(): Void = {
-    let h = cellGet(gRt.vsrLevelCbHandle);
-    cellSet(gRt.vsrLevelCbHandle, voiceLevelHandleNull());
-    voiceLevelHandleFree(h)
+  let h = cellGet(gRt.vsrLevelCbHandle);
+  cellSet(gRt.vsrLevelCbHandle, voiceLevelHandleNull());
+  voiceLevelHandleFree(h)
 }
 
 pub def vscIsCapturing(): Bool =
-    cellGet(gRt.vsrPhase) == VphRecording || (cellGet(gRt.vsrIsStarting) && !cellGet(gRt.vsrStartAborted))
+  cellGet(gRt.vsrPhase) == VphRecording || (cellGet(gRt.vsrIsStarting) && !cellGet(gRt.vsrStartAborted))
 
 pub def vscConsumeRecentEscapeCancel(windowSec: Float): Bool = {
-    let last = cellGet(gRt.vsrLastEscCancelUptime);
-    let elapsed = systemUptimeSeconds() - last;
-    if (last > 0.0 && elapsed >= 0.0 && elapsed <= windowSec) { cellSet(gRt.vsrLastEscCancelUptime, 0.0); true } else false
+  let last = cellGet(gRt.vsrLastEscCancelUptime);
+  let elapsed = systemUptimeSeconds() - last;
+  if (last > 0.0 && elapsed >= 0.0 && elapsed <= windowSec) { cellSet(gRt.vsrLastEscCancelUptime, 0.0); true } else false
 }
 
 def resetPressState(): Void = {
-    cellSet(gRt.vsrTapTimerGen, cellGet(gRt.vsrTapTimerGen) + 1);
-    cellSet(gRt.vsrTapWaiting, false);
-    cellSet(gRt.vsrHoldCueGen, cellGet(gRt.vsrHoldCueGen) + 1);
-    cellSet(gRt.vsrSecondPressTime, None);
-    cellSet(gRt.vsrHandsFree, false);
-    cellSet(gRt.vsrStartCueDue, false)
+  cellSet(gRt.vsrTapTimerGen, cellGet(gRt.vsrTapTimerGen) + 1);
+  cellSet(gRt.vsrTapWaiting, false);
+  cellSet(gRt.vsrHoldCueGen, cellGet(gRt.vsrHoldCueGen) + 1);
+  cellSet(gRt.vsrSecondPressTime, None);
+  cellSet(gRt.vsrHandsFree, false);
+  cellSet(gRt.vsrStartCueDue, false)
 }
 
 def showVoiceNotice(msg: String, isErr: Bool, dur: Float): Void =
-    voiceHUDShow(VhsNotice(msg, isErr), cellGet(gRt.vsrActiveCaretRect), cellGet(gRt.vsrActiveWinLevel), dur)
+  voiceHUDShow(VhsNotice(msg, isErr), cellGet(gRt.vsrActiveCaretRect), cellGet(gRt.vsrActiveWinLevel), dur)
 
 def failIdle(msg: String, isErr: Bool, dur: Float): Void = { cellSet(gRt.vsrPhase, VphIdle); showVoiceNotice(msg, isErr, dur) }
 
 pub def vscCancelSession(showNotice: Bool): Void = {
-    resetPressState();
-    cellSet(gRt.vsrCueSounded, false);
-    cellSet(gRt.vsrPressTime, None);
-    if (cellGet(gRt.vsrIsStarting)) cellSet(gRt.vsrStartAborted, true);
-    cellSet(gRt.vsrSessionGen, cellGet(gRt.vsrSessionGen) + 1);
-    voiceRecCancelFfi();
-    freeLevelHandleIfAny();
-    cellSet(gRt.vsrActiveCommit, None);
-    cellSet(gRt.vsrActiveContext, emptyVoiceContext());
-    cellSet(gRt.vsrPhase, VphIdle);
-    if (showNotice) showVoiceNotice("已取消语音输入", false, 1.0) else voiceHUDHide()
+  resetPressState();
+  cellSet(gRt.vsrCueSounded, false);
+  cellSet(gRt.vsrPressTime, None);
+  if (cellGet(gRt.vsrIsStarting)) cellSet(gRt.vsrStartAborted, true);
+  cellSet(gRt.vsrSessionGen, cellGet(gRt.vsrSessionGen) + 1);
+  voiceRecCancelFfi();
+  freeLevelHandleIfAny();
+  cellSet(gRt.vsrActiveCommit, None);
+  cellSet(gRt.vsrActiveContext, emptyVoiceContext());
+  cellSet(gRt.vsrPhase, VphIdle);
+  if (showNotice) showVoiceNotice("已取消语音输入", false, 1.0) else voiceHUDHide()
 }
 
 pub def vscCancelForChord(): Void = if (!cellGet(gRt.vsrHandsFree) && vscIsCapturing()) vscCancelSession(false)
@@ -213,309 +213,309 @@ pub def vscCancelForChord(): Void = if (!cellGet(gRt.vsrHandsFree) && vscIsCaptu
 pub def vscUnloadAll(): Void = { vscCancelSession(false); voiceTapStopFfi(); voiceCancelInstallFfi(); voiceUnloadEnginesFfi(); voiceHUDUnload() }
 
 def playStartCueIfQuiet(): Void =
-    if (vpAreVoiceCuesEnabled(voicePrefsGet()) && !cellGet(gRt.vsrCueSounded)) {
-        if (cellGet(gRt.vsrPhase) != VphRecording) cellSet(gRt.vsrStartCueDue, true)
-        else {
-            cellSet(gRt.vsrCueSounded, true);
-            if (cellGet(gRt.vsrPeakLevel) < 0.08 && cellGet(gRt.vsrLatestLevel) < 0.08) { voiceRecMuteFfi(0.14); voicePlayCueFfi(0) }
-        }
+  if (vpAreVoiceCuesEnabled(voicePrefsGet()) && !cellGet(gRt.vsrCueSounded)) {
+    if (cellGet(gRt.vsrPhase) != VphRecording) cellSet(gRt.vsrStartCueDue, true)
+    else {
+      cellSet(gRt.vsrCueSounded, true);
+      if (cellGet(gRt.vsrPeakLevel) < 0.08 && cellGet(gRt.vsrLatestLevel) < 0.08) { voiceRecMuteFfi(0.14); voicePlayCueFfi(0) }
     }
+  }
 
 def scheduleHoldCue(): Void = {
-    let gen = cellGet(gRt.vsrHoldCueGen) + 1;
-    cellSet(gRt.vsrHoldCueGen, gen);
-    dispatchMainAfterMs(300, () -> { if (cellGet(gRt.vsrHoldCueGen) == gen && vscIsCapturing()) playStartCueIfQuiet() })
+  let gen = cellGet(gRt.vsrHoldCueGen) + 1;
+  cellSet(gRt.vsrHoldCueGen, gen);
+  dispatchMainAfterMs(300, () -> { if (cellGet(gRt.vsrHoldCueGen) == gen && vscIsCapturing()) playStartCueIfQuiet() })
 }
 
 def providerModeLabel(prefs: VoicePreferences): String = match prefs.vpProviderMode {
-    VpmCloudBYOK -> vcpDisplayName(prefs.vpCloudPreset),
-    VpmHybrid -> "混合",
-    VpmLocal -> "本地",
+  VpmCloudBYOK -> vcpDisplayName(prefs.vpCloudPreset),
+  VpmHybrid -> "混合",
+  VpmLocal -> "本地",
 }
 
 def armHudTick(): Void =
-    if (!cellGet(gRt.vsrHudTickArmed) && cellGet(gRt.vsrPhase) == VphRecording) {
-        cellSet(gRt.vsrHudTickArmed, true);
-        dispatchMainAfterMs(33, () -> {
-            cellSet(gRt.vsrHudTickArmed, false);
-            if (cellGet(gRt.vsrPhase) == VphRecording) {
-                let partial = cellGet(gRt.vsrLatestPartial);
-                if (strLen(partial) > 0) vstMark(gRt.vsrTimeline, VtmFirstDraw);
-                let pk = cellGet(gRt.vsrPeakLevel);
-                cellSet(gRt.vsrLatestLevel, pk);
-                cellSet(gRt.vsrPeakLevel, pk * 0.82);
-                voiceHUDShow(
-                    VhsRecording(pk, systemUptimeSeconds() - cellGet(gRt.vsrRecordingStartUptime), partial, providerModeLabel(voicePrefsGet()), 0),
-                    cellGet(gRt.vsrActiveCaretRect), cellGet(gRt.vsrActiveWinLevel), 0.0
-                );
-                armHudTick()
-            }
-        })
-    }
+  if (!cellGet(gRt.vsrHudTickArmed) && cellGet(gRt.vsrPhase) == VphRecording) {
+    cellSet(gRt.vsrHudTickArmed, true);
+    dispatchMainAfterMs(33, () -> {
+      cellSet(gRt.vsrHudTickArmed, false);
+      if (cellGet(gRt.vsrPhase) == VphRecording) {
+        let partial = cellGet(gRt.vsrLatestPartial);
+        if (strLen(partial) > 0) vstMark(gRt.vsrTimeline, VtmFirstDraw);
+        let pk = cellGet(gRt.vsrPeakLevel);
+        cellSet(gRt.vsrLatestLevel, pk);
+        cellSet(gRt.vsrPeakLevel, pk * 0.82);
+        voiceHUDShow(
+          VhsRecording(pk, systemUptimeSeconds() - cellGet(gRt.vsrRecordingStartUptime), partial, providerModeLabel(voicePrefsGet()), 0),
+          cellGet(gRt.vsrActiveCaretRect), cellGet(gRt.vsrActiveWinLevel), 0.0
+        );
+        armHudTick()
+      }
+    })
+  }
 
 def summaryWithPreview(sum: VoiceContextSummary, pv: VoiceContextPromptPreview): VoiceContextSummary = VoiceContextSummary {
-    vcsAppName: sum.vcsAppName, vcsAppIdentifier: sum.vcsAppIdentifier, vcsAppType: sum.vcsAppType,
-    vcsWindowTitle: sum.vcsWindowTitle, vcsWebURL: sum.vcsWebURL, vcsEnhancedUI: sum.vcsEnhancedUI,
-    vcsRole: sum.vcsRole, vcsIsEditable: sum.vcsIsEditable, vcsIsBlacklisted: sum.vcsIsBlacklisted,
-    vcsBlacklistReason: sum.vcsBlacklistReason, vcsIsSecureInput: sum.vcsIsSecureInput,
-    vcsSelectedText: sum.vcsSelectedText, vcsTextBeforeCursor: sum.vcsTextBeforeCursor, vcsTextAfterCursor: sum.vcsTextAfterCursor,
-    vcsTextBeforeArea: sum.vcsTextBeforeArea, vcsTextAfterArea: sum.vcsTextAfterArea, vcsVisibleScreenContent: sum.vcsVisibleScreenContent,
-    vcsElapsedMs: sum.vcsElapsedMs, vcsPrettyJSON: sum.vcsPrettyJSON,
-    vcsAsrTargetLabel: pv.vcppAsrTargetLabel, vcsAsrContext: pv.vcppAsrContext,
-    vcsPolishBudgetLabel: pv.vcppPolishBudgetLabel, vcsPolishContext: pv.vcppPolishContext,
+  vcsAppName: sum.vcsAppName, vcsAppIdentifier: sum.vcsAppIdentifier, vcsAppType: sum.vcsAppType,
+  vcsWindowTitle: sum.vcsWindowTitle, vcsWebURL: sum.vcsWebURL, vcsEnhancedUI: sum.vcsEnhancedUI,
+  vcsRole: sum.vcsRole, vcsIsEditable: sum.vcsIsEditable, vcsIsBlacklisted: sum.vcsIsBlacklisted,
+  vcsBlacklistReason: sum.vcsBlacklistReason, vcsIsSecureInput: sum.vcsIsSecureInput,
+  vcsSelectedText: sum.vcsSelectedText, vcsTextBeforeCursor: sum.vcsTextBeforeCursor, vcsTextAfterCursor: sum.vcsTextAfterCursor,
+  vcsTextBeforeArea: sum.vcsTextBeforeArea, vcsTextAfterArea: sum.vcsTextAfterArea, vcsVisibleScreenContent: sum.vcsVisibleScreenContent,
+  vcsElapsedMs: sum.vcsElapsedMs, vcsPrettyJSON: sum.vcsPrettyJSON,
+  vcsAsrTargetLabel: pv.vcppAsrTargetLabel, vcsAsrContext: pv.vcppAsrContext,
+  vcsPolishBudgetLabel: pv.vcppPolishBudgetLabel, vcsPolishContext: pv.vcppPolishContext,
 }
 
 def splitTabPair(s: String): (String, String) = {
-    let idx = cellNew(-1);
-    let i = cellNew(0);
-    while (cellGet(idx) < 0 && cellGet(i) < strLen(s)) {
-        if ((strByteAt(s, cellGet(i)) & 0xFF) == 9) cellSet(idx, cellGet(i));
-        cellSet(i, cellGet(i) + 1)
-    };
-    let t = cellGet(idx);
-    if (t < 0) (s, "") else (strSlice(s, 0, t), strSlice(s, t + 1, strLen(s)))
+  let idx = cellNew(-1);
+  let i = cellNew(0);
+  while (cellGet(idx) < 0 && cellGet(i) < strLen(s)) {
+    if ((strByteAt(s, cellGet(i)) & 0xFF) == 9) cellSet(idx, cellGet(i));
+    cellSet(i, cellGet(i) + 1)
+  };
+  let t = cellGet(idx);
+  if (t < 0) (s, "") else (strSlice(s, 0, t), strSlice(s, t + 1, strLen(s)))
 }
 
 def parseVoicedAndTranscript(packed: String): (Float, String) = {
-    let (head, rest) = splitTabPair(packed);
-    if (strLen(rest) == 0 && head == packed) (1.0, packed)
-    else (match parseFloat(head) { Ok(f) -> f, Err(_) -> 1.0 }, rest)
+  let (head, rest) = splitTabPair(packed);
+  if (strLen(rest) == 0 && head == packed) (1.0, packed)
+  else (match parseFloat(head) { Ok(f) -> f, Err(_) -> 1.0 }, rest)
 }
 
 def dispatchPolishAsync(useLlama: Bool, baseOrBin: String, keyOrPath: String, model: String, prompts: (String, String), fallbackRaw: String, finish: String -> Void): Void = {
-    let (sysP, usrP) = prompts;
-    voicePolishAsyncFfi(useLlama, baseOrBin, keyOrPath, model, sysP, usrP, (ok, res) -> {
-        if (ok) finish(if (strLen(res) > 0) res else fallbackRaw) else failIdle(res, true, 3.2)
-    })
+  let (sysP, usrP) = prompts;
+  voicePolishAsyncFfi(useLlama, baseOrBin, keyOrPath, model, sysP, usrP, (ok, res) -> {
+    if (ok) finish(if (strLen(res) > 0) res else fallbackRaw) else failIdle(res, true, 3.2)
+  })
 }
 
 def finishRecordingAndProcess(): Void =
-    if (cellGet(gRt.vsrPhase) == VphRecording) {
-        let isShort = match cellGet(gRt.vsrPressTime) { Some(pt) -> (systemUptimeSeconds() - pt) < 0.6, None -> false };
-        cellSet(gRt.vsrPressTime, None);
-        let prefs = voicePrefsGet();
-        let endCue = cellGet(gRt.vsrCueSounded) && vpAreVoiceCuesEnabled(prefs);
-        cellSet(gRt.vsrCueSounded, false);
-        resetPressState();
-        vstMark(gRt.vsrTimeline, VtmRelease);
-        let gen = cellGet(gRt.vsrSessionGen);
-        cellSet(gRt.vsrPhase, VphProcessing);
-        if (!isShort) voiceHUDShow(VhsTranscribing(providerModeLabel(prefs)), cellGet(gRt.vsrActiveCaretRect), cellGet(gRt.vsrActiveWinLevel), 0.0);
+  if (cellGet(gRt.vsrPhase) == VphRecording) {
+    let isShort = match cellGet(gRt.vsrPressTime) { Some(pt) -> (systemUptimeSeconds() - pt) < 0.6, None -> false };
+    cellSet(gRt.vsrPressTime, None);
+    let prefs = voicePrefsGet();
+    let endCue = cellGet(gRt.vsrCueSounded) && vpAreVoiceCuesEnabled(prefs);
+    cellSet(gRt.vsrCueSounded, false);
+    resetPressState();
+    vstMark(gRt.vsrTimeline, VtmRelease);
+    let gen = cellGet(gRt.vsrSessionGen);
+    cellSet(gRt.vsrPhase, VphProcessing);
+    if (!isShort) voiceHUDShow(VhsTranscribing(providerModeLabel(prefs)), cellGet(gRt.vsrActiveCaretRect), cellGet(gRt.vsrActiveWinLevel), 0.0);
 
-        let asrBackend = vpEffectiveASRBackend(prefs);
-        let polishBackend = vpEffectivePolishBackend(prefs);
-        let useApple = asrBackend == VabLocal && prefs.vpLocalASRPreset == VlaAppleSpeech;
-        let usesLocalEng = asrBackend == VabLocal && vlaIsEngineBackend(prefs.vpLocalASRPreset);
-        let recCtx = vpRecognitionContext(prefs, cellGet(gRt.vsrActiveContext));
-        let polCtx = vpPolishContext(prefs, cellGet(gRt.vsrActiveContext));
-        let replaceSel = prefs.vpSpeakToEditSelection && (match (vctxPromptSafe(polCtx)).vctxSelectedText { Some(s) -> strLen(strTrim(s)) > 0, None -> false });
-        let commitOpt = cellGet(gRt.vsrActiveCommit);
-        let (baseUrl, apiKey, modelName, promptTarget) = match asrBackend {
-            VabCloud -> { let m = vpEffectiveCloudASRModel(prefs); (vpEffectiveCloudASRBaseURL(prefs), voiceKeychainRead(vpEffectiveCloudASRKeyAccount(prefs)), m, VatCloud(m)) },
-            VabLocal -> match prefs.vpLocalASRPreset {
-                VlaQwen3ASR -> ("", "", "", VatQwen),
-                VlaCustomHTTP -> (prefs.vpLocalHTTPASRBaseURL, "", prefs.vpLocalHTTPASRModel, VatCloud(prefs.vpLocalHTTPASRModel)),
-                _ -> ("", "", "", VatWhisper),
-            },
-        };
-        if (asrBackend == VabCloud && strLen(apiKey) == 0) {
-            freeLevelHandleIfAny();
-            failIdle("尚未配置 " + vcpDisplayName(prefs.vpCloudPreset) + " API Key，请在「句序偏好设置 → 语音输入」中填写", true, 3.2)
-        } else {
-            let promptStr = match vacbRecognitionContext(recCtx, promptTarget, prefs.vpLanguage) { Some(p) -> p, None -> "" };
-            let _ = voiceStopAndTranscribeFfi(
-                isShort, useApple, usesLocalEng, vlaToRaw(prefs.vpLocalASRPreset),
-                baseUrl, apiKey, modelName, prefs.vpLanguage, promptStr,
-                (ok: Bool, resStr: String) -> {
-                    freeLevelHandleIfAny();
-                    if (endCue) voicePlayCueFfi(1);
-                    if (cellGet(gRt.vsrSessionGen) == gen) {
-                        if (!ok) {
-                            cellSet(gRt.vsrPhase, VphIdle);
-                            if (resStr == "SILENT_TAP" || (resStr == "没听清" && isShort)) voiceHUDHide()
-                            else if (resStr == "没听清") showVoiceNotice("没听清", false, 1.4)
-                            else if (resStr == "录音过短，已忽略") showVoiceNotice(resStr, false, 1.1)
-                            else showVoiceNotice(resStr, true, 3.2)
-                        } else {
-                            let (voicedSec, rawOut) = if (useApple) (2.0, resStr) else parseVoicedAndTranscript(resStr);
-                            let cleaned = if (usesLocalEng) vwspNormalizedTranscript(vhfFiltered(voiceSimplified(rawOut, prefs.vpLanguage), voicedSec)) else strTrim(rawOut);
-                            let finalRaw = if (!useApple && vacbIsPromptEcho(cleaned, if (strLen(promptStr) > 0) Some(promptStr) else None)) "" else strTrim(cleaned);
-                            if (strLen(finalRaw) == 0) failIdle(if (usesLocalEng) "没听清" else "未识别到有效语音内容", false, 1.4)
-                            else {
-                                let finish = (txt: String) -> {
-                                    if (cellGet(gRt.vsrSessionGen) == gen) {
-                                        vstMark(gRt.vsrTimeline, VtmFinalDone);
-                                        cellSet(gRt.vsrPhase, VphIdle);
-                                        cellSet(gRt.vsrActiveCommit, None);
-                                        voiceHUDHide();
-                                        match commitOpt { Some(cf) -> cf(txt, replaceSel), None -> () };
-                                        vstMark(gRt.vsrTimeline, VtmInserted)
-                                    }
-                                };
-                                match polishBackend {
-                                    VpbNone -> finish(finalRaw),
-                                    VpbCloud -> {
-                                        voiceHUDShow(VhsPolishing(vctHead(finalRaw, 24)), cellGet(gRt.vsrActiveCaretRect), cellGet(gRt.vsrActiveWinLevel), 0.0);
-                                        let llmKey = voiceKeychainRead(vpEffectiveCloudLLMKeyAccount(prefs));
-                                        if (strLen(llmKey) == 0) failIdle("尚未配置云端整理 LLM API Key", true, 3.2)
-                                        else dispatchPolishAsync(false, vpEffectiveCloudLLMBaseURL(prefs), llmKey, vpEffectiveCloudLLMModel(prefs), vpbPolishPrompts(finalRaw, prefs.vpToneMode, polCtx, VpcbFull), finalRaw, finish)
-                                    },
-                                    VpbLocal -> {
-                                        voiceHUDShow(VhsPolishing(vctHead(finalRaw, 24)), cellGet(gRt.vsrActiveCaretRect), cellGet(gRt.vsrActiveWinLevel), 0.0);
-                                        match prefs.vpLocalLLMPreset {
-                                            VllNone -> finish(finalRaw),
-                                            VllQwen15B -> {
-                                                let st = voiceProbeLlmStatus(VllQwen15B);
-                                                match (st.vlcsDependencyPath, st.vlcsModelPath) {
-                                                    (Some(bin), Some(mp)) -> if (vlcsIsReady(st))
-                                                        dispatchPolishAsync(true, bin, mp, "", vpbPolishPrompts(finalRaw, prefs.vpToneMode, polCtx, VpcbCompact), finalRaw, finish)
-                                                        else failIdle("尚未安装本地整理模型，请在「句序偏好设置 → 语音输入」中下载", true, 3.2),
-                                                    _ -> failIdle("尚未安装本地整理模型，请在「句序偏好设置 → 语音输入」中下载", true, 3.2),
-                                                }
-                                            },
-                                            VllOllamaHTTP -> dispatchPolishAsync(false, prefs.vpLocalHTTPLLMBaseURL, "", prefs.vpLocalHTTPLLMModel, vpbPolishPrompts(finalRaw, prefs.vpToneMode, polCtx, VpcbCompact), finalRaw, finish),
-                                        }
-                                    },
-                                }
-                            }
+    let asrBackend = vpEffectiveASRBackend(prefs);
+    let polishBackend = vpEffectivePolishBackend(prefs);
+    let useApple = asrBackend == VabLocal && prefs.vpLocalASRPreset == VlaAppleSpeech;
+    let usesLocalEng = asrBackend == VabLocal && vlaIsEngineBackend(prefs.vpLocalASRPreset);
+    let recCtx = vpRecognitionContext(prefs, cellGet(gRt.vsrActiveContext));
+    let polCtx = vpPolishContext(prefs, cellGet(gRt.vsrActiveContext));
+    let replaceSel = prefs.vpSpeakToEditSelection && (match (vctxPromptSafe(polCtx)).vctxSelectedText { Some(s) -> strLen(strTrim(s)) > 0, None -> false });
+    let commitOpt = cellGet(gRt.vsrActiveCommit);
+    let (baseUrl, apiKey, modelName, promptTarget) = match asrBackend {
+      VabCloud -> { let m = vpEffectiveCloudASRModel(prefs); (vpEffectiveCloudASRBaseURL(prefs), voiceKeychainRead(vpEffectiveCloudASRKeyAccount(prefs)), m, VatCloud(m)) },
+      VabLocal -> match prefs.vpLocalASRPreset {
+        VlaQwen3ASR -> ("", "", "", VatQwen),
+        VlaCustomHTTP -> (prefs.vpLocalHTTPASRBaseURL, "", prefs.vpLocalHTTPASRModel, VatCloud(prefs.vpLocalHTTPASRModel)),
+        _ -> ("", "", "", VatWhisper),
+      },
+    };
+    if (asrBackend == VabCloud && strLen(apiKey) == 0) {
+      freeLevelHandleIfAny();
+      failIdle("尚未配置 " + vcpDisplayName(prefs.vpCloudPreset) + " API Key，请在「句序偏好设置 → 语音输入」中填写", true, 3.2)
+    } else {
+      let promptStr = match vacbRecognitionContext(recCtx, promptTarget, prefs.vpLanguage) { Some(p) -> p, None -> "" };
+      let _ = voiceStopAndTranscribeFfi(
+        isShort, useApple, usesLocalEng, vlaToRaw(prefs.vpLocalASRPreset),
+        baseUrl, apiKey, modelName, prefs.vpLanguage, promptStr,
+        (ok: Bool, resStr: String) -> {
+          freeLevelHandleIfAny();
+          if (endCue) voicePlayCueFfi(1);
+          if (cellGet(gRt.vsrSessionGen) == gen) {
+            if (!ok) {
+              cellSet(gRt.vsrPhase, VphIdle);
+              if (resStr == "SILENT_TAP" || (resStr == "没听清" && isShort)) voiceHUDHide()
+              else if (resStr == "没听清") showVoiceNotice("没听清", false, 1.4)
+              else if (resStr == "录音过短，已忽略") showVoiceNotice(resStr, false, 1.1)
+              else showVoiceNotice(resStr, true, 3.2)
+            } else {
+              let (voicedSec, rawOut) = if (useApple) (2.0, resStr) else parseVoicedAndTranscript(resStr);
+              let cleaned = if (usesLocalEng) vwspNormalizedTranscript(vhfFiltered(voiceSimplified(rawOut, prefs.vpLanguage), voicedSec)) else strTrim(rawOut);
+              let finalRaw = if (!useApple && vacbIsPromptEcho(cleaned, if (strLen(promptStr) > 0) Some(promptStr) else None)) "" else strTrim(cleaned);
+              if (strLen(finalRaw) == 0) failIdle(if (usesLocalEng) "没听清" else "未识别到有效语音内容", false, 1.4)
+              else {
+                let finish = (txt: String) -> {
+                  if (cellGet(gRt.vsrSessionGen) == gen) {
+                    vstMark(gRt.vsrTimeline, VtmFinalDone);
+                    cellSet(gRt.vsrPhase, VphIdle);
+                    cellSet(gRt.vsrActiveCommit, None);
+                    voiceHUDHide();
+                    match commitOpt { Some(cf) -> cf(txt, replaceSel), None -> () };
+                    vstMark(gRt.vsrTimeline, VtmInserted)
+                  }
+                };
+                match polishBackend {
+                  VpbNone -> finish(finalRaw),
+                  VpbCloud -> {
+                    voiceHUDShow(VhsPolishing(vctHead(finalRaw, 24)), cellGet(gRt.vsrActiveCaretRect), cellGet(gRt.vsrActiveWinLevel), 0.0);
+                    let llmKey = voiceKeychainRead(vpEffectiveCloudLLMKeyAccount(prefs));
+                    if (strLen(llmKey) == 0) failIdle("尚未配置云端整理 LLM API Key", true, 3.2)
+                    else dispatchPolishAsync(false, vpEffectiveCloudLLMBaseURL(prefs), llmKey, vpEffectiveCloudLLMModel(prefs), vpbPolishPrompts(finalRaw, prefs.vpToneMode, polCtx, VpcbFull), finalRaw, finish)
+                  },
+                  VpbLocal -> {
+                    voiceHUDShow(VhsPolishing(vctHead(finalRaw, 24)), cellGet(gRt.vsrActiveCaretRect), cellGet(gRt.vsrActiveWinLevel), 0.0);
+                    match prefs.vpLocalLLMPreset {
+                      VllNone -> finish(finalRaw),
+                      VllQwen15B -> {
+                        let st = voiceProbeLlmStatus(VllQwen15B);
+                        match (st.vlcsDependencyPath, st.vlcsModelPath) {
+                          (Some(bin), Some(mp)) -> if (vlcsIsReady(st))
+                            dispatchPolishAsync(true, bin, mp, "", vpbPolishPrompts(finalRaw, prefs.vpToneMode, polCtx, VpcbCompact), finalRaw, finish)
+                          else failIdle("尚未安装本地整理模型，请在「句序偏好设置 → 语音输入」中下载", true, 3.2),
+                          _ -> failIdle("尚未安装本地整理模型，请在「句序偏好设置 → 语音输入」中下载", true, 3.2),
                         }
+                      },
+                      VllOllamaHTTP -> dispatchPolishAsync(false, prefs.vpLocalHTTPLLMBaseURL, "", prefs.vpLocalHTTPLLMModel, vpbPolishPrompts(finalRaw, prefs.vpToneMode, polCtx, VpcbCompact), finalRaw, finish),
                     }
+                  },
                 }
-            );
-            ()
+              }
+            }
+          }
         }
+      );
+      ()
     }
+  }
 
 def startVoiceRecording(caretRect: CGRect, winLevelOpt: Option Int64, initialCtx: VoiceContext, onCommit: (String, Bool) -> Void): Void = {
-    let prefs = voicePrefsGet();
-    let useApple = vpEffectiveASRBackend(prefs) == VabLocal && prefs.vpLocalASRPreset == VlaAppleSpeech;
-    let respectBl = vpRespectsContextBlacklist(prefs);
-    let blacklisted = match initialCtx.vctxBundleIdentifier {
-        Some(bid) -> match vcpBlacklistReason(bid, None, None, respectBl) { Some(_) -> true, None -> false },
-        None -> false,
-    };
-    cellSet(gRt.vsrActiveCaretRect, caretRect);
-    cellSet(gRt.vsrActiveWinLevel, winLevelOpt);
-    cellSet(gRt.vsrActiveContext, vctxRestricted(initialCtx, blacklisted));
-    cellSet(gRt.vsrActiveCommit, Some(onCommit));
-    cellSet(gRt.vsrLatestLevel, 0.0); cellSet(gRt.vsrPeakLevel, 0.0);
-    cellSet(gRt.vsrLatestPartial, ""); cellSet(gRt.vsrCueSounded, false);
-    let nextGen = cellGet(gRt.vsrSessionGen) + 1;
-    cellSet(gRt.vsrSessionGen, nextGen);
-    if (vpIsContextCaptureEnabled(prefs)) voiceCaptureCtxAsyncFfi(respectBl, (sum) -> {
-        if (cellGet(gRt.vsrSessionGen) == nextGen) {
-            let merged = vctxMergeSummary(cellGet(gRt.vsrActiveContext), sum);
-            cellSet(gRt.vsrActiveContext, merged);
-            if (cellGet(gVoiceInspectorPresented)) {
-                cellSet(gVoiceInspectorLastSummary, Some(summaryWithPreview(sum, buildContextPromptPreview(merged, voicePrefsGet()))));
-                voiceNotifyInspectorChanged()
-            }
-        }
-    });
-    cellSet(gRt.vsrIsStarting, true); cellSet(gRt.vsrStartAborted, false);
-    voiceHUDShow(VhsRecording(0.0, 0.0, "", "", 0), caretRect, winLevelOpt, 0.0);
-    vstMark(gRt.vsrTimeline, VtmHudShown);
-    voiceReqMicSpeechFfi(useApple, (granted, errMsg) -> {
-        if (!granted) {
-            cellSet(gRt.vsrIsStarting, false); resetPressState();
-            if (!cellGet(gRt.vsrStartAborted)) showVoiceNotice(errMsg, true, 3.2)
-        } else if (cellGet(gRt.vsrStartAborted)) cellSet(gRt.vsrIsStarting, false)
+  let prefs = voicePrefsGet();
+  let useApple = vpEffectiveASRBackend(prefs) == VabLocal && prefs.vpLocalASRPreset == VlaAppleSpeech;
+  let respectBl = vpRespectsContextBlacklist(prefs);
+  let blacklisted = match initialCtx.vctxBundleIdentifier {
+    Some(bid) -> match vcpBlacklistReason(bid, None, None, respectBl) { Some(_) -> true, None -> false },
+    None -> false,
+  };
+  cellSet(gRt.vsrActiveCaretRect, caretRect);
+  cellSet(gRt.vsrActiveWinLevel, winLevelOpt);
+  cellSet(gRt.vsrActiveContext, vctxRestricted(initialCtx, blacklisted));
+  cellSet(gRt.vsrActiveCommit, Some(onCommit));
+  cellSet(gRt.vsrLatestLevel, 0.0); cellSet(gRt.vsrPeakLevel, 0.0);
+  cellSet(gRt.vsrLatestPartial, ""); cellSet(gRt.vsrCueSounded, false);
+  let nextGen = cellGet(gRt.vsrSessionGen) + 1;
+  cellSet(gRt.vsrSessionGen, nextGen);
+  if (vpIsContextCaptureEnabled(prefs)) voiceCaptureCtxAsyncFfi(respectBl, (sum) -> {
+    if (cellGet(gRt.vsrSessionGen) == nextGen) {
+      let merged = vctxMergeSummary(cellGet(gRt.vsrActiveContext), sum);
+      cellSet(gRt.vsrActiveContext, merged);
+      if (cellGet(gVoiceInspectorPresented)) {
+        cellSet(gVoiceInspectorLastSummary, Some(summaryWithPreview(sum, buildContextPromptPreview(merged, voicePrefsGet()))));
+        voiceNotifyInspectorChanged()
+      }
+    }
+  });
+  cellSet(gRt.vsrIsStarting, true); cellSet(gRt.vsrStartAborted, false);
+  voiceHUDShow(VhsRecording(0.0, 0.0, "", "", 0), caretRect, winLevelOpt, 0.0);
+  vstMark(gRt.vsrTimeline, VtmHudShown);
+  voiceReqMicSpeechFfi(useApple, (granted, errMsg) -> {
+    if (!granted) {
+      cellSet(gRt.vsrIsStarting, false); resetPressState();
+      if (!cellGet(gRt.vsrStartAborted)) showVoiceNotice(errMsg, true, 3.2)
+    } else if (cellGet(gRt.vsrStartAborted)) cellSet(gRt.vsrIsStarting, false)
+    else {
+      freeLevelHandleIfAny();
+      let lvlH = voiceLevelHandleNew((lvl, partOpt) -> {
+        if (lvl >= 0.0 && lvl > cellGet(gRt.vsrPeakLevel)) cellSet(gRt.vsrPeakLevel, lvl);
+        match partOpt { Some(p) -> cellSet(gRt.vsrLatestPartial, p), None -> () }
+      });
+      cellSet(gRt.vsrLevelCbHandle, lvlH);
+      let phrases = if (useApple) vpJoinStrings(vacbContextualStrings(cellGet(gRt.vsrActiveContext), 100), "\n") else "";
+      voiceRecStartFfi(useApple, prefs.vpLocalAppleLocale, prefs.vpLocalAppleRequireOnDevice, phrases, (started, sErr) -> {
+        cellSet(gRt.vsrIsStarting, false);
+        if (!started) { freeLevelHandleIfAny(); resetPressState(); if (!cellGet(gRt.vsrStartAborted)) showVoiceNotice(sErr, true, 3.2) }
+        else if (cellGet(gRt.vsrStartAborted)) { voiceRecCancelFfi(); freeLevelHandleIfAny() }
         else {
-            freeLevelHandleIfAny();
-            let lvlH = voiceLevelHandleNew((lvl, partOpt) -> {
-                if (lvl >= 0.0 && lvl > cellGet(gRt.vsrPeakLevel)) cellSet(gRt.vsrPeakLevel, lvl);
-                match partOpt { Some(p) -> cellSet(gRt.vsrLatestPartial, p), None -> () }
-            });
-            cellSet(gRt.vsrLevelCbHandle, lvlH);
-            let phrases = if (useApple) vpJoinStrings(vacbContextualStrings(cellGet(gRt.vsrActiveContext), 100), "\n") else "";
-            voiceRecStartFfi(useApple, prefs.vpLocalAppleLocale, prefs.vpLocalAppleRequireOnDevice, phrases, (started, sErr) -> {
-                cellSet(gRt.vsrIsStarting, false);
-                if (!started) { freeLevelHandleIfAny(); resetPressState(); if (!cellGet(gRt.vsrStartAborted)) showVoiceNotice(sErr, true, 3.2) }
-                else if (cellGet(gRt.vsrStartAborted)) { voiceRecCancelFfi(); freeLevelHandleIfAny() }
-                else {
-                    vstMark(gRt.vsrTimeline, VtmMicRunning);
-                    cellSet(gRt.vsrPhase, VphRecording);
-                    cellSet(gRt.vsrRecordingStartUptime, systemUptimeSeconds());
-                    armHudTick();
-                    if (cellGet(gRt.vsrStartCueDue)) { cellSet(gRt.vsrStartCueDue, false); playStartCueIfQuiet() }
-                }
-            }, lvlH)
+          vstMark(gRt.vsrTimeline, VtmMicRunning);
+          cellSet(gRt.vsrPhase, VphRecording);
+          cellSet(gRt.vsrRecordingStartUptime, systemUptimeSeconds());
+          armHudTick();
+          if (cellGet(gRt.vsrStartCueDue)) { cellSet(gRt.vsrStartCueDue, false); playStartCueIfQuiet() }
         }
-    })
+      }, lvlH)
+    }
+  })
 }
 
 pub def vscHandleNSEvent(ev: NSEventInfo, caretRectFn: () -> CGRect, winLevelOpt: Option Int64, contextFn: () -> VoiceContext, onCommit: (String, Bool) -> Void): Bool = {
-    let prefs = voicePrefsGet();
-    if (!prefs.vpEnabled) { vscUnloadAll(); false }
-    else if (ev.evType == 0) false
-    else if (ev.evType == 10 && ev.evKeyCode == 0x35 && (cellGet(gRt.vsrPhase) != VphIdle || vscIsCapturing())) {
-        cellSet(gRt.vsrLastEscCancelUptime, systemUptimeSeconds()); vscCancelSession(true); true
-    } else if (prefs.vpTriggerKey == VtkOptionSpace) {
-        if (ev.evType != 10) false
-        else if (ev.evKeyCode == 0x31 && ev.evMods == intToI64(0x80000)) {
-            if (cellGet(gRt.vsrPhase) == VphIdle) {
-                if (!cellGet(gRt.vsrIsStarting)) { vstBegin(gRt.vsrTimeline); startVoiceRecording(caretRectFn(), winLevelOpt, contextFn(), onCommit) }
-                else if (!cellGet(gRt.vsrStartAborted)) vscCancelSession(false)
-            } else if (cellGet(gRt.vsrPhase) == VphRecording) finishRecordingAndProcess();
-            true
-        } else if (cellGet(gRt.vsrPhase) == VphRecording && (ev.evKeyCode == 0x24 || ev.evKeyCode == 0x4C)) { finishRecordingAndProcess(); true }
-        else false
-    } else match vtkModifierKeyCode(prefs.vpTriggerKey) {
-        None -> false,
-        Some(targetKc) ->
-            if (ev.evType == 10) { vscCancelForChord(); false }
-            else if (ev.evType != 12) false
-            else {
-                let targetFlag = match triggerModifierMask(prefs.vpTriggerKey) { Some(m) -> m, None -> intToI64(0) };
-                let nonCaps = ev.evMods & (~intToI64(0x10000));
-                if (ev.evKeyCode != targetKc) { if ((nonCaps & (~targetFlag)) != intToI64(0)) vscCancelForChord(); false }
-                else if ((nonCaps & targetFlag) != intToI64(0) && (nonCaps & (~targetFlag)) == intToI64(0)) {
-                    if (cellGet(gRt.vsrHandsFree)) { if (cellGet(gRt.vsrIsStarting)) vscCancelSession(false) else finishRecordingAndProcess(); true }
-                    else if (cellGet(gRt.vsrTapWaiting)) {
-                        cellSet(gRt.vsrTapTimerGen, cellGet(gRt.vsrTapTimerGen) + 1);
-                        cellSet(gRt.vsrTapWaiting, false);
-                        cellSet(gRt.vsrSecondPressTime, Some(systemUptimeSeconds()));
-                        scheduleHoldCue(); false
-                    } else {
-                        if (cellGet(gRt.vsrPhase) == VphIdle && !cellGet(gRt.vsrIsStarting)) {
-                            vstBegin(gRt.vsrTimeline); cellSet(gRt.vsrPressTime, Some(systemUptimeSeconds()));
-                            scheduleHoldCue(); startVoiceRecording(caretRectFn(), winLevelOpt, contextFn(), onCommit)
-                        };
-                        false
-                    }
-                } else if (cellGet(gRt.vsrHandsFree)) false
-                else match cellGet(gRt.vsrSecondPressTime) {
-                    Some(secT) -> {
-                        cellSet(gRt.vsrSecondPressTime, None);
-                        if (vscIsCapturing() && (systemUptimeSeconds() - secT) < 0.3) {
-                            cellSet(gRt.vsrHandsFree, true); cellSet(gRt.vsrPressTime, None);
-                            cellSet(gRt.vsrHoldCueGen, cellGet(gRt.vsrHoldCueGen) + 1); playStartCueIfQuiet(); true
-                        } else {
-                            cellSet(gRt.vsrPressTime, None);
-                            if (cellGet(gRt.vsrPhase) == VphRecording) { finishRecordingAndProcess(); true } else false
-                        }
-                    },
-                    None -> {
-                        let quickFirst = match cellGet(gRt.vsrPressTime) { Some(pt) -> vscIsCapturing() && (systemUptimeSeconds() - pt) < 0.3, None -> false };
-                        if (quickFirst) {
-                            cellSet(gRt.vsrHoldCueGen, cellGet(gRt.vsrHoldCueGen) + 1);
-                            let tGen = cellGet(gRt.vsrTapTimerGen) + 1;
-                            cellSet(gRt.vsrTapTimerGen, tGen); cellSet(gRt.vsrTapWaiting, true);
-                            dispatchMainAfterMs(300, () -> {
-                                if (cellGet(gRt.vsrTapTimerGen) == tGen && cellGet(gRt.vsrTapWaiting)) {
-                                    cellSet(gRt.vsrTapWaiting, false);
-                                    if (cellGet(gRt.vsrIsStarting)) { if (!cellGet(gRt.vsrStartAborted)) vscCancelSession(false) }
-                                    else finishRecordingAndProcess()
-                                }
-                            });
-                            true
-                        } else if (cellGet(gRt.vsrIsStarting)) { if (!cellGet(gRt.vsrStartAborted)) vscCancelSession(false); true }
-                        else if (cellGet(gRt.vsrPhase) == VphRecording) { finishRecordingAndProcess(); true }
-                        else false
-                    },
+  let prefs = voicePrefsGet();
+  if (!prefs.vpEnabled) { vscUnloadAll(); false }
+  else if (ev.evType == 0) false
+  else if (ev.evType == 10 && ev.evKeyCode == 0x35 && (cellGet(gRt.vsrPhase) != VphIdle || vscIsCapturing())) {
+    cellSet(gRt.vsrLastEscCancelUptime, systemUptimeSeconds()); vscCancelSession(true); true
+  } else if (prefs.vpTriggerKey == VtkOptionSpace) {
+    if (ev.evType != 10) false
+    else if (ev.evKeyCode == 0x31 && ev.evMods == intToI64(0x80000)) {
+      if (cellGet(gRt.vsrPhase) == VphIdle) {
+        if (!cellGet(gRt.vsrIsStarting)) { vstBegin(gRt.vsrTimeline); startVoiceRecording(caretRectFn(), winLevelOpt, contextFn(), onCommit) }
+        else if (!cellGet(gRt.vsrStartAborted)) vscCancelSession(false)
+      } else if (cellGet(gRt.vsrPhase) == VphRecording) finishRecordingAndProcess();
+      true
+    } else if (cellGet(gRt.vsrPhase) == VphRecording && (ev.evKeyCode == 0x24 || ev.evKeyCode == 0x4C)) { finishRecordingAndProcess(); true }
+    else false
+  } else match vtkModifierKeyCode(prefs.vpTriggerKey) {
+    None -> false,
+    Some(targetKc) ->
+      if (ev.evType == 10) { vscCancelForChord(); false }
+      else if (ev.evType != 12) false
+      else {
+        let targetFlag = match triggerModifierMask(prefs.vpTriggerKey) { Some(m) -> m, None -> intToI64(0) };
+        let nonCaps = ev.evMods & (~intToI64(0x10000));
+        if (ev.evKeyCode != targetKc) { if ((nonCaps & (~targetFlag)) != intToI64(0)) vscCancelForChord(); false }
+        else if ((nonCaps & targetFlag) != intToI64(0) && (nonCaps & (~targetFlag)) == intToI64(0)) {
+          if (cellGet(gRt.vsrHandsFree)) { if (cellGet(gRt.vsrIsStarting)) vscCancelSession(false) else finishRecordingAndProcess(); true }
+          else if (cellGet(gRt.vsrTapWaiting)) {
+            cellSet(gRt.vsrTapTimerGen, cellGet(gRt.vsrTapTimerGen) + 1);
+            cellSet(gRt.vsrTapWaiting, false);
+            cellSet(gRt.vsrSecondPressTime, Some(systemUptimeSeconds()));
+            scheduleHoldCue(); false
+          } else {
+            if (cellGet(gRt.vsrPhase) == VphIdle && !cellGet(gRt.vsrIsStarting)) {
+              vstBegin(gRt.vsrTimeline); cellSet(gRt.vsrPressTime, Some(systemUptimeSeconds()));
+              scheduleHoldCue(); startVoiceRecording(caretRectFn(), winLevelOpt, contextFn(), onCommit)
+            };
+            false
+          }
+        } else if (cellGet(gRt.vsrHandsFree)) false
+        else match cellGet(gRt.vsrSecondPressTime) {
+          Some(secT) -> {
+            cellSet(gRt.vsrSecondPressTime, None);
+            if (vscIsCapturing() && (systemUptimeSeconds() - secT) < 0.3) {
+              cellSet(gRt.vsrHandsFree, true); cellSet(gRt.vsrPressTime, None);
+              cellSet(gRt.vsrHoldCueGen, cellGet(gRt.vsrHoldCueGen) + 1); playStartCueIfQuiet(); true
+            } else {
+              cellSet(gRt.vsrPressTime, None);
+              if (cellGet(gRt.vsrPhase) == VphRecording) { finishRecordingAndProcess(); true } else false
+            }
+          },
+          None -> {
+            let quickFirst = match cellGet(gRt.vsrPressTime) { Some(pt) -> vscIsCapturing() && (systemUptimeSeconds() - pt) < 0.3, None -> false };
+            if (quickFirst) {
+              cellSet(gRt.vsrHoldCueGen, cellGet(gRt.vsrHoldCueGen) + 1);
+              let tGen = cellGet(gRt.vsrTapTimerGen) + 1;
+              cellSet(gRt.vsrTapTimerGen, tGen); cellSet(gRt.vsrTapWaiting, true);
+              dispatchMainAfterMs(300, () -> {
+                if (cellGet(gRt.vsrTapTimerGen) == tGen && cellGet(gRt.vsrTapWaiting)) {
+                  cellSet(gRt.vsrTapWaiting, false);
+                  if (cellGet(gRt.vsrIsStarting)) { if (!cellGet(gRt.vsrStartAborted)) vscCancelSession(false) }
+                  else finishRecordingAndProcess()
                 }
-            },
-    }
+              });
+              true
+            } else if (cellGet(gRt.vsrIsStarting)) { if (!cellGet(gRt.vsrStartAborted)) vscCancelSession(false); true }
+            else if (cellGet(gRt.vsrPhase) == VphRecording) { finishRecordingAndProcess(); true }
+            else false
+          },
+        }
+      },
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -523,151 +523,151 @@ pub def vscHandleNSEvent(ev: NSEventInfo, caretRectFn: () -> CGRect, winLevelOpt
 // ---------------------------------------------------------------------------
 
 def buildMergedUserVocab(prefs: VoicePreferences): Vec String = {
-    let vocab = vpParsedCustomVocabulary(prefs);
-    if (prefs.vpSyncJuxuLexicon) {
-        let phrases = cellGet((bridgeShared()).userPhrases);
-        let lim = if (vecLen(phrases) < 40) vecLen(phrases) else 40;
-        let i = cellNew(0);
-        while (cellGet(i) < lim) {
-            match vecGet(phrases, cellGet(i)) {
-                Some(info) -> { let t: UserPhraseInfo = info; if (strLen(t.phrase.text) > 0) vecPush(vocab, t.phrase.text) },
-                None -> (),
-            };
-            cellSet(i, cellGet(i) + 1)
-        }
-    };
-    vocab
+  let vocab = vpParsedCustomVocabulary(prefs);
+  if (prefs.vpSyncJuxuLexicon) {
+    let phrases = cellGet((bridgeShared()).userPhrases);
+    let lim = if (vecLen(phrases) < 40) vecLen(phrases) else 40;
+    let i = cellNew(0);
+    while (cellGet(i) < lim) {
+      match vecGet(phrases, cellGet(i)) {
+        Some(info) -> { let t: UserPhraseInfo = info; if (strLen(t.phrase.text) > 0) vecPush(vocab, t.phrase.text) },
+        None -> (),
+      };
+      cellSet(i, cellGet(i) + 1)
+    }
+  };
+  vocab
 }
 
 def makeLiveVoiceContext(prefs: VoicePreferences, selOpt: Option String, befOpt: Option String): VoiceContext = {
-    let (bid, appNm) = splitTabPair(voiceFrontmostInfoFfi());
-    VoiceContext {
-        vctxBundleIdentifier: if (strLen(bid) > 0) Some(bid) else None,
-        vctxAppName: if (strLen(appNm) > 0) Some(appNm) else None,
-        vctxWindowTitle: None, vctxWebURL: None, vctxSelectedText: selOpt, vctxBeforeContext: befOpt,
-        vctxAfterContext: None, vctxSurroundingBefore: None, vctxSurroundingAfter: None, vctxVisibleScreenText: None,
-        vctxPersonalVocabulary: buildMergedUserVocab(prefs),
-        vctxCapturedIsSecure: false, vctxCapturedIsBlacklisted: false, vctxCapturedAppId: None, vctxPolicyRestricted: false,
-    }
+  let (bid, appNm) = splitTabPair(voiceFrontmostInfoFfi());
+  VoiceContext {
+    vctxBundleIdentifier: if (strLen(bid) > 0) Some(bid) else None,
+    vctxAppName: if (strLen(appNm) > 0) Some(appNm) else None,
+    vctxWindowTitle: None, vctxWebURL: None, vctxSelectedText: selOpt, vctxBeforeContext: befOpt,
+    vctxAfterContext: None, vctxSurroundingBefore: None, vctxSurroundingAfter: None, vctxVisibleScreenText: None,
+    vctxPersonalVocabulary: buildMergedUserVocab(prefs),
+    vctxCapturedIsSecure: false, vctxCapturedIsBlacklisted: false, vctxCapturedAppId: None, vctxPolicyRestricted: false,
+  }
 }
 
 def globalHotkeyCallback(isKeyDown: Bool, keyCode: Int, modFlags: Int64, ev: NSEventInfo): Void = {
-    let prefs = voicePrefsGet();
-    if (prefs.vpEnabled && vpIsGlobalHotkeyEnabled(prefs) && vtkIsHoldToTalk(prefs.vpTriggerKey)) {
-        match vgkrDecide(isKeyDown, keyCode, modFlags, prefs.vpTriggerKey, voiceIsSecureInputFfi(), vscIsCapturing()) {
-            VgkdIgnore -> (),
-            VgkdCancelChord -> vscCancelForChord(),
-            VgkdForward -> {
-                let _ = vscHandleNSEvent(
-                    ev, voiceCommitterCaptureRectFfi, None,
-                    () -> makeLiveVoiceContext(prefs, if (prefs.vpSpeakToEditSelection) voiceCommitterSelectedFfi() else None, None),
-                    (text, replaceSel) -> {
-                        let doCommit = () -> voiceCommitterCommitFfi(text, (nOpt) -> match nOpt { Some(n) -> showVoiceNotice(n, false, 3.2), None -> () });
-                        match cellGet(gRt.vsrImSinkFn) { Some(sink) -> if (!sink(text, replaceSel)) doCommit(), None -> doCommit() }
-                    }
-                );
-                ()
-            },
-        }
+  let prefs = voicePrefsGet();
+  if (prefs.vpEnabled && vpIsGlobalHotkeyEnabled(prefs) && vtkIsHoldToTalk(prefs.vpTriggerKey)) {
+    match vgkrDecide(isKeyDown, keyCode, modFlags, prefs.vpTriggerKey, voiceIsSecureInputFfi(), vscIsCapturing()) {
+      VgkdIgnore -> (),
+      VgkdCancelChord -> vscCancelForChord(),
+      VgkdForward -> {
+        let _ = vscHandleNSEvent(
+          ev, voiceCommitterCaptureRectFfi, None,
+          () -> makeLiveVoiceContext(prefs, if (prefs.vpSpeakToEditSelection) voiceCommitterSelectedFfi() else None, None),
+          (text, replaceSel) -> {
+            let doCommit = () -> voiceCommitterCommitFfi(text, (nOpt) -> match nOpt { Some(n) -> showVoiceNotice(n, false, 3.2), None -> () });
+            match cellGet(gRt.vsrImSinkFn) { Some(sink) -> if (!sink(text, replaceSel)) doCommit(), None -> doCommit() }
+          }
+        );
+        ()
+      },
     }
+  }
 }
 
 pub def voiceSyncGlobalHotkey(prefs: VoicePreferences): Void =
-    if (prefs.vpEnabled && vpIsGlobalHotkeyEnabled(prefs) && vtkIsHoldToTalk(prefs.vpTriggerKey)) { let _ = voiceTapStartFfi(globalHotkeyCallback); () }
-    else voiceTapStopFfi()
+  if (prefs.vpEnabled && vpIsGlobalHotkeyEnabled(prefs) && vtkIsHoldToTalk(prefs.vpTriggerKey)) { let _ = voiceTapStartFfi(globalHotkeyCallback); () }
+  else voiceTapStopFfi()
 
 pub def voiceRunTestConfiguration(cb: (Bool, String) -> Void): Void = {
-    let prefs = voicePrefsGet();
-    if (!prefs.vpEnabled) cb(false, "请先开启语音输入总开关")
-    else {
-        let asrErrOpt: Option String = match vpEffectiveASRBackend(prefs) {
-            VabCloud ->
-                if (strLen(voiceKeychainRead(vpEffectiveCloudASRKeyAccount(prefs))) == 0)
-                    Some("请先填写 " + vcpDisplayName(prefs.vpCloudPreset) + " 的 API Key")
-                else None,
-            VabLocal ->
-                if (vlaIsEngineBackend(prefs.vpLocalASRPreset)) {
-                    if (!vlcsIsReady(voiceProbeAsrStatus(prefs.vpLocalASRPreset))) Some("尚未安装 " + vlaDisplayName(prefs.vpLocalASRPreset) + "，请点击上方「一键下载并安装」") else None
-                } else if (prefs.vpLocalASRPreset == VlaAppleSpeech) {
-                    let code = voiceCheckAppleSpeechFfi(prefs.vpLocalAppleLocale, prefs.vpLocalAppleRequireOnDevice);
-                    if (code == -1) Some("系统不支持语言 " + prefs.vpLocalAppleLocale)
-                    else if (code == -2) Some("未检测到离线语音模型，请在系统设置 → 键盘 → 听写中下载，或取消勾选「仅离线」") else None
-                } else if (!strStartsWith(prefs.vpLocalHTTPASRBaseURL, "http")) Some("本地 HTTP ASR 地址无效") else None,
-        };
-        match asrErrOpt {
-            Some(err) -> cb(false, err),
-            None -> match vpEffectivePolishBackend(prefs) {
-                VpbNone -> match vpEffectiveASRBackend(prefs) {
-                    VabCloud -> cb(true, "云端识别配置就绪（" + vpEffectiveCloudASRModel(prefs) + "）"),
-                    VabLocal -> cb(true, "本地语音识别（" + vlaDisplayName(prefs.vpLocalASRPreset) + "）已就绪"),
-                },
-                VpbCloud -> {
-                    let llmKey = voiceKeychainRead(vpEffectiveCloudLLMKeyAccount(prefs));
-                    if (strLen(llmKey) == 0) cb(false, "未配置云端整理模型 API Key")
-                    else {
-                        let (sysP, usrP) = vpbPolishPrompts("嗯，那个，测试一下语音整理功能，明天，不对，后天下午三点开会。", prefs.vpToneMode, voiceContextWithVocab(vpParsedCustomVocabulary(prefs)), VpcbFull);
-                        voicePolishAsyncFfi(false, vpEffectiveCloudLLMBaseURL(prefs), llmKey, vpEffectiveCloudLLMModel(prefs), sysP, usrP, (ok, res) ->
-                            if (ok) cb(true, "连通正常（" + vcpDisplayName(prefs.vpCloudPreset) + "）：" + res) else cb(false, res))
-                    }
-                },
-                VpbLocal -> match prefs.vpLocalLLMPreset {
-                    VllQwen15B -> if (!vlcsIsReady(voiceProbeLlmStatus(VllQwen15B))) cb(false, "识别引擎已就绪，但本地整理模型尚未下载（请点击上方「一键下载并安装」）")
-                        else cb(true, "本地识别与 Qwen2.5-1.5B AI 整理均已就绪"),
-                    VllOllamaHTTP -> {
-                        let (sysP, usrP) = vpbPolishPrompts("嗯，那个，测试一下本地整理功能。", prefs.vpToneMode, emptyVoiceContext(), VpcbCompact);
-                        voicePolishAsyncFfi(false, prefs.vpLocalHTTPLLMBaseURL, "", prefs.vpLocalHTTPLLMModel, sysP, usrP, (ok, res) ->
-                            if (ok) cb(true, "本地模型就绪，LLM 整理正常：" + res) else cb(false, "本地 LLM 服务不可达：" + res))
-                    },
-                    VllNone -> cb(true, "本地语音识别（" + vlaDisplayName(prefs.vpLocalASRPreset) + "）已就绪"),
-                },
-            },
-        }
+  let prefs = voicePrefsGet();
+  if (!prefs.vpEnabled) cb(false, "请先开启语音输入总开关")
+  else {
+    let asrErrOpt: Option String = match vpEffectiveASRBackend(prefs) {
+      VabCloud ->
+        if (strLen(voiceKeychainRead(vpEffectiveCloudASRKeyAccount(prefs))) == 0)
+          Some("请先填写 " + vcpDisplayName(prefs.vpCloudPreset) + " 的 API Key")
+        else None,
+      VabLocal ->
+        if (vlaIsEngineBackend(prefs.vpLocalASRPreset)) {
+          if (!vlcsIsReady(voiceProbeAsrStatus(prefs.vpLocalASRPreset))) Some("尚未安装 " + vlaDisplayName(prefs.vpLocalASRPreset) + "，请点击上方「一键下载并安装」") else None
+        } else if (prefs.vpLocalASRPreset == VlaAppleSpeech) {
+          let code = voiceCheckAppleSpeechFfi(prefs.vpLocalAppleLocale, prefs.vpLocalAppleRequireOnDevice);
+          if (code == -1) Some("系统不支持语言 " + prefs.vpLocalAppleLocale)
+          else if (code == -2) Some("未检测到离线语音模型，请在系统设置 → 键盘 → 听写中下载，或取消勾选「仅离线」") else None
+        } else if (!strStartsWith(prefs.vpLocalHTTPASRBaseURL, "http")) Some("本地 HTTP ASR 地址无效") else None,
+    };
+    match asrErrOpt {
+      Some(err) -> cb(false, err),
+      None -> match vpEffectivePolishBackend(prefs) {
+        VpbNone -> match vpEffectiveASRBackend(prefs) {
+          VabCloud -> cb(true, "云端识别配置就绪（" + vpEffectiveCloudASRModel(prefs) + "）"),
+          VabLocal -> cb(true, "本地语音识别（" + vlaDisplayName(prefs.vpLocalASRPreset) + "）已就绪"),
+        },
+        VpbCloud -> {
+          let llmKey = voiceKeychainRead(vpEffectiveCloudLLMKeyAccount(prefs));
+          if (strLen(llmKey) == 0) cb(false, "未配置云端整理模型 API Key")
+          else {
+            let (sysP, usrP) = vpbPolishPrompts("嗯，那个，测试一下语音整理功能，明天，不对，后天下午三点开会。", prefs.vpToneMode, voiceContextWithVocab(vpParsedCustomVocabulary(prefs)), VpcbFull);
+            voicePolishAsyncFfi(false, vpEffectiveCloudLLMBaseURL(prefs), llmKey, vpEffectiveCloudLLMModel(prefs), sysP, usrP, (ok, res) ->
+              if (ok) cb(true, "连通正常（" + vcpDisplayName(prefs.vpCloudPreset) + "）：" + res) else cb(false, res))
+          }
+        },
+        VpbLocal -> match prefs.vpLocalLLMPreset {
+          VllQwen15B -> if (!vlcsIsReady(voiceProbeLlmStatus(VllQwen15B))) cb(false, "识别引擎已就绪，但本地整理模型尚未下载（请点击上方「一键下载并安装」）")
+            else cb(true, "本地识别与 Qwen2.5-1.5B AI 整理均已就绪"),
+          VllOllamaHTTP -> {
+            let (sysP, usrP) = vpbPolishPrompts("嗯，那个，测试一下本地整理功能。", prefs.vpToneMode, emptyVoiceContext(), VpcbCompact);
+            voicePolishAsyncFfi(false, prefs.vpLocalHTTPLLMBaseURL, "", prefs.vpLocalHTTPLLMModel, sysP, usrP, (ok, res) ->
+              if (ok) cb(true, "本地模型就绪，LLM 整理正常：" + res) else cb(false, "本地 LLM 服务不可达：" + res))
+          },
+          VllNone -> cb(true, "本地语音识别（" + vlaDisplayName(prefs.vpLocalASRPreset) + "）已就绪"),
+        },
+      },
     }
+  }
 }
 
 def runInspectorCountdownStep(gen: Int, rem: Int, respectBl: Bool): Void =
-    if (cellGet(gRt.vsrInspectorTimerGen) == gen && cellGet(gVoiceInspectorCapturing)) {
-        if (rem > 0) {
-            cellSet(gVoiceInspectorCountdown, rem);
-            voiceNotifyInspectorChanged();
-            dispatchMainAfterMs(1000, () -> runInspectorCountdownStep(gen, rem - 1, respectBl))
-        } else {
-            cellSet(gVoiceInspectorCountdown, 0);
-            voiceNotifyInspectorChanged();
-            voiceCaptureCtxAsyncFfi(respectBl, (sum) -> {
-                if (cellGet(gRt.vsrInspectorTimerGen) == gen) {
-                    cellSet(gVoiceInspectorCapturing, false);
-                    let prefs = voicePrefsGet();
-                    let ctx = vctxMergeSummary(voiceContextWithVocab(buildMergedUserVocab(prefs)), sum);
-                    cellSet(gVoiceInspectorLastSummary, Some(summaryWithPreview(sum, buildContextPromptPreview(ctx, prefs))));
-                    voiceNotifyInspectorChanged()
-                }
-            })
+  if (cellGet(gRt.vsrInspectorTimerGen) == gen && cellGet(gVoiceInspectorCapturing)) {
+    if (rem > 0) {
+      cellSet(gVoiceInspectorCountdown, rem);
+      voiceNotifyInspectorChanged();
+      dispatchMainAfterMs(1000, () -> runInspectorCountdownStep(gen, rem - 1, respectBl))
+    } else {
+      cellSet(gVoiceInspectorCountdown, 0);
+      voiceNotifyInspectorChanged();
+      voiceCaptureCtxAsyncFfi(respectBl, (sum) -> {
+        if (cellGet(gRt.vsrInspectorTimerGen) == gen) {
+          cellSet(gVoiceInspectorCapturing, false);
+          let prefs = voicePrefsGet();
+          let ctx = vctxMergeSummary(voiceContextWithVocab(buildMergedUserVocab(prefs)), sum);
+          cellSet(gVoiceInspectorLastSummary, Some(summaryWithPreview(sum, buildContextPromptPreview(ctx, prefs))));
+          voiceNotifyInspectorChanged()
         }
+      })
     }
+  }
 
 pub def voiceInstallBackendHooks(): Void = {
-    cellSet(gVoiceOnUnloadHook, vscUnloadAll);
-    cellSet(gVoiceOnHotkeySyncHook, voiceSyncGlobalHotkey);
-    cellSet(gVoiceAsrStatusHook, voiceProbeAsrStatus);
-    cellSet(gVoiceLlmStatusHook, voiceProbeLlmStatus);
-    cellSet(gVoiceInstallASRHook, voiceStartInstallASR);
-    cellSet(gVoiceInstallLLMHook, voiceStartInstallLLM);
-    cellSet(gVoiceDeleteModelHook, (f) -> { voiceDeleteModelFileFfi(f); cellSet(gVoiceInstallPhaseCell, VipIdle); voiceNotifyInstallerChanged() });
-    cellSet(gVoiceCancelInstallHook, () -> { voiceCancelInstallFfi(); cellSet(gVoiceInstallPhaseCell, VipIdle); voiceNotifyInstallerChanged() });
-    cellSet(gVoiceGlobalPermCurrentHook, () -> VoiceGlobalPermStatus { vgpInputMonitoring: voicePermInputMonFfi(), vgpAccessibility: voiceAxIsTrusted() });
-    cellSet(gVoiceGlobalPermRequestHook, voicePermRequestAllFfi);
-    cellSet(gVoiceTestConfigHook, voiceRunTestConfiguration);
-    cellSet(gVoiceInspectorTriggerHook, (sec, bl) -> {
-        let gen = cellGet(gRt.vsrInspectorTimerGen) + 1;
-        cellSet(gRt.vsrInspectorTimerGen, gen); cellSet(gVoiceInspectorCapturing, true);
-        runInspectorCountdownStep(gen, sec, bl)
-    });
-    cellSet(gVoiceInspectorCancelHook, () -> {
-        cellSet(gRt.vsrInspectorTimerGen, cellGet(gRt.vsrInspectorTimerGen) + 1);
-        cellSet(gVoiceInspectorCapturing, false); cellSet(gVoiceInspectorCountdown, 0);
-        voiceNotifyInspectorChanged()
-    })
+  cellSet(gVoiceOnUnloadHook, vscUnloadAll);
+  cellSet(gVoiceOnHotkeySyncHook, voiceSyncGlobalHotkey);
+  cellSet(gVoiceAsrStatusHook, voiceProbeAsrStatus);
+  cellSet(gVoiceLlmStatusHook, voiceProbeLlmStatus);
+  cellSet(gVoiceInstallASRHook, voiceStartInstallASR);
+  cellSet(gVoiceInstallLLMHook, voiceStartInstallLLM);
+  cellSet(gVoiceDeleteModelHook, (f) -> { voiceDeleteModelFileFfi(f); cellSet(gVoiceInstallPhaseCell, VipIdle); voiceNotifyInstallerChanged() });
+  cellSet(gVoiceCancelInstallHook, () -> { voiceCancelInstallFfi(); cellSet(gVoiceInstallPhaseCell, VipIdle); voiceNotifyInstallerChanged() });
+  cellSet(gVoiceGlobalPermCurrentHook, () -> VoiceGlobalPermStatus { vgpInputMonitoring: voicePermInputMonFfi(), vgpAccessibility: voiceAxIsTrusted() });
+  cellSet(gVoiceGlobalPermRequestHook, voicePermRequestAllFfi);
+  cellSet(gVoiceTestConfigHook, voiceRunTestConfiguration);
+  cellSet(gVoiceInspectorTriggerHook, (sec, bl) -> {
+    let gen = cellGet(gRt.vsrInspectorTimerGen) + 1;
+    cellSet(gRt.vsrInspectorTimerGen, gen); cellSet(gVoiceInspectorCapturing, true);
+    runInspectorCountdownStep(gen, sec, bl)
+  });
+  cellSet(gVoiceInspectorCancelHook, () -> {
+    cellSet(gRt.vsrInspectorTimerGen, cellGet(gRt.vsrInspectorTimerGen) + 1);
+    cellSet(gVoiceInspectorCapturing, false); cellSet(gVoiceInspectorCountdown, 0);
+    voiceNotifyInspectorChanged()
+  })
 }
 
 pub def vscSetImSink(owner: IMKClientHandle, sink: (String, Bool) -> Bool): Void = { cellSet(gRt.vsrImSinkOwner, owner); cellSet(gRt.vsrImSinkFn, Some(sink)) }
@@ -675,12 +675,12 @@ pub def vscClearImSink(owner: IMKClientHandle): Void = if (imkEq(cellGet(gRt.vsr
 pub def vscHandleDeactivate(): Void = if (!voiceTapIsListeningFfi() && vscIsCapturing()) vscCancelSession(false)
 
 pub def vscHandleImkEvent(ev: NSEventInfo, _client: IMKClientHandle, caretRectFn: () -> CGRect, windowLevel: Int64, beforeContextFn: () -> String, onCommitFn: (String, Bool) -> Void): Bool = {
-    let prefs = voicePrefsGet();
-    if (!prefs.vpEnabled) false
-    else if (voiceTapIsListeningFfi()) ev.evType == 10 && ev.evKeyCode == 0x35 && vscConsumeRecentEscapeCancel(0.25)
-    else vscHandleNSEvent(
-        ev, caretRectFn, Some(windowLevel),
-        () -> { let bef = beforeContextFn(); makeLiveVoiceContext(prefs, None, if (strLen(bef) > 0) Some(bef) else None) },
-        onCommitFn
-    )
+  let prefs = voicePrefsGet();
+  if (!prefs.vpEnabled) false
+  else if (voiceTapIsListeningFfi()) ev.evType == 10 && ev.evKeyCode == 0x35 && vscConsumeRecentEscapeCancel(0.25)
+  else vscHandleNSEvent(
+    ev, caretRectFn, Some(windowLevel),
+    () -> { let bef = beforeContextFn(); makeLiveVoiceContext(prefs, None, if (strLen(bef) > 0) Some(bef) else None) },
+    onCommitFn
+  )
 }

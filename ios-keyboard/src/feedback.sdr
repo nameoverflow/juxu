@@ -5,56 +5,56 @@
 ///   fallback ring (`intensity = 0.42`) + `UISelectionFeedbackGenerator` + `UIDevice.currentDevice.playInputClick`.
 
 use ios_ui_kit.{
-    ViewHandle, HapticDriver, ObjcScope, objcScopeOnDispose,
-    playSystemInputClick, hapticDriverNew, hapticDriverPrepare,
-    hapticDriverFireRigid, hapticDriverFireSelection,
-    coreHapticsAcquire, coreHapticsRelease, coreHapticsPlayKeyTap, coreHapticsPlaySoftTick,
+  ViewHandle, HapticDriver, ObjcScope, objcScopeOnDispose,
+  playSystemInputClick, hapticDriverNew, hapticDriverPrepare,
+  hapticDriverFireRigid, hapticDriverFireSelection,
+  coreHapticsAcquire, coreHapticsRelease, coreHapticsPlayKeyTap, coreHapticsPlaySoftTick,
 }
 
 pub data IOSKeyboardFeedbackController {
-    fcDriver: HapticDriver,
-    fcIsPrepared: Cell Bool,
-    fcAllowFeedback: Cell Bool,
+  fcDriver: HapticDriver,
+  fcIsPrepared: Cell Bool,
+  fcAllowFeedback: Cell Bool,
 }
 
 pub def feedbackControllerNew(scope: ObjcScope, attachingToView: ViewHandle): IOSKeyboardFeedbackController = {
-    let ctrl = IOSKeyboardFeedbackController {
-        fcDriver: hapticDriverNew(scope, attachingToView),
-        fcIsPrepared: cellNew(false),
-        fcAllowFeedback: cellNew(false),
-    };
-    objcScopeOnDispose(scope, () -> feedbackSuspend(ctrl));
-    ctrl
+  let ctrl = IOSKeyboardFeedbackController {
+    fcDriver: hapticDriverNew(scope, attachingToView),
+    fcIsPrepared: cellNew(false),
+    fcAllowFeedback: cellNew(false),
+  };
+  objcScopeOnDispose(scope, () -> feedbackSuspend(ctrl));
+  ctrl
 }
 
 pub def feedbackPrepare(ctrl: IOSKeyboardFeedbackController, hasFullAccess: Bool): Void = {
-    cellSet(ctrl.fcAllowFeedback, hasFullAccess);
-    if (!hasFullAccess) feedbackSuspend(ctrl)
-    else {
-        hapticDriverPrepare(ctrl.fcDriver);
-        if (!cellGet(ctrl.fcIsPrepared)) {
-            cellSet(ctrl.fcIsPrepared, true);
-            coreHapticsAcquire()
-        } else ()
-    }
+  cellSet(ctrl.fcAllowFeedback, hasFullAccess);
+  if (!hasFullAccess) feedbackSuspend(ctrl)
+  else {
+    hapticDriverPrepare(ctrl.fcDriver);
+    if (!cellGet(ctrl.fcIsPrepared)) {
+      cellSet(ctrl.fcIsPrepared, true);
+      coreHapticsAcquire()
+    } else ()
+  }
 }
 
 pub def feedbackSuspend(ctrl: IOSKeyboardFeedbackController): Void =
-    if (cellGet(ctrl.fcIsPrepared)) {
-        cellSet(ctrl.fcIsPrepared, false);
-        coreHapticsRelease()
-    } else ()
+  if (cellGet(ctrl.fcIsPrepared)) {
+    cellSet(ctrl.fcIsPrepared, false);
+    coreHapticsRelease()
+  } else ()
 
 pub def feedbackFireKeyDown(ctrl: IOSKeyboardFeedbackController): Void =
-    if (cellGet(ctrl.fcAllowFeedback)) {
-        playSystemInputClick();
-        if (coreHapticsPlayKeyTap()) ()
-        else hapticDriverFireRigid(ctrl.fcDriver, 0.42)
-    } else ()
+  if (cellGet(ctrl.fcAllowFeedback)) {
+    playSystemInputClick();
+    if (coreHapticsPlayKeyTap()) ()
+    else hapticDriverFireRigid(ctrl.fcDriver, 0.42)
+  } else ()
 
 pub def feedbackFireSoftStep(ctrl: IOSKeyboardFeedbackController, playClick: Bool): Void =
-    if (cellGet(ctrl.fcAllowFeedback)) {
-        if (playClick) playSystemInputClick() else ();
-        if (coreHapticsPlaySoftTick()) ()
-        else hapticDriverFireSelection(ctrl.fcDriver)
-    } else ()
+  if (cellGet(ctrl.fcAllowFeedback)) {
+    if (playClick) playSystemInputClick() else ();
+    if (coreHapticsPlaySoftTick()) ()
+    else hapticDriverFireSelection(ctrl.fcDriver)
+  } else ()

@@ -8,166 +8,166 @@ use std.math.{floor, ceil}
 use std.str.{strContains}
 use sys.ffi
 use objc.{
-    Id, Ref, NSObject, NSString, NSData,
-    sel, clsOpt, nsString, fromNSString, withId, withRefFromRaw, withObjcSuper, idRetain, unsafeCastId,
-    objcClass, objcSel, objcSetAssocHandle, objcAttachPinned, objcGetAssocPinned,
-    withAutoreleasePool, objcMethodEncoding,
-    msgSend0, msgSend1Ptr, msgSendInt0, msgSendI64_0, objcReleaseRaw,
-    msgSendVoid1Ptr, msgSendVoid1Float,
+  Id, Ref, NSObject, NSString, NSData,
+  sel, clsOpt, nsString, fromNSString, withId, withRefFromRaw, withObjcSuper, idRetain, unsafeCastId,
+  objcClass, objcSel, objcSetAssocHandle, objcAttachPinned, objcGetAssocPinned,
+  withAutoreleasePool, objcMethodEncoding,
+  msgSend0, msgSend1Ptr, msgSendInt0, msgSendI64_0, objcReleaseRaw,
+  msgSendVoid1Ptr, msgSendVoid1Float,
 }
 use sdk.types.{
-    CGPoint as SdkPoint, CGSize as SdkSize, CGRect as SdkRect, NSRange as SdkRange,
-    NSWindowAnimationBehavior, NSWindowCollectionBehavior,
-    NSVisualEffectMaterial, NSVisualEffectBlendingMode, NSVisualEffectState,
-    NSTrackingAreaOptions, NSCompositingOperation, NSLineCapStyle, NSLineJoinStyle,
-    NSLineBreakMode, NSTextAlignment, NSStringDrawingOptions,
-    NSEventType, NSEventMask, NSEventModifierFlags,
-    NSApplicationActivationPolicy, NSBezelStyle, NSControlSize, NSFocusRingType,
-    NSProgressIndicatorStyle, NSBitmapImageFileType, NSAutoresizingMaskOptions,
-    nsWindowAnimationBehaviorNone, nsVisualEffectMaterialMenu, nsVisualEffectMaterialSidebar,
-    nsVisualEffectBlendingModeBehindWindow, nsVisualEffectBlendingModeWithinWindow,
-    nsVisualEffectStateActive, nsCompositingOperationSourceOver,
-    nsLineCapStyleRound, nsLineJoinStyleRound, nsLineBreakByTruncatingTail,
-    nsStringDrawingUsesLineFragmentOrigin, nsEventTypeKeyDown, nsEventTypeKeyUp,
-    nsEventMaskFlagsChanged, nsApplicationActivationPolicyAccessory,
-    nsFocusRingTypeNone, nsProgressIndicatorStyleSpinning, nsBitmapImageFileTypePNG,
-    nsViewWidthSizable, nsViewHeightSizable,
+  CGPoint as SdkPoint, CGSize as SdkSize, CGRect as SdkRect, NSRange as SdkRange,
+  NSWindowAnimationBehavior, NSWindowCollectionBehavior,
+  NSVisualEffectMaterial, NSVisualEffectBlendingMode, NSVisualEffectState,
+  NSTrackingAreaOptions, NSCompositingOperation, NSLineCapStyle, NSLineJoinStyle,
+  NSLineBreakMode, NSTextAlignment, NSStringDrawingOptions,
+  NSEventType, NSEventMask, NSEventModifierFlags,
+  NSApplicationActivationPolicy, NSBezelStyle, NSControlSize, NSFocusRingType,
+  NSProgressIndicatorStyle, NSBitmapImageFileType, NSAutoresizingMaskOptions,
+  nsWindowAnimationBehaviorNone, nsVisualEffectMaterialMenu, nsVisualEffectMaterialSidebar,
+  nsVisualEffectBlendingModeBehindWindow, nsVisualEffectBlendingModeWithinWindow,
+  nsVisualEffectStateActive, nsCompositingOperationSourceOver,
+  nsLineCapStyleRound, nsLineJoinStyleRound, nsLineBreakByTruncatingTail,
+  nsStringDrawingUsesLineFragmentOrigin, nsEventTypeKeyDown, nsEventTypeKeyUp,
+  nsEventMaskFlagsChanged, nsApplicationActivationPolicyAccessory,
+  nsFocusRingTypeNone, nsProgressIndicatorStyleSpinning, nsBitmapImageFileTypePNG,
+  nsViewWidthSizable, nsViewHeightSizable,
 }
 use sdk.classes.{
-    NSArray, NSMutableArray, NSDictionary, NSMutableDictionary, NSURL, NSBundle, NSNotification,
-    NSAttributedString, NSMutableAttributedString, NSDate, NSRunLoop,
-    CALayer,
-    NSApplication, NSWorkspace, NSPasteboard, NSEvent, NSScreen, NSAppearance,
-    NSColor, NSFont, NSFontDescriptor, NSImage, NSImageRep, NSBitmapImageRep,
-    NSBezierPath, NSGradient, NSMutableParagraphStyle, NSAnimationContext, NSTrackingArea,
-    NSView, NSClipView, NSScrollView, NSVisualEffectView, NSControl, NSCell,
-    NSTextField, NSImageView, NSButton, NSSlider, NSSegmentedControl, NSPopUpButton,
-    NSProgressIndicator, NSStepper, NSWindow, NSPanel, NSMenu, NSMenuItem,
-    IMKServer,
-    asNSObject, asNSArray, asNSDictionary, asNSAttributedString, asNSView,
+  NSArray, NSMutableArray, NSDictionary, NSMutableDictionary, NSURL, NSBundle, NSNotification,
+  NSAttributedString, NSMutableAttributedString, NSDate, NSRunLoop,
+  CALayer,
+  NSApplication, NSWorkspace, NSPasteboard, NSEvent, NSScreen, NSAppearance,
+  NSColor, NSFont, NSFontDescriptor, NSImage, NSImageRep, NSBitmapImageRep,
+  NSBezierPath, NSGradient, NSMutableParagraphStyle, NSAnimationContext, NSTrackingArea,
+  NSView, NSClipView, NSScrollView, NSVisualEffectView, NSControl, NSCell,
+  NSTextField, NSImageView, NSButton, NSSlider, NSSegmentedControl, NSPopUpButton,
+  NSProgressIndicator, NSStepper, NSWindow, NSPanel, NSMenu, NSMenuItem,
+  IMKServer,
+  asNSObject, asNSArray, asNSDictionary, asNSAttributedString, asNSView,
 }
 use sdk.foundation.{
-    nsObjectRespondsToSelector,
-    nsStringSizeWithAttributes, nsStringDrawAtPointWithAttributes, nsStringDrawInRectWithAttributes,
-    nsStringBoundingRectWithSizeOptionsAttributesContext,
-    nsStringDataUsingEncoding, nsStringInitWithDataEncoding,
-    nsDataWriteToFileAtomically,
-    nsDateDateWithTimeIntervalSinceNow,
-    nsNumberNumberWithBool, nsNumberNumberWithInteger,
-    nsArrayCount, nsArrayObjectAtIndex, nsArrayArrayWithObject,
-    nsMutableArrayArrayWithCapacity, nsMutableArrayAddObject,
-    nsDictionaryDictionary, nsDictionaryObjectForKey,
-    nsMutableDictionaryDictionaryWithCapacity, nsMutableDictionarySetObjectForKey,
-    nsurlURLWithString, nsurlFileURLWithPath,
-    nsBundleMainBundle, nsBundleBundleURL, nsBundleInfoDictionary, nsBundleBundleWithURL,
-    nsRunLoopMainRunLoop, nsRunLoopRunUntilDate,
-    nsAttributedStringInitWithStringAttributes, nsAttributedStringDrawInRect,
-    nsMutableAttributedStringInit, nsMutableAttributedStringSetAttributedString,
-    nsMutableAttributedStringAddAttributeValueRange,
-    nsNotificationObject,
+  nsObjectRespondsToSelector,
+  nsStringSizeWithAttributes, nsStringDrawAtPointWithAttributes, nsStringDrawInRectWithAttributes,
+  nsStringBoundingRectWithSizeOptionsAttributesContext,
+  nsStringDataUsingEncoding, nsStringInitWithDataEncoding,
+  nsDataWriteToFileAtomically,
+  nsDateDateWithTimeIntervalSinceNow,
+  nsNumberNumberWithBool, nsNumberNumberWithInteger,
+  nsArrayCount, nsArrayObjectAtIndex, nsArrayArrayWithObject,
+  nsMutableArrayArrayWithCapacity, nsMutableArrayAddObject,
+  nsDictionaryDictionary, nsDictionaryObjectForKey,
+  nsMutableDictionaryDictionaryWithCapacity, nsMutableDictionarySetObjectForKey,
+  nsurlURLWithString, nsurlFileURLWithPath,
+  nsBundleMainBundle, nsBundleBundleURL, nsBundleInfoDictionary, nsBundleBundleWithURL,
+  nsRunLoopMainRunLoop, nsRunLoopRunUntilDate,
+  nsAttributedStringInitWithStringAttributes, nsAttributedStringDrawInRect,
+  nsMutableAttributedStringInit, nsMutableAttributedStringSetAttributedString,
+  nsMutableAttributedStringAddAttributeValueRange,
+  nsNotificationObject,
 }
 use sdk.quartzcore.{
-    caTransactionBegin, caTransactionCommit, caTransactionSetDisableActions,
-    caLayerSetCornerRadius, caLayerSetCornerCurve, caLayerSetBorderWidth,
-    caLayerSetBorderColor, caLayerSetMasksToBounds,
+  caTransactionBegin, caTransactionCommit, caTransactionSetDisableActions,
+  caLayerSetCornerRadius, caLayerSetCornerCurve, caLayerSetBorderWidth,
+  caLayerSetBorderColor, caLayerSetMasksToBounds,
 }
 use sdk.appkit.{
-    nsApplicationSharedApplication, nsApplicationSetDelegate, nsApplicationRun,
-    nsApplicationSetActivationPolicy, nsApplicationActivateIgnoringOtherApps,
-    nsWorkspaceSharedWorkspace, nsWorkspaceAccessibilityDisplayShouldReduceMotion,
-    nsWorkspaceOpenURL, nsWorkspaceActivateFileViewerSelectingURLs,
-    nsWorkspaceURLForApplicationWithBundleIdentifier, nsWorkspaceRunningApplications,
-    nsPasteboardGeneralPasteboard, nsPasteboardClearContents, nsPasteboardSetStringForType,
-    nsEventMouseLocation, nsEventType, nsEventModifierFlags, nsEventTimestamp,
-    nsEventWindowNumber, nsEventLocationInWindow, nsEventCharacters,
-    nsEventCharactersIgnoringModifiers, nsEventIsARepeat,
-    nsEventAddGlobalMonitorForEventsMatchingMaskHandler,
-    nsScreenScreens, nsScreenMainScreen, nsScreenFrame, nsScreenVisibleFrame,
-    nsAppearanceAppearanceNamed, nsAppearanceBestMatchFromAppearancesWithNames,
-    nsColorColorWithSRGBRedGreenBlueAlpha, nsColorColorWithAlphaComponent,
-    nsColorWhiteColor, nsColorClearColor, nsColorLabelColor, nsColorSecondaryLabelColor,
-    nsColorTertiaryLabelColor, nsColorQuaternaryLabelColor, nsColorSeparatorColor,
-    nsColorControlAccentColor, nsColorWindowBackgroundColor,
-    nsColorSystemTealColor, nsColorSystemOrangeColor, nsColorSystemGreenColor, nsColorSystemRedColor,
-    nsColorSetFill, nsColorSetStroke, nsColorCGColor,
-    nsFontSystemFontOfSizeWeight, nsFontMonospacedDigitSystemFontOfSizeWeight,
-    nsFontMonospacedSystemFontOfSizeWeight, nsFontFontWithNameSize,
-    nsFontFontDescriptor, nsFontFontWithDescriptorSize, nsFontAscender, nsFontDescender,
-    nsFontDescriptorFontDescriptorWithDesign,
-    nsImageImageWithSystemSymbolNameAccessibilityDescription, nsImageImageWithSymbolConfiguration,
-    nsImageSize, nsImageDrawInRectFromRectOperationFractionRespectFlippedHints,
-    nsImageSymbolConfigurationConfigurationWithPointSizeWeight,
-    nsImageSymbolConfigurationConfigurationWithHierarchicalColor,
-    nsImageRepSetSize, nsBitmapImageRepRepresentationUsingTypeProperties,
-    nsBezierPathBezierPath, nsBezierPathBezierPathWithRoundedRectXRadiusYRadius,
-    nsBezierPathFillRect, nsBezierPathMoveToPoint, nsBezierPathLineToPoint,
-    nsBezierPathSetLineWidth, nsBezierPathSetLineCapStyle, nsBezierPathSetLineJoinStyle,
-    nsBezierPathFill, nsBezierPathStroke,
-    nsGradientInitWithStartingColorEndingColor, nsGradientDrawInRectAngle,
-    nsMutableParagraphStyleInit, nsMutableParagraphStyleSetAlignment,
-    nsMutableParagraphStyleSetLineBreakMode, nsMutableParagraphStyleSetMinimumLineHeight,
-    nsMutableParagraphStyleSetMaximumLineHeight,
-    nsAnimationContextBeginGrouping, nsAnimationContextEndGrouping,
-    nsAnimationContextCurrentContext, nsAnimationContextSetDuration,
-    nsAnimationContextRunAnimationGroup,
-    nsTrackingAreaInitWithRectOptionsOwnerUserInfo,
-    nsViewBounds, nsViewFrame, nsViewSetFrame, nsViewSetAutoresizingMask, nsViewAddSubview,
-    nsViewSetNeedsDisplay, nsViewDisplayIfNeeded, nsViewSetHidden, nsViewSetAlphaValue,
-    nsViewSetWantsLayer, nsViewInvalidateIntrinsicContentSize, nsViewSetNeedsLayout,
-    nsViewLayoutSubtreeIfNeeded, nsViewLayout, nsViewSuperview, nsViewEnclosingScrollView,
-    nsViewSubviews, nsViewRemoveFromSuperview, nsViewEffectiveAppearance, nsViewLayer,
-    nsViewConvertPointFromView, nsViewAddTrackingArea, nsViewRemoveTrackingArea,
-    nsViewAnimator, nsViewSetBoundsOrigin, nsViewSetFocusRingType,
-    nsViewCacheDisplayInRectToBitmapImageRep,
-    nsScrollViewSetDrawsBackground, nsScrollViewSetHasVerticalScroller,
-    nsScrollViewSetHasHorizontalScroller, nsScrollViewSetAutohidesScrollers,
-    nsScrollViewSetAutomaticallyAdjustsContentInsets, nsScrollViewSetDocumentView,
-    nsScrollViewContentView, nsScrollViewSetBackgroundColor,
-    nsVisualEffectViewSetMaterial, nsVisualEffectViewSetBlendingMode, nsVisualEffectViewSetState,
-    nsControlSetStringValue, nsControlStringValue, nsControlSetAlignment, nsControlSetEnabled,
-    nsControlSetFont, nsControlSetAction, nsControlSetControlSize, nsControlSizeToFit,
-    nsControlDoubleValue, nsControlSetDoubleValue, nsControlCell, nsControlSetContinuous,
-    nsControlSetUsesSingleLineMode, nsControlSetLineBreakMode,
-    nsCellSetWraps, nsCellSetScrollable,
-    nsTextFieldSetTextColor, nsTextFieldSetSelectable, nsTextFieldSetBezeled,
-    nsTextFieldSetDrawsBackground, nsTextFieldSetEditable,
-    nsTextFieldSetPlaceholderString, nsTextFieldSetPlaceholderAttributedString,
-    nsImageViewSetImage, nsImageViewSetContentTintColor,
-    nsButtonSetTitle, nsButtonSetBezelStyle, nsButtonSetBordered, nsButtonSetBezelColor,
-    nsButtonSetImage, nsButtonSetContentTintColor,
-    nsSliderSetMinValue, nsSliderSetMaxValue, nsSliderSetNumberOfTickMarks,
-    nsSliderSetAllowsTickMarkValuesOnly,
-    nsSegmentedControlSetSegmentCount, nsSegmentedControlSetLabelForSegment,
-    nsSegmentedControlSetSelectedSegment, nsSegmentedControlSelectedSegment,
-    nsPopUpButtonAddItemWithTitle, nsPopUpButtonSelectItemAtIndex, nsPopUpButtonIndexOfSelectedItem,
-    nsProgressIndicatorSetIndeterminate, nsProgressIndicatorSetMinValue,
-    nsProgressIndicatorSetMaxValue, nsProgressIndicatorSetDoubleValue,
-    nsProgressIndicatorSetStyle, nsProgressIndicatorSetControlSize, nsProgressIndicatorStartAnimation,
-    nsStepperSetMinValue, nsStepperSetMaxValue, nsStepperSetIncrement, nsStepperSetValueWraps,
-    nsWindowSetContentView, nsWindowFrame, nsWindowSetFrameDisplayAnimate,
-    nsWindowOrderFrontRegardless, nsWindowIsVisible, nsWindowOrderOut, nsWindowClose,
-    nsWindowSetContentMinSize, nsWindowSetAnimationBehavior, nsWindowSetLevel, nsWindowLevel,
-    nsWindowSetOpaque, nsWindowSetBackgroundColor, nsWindowSetHasShadow, nsWindowSetMovable,
-    nsWindowSetIgnoresMouseEvents, nsWindowSetHidesOnDeactivate, nsWindowSetCollectionBehavior,
-    nsWindowInvalidateShadow, nsWindowSetReleasedWhenClosed, nsWindowSetTitle, nsWindowCenter,
-    nsWindowMakeKeyAndOrderFront, nsWindowDisplayIfNeeded, nsWindowSetAppearance,
-    nsPanelSetWorksWhenModal,
-    nsMenuInitWithTitle, nsMenuAddItem,
-    nsMenuItemSeparatorItem, nsMenuItemInitWithTitleActionKeyEquivalent,
-    nsMenuItemSetTag, nsMenuItemSetState, nsMenuItemSetSubmenu,
+  nsApplicationSharedApplication, nsApplicationSetDelegate, nsApplicationRun,
+  nsApplicationSetActivationPolicy, nsApplicationActivateIgnoringOtherApps,
+  nsWorkspaceSharedWorkspace, nsWorkspaceAccessibilityDisplayShouldReduceMotion,
+  nsWorkspaceOpenURL, nsWorkspaceActivateFileViewerSelectingURLs,
+  nsWorkspaceURLForApplicationWithBundleIdentifier, nsWorkspaceRunningApplications,
+  nsPasteboardGeneralPasteboard, nsPasteboardClearContents, nsPasteboardSetStringForType,
+  nsEventMouseLocation, nsEventType, nsEventModifierFlags, nsEventTimestamp,
+  nsEventWindowNumber, nsEventLocationInWindow, nsEventCharacters,
+  nsEventCharactersIgnoringModifiers, nsEventIsARepeat,
+  nsEventAddGlobalMonitorForEventsMatchingMaskHandler,
+  nsScreenScreens, nsScreenMainScreen, nsScreenFrame, nsScreenVisibleFrame,
+  nsAppearanceAppearanceNamed, nsAppearanceBestMatchFromAppearancesWithNames,
+  nsColorColorWithSRGBRedGreenBlueAlpha, nsColorColorWithAlphaComponent,
+  nsColorWhiteColor, nsColorClearColor, nsColorLabelColor, nsColorSecondaryLabelColor,
+  nsColorTertiaryLabelColor, nsColorQuaternaryLabelColor, nsColorSeparatorColor,
+  nsColorControlAccentColor, nsColorWindowBackgroundColor,
+  nsColorSystemTealColor, nsColorSystemOrangeColor, nsColorSystemGreenColor, nsColorSystemRedColor,
+  nsColorSetFill, nsColorSetStroke, nsColorCGColor,
+  nsFontSystemFontOfSizeWeight, nsFontMonospacedDigitSystemFontOfSizeWeight,
+  nsFontMonospacedSystemFontOfSizeWeight, nsFontFontWithNameSize,
+  nsFontFontDescriptor, nsFontFontWithDescriptorSize, nsFontAscender, nsFontDescender,
+  nsFontDescriptorFontDescriptorWithDesign,
+  nsImageImageWithSystemSymbolNameAccessibilityDescription, nsImageImageWithSymbolConfiguration,
+  nsImageSize, nsImageDrawInRectFromRectOperationFractionRespectFlippedHints,
+  nsImageSymbolConfigurationConfigurationWithPointSizeWeight,
+  nsImageSymbolConfigurationConfigurationWithHierarchicalColor,
+  nsImageRepSetSize, nsBitmapImageRepRepresentationUsingTypeProperties,
+  nsBezierPathBezierPath, nsBezierPathBezierPathWithRoundedRectXRadiusYRadius,
+  nsBezierPathFillRect, nsBezierPathMoveToPoint, nsBezierPathLineToPoint,
+  nsBezierPathSetLineWidth, nsBezierPathSetLineCapStyle, nsBezierPathSetLineJoinStyle,
+  nsBezierPathFill, nsBezierPathStroke,
+  nsGradientInitWithStartingColorEndingColor, nsGradientDrawInRectAngle,
+  nsMutableParagraphStyleInit, nsMutableParagraphStyleSetAlignment,
+  nsMutableParagraphStyleSetLineBreakMode, nsMutableParagraphStyleSetMinimumLineHeight,
+  nsMutableParagraphStyleSetMaximumLineHeight,
+  nsAnimationContextBeginGrouping, nsAnimationContextEndGrouping,
+  nsAnimationContextCurrentContext, nsAnimationContextSetDuration,
+  nsAnimationContextRunAnimationGroup,
+  nsTrackingAreaInitWithRectOptionsOwnerUserInfo,
+  nsViewBounds, nsViewFrame, nsViewSetFrame, nsViewSetAutoresizingMask, nsViewAddSubview,
+  nsViewSetNeedsDisplay, nsViewDisplayIfNeeded, nsViewSetHidden, nsViewSetAlphaValue,
+  nsViewSetWantsLayer, nsViewInvalidateIntrinsicContentSize, nsViewSetNeedsLayout,
+  nsViewLayoutSubtreeIfNeeded, nsViewLayout, nsViewSuperview, nsViewEnclosingScrollView,
+  nsViewSubviews, nsViewRemoveFromSuperview, nsViewEffectiveAppearance, nsViewLayer,
+  nsViewConvertPointFromView, nsViewAddTrackingArea, nsViewRemoveTrackingArea,
+  nsViewAnimator, nsViewSetBoundsOrigin, nsViewSetFocusRingType,
+  nsViewCacheDisplayInRectToBitmapImageRep,
+  nsScrollViewSetDrawsBackground, nsScrollViewSetHasVerticalScroller,
+  nsScrollViewSetHasHorizontalScroller, nsScrollViewSetAutohidesScrollers,
+  nsScrollViewSetAutomaticallyAdjustsContentInsets, nsScrollViewSetDocumentView,
+  nsScrollViewContentView, nsScrollViewSetBackgroundColor,
+  nsVisualEffectViewSetMaterial, nsVisualEffectViewSetBlendingMode, nsVisualEffectViewSetState,
+  nsControlSetStringValue, nsControlStringValue, nsControlSetAlignment, nsControlSetEnabled,
+  nsControlSetFont, nsControlSetAction, nsControlSetControlSize, nsControlSizeToFit,
+  nsControlDoubleValue, nsControlSetDoubleValue, nsControlCell, nsControlSetContinuous,
+  nsControlSetUsesSingleLineMode, nsControlSetLineBreakMode,
+  nsCellSetWraps, nsCellSetScrollable,
+  nsTextFieldSetTextColor, nsTextFieldSetSelectable, nsTextFieldSetBezeled,
+  nsTextFieldSetDrawsBackground, nsTextFieldSetEditable,
+  nsTextFieldSetPlaceholderString, nsTextFieldSetPlaceholderAttributedString,
+  nsImageViewSetImage, nsImageViewSetContentTintColor,
+  nsButtonSetTitle, nsButtonSetBezelStyle, nsButtonSetBordered, nsButtonSetBezelColor,
+  nsButtonSetImage, nsButtonSetContentTintColor,
+  nsSliderSetMinValue, nsSliderSetMaxValue, nsSliderSetNumberOfTickMarks,
+  nsSliderSetAllowsTickMarkValuesOnly,
+  nsSegmentedControlSetSegmentCount, nsSegmentedControlSetLabelForSegment,
+  nsSegmentedControlSetSelectedSegment, nsSegmentedControlSelectedSegment,
+  nsPopUpButtonAddItemWithTitle, nsPopUpButtonSelectItemAtIndex, nsPopUpButtonIndexOfSelectedItem,
+  nsProgressIndicatorSetIndeterminate, nsProgressIndicatorSetMinValue,
+  nsProgressIndicatorSetMaxValue, nsProgressIndicatorSetDoubleValue,
+  nsProgressIndicatorSetStyle, nsProgressIndicatorSetControlSize, nsProgressIndicatorStartAnimation,
+  nsStepperSetMinValue, nsStepperSetMaxValue, nsStepperSetIncrement, nsStepperSetValueWraps,
+  nsWindowSetContentView, nsWindowFrame, nsWindowSetFrameDisplayAnimate,
+  nsWindowOrderFrontRegardless, nsWindowIsVisible, nsWindowOrderOut, nsWindowClose,
+  nsWindowSetContentMinSize, nsWindowSetAnimationBehavior, nsWindowSetLevel, nsWindowLevel,
+  nsWindowSetOpaque, nsWindowSetBackgroundColor, nsWindowSetHasShadow, nsWindowSetMovable,
+  nsWindowSetIgnoresMouseEvents, nsWindowSetHidesOnDeactivate, nsWindowSetCollectionBehavior,
+  nsWindowInvalidateShadow, nsWindowSetReleasedWhenClosed, nsWindowSetTitle, nsWindowCenter,
+  nsWindowMakeKeyAndOrderFront, nsWindowDisplayIfNeeded, nsWindowSetAppearance,
+  nsPanelSetWorksWhenModal,
+  nsMenuInitWithTitle, nsMenuAddItem,
+  nsMenuItemSeparatorItem, nsMenuItemInitWithTitleActionKeyEquivalent,
+  nsMenuItemSetTag, nsMenuItemSetState, nsMenuItemSetSubmenu,
 }
 use sdk.imk.{imkServerInitWithNameBundleIdentifier}
 use juxu_shared.{
-    CGPoint, CGSize, CGRect, NSRange, cgPoint, cgSize, cgRect, nsRange,
-    rectContainsPoint, rectIntersectsRect,
-    ptrNull, ptrIsNull, ptrEq, ensureAssocKey, objcAddMethodVoid, objcRegisterClassWith,
-    nsStr, nsStrPtrToString, nsStrPtrToOpt, objcAllocInit, objcAllocInitFrame,
-    objcSetAssocRetained, objcGetAssocPtr, mainBundleIdentifier, utf8ToScalars, asciiLower,
-    maxFloat, minFloat, clampFloat,
-    msgSendInitFrame, msgSend1Rect1U64_1I64_1Bool,
-    msgSendRange0, msgSend1Range, msgSend1I64_1PtrOut,
-    msgSendVoid1Range, msgSendVoid1Ptr1Range, msgSendVoid1Ptr2Range,
-    objcSendSuperVoid0, objcSendSuperVoid1Ptr,
+  CGPoint, CGSize, CGRect, NSRange, cgPoint, cgSize, cgRect, nsRange,
+  rectContainsPoint, rectIntersectsRect,
+  ptrNull, ptrIsNull, ptrEq, ensureAssocKey, objcAddMethodVoid, objcRegisterClassWith,
+  nsStr, nsStrPtrToString, nsStrPtrToOpt, objcAllocInit, objcAllocInitFrame,
+  objcSetAssocRetained, objcGetAssocPtr, mainBundleIdentifier, utf8ToScalars, asciiLower,
+  maxFloat, minFloat, clampFloat,
+  msgSendInitFrame, msgSend1Rect1U64_1I64_1Bool,
+  msgSendRange0, msgSend1Range, msgSend1I64_1PtrOut,
+  msgSendVoid1Range, msgSendVoid1Ptr1Range, msgSendVoid1Ptr2Range,
+  objcSendSuperVoid0, objcSendSuperVoid1Ptr,
 }
 
 pub use juxu_shared.{maxFloat, minFloat, clampFloat}
@@ -190,19 +190,19 @@ extern "objc_msgSendSuper" def c_msgSendSuperInit3Ptr(sup: local Ptr, sel: Ptr, 
 extern "objc_msgSendSuper" def c_msgSendSuperVoid1Size(sup: local Ptr, sel: Ptr, sz: CGSize): Void
 
 def objcSendSuperInit3Ptr(r: Ptr, superCls: String, selPtr: Ptr, a0: Ptr, a1: Ptr, a2: Ptr): Ptr =
-    if (ptrIsNull(r) || ptrIsNull(selPtr)) ptrNull()
-    else match clsOpt(superCls) {
-        Some(sc) -> withObjcSuper(r, sc, (sup) -> c_msgSendSuperInit3Ptr(sup, selPtr, a0, a1, a2)),
-        None -> r,
-    }
+  if (ptrIsNull(r) || ptrIsNull(selPtr)) ptrNull()
+  else match clsOpt(superCls) {
+    Some(sc) -> withObjcSuper(r, sc, (sup) -> c_msgSendSuperInit3Ptr(sup, selPtr, a0, a1, a2)),
+    None -> r,
+  }
 
 def objcSendSuperVoid1Size(r: Ptr, superCls: String, selPtr: Ptr, sz: CGSize): Void =
-    if (!ptrIsNull(r) && !ptrIsNull(selPtr)) {
-        match clsOpt(superCls) {
-            Some(sc) -> withObjcSuper(r, sc, (sup) -> c_msgSendSuperVoid1Size(sup, selPtr, sz)),
-            None -> (),
-        }
+  if (!ptrIsNull(r) && !ptrIsNull(selPtr)) {
+    match clsOpt(superCls) {
+      Some(sc) -> withObjcSuper(r, sc, (sup) -> c_msgSendSuperVoid1Size(sup, selPtr, sz)),
+      None -> (),
     }
+  }
 
 // Only 3 specialized `objc_msgSend` signatures remain here (IMK NSRangePointer out-param,
 // NSBitmapImageRep `unsigned char**`, and NSEvent 10-arg keyEvent constructor);
@@ -253,8 +253,8 @@ pub data IMKClientHandle { raw: Ptr }
 pub data NSMenuHandle { raw: Ptr }
 
 pub data NSEventInfo {
-    evType: Int, evKeyCode: Int, evMods: Int64, evChars: String, evCharsIgnoringMods: String,
-    evIsRepeat: Bool, evTimestamp: Float, evWinNum: Int64, evLoc: CGPoint,
+  evType: Int, evKeyCode: Int, evMods: Int64, evChars: String, evCharsIgnoringMods: String,
+  evIsRepeat: Bool, evTimestamp: Float, evWinNum: Int64, evLoc: CGPoint,
 }
 
 pub def nvhNull(): NSViewHandle = NSViewHandle { raw: ptrNull() }
@@ -279,18 +279,18 @@ pub def textAlignCenter(): Int = 1
 pub def textAlignRight(): Int = 2
 
 def responds(obj: Ptr, selName: String): Bool =
-    !ptrIsNull(obj) && withRefFromRaw(obj, (r: local (Ref NSObject)) -> nsObjectRespondsToSelector(r, sel(selName)))
+  !ptrIsNull(obj) && withRefFromRaw(obj, (r: local (Ref NSObject)) -> nsObjectRespondsToSelector(r, sel(selName)))
 
 def dictSetRef(d: Id NSMutableDictionary, key: String, valRaw: Ptr): Void =
-    if (!ptrIsNull(valRaw)) {
-        withRefFromRaw(valRaw, (vr: local (Ref NSObject)) -> nsMutableDictionarySetObjectForKey(d, vr, nsString(key)))
-    }
+  if (!ptrIsNull(valRaw)) {
+    withRefFromRaw(valRaw, (vr: local (Ref NSObject)) -> nsMutableDictionarySetObjectForKey(d, vr, nsString(key)))
+  }
 
 pub def nchRgba(r: Float, g: Float, b: Float, a: Float): NSColorHandle =
-    NSColorHandle { raw: rawAutoreleased(nsColorColorWithSRGBRedGreenBlueAlpha(r, g, b, a)) }
+  NSColorHandle { raw: rawAutoreleased(nsColorColorWithSRGBRedGreenBlueAlpha(r, g, b, a)) }
 pub def nchAlpha(col: NSColorHandle, a: Float): NSColorHandle =
-    if (nchIsNull(col)) col
-    else NSColorHandle { raw: withRefFromRaw(col.raw, (c: local (Ref NSColor)) -> rawAutoreleased(nsColorColorWithAlphaComponent(c, clampFloat(a, 0.0, 1.0)))) }
+  if (nchIsNull(col)) col
+  else NSColorHandle { raw: withRefFromRaw(col.raw, (c: local(Ref NSColor)) -> rawAutoreleased(nsColorColorWithAlphaComponent(c, clampFloat(a, 0.0, 1.0)))) }
 pub def nchWhite(): NSColorHandle = NSColorHandle { raw: rawAutoreleased(nsColorWhiteColor()) }
 pub def nchLabel(): NSColorHandle = NSColorHandle { raw: rawAutoreleasedOpt(nsColorLabelColor()) }
 pub def nchSecondaryLabel(): NSColorHandle = NSColorHandle { raw: rawAutoreleasedOpt(nsColorSecondaryLabelColor()) }
@@ -305,494 +305,494 @@ pub def nchGreen(): NSColorHandle = NSColorHandle { raw: rawAutoreleasedOpt(nsCo
 pub def nchRed(): NSColorHandle = NSColorHandle { raw: rawAutoreleasedOpt(nsColorSystemRedColor()) }
 
 pub def nfhSystem(size: Float, weight: Float): NSFontHandle =
-    NSFontHandle { raw: rawAutoreleased(nsFontSystemFontOfSizeWeight(size, weight)) }
+  NSFontHandle { raw: rawAutoreleased(nsFontSystemFontOfSizeWeight(size, weight)) }
 pub def nfhMonoDigit(size: Float, weight: Float): NSFontHandle =
-    NSFontHandle { raw: rawAutoreleased(nsFontMonospacedDigitSystemFontOfSizeWeight(size, weight)) }
+  NSFontHandle { raw: rawAutoreleased(nsFontMonospacedDigitSystemFontOfSizeWeight(size, weight)) }
 pub def nfhMono(size: Float, weight: Float): NSFontHandle =
-    NSFontHandle { raw: rawAutoreleased(nsFontMonospacedSystemFontOfSizeWeight(size, weight)) }
+  NSFontHandle { raw: rawAutoreleased(nsFontMonospacedSystemFontOfSizeWeight(size, weight)) }
 pub def nfhNamedOrSystem(name: String, size: Float, fallbackWeight: Float): NSFontHandle =
-    match nsFontFontWithNameSize(nsString(name), size) {
-        Some(f) -> NSFontHandle { raw: rawAutoreleased(f) },
-        None -> nfhSystem(size, fallbackWeight),
-    }
+  match nsFontFontWithNameSize(nsString(name), size) {
+    Some(f) -> NSFontHandle { raw: rawAutoreleased(f) },
+    None -> nfhSystem(size, fallbackWeight),
+  }
 pub def nfhRounded(size: Float, weight: Float): NSFontHandle = {
-    let base = nsFontSystemFontOfSizeWeight(size, weight);
-    let desc = nsFontFontDescriptor(base);
-    match nsFontDescriptorFontDescriptorWithDesign(desc, nsString("NSCTFontUIFontDesignRounded")) {
-        Some(rDesc) -> match nsFontFontWithDescriptorSize(rDesc, size) {
-            Some(f) -> NSFontHandle { raw: rawAutoreleased(f) },
-            None -> NSFontHandle { raw: rawAutoreleased(base) },
-        },
-        None -> NSFontHandle { raw: rawAutoreleased(base) },
-    }
+  let base = nsFontSystemFontOfSizeWeight(size, weight);
+  let desc = nsFontFontDescriptor(base);
+  match nsFontDescriptorFontDescriptorWithDesign(desc, nsString("NSCTFontUIFontDesignRounded")) {
+    Some(rDesc) -> match nsFontFontWithDescriptorSize(rDesc, size) {
+      Some(f) -> NSFontHandle { raw: rawAutoreleased(f) },
+      None -> NSFontHandle { raw: rawAutoreleased(base) },
+    },
+    None -> NSFontHandle { raw: rawAutoreleased(base) },
+  }
 }
 pub def nfhAscender(font: NSFontHandle): Float =
-    if (nfhIsNull(font)) 14.0 else withRefFromRaw(font.raw, (f: local (Ref NSFont)) -> nsFontAscender(f))
+  if (nfhIsNull(font)) 14.0 else withRefFromRaw(font.raw, (f: local (Ref NSFont)) -> nsFontAscender(f))
 def nsFontDescenderRaw(font: Ptr): Float =
-    if (ptrIsNull(font)) -4.0 else withRefFromRaw(font, (f: local (Ref NSFont)) -> nsFontDescender(f))
+  if (ptrIsNull(font)) -4.0 else withRefFromRaw(font, (f: local (Ref NSFont)) -> nsFontDescender(f))
 
 pub def nsBeep(): Void = c_nsBeep()
 
 pub def nsReduceMotion(): Bool = {
-    let ws = nsWorkspaceSharedWorkspace();
-    if (nsObjectRespondsToSelector(ws, sel("accessibilityDisplayShouldReduceMotion")))
-        nsWorkspaceAccessibilityDisplayShouldReduceMotion(ws)
-    else false
+  let ws = nsWorkspaceSharedWorkspace();
+  if (nsObjectRespondsToSelector(ws, sel("accessibilityDisplayShouldReduceMotion")))
+    nsWorkspaceAccessibilityDisplayShouldReduceMotion(ws)
+  else false
 }
 
 pub def nsOpenUrlUtf8(url: String): Bool =
-    if (strLen(url) == 0) false
-    else match nsurlURLWithString(nsString(url)) {
-        Some(u) -> nsWorkspaceOpenURL(nsWorkspaceSharedWorkspace(), u),
-        None -> false,
-    }
+  if (strLen(url) == 0) false
+  else match nsurlURLWithString(nsString(url)) {
+    Some(u) -> nsWorkspaceOpenURL(nsWorkspaceSharedWorkspace(), u),
+    None -> false,
+  }
 
 pub def nsCopyPasteboardUtf8(text: String): Void = {
-    let pb = nsPasteboardGeneralPasteboard();
-    let _ = nsPasteboardClearContents(pb);
-    let _ = nsPasteboardSetStringForType(pb, nsString(text), nsString("public.utf8-plain-text"));
-    ()
+  let pb = nsPasteboardGeneralPasteboard();
+  let _ = nsPasteboardClearContents(pb);
+  let _ = nsPasteboardSetStringForType(pb, nsString(text), nsString("public.utf8-plain-text"));
+  ()
 }
 
 pub def mouseScreenLocation(): CGPoint = fromSdkPt(nsEventMouseLocation())
 
 pub def extractNSEventInfo(nsEvent: Ptr): NSEventInfo =
-    if (ptrIsNull(nsEvent)) NSEventInfo {
-        evType: 0, evKeyCode: 0, evMods: 0, evChars: "", evCharsIgnoringMods: "",
-        evIsRepeat: false, evTimestamp: 0.0, evWinNum: 0, evLoc: cgPoint(0.0, 0.0),
-    } else withRefFromRaw(nsEvent, (ev: local (Ref NSEvent)) -> {
-        let NSEventType(evType) = nsEventType(ev);
-        let NSEventModifierFlags(modsRaw) = nsEventModifierFlags(ev);
-        let isKey = evType == 10 || evType == 11;
-        NSEventInfo {
-            evType: evType,
-            evKeyCode: msgSendInt0(nsEvent, objcSel("keyCode")) & 0xFFFF,
-            evMods: modsRaw & 0xFFFF0000,
-            evChars: if (isKey) optStrText(nsEventCharacters(ev)) else "",
-            evCharsIgnoringMods: if (isKey) optStrText(nsEventCharactersIgnoringModifiers(ev)) else "",
-            evIsRepeat: if (isKey) nsEventIsARepeat(ev) else false,
-            evTimestamp: nsEventTimestamp(ev),
-            evWinNum: nsEventWindowNumber(ev),
-            evLoc: fromSdkPt(nsEventLocationInWindow(ev)),
-        }
-    })
+  if (ptrIsNull(nsEvent)) NSEventInfo {
+    evType: 0, evKeyCode: 0, evMods: 0, evChars: "", evCharsIgnoringMods: "",
+    evIsRepeat: false, evTimestamp: 0.0, evWinNum: 0, evLoc: cgPoint(0.0, 0.0),
+  } else withRefFromRaw(nsEvent, (ev: local (Ref NSEvent)) -> {
+    let NSEventType(evType) = nsEventType(ev);
+    let NSEventModifierFlags(modsRaw) = nsEventModifierFlags(ev);
+    let isKey = evType == 10 || evType == 11;
+    NSEventInfo {
+      evType: evType,
+      evKeyCode: msgSendInt0(nsEvent, objcSel("keyCode")) & 0xFFFF,
+      evMods: modsRaw & 0xFFFF0000,
+      evChars: if (isKey) optStrText(nsEventCharacters(ev)) else "",
+      evCharsIgnoringMods: if (isKey) optStrText(nsEventCharactersIgnoringModifiers(ev)) else "",
+      evIsRepeat: if (isKey) nsEventIsARepeat(ev) else false,
+      evTimestamp: nsEventTimestamp(ev),
+      evWinNum: nsEventWindowNumber(ev),
+      evLoc: fromSdkPt(nsEventLocationInWindow(ev)),
+    }
+  })
 
 def gGlobalFlagsMonitor: Cell (Option (Id NSObject)) = cell None
 
 pub def addGlobalFlagsChangedMonitor(onEvent: (NSEventInfo) -> Void): Void =
-    match @gGlobalFlagsMonitor {
-        Some(_) -> (),
-        None -> {
-            let tok = nsEventAddGlobalMonitorForEventsMatchingMaskHandler(
-                nsEventMaskFlagsChanged(),
-                (evPtr: Ptr) -> { if (!ptrIsNull(evPtr)) onEvent(extractNSEventInfo(evPtr)) }
-            );
-            gGlobalFlagsMonitor <- tok
-        },
-    }
+  match @gGlobalFlagsMonitor {
+    Some(_) -> (),
+    None -> {
+      let tok = nsEventAddGlobalMonitorForEventsMatchingMaskHandler(
+        nsEventMaskFlagsChanged(),
+        (evPtr: Ptr) -> { if (!ptrIsNull(evPtr)) onEvent(extractNSEventInfo(evPtr)) }
+      );
+      gGlobalFlagsMonitor <- tok
+    },
+  }
 
 // ============================================================================
 // Voice Keychain Helpers (Security.framework)
 // ============================================================================
 
 def makeVoiceKcQuery(service: String, acc: String): Id NSMutableDictionary = {
-    let q = nsMutableDictionaryDictionaryWithCapacity(6);
-    nsMutableDictionarySetObjectForKey(q, nsString("genp"), nsString("class"));
-    nsMutableDictionarySetObjectForKey(q, nsString(service), nsString("svce"));
-    nsMutableDictionarySetObjectForKey(q, nsString(acc), nsString("acct"));
-    q
+  let q = nsMutableDictionaryDictionaryWithCapacity(6);
+  nsMutableDictionarySetObjectForKey(q, nsString("genp"), nsString("class"));
+  nsMutableDictionarySetObjectForKey(q, nsString(service), nsString("svce"));
+  nsMutableDictionarySetObjectForKey(q, nsString(acc), nsString("acct"));
+  q
 }
 
 pub def voiceSecReadOne(service: String, acc: String): String = {
-    let q = makeVoiceKcQuery(service, acc);
-    nsMutableDictionarySetObjectForKey(q, nsNumberNumberWithBool(true), nsString("r_Data"));
-    nsMutableDictionarySetObjectForKey(q, nsString("m_LimitOne"), nsString("m_Limit"));
-    sys.ffi.withStack(8, (outSlot) -> {
-        sys.ffi.writeI64Le(outSlot, 0, 0);
-        let st = withId(q, (qp) -> c_secItemCopyMatching(qp, outSlot)) & 0xFFFFFFFF;
-        let resData = match sys.ffi.ptrFromInt(sys.ffi.readI64Le(outSlot, 0)) { Some(p) -> p, None -> ptrNull() };
-        if (st != 0 || ptrIsNull(resData)) ""
-        else {
-            let txt = withRefFromRaw(resData, (dr: local (Ref NSData)) -> optStrText(nsStringInitWithDataEncoding(dr, 4)));
-            c_cfRelease(resData);
-            txt
-        }
-    })
+  let q = makeVoiceKcQuery(service, acc);
+  nsMutableDictionarySetObjectForKey(q, nsNumberNumberWithBool(true), nsString("r_Data"));
+  nsMutableDictionarySetObjectForKey(q, nsString("m_LimitOne"), nsString("m_Limit"));
+  sys.ffi.withStack(8, (outSlot) -> {
+    sys.ffi.writeI64Le(outSlot, 0, 0);
+    let st = withId(q, (qp) -> c_secItemCopyMatching(qp, outSlot)) & 0xFFFFFFFF;
+    let resData = match sys.ffi.ptrFromInt(sys.ffi.readI64Le(outSlot, 0)) { Some(p) -> p, None -> ptrNull() };
+    if (st != 0 || ptrIsNull(resData)) ""
+    else {
+      let txt = withRefFromRaw(resData, (dr: local (Ref NSData)) -> optStrText(nsStringInitWithDataEncoding(dr, 4)));
+      c_cfRelease(resData);
+      txt
+    }
+  })
 }
 
 pub def voiceSecDeleteService(service: String, acc: String): Bool = {
-    let q = makeVoiceKcQuery(service, acc);
-    let st = withId(q, (qp) -> c_secItemDelete(qp)) & 0xFFFFFFFF;
-    st == 0 || st == ((-25300) & 0xFFFFFFFF)
+  let q = makeVoiceKcQuery(service, acc);
+  let st = withId(q, (qp) -> c_secItemDelete(qp)) & 0xFFFFFFFF;
+  st == 0 || st == ((-25300) & 0xFFFFFFFF)
 }
 
 pub def voiceSecWriteRaw(service: String, acc: String, value: String): Bool =
-    match nsStringDataUsingEncoding(nsString(value), 4) {
-        None -> false,
-        Some(nsData) -> {
-            let q = makeVoiceKcQuery(service, acc);
-            let upd = nsMutableDictionaryDictionaryWithCapacity(1);
-            nsMutableDictionarySetObjectForKey(upd, nsData, nsString("v_Data"));
-            let st0 = withId(q, (qp) -> withId(upd, (up) -> c_secItemUpdate(qp, up))) & 0xFFFFFFFF;
-            let st = if (st0 == ((-25300) & 0xFFFFFFFF)) {
-                nsMutableDictionarySetObjectForKey(q, nsData, nsString("v_Data"));
-                nsMutableDictionarySetObjectForKey(q, nsString("dku"), nsString("pdmn"));
-                withId(q, (qp) -> c_secItemAdd(qp, ptrNull())) & 0xFFFFFFFF
-            } else st0;
-            st == 0
-        },
-    }
+  match nsStringDataUsingEncoding(nsString(value), 4) {
+    None -> false,
+    Some(nsData) -> {
+      let q = makeVoiceKcQuery(service, acc);
+      let upd = nsMutableDictionaryDictionaryWithCapacity(1);
+      nsMutableDictionarySetObjectForKey(upd, nsData, nsString("v_Data"));
+      let st0 = withId(q, (qp) -> withId(upd, (up) -> c_secItemUpdate(qp, up))) & 0xFFFFFFFF;
+      let st = if (st0 == ((-25300) & 0xFFFFFFFF)) {
+        nsMutableDictionarySetObjectForKey(q, nsData, nsString("v_Data"));
+        nsMutableDictionarySetObjectForKey(q, nsString("dku"), nsString("pdmn"));
+        withId(q, (qp) -> c_secItemAdd(qp, ptrNull())) & 0xFFFFFFFF
+      } else st0;
+      st == 0
+    },
+  }
 
 // ============================================================================
 // NSView, NSWindow & Drawing Primitives
 // ============================================================================
 
 pub def nvhBounds(v: NSViewHandle): CGRect =
-    if (nvhIsNull(v)) cgRect(0.0, 0.0, 0.0, 0.0) else withRefFromRaw(v.raw, (vr: local (Ref NSView)) -> fromSdkRect(nsViewBounds(vr)))
+  if (nvhIsNull(v)) cgRect(0.0, 0.0, 0.0, 0.0) else withRefFromRaw(v.raw, (vr: local (Ref NSView)) -> fromSdkRect(nsViewBounds(vr)))
 pub def nvhFrame(v: NSViewHandle): CGRect =
-    if (nvhIsNull(v)) cgRect(0.0, 0.0, 0.0, 0.0) else withRefFromRaw(v.raw, (vr: local (Ref NSView)) -> fromSdkRect(nsViewFrame(vr)))
+  if (nvhIsNull(v)) cgRect(0.0, 0.0, 0.0, 0.0) else withRefFromRaw(v.raw, (vr: local (Ref NSView)) -> fromSdkRect(nsViewFrame(vr)))
 pub def nvhSetFrame(v: NSViewHandle, r: CGRect): Void =
-    if (!nvhIsNull(v)) withRefFromRaw(v.raw, (vr: local (Ref NSView)) -> nsViewSetFrame(vr, toSdkRect(r)))
+  if (!nvhIsNull(v)) withRefFromRaw(v.raw, (vr: local (Ref NSView)) -> nsViewSetFrame(vr, toSdkRect(r)))
 pub def nvhSetAutoresizingMask(v: NSViewHandle, mask: Int): Void =
-    if (!nvhIsNull(v)) withRefFromRaw(v.raw, (vr: local (Ref NSView)) -> nsViewSetAutoresizingMask(vr, NSAutoresizingMaskOptions(mask)))
+  if (!nvhIsNull(v)) withRefFromRaw(v.raw, (vr: local (Ref NSView)) -> nsViewSetAutoresizingMask(vr, NSAutoresizingMaskOptions(mask)))
 pub def nvhAddSubview(parent: NSViewHandle, child: NSViewHandle): Void =
-    if (!nvhIsNull(parent) && !nvhIsNull(child)) {
-        withRefFromRaw(parent.raw, (pr: local (Ref NSView)) ->
-            withRefFromRaw(child.raw, (cr: local (Ref NSView)) -> nsViewAddSubview(pr, cr))
-        )
-    }
+  if (!nvhIsNull(parent) && !nvhIsNull(child)) {
+    withRefFromRaw(parent.raw, (pr: local (Ref NSView)) ->
+      withRefFromRaw(child.raw, (cr: local (Ref NSView)) -> nsViewAddSubview(pr, cr))
+    )
+  }
 pub def nvhSetNeedsDisplay(v: NSViewHandle, needs: Bool): Void =
-    if (!nvhIsNull(v)) withRefFromRaw(v.raw, (vr: local (Ref NSView)) -> nsViewSetNeedsDisplay(vr, needs))
+  if (!nvhIsNull(v)) withRefFromRaw(v.raw, (vr: local (Ref NSView)) -> nsViewSetNeedsDisplay(vr, needs))
 pub def nvhDisplayIfNeeded(v: NSViewHandle): Void =
-    if (!nvhIsNull(v)) withRefFromRaw(v.raw, (vr: local (Ref NSView)) -> nsViewDisplayIfNeeded(vr))
+  if (!nvhIsNull(v)) withRefFromRaw(v.raw, (vr: local (Ref NSView)) -> nsViewDisplayIfNeeded(vr))
 pub def nvhSetHidden(v: NSViewHandle, hidden: Bool): Void =
-    if (!nvhIsNull(v)) withRefFromRaw(v.raw, (vr: local (Ref NSView)) -> nsViewSetHidden(vr, hidden))
+  if (!nvhIsNull(v)) withRefFromRaw(v.raw, (vr: local (Ref NSView)) -> nsViewSetHidden(vr, hidden))
 pub def nvhSetAlphaValue(v: NSViewHandle, alpha: Float): Void =
-    if (!nvhIsNull(v)) withRefFromRaw(v.raw, (vr: local (Ref NSView)) -> nsViewSetAlphaValue(vr, alpha))
+  if (!nvhIsNull(v)) withRefFromRaw(v.raw, (vr: local (Ref NSView)) -> nsViewSetAlphaValue(vr, alpha))
 pub def nvhSetWantsLayer(v: NSViewHandle, wants: Bool): Void =
-    if (!nvhIsNull(v)) withRefFromRaw(v.raw, (vr: local (Ref NSView)) -> nsViewSetWantsLayer(vr, wants))
+  if (!nvhIsNull(v)) withRefFromRaw(v.raw, (vr: local (Ref NSView)) -> nsViewSetWantsLayer(vr, wants))
 pub def nvhInvalidateIntrinsicSize(v: NSViewHandle): Void =
-    if (!nvhIsNull(v)) withRefFromRaw(v.raw, (vr: local (Ref NSView)) -> nsViewInvalidateIntrinsicContentSize(vr))
+  if (!nvhIsNull(v)) withRefFromRaw(v.raw, (vr: local (Ref NSView)) -> nsViewInvalidateIntrinsicContentSize(vr))
 pub def nvhSetNeedsLayout(v: NSViewHandle, needs: Bool): Void =
-    if (!nvhIsNull(v)) withRefFromRaw(v.raw, (vr: local (Ref NSView)) -> nsViewSetNeedsLayout(vr, needs))
+  if (!nvhIsNull(v)) withRefFromRaw(v.raw, (vr: local (Ref NSView)) -> nsViewSetNeedsLayout(vr, needs))
 pub def nvhLayoutSubtreeIfNeeded(v: NSViewHandle): Void =
-    if (!nvhIsNull(v)) withRefFromRaw(v.raw, (vr: local (Ref NSView)) -> nsViewLayoutSubtreeIfNeeded(vr))
+  if (!nvhIsNull(v)) withRefFromRaw(v.raw, (vr: local (Ref NSView)) -> nsViewLayoutSubtreeIfNeeded(vr))
 pub def nvhLayout(v: NSViewHandle): Void =
-    if (!nvhIsNull(v)) withRefFromRaw(v.raw, (vr: local (Ref NSView)) -> nsViewLayout(vr))
+  if (!nvhIsNull(v)) withRefFromRaw(v.raw, (vr: local (Ref NSView)) -> nsViewLayout(vr))
 pub def nvhSetStringValue(v: NSViewHandle, text: String): Void =
-    if (!nvhIsNull(v)) withRefFromRaw(v.raw, (cr: local (Ref NSControl)) -> nsControlSetStringValue(cr, nsString(text)))
+  if (!nvhIsNull(v)) withRefFromRaw(v.raw, (cr: local (Ref NSControl)) -> nsControlSetStringValue(cr, nsString(text)))
 pub def nvhGetStringValue(v: NSViewHandle): String =
-    if (nvhIsNull(v)) "" else withRefFromRaw(v.raw, (cr: local (Ref NSControl)) -> fromNSString(nsControlStringValue(cr)))
+  if (nvhIsNull(v)) "" else withRefFromRaw(v.raw, (cr: local (Ref NSControl)) -> fromNSString(nsControlStringValue(cr)))
 pub def nvhSetTextColor(v: NSViewHandle, col: NSColorHandle): Void =
-    if (!nvhIsNull(v) && !nchIsNull(col)) withRefFromRaw(v.raw, (tf: local (Ref NSTextField)) -> nsTextFieldSetTextColor(tf, optColorId(col)))
+  if (!nvhIsNull(v) && !nchIsNull(col)) withRefFromRaw(v.raw, (tf: local (Ref NSTextField)) -> nsTextFieldSetTextColor(tf, optColorId(col)))
 pub def nvhSetAlignment(v: NSViewHandle, align: Int): Void =
-    if (!nvhIsNull(v)) withRefFromRaw(v.raw, (cr: local (Ref NSControl)) -> nsControlSetAlignment(cr, NSTextAlignment(align)))
+  if (!nvhIsNull(v)) withRefFromRaw(v.raw, (cr: local (Ref NSControl)) -> nsControlSetAlignment(cr, NSTextAlignment(align)))
 pub def nvhSetButtonEnabled(v: NSViewHandle, enabled: Bool): Void =
-    if (!nvhIsNull(v)) withRefFromRaw(v.raw, (cr: local (Ref NSControl)) -> nsControlSetEnabled(cr, enabled))
+  if (!nvhIsNull(v)) withRefFromRaw(v.raw, (cr: local (Ref NSControl)) -> nsControlSetEnabled(cr, enabled))
 pub def nvhSelectPopUpIndex(v: NSViewHandle, idx: Int): Void =
-    if (!nvhIsNull(v)) withRefFromRaw(v.raw, (p: local (Ref NSPopUpButton)) -> nsPopUpButtonSelectItemAtIndex(p, idx))
+  if (!nvhIsNull(v)) withRefFromRaw(v.raw, (p: local (Ref NSPopUpButton)) -> nsPopUpButtonSelectItemAtIndex(p, idx))
 pub def nvhSetProgressValue(v: NSViewHandle, val: Float): Void =
-    if (!nvhIsNull(v)) withRefFromRaw(v.raw, (pi: local (Ref NSProgressIndicator)) -> nsProgressIndicatorSetDoubleValue(pi, val))
+  if (!nvhIsNull(v)) withRefFromRaw(v.raw, (pi: local (Ref NSProgressIndicator)) -> nsProgressIndicatorSetDoubleValue(pi, val))
 pub def nvhSetSelectable(v: NSViewHandle, selectable: Bool): Void =
-    if (!nvhIsNull(v)) withRefFromRaw(v.raw, (tf: local (Ref NSTextField)) -> nsTextFieldSetSelectable(tf, selectable))
+  if (!nvhIsNull(v)) withRefFromRaw(v.raw, (tf: local (Ref NSTextField)) -> nsTextFieldSetSelectable(tf, selectable))
 pub def nvhSuperview(v: NSViewHandle): NSViewHandle =
-    if (nvhIsNull(v)) nvhNull()
-    else NSViewHandle { raw: withRefFromRaw(v.raw, (vr: local (Ref NSView)) -> rawAutoreleasedOpt(nsViewSuperview(vr))) }
+  if (nvhIsNull(v)) nvhNull()
+  else NSViewHandle { raw: withRefFromRaw(v.raw, (vr: local(Ref NSView)) -> rawAutoreleasedOpt(nsViewSuperview(vr))) }
 pub def nvhEnclosingScrollView(v: NSViewHandle): NSViewHandle =
-    if (nvhIsNull(v)) nvhNull()
-    else NSViewHandle { raw: withRefFromRaw(v.raw, (vr: local (Ref NSView)) -> rawAutoreleasedOpt(nsViewEnclosingScrollView(vr))) }
+  if (nvhIsNull(v)) nvhNull()
+  else NSViewHandle { raw: withRefFromRaw(v.raw, (vr: local(Ref NSView)) -> rawAutoreleasedOpt(nsViewEnclosingScrollView(vr))) }
 
 pub def nvhSetSliderTickMarks(v: NSViewHandle, count: Int, snapOnly: Bool): Void =
-    if (!nvhIsNull(v)) {
-        withRefFromRaw(v.raw, (sl: local (Ref NSSlider)) -> {
-            nsSliderSetNumberOfTickMarks(sl, count);
-            nsSliderSetAllowsTickMarkValuesOnly(sl, snapOnly)
-        })
-    }
+  if (!nvhIsNull(v)) {
+    withRefFromRaw(v.raw, (sl: local (Ref NSSlider)) -> {
+      nsSliderSetNumberOfTickMarks(sl, count);
+      nsSliderSetAllowsTickMarkValuesOnly(sl, snapOnly)
+    })
+  }
 
 pub def nvhSizeToFit(v: NSViewHandle): CGSize =
-    if (nvhIsNull(v)) cgSize(0.0, 0.0)
-    else withRefFromRaw(v.raw, (cr: local (Ref NSControl)) -> {
-        nsControlSizeToFit(cr);
-        fromSdkRect(nsViewFrame(cr)).size
-    })
+  if (nvhIsNull(v)) cgSize(0.0, 0.0)
+  else withRefFromRaw(v.raw, (cr: local (Ref NSControl)) -> {
+    nsControlSizeToFit(cr);
+    fromSdkRect(nsViewFrame(cr)).size
+  })
 
 pub def nvhRemoveAllSubviews(container: NSViewHandle): Void =
-    if (!nvhIsNull(container)) {
-        withRefFromRaw(container.raw, (vr: local (Ref NSView)) -> {
-            let subs = nsViewSubviews(vr);
-            let n = nsArrayCount(subs);
-            let i = cell (n - 1);
-            while (@i >= 0) {
-                let child = nsArrayObjectAtIndex(subs, @i);
-                withId(child, (cp: local Ptr) -> { let cv: local (Ref NSView) = Ref(cp); nsViewRemoveFromSuperview(cv) });
-                i <- @i - 1
-            }
-        })
-    }
+  if (!nvhIsNull(container)) {
+    withRefFromRaw(container.raw, (vr: local (Ref NSView)) -> {
+      let subs = nsViewSubviews(vr);
+      let n = nsArrayCount(subs);
+      let i = cell (n - 1);
+      while (@i >= 0) {
+        let child = nsArrayObjectAtIndex(subs, @i);
+        withId(child, (cp: local Ptr) -> { let cv: local(Ref NSView) = Ref(cp); nsViewRemoveFromSuperview(cv) });
+        i <- @i - 1
+      }
+    })
+  }
 
 def viewIsDarkAppearance(view: Ptr): Bool =
-    if (ptrIsNull(view)) false
-    else withRefFromRaw(view, (vr: local (Ref NSView)) -> match nsViewEffectiveAppearance(vr) {
-        None -> false,
-        Some(app) -> {
-            let names = nsMutableArrayArrayWithCapacity(2);
-            nsMutableArrayAddObject(names, nsString("NSAppearanceNameAqua"));
-            nsMutableArrayAddObject(names, nsString("NSAppearanceNameDarkAqua"));
-            strContains(optStrText(nsAppearanceBestMatchFromAppearancesWithNames(app, asNSArray(names))), "Dark")
-        },
-    })
+  if (ptrIsNull(view)) false
+  else withRefFromRaw(view, (vr: local (Ref NSView)) -> match nsViewEffectiveAppearance(vr) {
+    None -> false,
+    Some(app) -> {
+      let names = nsMutableArrayArrayWithCapacity(2);
+      nsMutableArrayAddObject(names, nsString("NSAppearanceNameAqua"));
+      nsMutableArrayAddObject(names, nsString("NSAppearanceNameDarkAqua"));
+      strContains(optStrText(nsAppearanceBestMatchFromAppearancesWithNames(app, asNSArray(names))), "Dark")
+    },
+  })
 pub def nvhIsDarkAppearance(v: NSViewHandle): Bool = viewIsDarkAppearance(v.raw)
 
 pub def nwhSetContentView(w: NSWindowHandle, v: NSViewHandle): Void =
-    if (!nwhIsNull(w) && !nvhIsNull(v)) msgSendVoid1Ptr(w.raw, objcSel("setContentView:"), v.raw)
+  if (!nwhIsNull(w) && !nvhIsNull(v)) msgSendVoid1Ptr(w.raw, objcSel("setContentView:"), v.raw)
 pub def nwhFrame(w: NSWindowHandle): CGRect =
-    if (nwhIsNull(w)) cgRect(0.0, 0.0, 0.0, 0.0) else withRefFromRaw(w.raw, (wr: local (Ref NSWindow)) -> fromSdkRect(nsWindowFrame(wr)))
+  if (nwhIsNull(w)) cgRect(0.0, 0.0, 0.0, 0.0) else withRefFromRaw(w.raw, (wr: local (Ref NSWindow)) -> fromSdkRect(nsWindowFrame(wr)))
 pub def nwhSetFrame(w: NSWindowHandle, r: CGRect): Void =
-    if (!nwhIsNull(w)) withRefFromRaw(w.raw, (wr: local (Ref NSWindow)) -> nsWindowSetFrameDisplayAnimate(wr, toSdkRect(r), false, false))
+  if (!nwhIsNull(w)) withRefFromRaw(w.raw, (wr: local (Ref NSWindow)) -> nsWindowSetFrameDisplayAnimate(wr, toSdkRect(r), false, false))
 pub def nwhOrderFrontRegardless(w: NSWindowHandle): Void =
-    if (!nwhIsNull(w)) withRefFromRaw(w.raw, (wr: local (Ref NSWindow)) -> nsWindowOrderFrontRegardless(wr))
+  if (!nwhIsNull(w)) withRefFromRaw(w.raw, (wr: local (Ref NSWindow)) -> nsWindowOrderFrontRegardless(wr))
 pub def nwhIsVisible(w: NSWindowHandle): Bool =
-    !nwhIsNull(w) && withRefFromRaw(w.raw, (wr: local (Ref NSWindow)) -> nsWindowIsVisible(wr))
+  !nwhIsNull(w) && withRefFromRaw(w.raw, (wr: local (Ref NSWindow)) -> nsWindowIsVisible(wr))
 pub def nwhOrderOut(w: NSWindowHandle): Void =
-    if (!nwhIsNull(w)) withRefFromRaw(w.raw, (wr: local (Ref NSWindow)) -> nsWindowOrderOut(wr, None))
+  if (!nwhIsNull(w)) withRefFromRaw(w.raw, (wr: local (Ref NSWindow)) -> nsWindowOrderOut(wr, None))
 pub def nwhClose(w: NSWindowHandle): Void =
-    if (!nwhIsNull(w)) withRefFromRaw(w.raw, (wr: local (Ref NSWindow)) -> nsWindowClose(wr))
+  if (!nwhIsNull(w)) withRefFromRaw(w.raw, (wr: local (Ref NSWindow)) -> nsWindowClose(wr))
 pub def nwhSetContentMinSize(w: NSWindowHandle, sz: CGSize): Void =
-    if (!nwhIsNull(w)) withRefFromRaw(w.raw, (wr: local (Ref NSWindow)) -> nsWindowSetContentMinSize(wr, toSdkSz(sz)))
+  if (!nwhIsNull(w)) withRefFromRaw(w.raw, (wr: local (Ref NSWindow)) -> nsWindowSetContentMinSize(wr, toSdkSz(sz)))
 
 def makeTextAttrsDict(font: Ptr, color: Ptr): Id NSMutableDictionary = {
-    let d = nsMutableDictionaryDictionaryWithCapacity(3);
-    dictSetRef(d, "NSFont", font);
-    dictSetRef(d, "NSColor", color);
-    d
+  let d = nsMutableDictionaryDictionaryWithCapacity(3);
+  dictSetRef(d, "NSFont", font);
+  dictSetRef(d, "NSColor", color);
+  d
 }
 
 def nsBoundingRect(text: String, maxWidth: Float, attrs: Id NSDictionary): CGRect =
-    if (strLen(text) == 0) cgRect(0.0, 0.0, 0.0, 0.0)
-    else {
-        let s = nsString(text);
-        if (!nsObjectRespondsToSelector(s, sel("boundingRectWithSize:options:attributes:context:"))) cgRect(0.0, 0.0, 0.0, 0.0)
-        else fromSdkRect(nsStringBoundingRectWithSizeOptionsAttributesContext(
-            s, SdkSize { width: maxWidth, height: 1.0e7 }, nsStringDrawingUsesLineFragmentOrigin(), Some(attrs), None
-        ))
-    }
+  if (strLen(text) == 0) cgRect(0.0, 0.0, 0.0, 0.0)
+  else {
+    let s = nsString(text);
+    if (!nsObjectRespondsToSelector(s, sel("boundingRectWithSize:options:attributes:context:"))) cgRect(0.0, 0.0, 0.0, 0.0)
+    else fromSdkRect(nsStringBoundingRectWithSizeOptionsAttributesContext(
+      s, SdkSize { width: maxWidth, height: 1.0e7 }, nsStringDrawingUsesLineFragmentOrigin(), Some(attrs), None
+    ))
+  }
 
 def nsSymbolImageId(symbolName: String, ptSize: Float, weight: Float): Option (Id NSImage) =
-    match nsImageImageWithSystemSymbolNameAccessibilityDescription(nsString(symbolName), None) {
-        None -> None,
-        Some(base) -> {
-            let cfg = nsImageSymbolConfigurationConfigurationWithPointSizeWeight(ptSize, weight);
-            match nsImageImageWithSymbolConfiguration(base, cfg) {
-                Some(configured) -> Some(configured),
-                None -> Some(base),
-            }
-        },
-    }
+  match nsImageImageWithSystemSymbolNameAccessibilityDescription(nsString(symbolName), None) {
+    None -> None,
+    Some(base) -> {
+      let cfg = nsImageSymbolConfigurationConfigurationWithPointSizeWeight(ptSize, weight);
+      match nsImageImageWithSymbolConfiguration(base, cfg) {
+        Some(configured) -> Some(configured),
+        None -> Some(base),
+      }
+    },
+  }
 
 pub def drawFillRoundedRect(r: CGRect, radius: Float, col: NSColorHandle): Void =
-    if (!nchIsNull(col) && r.size.width > 0.0 && r.size.height > 0.0) {
-        let rad = clampFloat(radius, 0.0, 0.5 * minFloat(r.size.width, r.size.height));
-        withRefFromRaw(col.raw, (c: local (Ref NSColor)) -> nsColorSetFill(c));
-        let p = nsBezierPathBezierPathWithRoundedRectXRadiusYRadius(toSdkRect(r), rad, rad);
-        nsBezierPathFill(p)
-    }
+  if (!nchIsNull(col) && r.size.width > 0.0 && r.size.height > 0.0) {
+    let rad = clampFloat(radius, 0.0, 0.5 * minFloat(r.size.width, r.size.height));
+    withRefFromRaw(col.raw, (c: local (Ref NSColor)) -> nsColorSetFill(c));
+    let p = nsBezierPathBezierPathWithRoundedRectXRadiusYRadius(toSdkRect(r), rad, rad);
+    nsBezierPathFill(p)
+  }
 
 pub def drawStrokeRoundedRect(r: CGRect, radius: Float, lineWidth: Float, col: NSColorHandle): Void =
-    if (!nchIsNull(col) && lineWidth > 0.0 && r.size.width > lineWidth && r.size.height > lineWidth) {
-        let half = lineWidth * 0.5;
-        let insetR = SdkRect { origin: SdkPoint { x: r.origin.x + half, y: r.origin.y + half }, size: SdkSize { width: r.size.width - lineWidth, height: r.size.height - lineWidth } };
-        let rad = maxFloat(0.0, radius - half);
-        withRefFromRaw(col.raw, (c: local (Ref NSColor)) -> nsColorSetStroke(c));
-        let p = nsBezierPathBezierPathWithRoundedRectXRadiusYRadius(insetR, rad, rad);
-        nsBezierPathSetLineWidth(p, lineWidth);
-        nsBezierPathStroke(p)
-    }
+  if (!nchIsNull(col) && lineWidth > 0.0 && r.size.width > lineWidth && r.size.height > lineWidth) {
+    let half = lineWidth * 0.5;
+    let insetR = SdkRect { origin: SdkPoint { x: r.origin.x + half, y: r.origin.y + half }, size: SdkSize { width: r.size.width - lineWidth, height: r.size.height - lineWidth } };
+    let rad = maxFloat(0.0, radius - half);
+    withRefFromRaw(col.raw, (c: local (Ref NSColor)) -> nsColorSetStroke(c));
+    let p = nsBezierPathBezierPathWithRoundedRectXRadiusYRadius(insetR, rad, rad);
+    nsBezierPathSetLineWidth(p, lineWidth);
+    nsBezierPathStroke(p)
+  }
 
 pub def drawFillHairlineRect(r: CGRect, col: NSColorHandle): Void =
-    if (!nchIsNull(col) && r.size.width > 0.0 && r.size.height > 0.0) {
-        withRefFromRaw(col.raw, (c: local (Ref NSColor)) -> nsColorSetFill(c));
-        nsBezierPathFillRect(toSdkRect(r))
-    }
+  if (!nchIsNull(col) && r.size.width > 0.0 && r.size.height > 0.0) {
+    withRefFromRaw(col.raw, (c: local (Ref NSColor)) -> nsColorSetFill(c));
+    nsBezierPathFillRect(toSdkRect(r))
+  }
 
 pub def drawGradientInRect(r: CGRect, startCol: NSColorHandle, endCol: NSColorHandle, angle: Float): Void =
-    if (!nchIsNull(startCol) && !nchIsNull(endCol)) {
-        withRefFromRaw(startCol.raw, (sc: local (Ref NSColor)) ->
-            withRefFromRaw(endCol.raw, (ec: local (Ref NSColor)) ->
-                match nsGradientInitWithStartingColorEndingColor(sc, ec) {
-                    Some(g) -> nsGradientDrawInRectAngle(g, toSdkRect(r), angle),
-                    None -> (),
-                }
-            )
-        )
-    }
+  if (!nchIsNull(startCol) && !nchIsNull(endCol)) {
+    withRefFromRaw(startCol.raw, (sc: local (Ref NSColor)) ->
+      withRefFromRaw(endCol.raw, (ec: local (Ref NSColor)) ->
+        match nsGradientInitWithStartingColorEndingColor(sc, ec) {
+          Some(g) -> nsGradientDrawInRectAngle(g, toSdkRect(r), angle),
+          None -> (),
+        }
+      )
+    )
+  }
 
 pub def drawStrokePolyline(pts: Vec CGPoint, lineWidth: Float, roundCap: Bool, roundJoin: Bool, col: NSColorHandle): Void = {
-    let n = vecLen(pts);
-    if (n >= 2 && !nchIsNull(col)) {
-        let path = nsBezierPathBezierPath();
-        let p0 = vecGetOr(pts, 0, cgPoint(0.0, 0.0));
-        nsBezierPathMoveToPoint(path, toSdkPt(p0));
-        let i = cell 1;
-        while (@i < n) {
-            nsBezierPathLineToPoint(path, toSdkPt(vecGetOr(pts, @i, p0)));
-            i <- @i + 1
-        };
-        nsBezierPathSetLineWidth(path, lineWidth);
-        if (roundCap) nsBezierPathSetLineCapStyle(path, nsLineCapStyleRound());
-        if (roundJoin) nsBezierPathSetLineJoinStyle(path, nsLineJoinStyleRound());
-        withRefFromRaw(col.raw, (c: local (Ref NSColor)) -> nsColorSetStroke(c));
-        nsBezierPathStroke(path)
-    }
+  let n = vecLen(pts);
+  if (n >= 2 && !nchIsNull(col)) {
+    let path = nsBezierPathBezierPath();
+    let p0 = vecGetOr(pts, 0, cgPoint(0.0, 0.0));
+    nsBezierPathMoveToPoint(path, toSdkPt(p0));
+    let i = cell 1;
+    while (@i < n) {
+      nsBezierPathLineToPoint(path, toSdkPt(vecGetOr(pts, @i, p0)));
+      i <- @i + 1
+    };
+    nsBezierPathSetLineWidth(path, lineWidth);
+    if (roundCap) nsBezierPathSetLineCapStyle(path, nsLineCapStyleRound());
+    if (roundJoin) nsBezierPathSetLineJoinStyle(path, nsLineJoinStyleRound());
+    withRefFromRaw(col.raw, (c: local (Ref NSColor)) -> nsColorSetStroke(c));
+    nsBezierPathStroke(path)
+  }
 }
 
 pub def drawTintedSymbolH(symbolName: String, ptSize: Float, weight: Float, tint: NSColorHandle, dstRect: CGRect): Void =
-    if (!nchIsNull(tint)) {
-        match nsSymbolImageId(symbolName, ptSize, weight) {
-            None -> (),
-            Some(base) -> {
-                let img = withRefFromRaw(tint.raw, (tr: local (Ref NSColor)) -> {
-                    let cfg = nsImageSymbolConfigurationConfigurationWithHierarchicalColor(tr);
-                    match nsImageImageWithSymbolConfiguration(base, cfg) {
-                        Some(tinted) -> tinted,
-                        None -> base,
-                    }
-                });
-                let sz = nsImageSize(img);
-                let dx = dstRect.origin.x + (dstRect.size.width - sz.width) * 0.5;
-                let dy = dstRect.origin.y + (dstRect.size.height - sz.height) * 0.5;
-                nsImageDrawInRectFromRectOperationFractionRespectFlippedHints(
-                    img,
-                    SdkRect { origin: SdkPoint { x: dx, y: dy }, size: sz },
-                    SdkRect { origin: SdkPoint { x: 0.0, y: 0.0 }, size: SdkSize { width: 0.0, height: 0.0 } },
-                    nsCompositingOperationSourceOver(), 1.0, true, None
-                )
-            },
-        }
+  if (!nchIsNull(tint)) {
+    match nsSymbolImageId(symbolName, ptSize, weight) {
+      None -> (),
+      Some(base) -> {
+        let img = withRefFromRaw(tint.raw, (tr: local (Ref NSColor)) -> {
+          let cfg = nsImageSymbolConfigurationConfigurationWithHierarchicalColor(tr);
+          match nsImageImageWithSymbolConfiguration(base, cfg) {
+            Some(tinted) -> tinted,
+            None -> base,
+          }
+        });
+        let sz = nsImageSize(img);
+        let dx = dstRect.origin.x + (dstRect.size.width - sz.width) * 0.5;
+        let dy = dstRect.origin.y + (dstRect.size.height - sz.height) * 0.5;
+        nsImageDrawInRectFromRectOperationFractionRespectFlippedHints(
+          img,
+          SdkRect { origin: SdkPoint { x: dx, y: dy }, size: sz },
+          SdkRect { origin: SdkPoint { x: 0.0, y: 0.0 }, size: SdkSize { width: 0.0, height: 0.0 } },
+          nsCompositingOperationSourceOver(), 1.0, true, None
+        )
+      },
     }
+  }
 
 pub def measureTextSize(text: String, font: NSFontHandle): CGSize =
-    if (strLen(text) == 0) cgSize(0.0, 0.0)
-    else {
-        let d = makeTextAttrsDict(font.raw, nchLabel().raw);
-        fromSdkSz(nsStringSizeWithAttributes(nsString(text), Some(asNSDictionary(d))))
-    }
+  if (strLen(text) == 0) cgSize(0.0, 0.0)
+  else {
+    let d = makeTextAttrsDict(font.raw, nchLabel().raw);
+    fromSdkSz(nsStringSizeWithAttributes(nsString(text), Some(asNSDictionary(d))))
+  }
 
 pub def measureTruncatedTextSize(text: String, font: NSFontHandle): CGSize =
-    if (strLen(text) == 0) cgSize(0.0, 0.0)
-    else {
-        let style = nsMutableParagraphStyleInit();
-        nsMutableParagraphStyleSetLineBreakMode(style, nsLineBreakByTruncatingTail());
-        nsMutableParagraphStyleSetMaximumLineHeight(style, ceil(nfhAscender(font) - nsFontDescenderRaw(font.raw)) + 2.0);
-        let d = makeTextAttrsDict(font.raw, nchLabel().raw);
-        nsMutableDictionarySetObjectForKey(d, style, nsString("NSParagraphStyle"));
-        fromSdkSz(nsStringSizeWithAttributes(nsString(text), Some(asNSDictionary(d))))
-    }
+  if (strLen(text) == 0) cgSize(0.0, 0.0)
+  else {
+    let style = nsMutableParagraphStyleInit();
+    nsMutableParagraphStyleSetLineBreakMode(style, nsLineBreakByTruncatingTail());
+    nsMutableParagraphStyleSetMaximumLineHeight(style, ceil(nfhAscender(font) - nsFontDescenderRaw(font.raw)) + 2.0);
+    let d = makeTextAttrsDict(font.raw, nchLabel().raw);
+    nsMutableDictionarySetObjectForKey(d, style, nsString("NSParagraphStyle"));
+    fromSdkSz(nsStringSizeWithAttributes(nsString(text), Some(asNSDictionary(d))))
+  }
 
 pub def nvhMeasureTextHeight(text: String, font: NSFontHandle, maxW: Float, minH: Float): Float = {
-    let d = makeTextAttrsDict(font.raw, nchLabel().raw);
-    let h = ceil(nsBoundingRect(text, maxFloat(40.0, maxW), asNSDictionary(d)).size.height) + 1.0;
-    maxFloat(minH, h)
+  let d = makeTextAttrsDict(font.raw, nchLabel().raw);
+  let h = ceil(nsBoundingRect(text, maxFloat(40.0, maxW), asNSDictionary(d)).size.height) + 1.0;
+  maxFloat(minH, h)
 }
 
 pub def drawTextAtPoint(text: String, pt: CGPoint, font: NSFontHandle, col: NSColorHandle): Void =
-    if (strLen(text) > 0) {
-        let d = makeTextAttrsDict(font.raw, col.raw);
-        nsStringDrawAtPointWithAttributes(nsString(text), toSdkPt(pt), Some(asNSDictionary(d)))
-    }
+  if (strLen(text) > 0) {
+    let d = makeTextAttrsDict(font.raw, col.raw);
+    nsStringDrawAtPointWithAttributes(nsString(text), toSdkPt(pt), Some(asNSDictionary(d)))
+  }
 
 pub def drawTextInRect(text: String, rect: CGRect, font: NSFontHandle, col: NSColorHandle, align: Int, truncTail: Bool): Void =
-    if (strLen(text) > 0) {
-        let d = makeTextAttrsDict(font.raw, col.raw);
-        if (align != 0 || truncTail) {
-            let ps = nsMutableParagraphStyleInit();
-            nsMutableParagraphStyleSetAlignment(ps, NSTextAlignment(align));
-            if (truncTail) nsMutableParagraphStyleSetLineBreakMode(ps, nsLineBreakByTruncatingTail());
-            nsMutableDictionarySetObjectForKey(d, ps, nsString("NSParagraphStyle"))
-        };
-        nsStringDrawInRectWithAttributes(nsString(text), toSdkRect(rect), Some(asNSDictionary(d)))
-    }
+  if (strLen(text) > 0) {
+    let d = makeTextAttrsDict(font.raw, col.raw);
+    if (align != 0 || truncTail) {
+      let ps = nsMutableParagraphStyleInit();
+      nsMutableParagraphStyleSetAlignment(ps, NSTextAlignment(align));
+      if (truncTail) nsMutableParagraphStyleSetLineBreakMode(ps, nsLineBreakByTruncatingTail());
+      nsMutableDictionarySetObjectForKey(d, ps, nsString("NSParagraphStyle"))
+    };
+    nsStringDrawInRectWithAttributes(nsString(text), toSdkRect(rect), Some(asNSDictionary(d)))
+  }
 
 pub data TextFitAttrsHandle { raw: Ptr }
 
 pub def makeTextFitAttrsH(font: NSFontHandle, lineHeight: Float, color: NSColorHandle): TextFitAttrsHandle = {
-    let style = nsMutableParagraphStyleInit();
-    nsMutableParagraphStyleSetMinimumLineHeight(style, lineHeight);
-    nsMutableParagraphStyleSetMaximumLineHeight(style, lineHeight);
-    nsMutableParagraphStyleSetLineBreakMode(style, NSLineBreakMode(1));
-    let dict = makeTextAttrsDict(font.raw, if (nchIsNull(color)) nchWhite().raw else color.raw);
-    nsMutableDictionarySetObjectForKey(dict, style, nsString("NSParagraphStyle"));
-    TextFitAttrsHandle { raw: rawAutoreleased(dict) }
+  let style = nsMutableParagraphStyleInit();
+  nsMutableParagraphStyleSetMinimumLineHeight(style, lineHeight);
+  nsMutableParagraphStyleSetMaximumLineHeight(style, lineHeight);
+  nsMutableParagraphStyleSetLineBreakMode(style, NSLineBreakMode(1));
+  let dict = makeTextAttrsDict(font.raw, if (nchIsNull(color)) nchWhite().raw else color.raw);
+  nsMutableDictionarySetObjectForKey(dict, style, nsString("NSParagraphStyle"));
+  TextFitAttrsHandle { raw: rawAutoreleased(dict) }
 }
 
 pub def textFitLineCountH(text: String, attrs: TextFitAttrsHandle, width: Float, lineHeight: Float): Int = {
-    let lines = floatToInt(ceil((nsBoundingRect(text, width, idRetain(attrs.raw)).size.height - 0.5) / lineHeight));
-    if (lines < 1) 1 else lines
+  let lines = floatToInt(ceil((nsBoundingRect(text, width, idRetain(attrs.raw)).size.height - 0.5) / lineHeight));
+  if (lines < 1) 1 else lines
 }
 
 pub def drawCaptionWithFades(
-    fitted: String, rect: CGRect, font: NSFontHandle, lineHeight: Float, fgBase: NSColorHandle,
-    groupOp: Float, dimmedCount: Int, fadeCount: Int, fadeElapsed: Float, fadeStagger: Float, fadeDuration: Float
+  fitted: String, rect: CGRect, font: NSFontHandle, lineHeight: Float, fgBase: NSColorHandle,
+  groupOp: Float, dimmedCount: Int, fadeCount: Int, fadeElapsed: Float, fadeStagger: Float, fadeDuration: Float
 ): Void = {
-    let attrs = makeTextFitAttrsH(font, lineHeight, nchAlpha(fgBase, groupOp));
-    let baseAttr = nsAttributedStringInitWithStringAttributes(nsString(fitted), Some(idRetain(attrs.raw)));
-    let caption = nsMutableAttributedStringInit();
-    nsMutableAttributedStringSetAttributedString(caption, baseAttr);
-    let scs = utf8ToScalars(fitted);
-    let total = vecLen(scs);
-    let u16Offs = vecWithCap(total + 1);
-    let cur = cell 0;
-    vecPush(u16Offs, 0);
-    let si = cell 0;
-    while (@si < total) {
-        cur <- @cur + (if (vecGetOr(scs, @si, 0) >= 0x10000) 2 else 1);
-        vecPush(u16Offs, @cur);
-        si <- @si + 1
-    };
-    let dimmed = if (dimmedCount < 0) 0 else if (dimmedCount > total) total else dimmedCount;
-    let colorKey = nsString("NSColor");
-    if (dimmed > 0) {
-        let uStart = vecGetOr(u16Offs, total - dimmed, 0);
-        let uEnd = vecGetOr(u16Offs, total, 0);
-        let dimCol = nchAlpha(fgBase, 0.55 * groupOp);
-        if (!nchIsNull(dimCol)) {
-            withRefFromRaw(dimCol.raw, (cr: local (Ref NSColor)) ->
-                nsMutableAttributedStringAddAttributeValueRange(caption, colorKey, cr, SdkRange { location: uStart, length: uEnd - uStart })
-            )
-        }
-    };
-    if (fadeCount > 0 && fadeCount <= total) {
-        let k = cell 0;
-        while (@k < fadeCount) {
-            let ki = @k;
-            let scIdx = total - fadeCount + ki;
-            let u0 = vecGetOr(u16Offs, scIdx, 0);
-            let u1 = vecGetOr(u16Offs, scIdx + 1, u0);
-            let progress = clampFloat((fadeElapsed - fadeStagger * intToFloat(ki)) / fadeDuration, 0.0, 1.0);
-            let baseAlpha = if (fadeCount - ki <= dimmed) 0.55 else 1.0;
-            let fCol = nchAlpha(fgBase, baseAlpha * progress * groupOp);
-            if (!nchIsNull(fCol)) {
-                withRefFromRaw(fCol.raw, (cr: local (Ref NSColor)) ->
-                    nsMutableAttributedStringAddAttributeValueRange(caption, colorKey, cr, SdkRange { location: u0, length: u1 - u0 })
-                )
-            };
-            k <- ki + 1
-        }
-    };
-    nsAttributedStringDrawInRect(caption, toSdkRect(rect))
+  let attrs = makeTextFitAttrsH(font, lineHeight, nchAlpha(fgBase, groupOp));
+  let baseAttr = nsAttributedStringInitWithStringAttributes(nsString(fitted), Some(idRetain(attrs.raw)));
+  let caption = nsMutableAttributedStringInit();
+  nsMutableAttributedStringSetAttributedString(caption, baseAttr);
+  let scs = utf8ToScalars(fitted);
+  let total = vecLen(scs);
+  let u16Offs = vecWithCap(total + 1);
+  let cur = cell 0;
+  vecPush(u16Offs, 0);
+  let si = cell 0;
+  while (@si < total) {
+    cur <- @cur + (if (vecGetOr(scs, @si, 0) >= 0x10000) 2 else 1);
+    vecPush(u16Offs, @cur);
+    si <- @si + 1
+  };
+  let dimmed = if (dimmedCount < 0) 0 else if (dimmedCount > total) total else dimmedCount;
+  let colorKey = nsString("NSColor");
+  if (dimmed > 0) {
+    let uStart = vecGetOr(u16Offs, total - dimmed, 0);
+    let uEnd = vecGetOr(u16Offs, total, 0);
+    let dimCol = nchAlpha(fgBase, 0.55 * groupOp);
+    if (!nchIsNull(dimCol)) {
+      withRefFromRaw(dimCol.raw, (cr: local (Ref NSColor)) ->
+        nsMutableAttributedStringAddAttributeValueRange(caption, colorKey, cr, SdkRange { location: uStart, length: uEnd - uStart })
+      )
+    }
+  };
+  if (fadeCount > 0 && fadeCount <= total) {
+    let k = cell 0;
+    while (@k < fadeCount) {
+      let ki = @k;
+      let scIdx = total - fadeCount + ki;
+      let u0 = vecGetOr(u16Offs, scIdx, 0);
+      let u1 = vecGetOr(u16Offs, scIdx + 1, u0);
+      let progress = clampFloat((fadeElapsed - fadeStagger * intToFloat(ki)) / fadeDuration, 0.0, 1.0);
+      let baseAlpha = if (fadeCount - ki <= dimmed) 0.55 else 1.0;
+      let fCol = nchAlpha(fgBase, baseAlpha * progress * groupOp);
+      if (!nchIsNull(fCol)) {
+        withRefFromRaw(fCol.raw, (cr: local (Ref NSColor)) ->
+          nsMutableAttributedStringAddAttributeValueRange(caption, colorKey, cr, SdkRange { location: u0, length: u1 - u0 })
+        )
+      };
+      k <- ki + 1
+    }
+  };
+  nsAttributedStringDrawInRect(caption, toSdkRect(rect))
 }
 
 pub def runAnimateAlphas3(duration: Float, v1: NSViewHandle, v2: NSViewHandle, v3: NSViewHandle, targetAlpha: Float): Void = {
-    let setAnim = (p: Ptr) -> if (!ptrIsNull(p)) {
-        withRefFromRaw(p, (vr: local (Ref NSView)) -> {
-            let anim = nsViewAnimator(vr);
-            nsViewSetAlphaValue(anim, targetAlpha)
-        })
-    };
-    nsAnimationContextRunAnimationGroup((ctx: Ptr) -> {
-        if (!ptrIsNull(ctx)) withRefFromRaw(ctx, (cr: local (Ref NSAnimationContext)) -> nsAnimationContextSetDuration(cr, duration));
-        setAnim(v1.raw); setAnim(v2.raw); setAnim(v3.raw)
+  let setAnim = (p: Ptr) -> if (!ptrIsNull(p)) {
+    withRefFromRaw(p, (vr: local (Ref NSView)) -> {
+      let anim = nsViewAnimator(vr);
+      nsViewSetAlphaValue(anim, targetAlpha)
     })
+  };
+  nsAnimationContextRunAnimationGroup((ctx: Ptr) -> {
+    if (!ptrIsNull(ctx)) withRefFromRaw(ctx, (cr: local (Ref NSAnimationContext)) -> nsAnimationContextSetDuration(cr, duration));
+    setAnim(v1.raw); setAnim(v2.raw); setAnim(v3.raw)
+  })
 }
 
 // ============================================================================
@@ -803,220 +803,220 @@ def gMacPanelClassRegistered: Cell Bool = cell false
 def nonKeyPanelFalse(_self: Ptr, _cmd: Ptr): Bool = false
 
 def createFloatingPanel(clsName: String, contentRect: CGRect, hasShadow: Bool, ignoresMouseEvents: Bool): NSWindowHandle = {
-    let panel = msgSend1Rect1U64_1I64_1Bool(
-        msgSend0(objcClass(clsName), objcSel("alloc")),
-        objcSel("initWithContentRect:styleMask:backing:defer:"),
-        contentRect, 128, 2, true
-    );
-    withRefFromRaw(panel, (pr: local (Ref NSPanel)) -> {
-        nsWindowSetAnimationBehavior(pr, nsWindowAnimationBehaviorNone());
-        nsWindowSetLevel(pr, floatingWindowBaseLevel());
-        nsWindowSetOpaque(pr, false);
-        nsWindowSetBackgroundColor(pr, Some(nsColorClearColor()));
-        nsWindowSetHasShadow(pr, hasShadow);
-        nsWindowSetMovable(pr, false);
-        nsWindowSetIgnoresMouseEvents(pr, ignoresMouseEvents);
-        nsWindowSetHidesOnDeactivate(pr, false);
-        nsPanelSetWorksWhenModal(pr, true);
-        nsWindowSetCollectionBehavior(pr, NSWindowCollectionBehavior(329))
-    });
-    NSWindowHandle { raw: panel }
+  let panel = msgSend1Rect1U64_1I64_1Bool(
+    msgSend0(objcClass(clsName), objcSel("alloc")),
+    objcSel("initWithContentRect:styleMask:backing:defer:"),
+    contentRect, 128, 2, true
+  );
+  withRefFromRaw(panel, (pr: local (Ref NSPanel)) -> {
+    nsWindowSetAnimationBehavior(pr, nsWindowAnimationBehaviorNone());
+    nsWindowSetLevel(pr, floatingWindowBaseLevel());
+    nsWindowSetOpaque(pr, false);
+    nsWindowSetBackgroundColor(pr, Some(nsColorClearColor()));
+    nsWindowSetHasShadow(pr, hasShadow);
+    nsWindowSetMovable(pr, false);
+    nsWindowSetIgnoresMouseEvents(pr, ignoresMouseEvents);
+    nsWindowSetHidesOnDeactivate(pr, false);
+    nsPanelSetWorksWhenModal(pr, true);
+    nsWindowSetCollectionBehavior(pr, NSWindowCollectionBehavior(329))
+  });
+  NSWindowHandle { raw: panel }
 }
 
 pub def floatingPanelCreateH(contentRect: CGRect, hasShadow: Bool, ignoresMouseEvents: Bool): NSWindowHandle =
-    createFloatingPanel("NSPanel", contentRect, hasShadow, ignoresMouseEvents)
+  createFloatingPanel("NSPanel", contentRect, hasShadow, ignoresMouseEvents)
 
 pub def floatingPanelCreateNonKeyH(contentRect: CGRect, hasShadow: Bool, ignoresMouseEvents: Bool): NSWindowHandle = {
-    if (!@gMacPanelClassRegistered) {
-        gMacPanelClassRegistered <- true;
-        objcRegisterClassWith("NSPanel", "JuxuMacNonKeyPanel", (cls) -> {
-            objcAddMethodVoid(cls, "canBecomeKeyWindow", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(nonKeyPanelFalse)), objcMethodEncoding(nonKeyPanelFalse));
-            objcAddMethodVoid(cls, "canBecomeMainWindow", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(nonKeyPanelFalse)), objcMethodEncoding(nonKeyPanelFalse))
-        })
-    };
-    createFloatingPanel("JuxuMacNonKeyPanel", contentRect, hasShadow, ignoresMouseEvents)
+  if (!@gMacPanelClassRegistered) {
+    gMacPanelClassRegistered <- true;
+    objcRegisterClassWith("NSPanel", "JuxuMacNonKeyPanel", (cls) -> {
+      objcAddMethodVoid(cls, "canBecomeKeyWindow", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(nonKeyPanelFalse)), objcMethodEncoding(nonKeyPanelFalse));
+      objcAddMethodVoid(cls, "canBecomeMainWindow", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(nonKeyPanelFalse)), objcMethodEncoding(nonKeyPanelFalse))
+    })
+  };
+  createFloatingPanel("JuxuMacNonKeyPanel", contentRect, hasShadow, ignoresMouseEvents)
 }
 
 pub def visibleScreenFrameForCaretH(caretRect: CGRect): CGRect = {
-    let fallback = cgRect(0.0, 0.0, 1440.0, 900.0);
-    let screens = nsScreenScreens();
-    let n = nsArrayCount(screens);
-    let targetOpt: Cell (Option (Id NSObject)) = cell None;
-    let i = cell 0;
-    while (@i < n && match @targetOpt { None -> true, Some(_) -> false }) {
-        let sc = nsArrayObjectAtIndex(screens, @i);
-        let f = withId(sc, (sp: local Ptr) -> { let sr: local (Ref NSScreen) = Ref(sp); fromSdkRect(nsScreenFrame(sr)) });
-        if (rectIntersectsRect(f, caretRect) || rectContainsPoint(f, caretRect.origin)) targetOpt <- Some(sc);
-        i <- @i + 1
-    };
-    match @targetOpt {
-        Some(chosen) -> withId(chosen, (sp: local Ptr) -> { let sr: local (Ref NSScreen) = Ref(sp); fromSdkRect(nsScreenVisibleFrame(sr)) }),
-        None -> match nsScreenMainScreen() {
-            Some(mainSc) -> fromSdkRect(nsScreenVisibleFrame(mainSc)),
-            None -> if (n > 0) {
-                let first = nsArrayObjectAtIndex(screens, 0);
-                withId(first, (sp: local Ptr) -> { let sr: local (Ref NSScreen) = Ref(sp); fromSdkRect(nsScreenVisibleFrame(sr)) })
-            } else fallback,
-        },
-    }
+  let fallback = cgRect(0.0, 0.0, 1440.0, 900.0);
+  let screens = nsScreenScreens();
+  let n = nsArrayCount(screens);
+  let targetOpt: Cell (Option (Id NSObject)) = cell None;
+  let i = cell 0;
+  while (@i < n && match @targetOpt { None -> true, Some(_) -> false }) {
+    let sc = nsArrayObjectAtIndex(screens, @i);
+    let f = withId(sc, (sp: local Ptr) -> { let sr: local(Ref NSScreen) = Ref(sp); fromSdkRect(nsScreenFrame(sr)) });
+    if (rectIntersectsRect(f, caretRect) || rectContainsPoint(f, caretRect.origin)) targetOpt <- Some(sc);
+    i <- @i + 1
+  };
+  match @targetOpt {
+    Some(chosen) -> withId(chosen, (sp: local Ptr) -> { let sr: local(Ref NSScreen) = Ref(sp); fromSdkRect(nsScreenVisibleFrame(sr)) }),
+    None -> match nsScreenMainScreen() {
+      Some(mainSc) -> fromSdkRect(nsScreenVisibleFrame(mainSc)),
+      None -> if (n > 0) {
+        let first = nsArrayObjectAtIndex(screens, 0);
+        withId(first, (sp: local Ptr) -> { let sr: local(Ref NSScreen) = Ref(sp); fromSdkRect(nsScreenVisibleFrame(sr)) })
+      } else fallback,
+    },
+  }
 }
 
 pub def floatingPanelUpdateLevelH(panel: NSWindowHandle, clientWindowLevelOpt: Option Int64): Void =
-    if (!nwhIsNull(panel)) {
-        let baseLvl = floatingWindowBaseLevel();
-        let targetLvl = match clientWindowLevelOpt {
-            Some(cLvl) -> { let r = cLvl + 1; if (r > baseLvl) r else baseLvl },
-            None -> baseLvl,
-        };
-        withRefFromRaw(panel.raw, (wr: local (Ref NSWindow)) -> {
-            if (nsWindowLevel(wr) != targetLvl) nsWindowSetLevel(wr, targetLvl)
-        })
-    }
+  if (!nwhIsNull(panel)) {
+    let baseLvl = floatingWindowBaseLevel();
+    let targetLvl = match clientWindowLevelOpt {
+      Some(cLvl) -> { let r = cLvl + 1; if (r > baseLvl) r else baseLvl },
+      None -> baseLvl,
+    };
+    withRefFromRaw(panel.raw, (wr: local (Ref NSWindow)) -> {
+      if (nsWindowLevel(wr) != targetLvl) nsWindowSetLevel(wr, targetLvl)
+    })
+  }
 
 def withDisabledMacAnimations(f: () -> Void): Void = {
-    nsAnimationContextBeginGrouping();
-    nsAnimationContextSetDuration(nsAnimationContextCurrentContext(), 0.0);
-    caTransactionBegin();
-    caTransactionSetDisableActions(true);
-    f();
-    caTransactionCommit();
-    nsAnimationContextEndGrouping()
+  nsAnimationContextBeginGrouping();
+  nsAnimationContextSetDuration(nsAnimationContextCurrentContext(), 0.0);
+  caTransactionBegin();
+  caTransactionSetDisableActions(true);
+  f();
+  caTransactionCommit();
+  nsAnimationContextEndGrouping()
 }
 
 pub def floatingPanelPresentWithoutAnimationH(panel: NSWindowHandle, targetFrame: CGRect, prepareContent: () -> Void): Void =
-    if (!nwhIsNull(panel)) {
-        withDisabledMacAnimations(() -> {
-            withRefFromRaw(panel.raw, (wr: local (Ref NSWindow)) -> {
-                let isVis = nsWindowIsVisible(wr);
-                let cur = fromSdkRect(nsWindowFrame(wr));
-                let needsShadow = !isVis || cur.size.width != targetFrame.size.width || cur.size.height != targetFrame.size.height;
-                nsWindowSetFrameDisplayAnimate(wr, toSdkRect(targetFrame), false, false);
-                prepareContent();
-                if (needsShadow) nsWindowInvalidateShadow(wr);
-                if (!isVis) nsWindowOrderFrontRegardless(wr)
-            })
-        })
-    }
+  if (!nwhIsNull(panel)) {
+    withDisabledMacAnimations(() -> {
+      withRefFromRaw(panel.raw, (wr: local (Ref NSWindow)) -> {
+        let isVis = nsWindowIsVisible(wr);
+        let cur = fromSdkRect(nsWindowFrame(wr));
+        let needsShadow = !isVis || cur.size.width != targetFrame.size.width || cur.size.height != targetFrame.size.height;
+        nsWindowSetFrameDisplayAnimate(wr, toSdkRect(targetFrame), false, false);
+        prepareContent();
+        if (needsShadow) nsWindowInvalidateShadow(wr);
+        if (!isVis) nsWindowOrderFrontRegardless(wr)
+      })
+    })
+  }
 
 pub def floatingPanelHideWithoutAnimationH(panel: NSWindowHandle): Void =
-    if (!nwhIsNull(panel) && nwhIsVisible(panel)) {
-        withDisabledMacAnimations(() -> nwhOrderOut(panel))
-    }
+  if (!nwhIsNull(panel) && nwhIsVisible(panel)) {
+    withDisabledMacAnimations(() -> nwhOrderOut(panel))
+  }
 
 data HudBackdropState {
-    hbContentContainer: Ptr, hbBackdrop: Ptr, hbUsesGlass: Bool,
-    hbCornerRadius: Cell Float, hbShowsHairlineBorder: Cell Bool,
+  hbContentContainer: Ptr, hbBackdrop: Ptr, hbUsesGlass: Bool,
+  hbCornerRadius: Cell Float, hbShowsHairlineBorder: Cell Bool,
 }
 
 def gHudBackdropKey: Cell Ptr = cell ptrNull()
 def gHudBackdropRegistered: Cell Bool = cell false
 
 def applyHudBackdropBorder(view: Ptr, st: HudBackdropState): Void =
-    if (!st.hbUsesGlass) {
-        withRefFromRaw(st.hbBackdrop, (br: local (Ref NSView)) -> match nsViewLayer(br) {
-            None -> (),
-            Some(layer) -> {
-                let (w, cOpt) = if (!@(st.hbShowsHairlineBorder)) (0.0, None)
-                    else {
-                        let isDark = viewIsDarkAppearance(view);
-                        let col = if (isDark) nsColorColorWithSRGBRedGreenBlueAlpha(1.0, 1.0, 1.0, 0.16)
-                                  else nsColorColorWithSRGBRedGreenBlueAlpha(0.0, 0.0, 0.0, 0.11);
-                        (0.5, Some(nsColorCGColor(col)))
-                    };
-                caLayerSetBorderWidth(layer, w);
-                caLayerSetBorderColor(layer, cOpt)
-            },
-        })
-    }
+  if (!st.hbUsesGlass) {
+    withRefFromRaw(st.hbBackdrop, (br: local (Ref NSView)) -> match nsViewLayer(br) {
+      None -> (),
+      Some(layer) -> {
+        let (w, cOpt) = if (!@(st.hbShowsHairlineBorder)) (0.0, None)
+          else {
+            let isDark = viewIsDarkAppearance(view);
+            let col = if (isDark) nsColorColorWithSRGBRedGreenBlueAlpha(1.0, 1.0, 1.0, 0.16)
+              else nsColorColorWithSRGBRedGreenBlueAlpha(0.0, 0.0, 0.0, 0.11);
+            (0.5, Some(nsColorCGColor(col)))
+          };
+        caLayerSetBorderWidth(layer, w);
+        caLayerSetBorderColor(layer, cOpt)
+      },
+    })
+  }
 
 def syncHudBackdropSubframes(view: Ptr, st: HudBackdropState): Void = {
-    let b = withRefFromRaw(view, (vr: local (Ref NSView)) -> nsViewBounds(vr));
-    let full = SdkRect { origin: SdkPoint { x: 0.0, y: 0.0 }, size: b.size };
-    withRefFromRaw(st.hbBackdrop, (br: local (Ref NSView)) -> nsViewSetFrame(br, full));
-    withRefFromRaw(st.hbContentContainer, (cr: local (Ref NSView)) -> nsViewSetFrame(cr, full))
+  let b = withRefFromRaw(view, (vr: local (Ref NSView)) -> nsViewBounds(vr));
+  let full = SdkRect { origin: SdkPoint { x: 0.0, y: 0.0 }, size: b.size };
+  withRefFromRaw(st.hbBackdrop, (br: local (Ref NSView)) -> nsViewSetFrame(br, full));
+  withRefFromRaw(st.hbContentContainer, (cr: local (Ref NSView)) -> nsViewSetFrame(cr, full))
 }
 
 def hudBdIsFlipped(_self: Ptr, _cmd: Ptr): Bool = true
 def getHudBackdrop(self: Ptr): Option HudBackdropState =
-    objcGetAssocPinned(self, ensureAssocKey(gHudBackdropKey, 1))
+  objcGetAssocPinned(self, ensureAssocKey(gHudBackdropKey, 1))
 def hudBdLayout(self: Ptr, cmd: Ptr): Void = {
-    objcSendSuperVoid0(self, "NSView", cmd);
-    match getHudBackdrop(self) {
-        Some(st) -> syncHudBackdropSubframes(self, st),
-        None -> (),
-    }
+  objcSendSuperVoid0(self, "NSView", cmd);
+  match getHudBackdrop(self) {
+    Some(st) -> syncHudBackdropSubframes(self, st),
+    None -> (),
+  }
 }
 def hudBdResizeSubviews(self: Ptr, cmd: Ptr, oldSz: CGSize): Void = {
-    objcSendSuperVoid1Size(self, "NSView", cmd, oldSz);
-    match getHudBackdrop(self) {
-        Some(st) -> syncHudBackdropSubframes(self, st),
-        None -> (),
-    }
+  objcSendSuperVoid1Size(self, "NSView", cmd, oldSz);
+  match getHudBackdrop(self) {
+    Some(st) -> syncHudBackdropSubframes(self, st),
+    None -> (),
+  }
 }
 def hudBdDidChangeEffectiveAppearance(self: Ptr, cmd: Ptr): Void = {
-    objcSendSuperVoid0(self, "NSView", cmd);
-    match getHudBackdrop(self) {
-        Some(st) -> applyHudBackdropBorder(self, st),
-        None -> (),
-    }
+  objcSendSuperVoid0(self, "NSView", cmd);
+  match getHudBackdrop(self) {
+    Some(st) -> applyHudBackdropBorder(self, st),
+    None -> (),
+  }
 }
 
 pub def hudBackdropCreateH(frameRect: CGRect, cornerRadius: Float, blendingMode: Int64, showsHairlineBorder: Bool): (NSViewHandle, NSViewHandle) = {
-    if (!@gHudBackdropRegistered) {
-        gHudBackdropRegistered <- true;
-        objcRegisterClassWith("NSView", "JuxuHudBackdropView", (bdCls) -> {
-            objcAddMethodVoid(bdCls, "isFlipped", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(hudBdIsFlipped)), objcMethodEncoding(hudBdIsFlipped));
-            objcAddMethodVoid(bdCls, "layout", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(hudBdLayout)), objcMethodEncoding(hudBdLayout));
-            objcAddMethodVoid(bdCls, "resizeSubviewsWithOldSize:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(hudBdResizeSubviews)), objcMethodEncoding(hudBdResizeSubviews));
-            objcAddMethodVoid(bdCls, "viewDidChangeEffectiveAppearance", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(hudBdDidChangeEffectiveAppearance)), objcMethodEncoding(hudBdDidChangeEffectiveAppearance))
-        })
-    };
-    let zeroBounds = cgRect(0.0, 0.0, frameRect.size.width, frameRect.size.height);
-    let container = objcAllocInitFrame("NSView", zeroBounds);
-    let flexWH = nsViewWidthSizable() | nsViewHeightSizable();
-    withRefFromRaw(container, (cr: local (Ref NSView)) -> nsViewSetAutoresizingMask(cr, flexWH));
-    let glassCls = objcClass("NSGlassEffectView");
-    let (backdrop, usesGlass) = if (!ptrIsNull(glassCls)) {
-        let g = msgSendInitFrame(msgSend0(glassCls, objcSel("alloc")), objcSel("initWithFrame:"), zeroBounds);
-        msgSendVoid1Ptr(g, objcSel("setContentView:"), container);
-        (g, true)
-    } else {
-        let eff = objcAllocInitFrame("NSVisualEffectView", zeroBounds);
-        withRefFromRaw(eff, (er: local (Ref NSVisualEffectView)) -> {
-            nsVisualEffectViewSetMaterial(er, nsVisualEffectMaterialMenu());
-            nsVisualEffectViewSetBlendingMode(er, NSVisualEffectBlendingMode(blendingMode));
-            nsVisualEffectViewSetState(er, nsVisualEffectStateActive());
-            nsViewSetWantsLayer(er, true);
-            withRefFromRaw(container, (cr: local (Ref NSView)) -> nsViewAddSubview(er, cr))
-        });
-        (eff, false)
-    };
-    let wrapper = objcAllocInitFrame("JuxuHudBackdropView", frameRect);
-    withRefFromRaw(wrapper, (wr: local (Ref NSView)) -> {
-        nsViewSetWantsLayer(wr, true);
-        withRefFromRaw(backdrop, (br: local (Ref NSView)) -> {
-            nsViewSetAutoresizingMask(br, flexWH);
-            nsViewAddSubview(wr, br)
-        })
+  if (!@gHudBackdropRegistered) {
+    gHudBackdropRegistered <- true;
+    objcRegisterClassWith("NSView", "JuxuHudBackdropView", (bdCls) -> {
+      objcAddMethodVoid(bdCls, "isFlipped", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(hudBdIsFlipped)), objcMethodEncoding(hudBdIsFlipped));
+      objcAddMethodVoid(bdCls, "layout", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(hudBdLayout)), objcMethodEncoding(hudBdLayout));
+      objcAddMethodVoid(bdCls, "resizeSubviewsWithOldSize:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(hudBdResizeSubviews)), objcMethodEncoding(hudBdResizeSubviews));
+      objcAddMethodVoid(bdCls, "viewDidChangeEffectiveAppearance", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(hudBdDidChangeEffectiveAppearance)), objcMethodEncoding(hudBdDidChangeEffectiveAppearance))
+    })
+  };
+  let zeroBounds = cgRect(0.0, 0.0, frameRect.size.width, frameRect.size.height);
+  let container = objcAllocInitFrame("NSView", zeroBounds);
+  let flexWH = nsViewWidthSizable() | nsViewHeightSizable();
+  withRefFromRaw(container, (cr: local (Ref NSView)) -> nsViewSetAutoresizingMask(cr, flexWH));
+  let glassCls = objcClass("NSGlassEffectView");
+  let (backdrop, usesGlass) = if (!ptrIsNull(glassCls)) {
+    let g = msgSendInitFrame(msgSend0(glassCls, objcSel("alloc")), objcSel("initWithFrame:"), zeroBounds);
+    msgSendVoid1Ptr(g, objcSel("setContentView:"), container);
+    (g, true)
+  } else {
+    let eff = objcAllocInitFrame("NSVisualEffectView", zeroBounds);
+    withRefFromRaw(eff, (er: local (Ref NSVisualEffectView)) -> {
+      nsVisualEffectViewSetMaterial(er, nsVisualEffectMaterialMenu());
+      nsVisualEffectViewSetBlendingMode(er, NSVisualEffectBlendingMode(blendingMode));
+      nsVisualEffectViewSetState(er, nsVisualEffectStateActive());
+      nsViewSetWantsLayer(er, true);
+      withRefFromRaw(container, (cr: local (Ref NSView)) -> nsViewAddSubview(er, cr))
     });
-    let st = HudBackdropState {
-        hbContentContainer: container, hbBackdrop: backdrop, hbUsesGlass: usesGlass,
-        hbCornerRadius: cell cornerRadius, hbShowsHairlineBorder: cell showsHairlineBorder,
-    };
-    objcSetAssocHandle(wrapper, ensureAssocKey(gHudBackdropKey, 1), gcHandleRaw(gcPin(st)));
-    if (usesGlass) msgSendVoid1Float(backdrop, objcSel("setCornerRadius:"), cornerRadius)
-    else {
-        withRefFromRaw(backdrop, (br: local (Ref NSView)) -> match nsViewLayer(br) {
-            None -> (),
-            Some(layer) -> {
-                caLayerSetCornerRadius(layer, cornerRadius);
-                if (nsObjectRespondsToSelector(layer, sel("setCornerCurve:"))) caLayerSetCornerCurve(layer, Some(nsString("continuous")));
-                caLayerSetMasksToBounds(layer, true)
-            },
-        })
-    };
-    applyHudBackdropBorder(wrapper, st);
-    (NSViewHandle { raw: wrapper }, NSViewHandle { raw: container })
+    (eff, false)
+  };
+  let wrapper = objcAllocInitFrame("JuxuHudBackdropView", frameRect);
+  withRefFromRaw(wrapper, (wr: local (Ref NSView)) -> {
+    nsViewSetWantsLayer(wr, true);
+    withRefFromRaw(backdrop, (br: local (Ref NSView)) -> {
+      nsViewSetAutoresizingMask(br, flexWH);
+      nsViewAddSubview(wr, br)
+    })
+  });
+  let st = HudBackdropState {
+    hbContentContainer: container, hbBackdrop: backdrop, hbUsesGlass: usesGlass,
+    hbCornerRadius: cell cornerRadius, hbShowsHairlineBorder: cell showsHairlineBorder,
+  };
+  objcSetAssocHandle(wrapper, ensureAssocKey(gHudBackdropKey, 1), gcHandleRaw(gcPin(st)));
+  if (usesGlass) msgSendVoid1Float(backdrop, objcSel("setCornerRadius:"), cornerRadius)
+  else {
+    withRefFromRaw(backdrop, (br: local (Ref NSView)) -> match nsViewLayer(br) {
+      None -> (),
+      Some(layer) -> {
+        caLayerSetCornerRadius(layer, cornerRadius);
+        if (nsObjectRespondsToSelector(layer, sel("setCornerCurve:"))) caLayerSetCornerCurve(layer, Some(nsString("continuous")));
+        caLayerSetMasksToBounds(layer, true)
+      },
+    })
+  };
+  applyHudBackdropBorder(wrapper, st);
+  (NSViewHandle { raw: wrapper }, NSViewHandle { raw: container })
 }
 
 // ============================================================================
@@ -1024,25 +1024,25 @@ pub def hudBackdropCreateH(frameRect: CGRect, cornerRadius: Float, blendingMode:
 // ============================================================================
 
 pub data HostedMacViewCallbacks {
-    hvOnDraw: (NSViewHandle, CGRect) -> Void,
-    hvOnLayout: (NSViewHandle) -> Void,
-    hvOnIntrinsicSize: (NSViewHandle) -> CGSize,
-    hvOnAppearanceChanged: (NSViewHandle) -> Void,
-    hvOnMouseMoved: (NSViewHandle, CGPoint) -> Void,
-    hvOnMouseExited: (NSViewHandle) -> Void,
-    hvOnMouseDown: (NSViewHandle, CGPoint) -> Void,
-    hvTrackMouse: Bool,
+  hvOnDraw: (NSViewHandle, CGRect) -> Void,
+  hvOnLayout: (NSViewHandle) -> Void,
+  hvOnIntrinsicSize: (NSViewHandle) -> CGSize,
+  hvOnAppearanceChanged: (NSViewHandle) -> Void,
+  hvOnMouseMoved: (NSViewHandle, CGPoint) -> Void,
+  hvOnMouseExited: (NSViewHandle) -> Void,
+  hvOnMouseDown: (NSViewHandle, CGPoint) -> Void,
+  hvTrackMouse: Bool,
 }
 
 pub def defaultHostedMacViewCallbacks(): HostedMacViewCallbacks = HostedMacViewCallbacks {
-    hvOnDraw: (_v: NSViewHandle, _r: CGRect) -> (),
-    hvOnLayout: (_v: NSViewHandle) -> (),
-    hvOnIntrinsicSize: (_v: NSViewHandle) -> cgSize(-1.0, -1.0),
-    hvOnAppearanceChanged: (_v: NSViewHandle) -> (),
-    hvOnMouseMoved: (_v: NSViewHandle, _p: CGPoint) -> (),
-    hvOnMouseExited: (_v: NSViewHandle) -> (),
-    hvOnMouseDown: (_v: NSViewHandle, _p: CGPoint) -> (),
-    hvTrackMouse: false,
+  hvOnDraw: (_v: NSViewHandle, _r: CGRect) -> (),
+  hvOnLayout: (_v: NSViewHandle) -> (),
+  hvOnIntrinsicSize: (_v: NSViewHandle) -> cgSize(-1.0, -1.0),
+  hvOnAppearanceChanged: (_v: NSViewHandle) -> (),
+  hvOnMouseMoved: (_v: NSViewHandle, _p: CGPoint) -> (),
+  hvOnMouseExited: (_v: NSViewHandle) -> (),
+  hvOnMouseDown: (_v: NSViewHandle, _p: CGPoint) -> (),
+  hvTrackMouse: false,
 }
 
 def gMacHostedViewKey: Cell Ptr = cell ptrNull()
@@ -1051,353 +1051,353 @@ def gMacHostedViewRegistered: Cell Bool = cell false
 
 def macHostedIsFlipped(_self: Ptr, _cmd: Ptr): Bool = true
 def getHostedMacViewCb(self: Ptr): Option HostedMacViewCallbacks =
-    objcGetAssocPinned(self, ensureAssocKey(gMacHostedViewKey, 2))
+  objcGetAssocPinned(self, ensureAssocKey(gMacHostedViewKey, 2))
 def macHostedDrawRect(self: Ptr, _cmd: Ptr, _dirty: CGRect): Void =
-    match getHostedMacViewCb(self) {
-        Some(cb) -> cb.hvOnDraw(NSViewHandle { raw: self }, withRefFromRaw(self, (vr: local (Ref NSView)) -> fromSdkRect(nsViewBounds(vr)))),
-        None -> (),
-    }
+  match getHostedMacViewCb(self) {
+    Some(cb) -> cb.hvOnDraw(NSViewHandle { raw: self }, withRefFromRaw(self, (vr: local (Ref NSView)) -> fromSdkRect(nsViewBounds(vr)))),
+    None -> (),
+  }
 def macHostedLayout(self: Ptr, cmd: Ptr): Void = {
-    objcSendSuperVoid0(self, "NSView", cmd);
-    match getHostedMacViewCb(self) {
-        Some(cb) -> cb.hvOnLayout(NSViewHandle { raw: self }),
-        None -> (),
-    }
+  objcSendSuperVoid0(self, "NSView", cmd);
+  match getHostedMacViewCb(self) {
+    Some(cb) -> cb.hvOnLayout(NSViewHandle { raw: self }),
+    None -> (),
+  }
 }
 def macHostedIntrinsicSize(self: Ptr, _cmd: Ptr): CGSize =
-    match getHostedMacViewCb(self) {
-        Some(cb) -> cb.hvOnIntrinsicSize(NSViewHandle { raw: self }),
-        None -> cgSize(0.0, 0.0),
-    }
+  match getHostedMacViewCb(self) {
+    Some(cb) -> cb.hvOnIntrinsicSize(NSViewHandle { raw: self }),
+    None -> cgSize(0.0, 0.0),
+  }
 def macHostedAppearanceChanged(self: Ptr, cmd: Ptr): Void = {
-    objcSendSuperVoid0(self, "NSView", cmd);
-    match getHostedMacViewCb(self) {
-        Some(cb) -> cb.hvOnAppearanceChanged(NSViewHandle { raw: self }),
-        None -> (),
-    }
+  objcSendSuperVoid0(self, "NSView", cmd);
+  match getHostedMacViewCb(self) {
+    Some(cb) -> cb.hvOnAppearanceChanged(NSViewHandle { raw: self }),
+    None -> (),
+  }
 }
 def macHostedUpdateTrackingAreas(self: Ptr, cmd: Ptr): Void = {
-    objcSendSuperVoid0(self, "NSView", cmd);
-    match getHostedMacViewCb(self) {
-        Some(cb) ->
-            if (cb.hvTrackMouse) {
-                let tk = ensureAssocKey(gMacHostedTrackingKey, 3);
-                let oldArea = objcGetAssocPtr(self, tk);
-                if (!ptrIsNull(oldArea)) {
-                    withRefFromRaw(self, (vr: local (Ref NSView)) ->
-                        withRefFromRaw(oldArea, (ar: local (Ref NSTrackingArea)) -> nsViewRemoveTrackingArea(vr, ar))
-                    );
-                    objcSetAssocRetained(self, tk, ptrNull())
-                };
-                let b = withRefFromRaw(self, (vr: local (Ref NSView)) -> nsViewBounds(vr));
-                if (b.size.width > 0.0 && b.size.height > 0.0) {
-                    let area = nsTrackingAreaInitWithRectOptionsOwnerUserInfo(b, NSTrackingAreaOptions(0x283), Some(idRetain(self)), None);
-                    withRefFromRaw(self, (vr: local (Ref NSView)) -> nsViewAddTrackingArea(vr, area));
-                    let areaRaw = rawRetained(area);
-                    objcSetAssocRetained(self, tk, areaRaw);
-                    objcReleaseRaw(areaRaw)
-                }
-            },
-        None -> (),
-    }
+  objcSendSuperVoid0(self, "NSView", cmd);
+  match getHostedMacViewCb(self) {
+    Some(cb) ->
+      if (cb.hvTrackMouse) {
+        let tk = ensureAssocKey(gMacHostedTrackingKey, 3);
+        let oldArea = objcGetAssocPtr(self, tk);
+        if (!ptrIsNull(oldArea)) {
+          withRefFromRaw(self, (vr: local (Ref NSView)) ->
+            withRefFromRaw(oldArea, (ar: local (Ref NSTrackingArea)) -> nsViewRemoveTrackingArea(vr, ar))
+          );
+          objcSetAssocRetained(self, tk, ptrNull())
+        };
+        let b = withRefFromRaw(self, (vr: local (Ref NSView)) -> nsViewBounds(vr));
+        if (b.size.width > 0.0 && b.size.height > 0.0) {
+          let area = nsTrackingAreaInitWithRectOptionsOwnerUserInfo(b, NSTrackingAreaOptions(0x283), Some(idRetain(self)), None);
+          withRefFromRaw(self, (vr: local (Ref NSView)) -> nsViewAddTrackingArea(vr, area));
+          let areaRaw = rawRetained(area);
+          objcSetAssocRetained(self, tk, areaRaw);
+          objcReleaseRaw(areaRaw)
+        }
+      },
+    None -> (),
+  }
 }
 def macHostedMouseEvent(self: Ptr, event: Ptr, isDown: Bool): Void =
-    if (!ptrIsNull(event)) {
-        match getHostedMacViewCb(self) {
-            Some(cb) -> {
-                let loc = withRefFromRaw(event, (ev: local (Ref NSEvent)) -> nsEventLocationInWindow(ev));
-                let pt = withRefFromRaw(self, (vr: local (Ref NSView)) -> fromSdkPt(nsViewConvertPointFromView(vr, loc, None)));
-                if (isDown) cb.hvOnMouseDown(NSViewHandle { raw: self }, pt) else cb.hvOnMouseMoved(NSViewHandle { raw: self }, pt)
-            },
-            None -> (),
-        }
+  if (!ptrIsNull(event)) {
+    match getHostedMacViewCb(self) {
+      Some(cb) -> {
+        let loc = withRefFromRaw(event, (ev: local (Ref NSEvent)) -> nsEventLocationInWindow(ev));
+        let pt = withRefFromRaw(self, (vr: local (Ref NSView)) -> fromSdkPt(nsViewConvertPointFromView(vr, loc, None)));
+        if (isDown) cb.hvOnMouseDown(NSViewHandle { raw: self }, pt) else cb.hvOnMouseMoved(NSViewHandle { raw: self }, pt)
+      },
+      None -> (),
     }
+  }
 def macHostedMouseMoved(self: Ptr, _cmd: Ptr, event: Ptr): Void = macHostedMouseEvent(self, event, false)
 def macHostedMouseDown(self: Ptr, _cmd: Ptr, event: Ptr): Void = macHostedMouseEvent(self, event, true)
 def macHostedMouseExited(self: Ptr, _cmd: Ptr, _event: Ptr): Void =
-    match getHostedMacViewCb(self) {
-        Some(cb) -> cb.hvOnMouseExited(NSViewHandle { raw: self }),
-        None -> (),
-    }
+  match getHostedMacViewCb(self) {
+    Some(cb) -> cb.hvOnMouseExited(NSViewHandle { raw: self }),
+    None -> (),
+  }
 
 pub def nvhCreateHostedView(frame: CGRect, cb: HostedMacViewCallbacks): NSViewHandle = {
-    if (!@gMacHostedViewRegistered) {
-        gMacHostedViewRegistered <- true;
-        objcRegisterClassWith("NSView", "JuxuMacHostedView", (cls) -> {
-            objcAddMethodVoid(cls, "isFlipped", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(macHostedIsFlipped)), objcMethodEncoding(macHostedIsFlipped));
-            objcAddMethodVoid(cls, "drawRect:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(macHostedDrawRect)), objcMethodEncoding(macHostedDrawRect));
-            objcAddMethodVoid(cls, "layout", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(macHostedLayout)), objcMethodEncoding(macHostedLayout));
-            objcAddMethodVoid(cls, "intrinsicContentSize", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(macHostedIntrinsicSize)), objcMethodEncoding(macHostedIntrinsicSize));
-            objcAddMethodVoid(cls, "viewDidChangeEffectiveAppearance", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(macHostedAppearanceChanged)), objcMethodEncoding(macHostedAppearanceChanged));
-            objcAddMethodVoid(cls, "updateTrackingAreas", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(macHostedUpdateTrackingAreas)), objcMethodEncoding(macHostedUpdateTrackingAreas));
-            objcAddMethodVoid(cls, "mouseMoved:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(macHostedMouseMoved)), objcMethodEncoding(macHostedMouseMoved));
-            objcAddMethodVoid(cls, "mouseExited:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(macHostedMouseExited)), objcMethodEncoding(macHostedMouseExited));
-            objcAddMethodVoid(cls, "mouseDown:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(macHostedMouseDown)), objcMethodEncoding(macHostedMouseDown))
-        })
-    };
-    let v = objcAllocInitFrame("JuxuMacHostedView", frame);
-    objcSetAssocHandle(v, ensureAssocKey(gMacHostedViewKey, 2), gcHandleRaw(gcPin(cb)));
-    NSViewHandle { raw: v }
+  if (!@gMacHostedViewRegistered) {
+    gMacHostedViewRegistered <- true;
+    objcRegisterClassWith("NSView", "JuxuMacHostedView", (cls) -> {
+      objcAddMethodVoid(cls, "isFlipped", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(macHostedIsFlipped)), objcMethodEncoding(macHostedIsFlipped));
+      objcAddMethodVoid(cls, "drawRect:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(macHostedDrawRect)), objcMethodEncoding(macHostedDrawRect));
+      objcAddMethodVoid(cls, "layout", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(macHostedLayout)), objcMethodEncoding(macHostedLayout));
+      objcAddMethodVoid(cls, "intrinsicContentSize", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(macHostedIntrinsicSize)), objcMethodEncoding(macHostedIntrinsicSize));
+      objcAddMethodVoid(cls, "viewDidChangeEffectiveAppearance", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(macHostedAppearanceChanged)), objcMethodEncoding(macHostedAppearanceChanged));
+      objcAddMethodVoid(cls, "updateTrackingAreas", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(macHostedUpdateTrackingAreas)), objcMethodEncoding(macHostedUpdateTrackingAreas));
+      objcAddMethodVoid(cls, "mouseMoved:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(macHostedMouseMoved)), objcMethodEncoding(macHostedMouseMoved));
+      objcAddMethodVoid(cls, "mouseExited:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(macHostedMouseExited)), objcMethodEncoding(macHostedMouseExited));
+      objcAddMethodVoid(cls, "mouseDown:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(macHostedMouseDown)), objcMethodEncoding(macHostedMouseDown))
+    })
+  };
+  let v = objcAllocInitFrame("JuxuMacHostedView", frame);
+  objcSetAssocHandle(v, ensureAssocKey(gMacHostedViewKey, 2), gcHandleRaw(gcPin(cb)));
+  NSViewHandle { raw: v }
 }
 
 pub def nvhCreateDrawable(frame: CGRect, onDraw: (NSViewHandle, CGRect) -> Void, onClick: (NSViewHandle, CGPoint) -> Void): NSViewHandle = {
-    let d = defaultHostedMacViewCallbacks();
-    nvhCreateHostedView(frame, HostedMacViewCallbacks {
-        hvOnDraw: onDraw, hvOnLayout: d.hvOnLayout, hvOnIntrinsicSize: (v: NSViewHandle) -> nvhBounds(v).size,
-        hvOnAppearanceChanged: (v: NSViewHandle) -> nvhSetNeedsDisplay(v, true),
-        hvOnMouseMoved: d.hvOnMouseMoved, hvOnMouseExited: d.hvOnMouseExited, hvOnMouseDown: onClick, hvTrackMouse: false,
-    })
+  let d = defaultHostedMacViewCallbacks();
+  nvhCreateHostedView(frame, HostedMacViewCallbacks {
+    hvOnDraw: onDraw, hvOnLayout: d.hvOnLayout, hvOnIntrinsicSize: (v: NSViewHandle) -> nvhBounds(v).size,
+    hvOnAppearanceChanged: (v: NSViewHandle) -> nvhSetNeedsDisplay(v, true),
+    hvOnMouseMoved: d.hvOnMouseMoved, hvOnMouseExited: d.hvOnMouseExited, hvOnMouseDown: onClick, hvTrackMouse: false,
+  })
 }
 
 pub def nvhCreateFlippedView(frame: CGRect): NSViewHandle =
-    nvhCreateDrawable(frame, (_v: NSViewHandle, _r: CGRect) -> (), (_v: NSViewHandle, _p: CGPoint) -> ())
+  nvhCreateDrawable(frame, (_v: NSViewHandle, _r: CGRect) -> (), (_v: NSViewHandle, _p: CGPoint) -> ())
 
 // ============================================================================
 // IMKClientHandle, NSMenu, IMKInputController & MacOS App Host
 // ============================================================================
 
 pub def imkWindowLevel(client: IMKClientHandle): Option Int64 =
-    if (responds(client.raw, "windowLevel")) Some(msgSendInt0(client.raw, objcSel("windowLevel"))) else None
+  if (responds(client.raw, "windowLevel")) Some(msgSendInt0(client.raw, objcSel("windowLevel"))) else None
 
 /// Read the active host app Bundle ID from `[client bundleIdentifier]`,
 /// falling back to `NSWorkspace.sharedWorkspace.frontmostApplication.bundleIdentifier`.
 pub def imkClientBundleIdentifier(client: IMKClientHandle): String = {
-    let fromClient =
-        if (!imkIsNull(client) && responds(client.raw, "bundleIdentifier"))
-            nsStrPtrToString(msgSend0(client.raw, objcSel("bundleIdentifier")))
-        else "";
-    if (strLen(fromClient) > 0) fromClient
-    else {
-        let wsRaw = rawAutoreleased(nsWorkspaceSharedWorkspace());
-        let frontApp = if (responds(wsRaw, "frontmostApplication")) msgSend0(wsRaw, objcSel("frontmostApplication")) else ptrNull();
-        if (!ptrIsNull(frontApp) && responds(frontApp, "bundleIdentifier"))
-            nsStrPtrToString(msgSend0(frontApp, objcSel("bundleIdentifier")))
-        else ""
-    }
+  let fromClient =
+    if (!imkIsNull(client) && responds(client.raw, "bundleIdentifier"))
+      nsStrPtrToString(msgSend0(client.raw, objcSel("bundleIdentifier")))
+    else "";
+  if (strLen(fromClient) > 0) fromClient
+  else {
+    let wsRaw = rawAutoreleased(nsWorkspaceSharedWorkspace());
+    let frontApp = if (responds(wsRaw, "frontmostApplication")) msgSend0(wsRaw, objcSel("frontmostApplication")) else ptrNull();
+    if (!ptrIsNull(frontApp) && responds(frontApp, "bundleIdentifier"))
+      nsStrPtrToString(msgSend0(frontApp, objcSel("bundleIdentifier")))
+    else ""
+  }
 }
 
 def bundleDisplayNameFromUrl(appUrl: Id NSURL): String = {
-    let fromInfo = match nsBundleBundleWithURL(appUrl) {
-        None -> "",
-        Some(b) -> match nsBundleInfoDictionary(b) {
-            None -> "",
-            Some(info) -> {
-                let dName = match nsDictionaryObjectForKey(info, nsString("CFBundleDisplayName")) {
-                    Some(v) -> fromNSString(unsafeCastId(v)),
-                    None -> "",
-                };
-                if (strLen(dName) > 0) dName
-                else match nsDictionaryObjectForKey(info, nsString("CFBundleName")) {
-                    Some(v) -> fromNSString(unsafeCastId(v)),
-                    None -> "",
-                }
-            },
-        },
-    };
-    if (strLen(fromInfo) > 0) fromInfo
-    else {
-        let pathStr = nsStrPtrToString(msgSend0(rawAutoreleased(appUrl), objcSel("lastPathComponent")));
-        if (strLen(pathStr) > 4 && strSlice(pathStr, strLen(pathStr) - 4, strLen(pathStr)) == ".app")
-            strSlice(pathStr, 0, strLen(pathStr) - 4)
-        else pathStr
-    }
+  let fromInfo = match nsBundleBundleWithURL(appUrl) {
+    None -> "",
+    Some(b) -> match nsBundleInfoDictionary(b) {
+      None -> "",
+      Some(info) -> {
+        let dName = match nsDictionaryObjectForKey(info, nsString("CFBundleDisplayName")) {
+          Some(v) -> fromNSString(unsafeCastId(v)),
+          None -> "",
+        };
+        if (strLen(dName) > 0) dName
+        else match nsDictionaryObjectForKey(info, nsString("CFBundleName")) {
+          Some(v) -> fromNSString(unsafeCastId(v)),
+          None -> "",
+        }
+      },
+    },
+  };
+  if (strLen(fromInfo) > 0) fromInfo
+  else {
+    let pathStr = nsStrPtrToString(msgSend0(rawAutoreleased(appUrl), objcSel("lastPathComponent")));
+    if (strLen(pathStr) > 4 && strSlice(pathStr, strLen(pathStr) - 4, strLen(pathStr)) == ".app")
+      strSlice(pathStr, 0, strLen(pathStr) - 4)
+    else pathStr
+  }
 }
 
 /// Resolve a friendly macOS app name for a Bundle ID (falls back to the Bundle ID itself).
 pub def nsAppDisplayNameForBundleId(bundleId: String): String =
-    if (strLen(bundleId) == 0) ""
-    else match nsWorkspaceURLForApplicationWithBundleIdentifier(nsWorkspaceSharedWorkspace(), nsString(bundleId)) {
-        Some(url) -> {
-            let name = bundleDisplayNameFromUrl(url);
-            if (strLen(name) > 0) name else bundleId
-        },
-        None -> bundleId,
-    }
+  if (strLen(bundleId) == 0) ""
+  else match nsWorkspaceURLForApplicationWithBundleIdentifier(nsWorkspaceSharedWorkspace(), nsString(bundleId)) {
+    Some(url) -> {
+      let name = bundleDisplayNameFromUrl(url);
+      if (strLen(name) > 0) name else bundleId
+    },
+    None -> bundleId,
+  }
 
 /// List currently running regular GUI applications as `(displayName, bundleId)` pairs.
 pub def nsRunningRegularApps(): Vec (String, String) = {
-    let out: Vec (String, String) = vecNew();
-    let seen: Vec String = vecNew();
-    let selfBid = mainBundleIdentifier("im.juxu.inputmethod.Juxu");
-    match nsWorkspaceRunningApplications(nsWorkspaceSharedWorkspace()) {
-        None -> (),
-        Some(apps) -> {
-            let n = nsArrayCount(apps);
-            let i = cell 0;
-            while (@i < n) {
-                let appObj = nsArrayObjectAtIndex(apps, @i);
-                let appRaw = rawAutoreleased(appObj);
-                let policy = if (responds(appRaw, "activationPolicy")) msgSendI64_0(appRaw, objcSel("activationPolicy")) else 2;
-                if (policy == 0) {
-                    let bid = if (responds(appRaw, "bundleIdentifier")) nsStrPtrToString(msgSend0(appRaw, objcSel("bundleIdentifier"))) else "";
-                    if (strLen(bid) > 0 && bid != selfBid) {
-                        let dup = cell false;
-                        let k = cell 0;
-                        while (@k < vecLen(seen) && !@dup) {
-                            if (vecGetOr(seen, @k, "") == bid) dup <- true;
-                            k <- @k + 1
-                        };
-                        if (!@dup) {
-                            let name = if (responds(appRaw, "localizedName")) nsStrPtrToString(msgSend0(appRaw, objcSel("localizedName"))) else "";
-                            vecPush(seen, bid);
-                            vecPush(out, (if (strLen(name) > 0) name else bid, bid))
-                        }
-                    }
-                };
-                i <- @i + 1
+  let out: Vec (String, String) = vecNew();
+  let seen: Vec String = vecNew();
+  let selfBid = mainBundleIdentifier("im.juxu.inputmethod.Juxu");
+  match nsWorkspaceRunningApplications(nsWorkspaceSharedWorkspace()) {
+    None -> (),
+    Some(apps) -> {
+      let n = nsArrayCount(apps);
+      let i = cell 0;
+      while (@i < n) {
+        let appObj = nsArrayObjectAtIndex(apps, @i);
+        let appRaw = rawAutoreleased(appObj);
+        let policy = if (responds(appRaw, "activationPolicy")) msgSendI64_0(appRaw, objcSel("activationPolicy")) else 2;
+        if (policy == 0) {
+          let bid = if (responds(appRaw, "bundleIdentifier")) nsStrPtrToString(msgSend0(appRaw, objcSel("bundleIdentifier"))) else "";
+          if (strLen(bid) > 0 && bid != selfBid) {
+            let dup = cell false;
+            let k = cell 0;
+            while (@k < vecLen(seen) && !@dup) {
+              if (vecGetOr(seen, @k, "") == bid) dup <- true;
+              k <- @k + 1
+            };
+            if (!@dup) {
+              let name = if (responds(appRaw, "localizedName")) nsStrPtrToString(msgSend0(appRaw, objcSel("localizedName"))) else "";
+              vecPush(seen, bid);
+              vecPush(out, (if (strLen(name) > 0) name else bid, bid))
             }
-        },
-    };
-    out
+          }
+        };
+        i <- @i + 1
+      }
+    },
+  };
+  out
 }
 
 /// Open an `NSOpenPanel` in `/Applications` to pick a `.app` bundle, returning `Some((displayName, bundleId))`.
 pub def nsChooseApplicationBundle(): Option (String, String) = {
-    let panelCls = objcClass("NSOpenPanel");
-    if (ptrIsNull(panelCls)) None
+  let panelCls = objcClass("NSOpenPanel");
+  if (ptrIsNull(panelCls)) None
+  else {
+    let panel = msgSend0(panelCls, objcSel("openPanel"));
+    if (ptrIsNull(panel)) None
     else {
-        let panel = msgSend0(panelCls, objcSel("openPanel"));
-        if (ptrIsNull(panel)) None
+      msgSendVoid1Ptr(panel, objcSel("setMessage:"), nsStr("选择要配置快捷回复的应用程序 (.app)"));
+      msgSendVoid1Ptr(panel, objcSel("setPrompt:"), nsStr("选择"));
+      let appsDir = nsurlFileURLWithPath(nsString("/Applications"));
+      msgSendVoid1Ptr(panel, objcSel("setDirectoryURL:"), rawAutoreleased(appsDir));
+      if (responds(panel, "setCanChooseFiles:")) {
+        let _ = objc.msgSendVoid1Bool(panel, objcSel("setCanChooseFiles:"), true);
+        ()
+      };
+      if (responds(panel, "setCanChooseDirectories:")) {
+        let _ = objc.msgSendVoid1Bool(panel, objcSel("setCanChooseDirectories:"), false);
+        ()
+      };
+      if (responds(panel, "setAllowsMultipleSelection:")) {
+        let _ = objc.msgSendVoid1Bool(panel, objcSel("setAllowsMultipleSelection:"), false);
+        ()
+      };
+      if (responds(panel, "setTreatsFilePackagesAsDirectories:")) {
+        let _ = objc.msgSendVoid1Bool(panel, objcSel("setTreatsFilePackagesAsDirectories:"), false);
+        ()
+      };
+      let resp = msgSendI64_0(panel, objcSel("runModal"));
+      if (resp != 1) None
+      else {
+        let urlRaw = msgSend0(panel, objcSel("URL"));
+        if (ptrIsNull(urlRaw)) None
         else {
-            msgSendVoid1Ptr(panel, objcSel("setMessage:"), nsStr("选择要配置快捷回复的应用程序 (.app)"));
-            msgSendVoid1Ptr(panel, objcSel("setPrompt:"), nsStr("选择"));
-            let appsDir = nsurlFileURLWithPath(nsString("/Applications"));
-            msgSendVoid1Ptr(panel, objcSel("setDirectoryURL:"), rawAutoreleased(appsDir));
-            if (responds(panel, "setCanChooseFiles:")) {
-                let _ = objc.msgSendVoid1Bool(panel, objcSel("setCanChooseFiles:"), true);
-                ()
-            };
-            if (responds(panel, "setCanChooseDirectories:")) {
-                let _ = objc.msgSendVoid1Bool(panel, objcSel("setCanChooseDirectories:"), false);
-                ()
-            };
-            if (responds(panel, "setAllowsMultipleSelection:")) {
-                let _ = objc.msgSendVoid1Bool(panel, objcSel("setAllowsMultipleSelection:"), false);
-                ()
-            };
-            if (responds(panel, "setTreatsFilePackagesAsDirectories:")) {
-                let _ = objc.msgSendVoid1Bool(panel, objcSel("setTreatsFilePackagesAsDirectories:"), false);
-                ()
-            };
-            let resp = msgSendI64_0(panel, objcSel("runModal"));
-            if (resp != 1) None
-            else {
-                let urlRaw = msgSend0(panel, objcSel("URL"));
-                if (ptrIsNull(urlRaw)) None
-                else {
-                    let appUrl: Id NSURL = idRetain(urlRaw);
-                    match nsBundleBundleWithURL(appUrl) {
-                        None -> None,
-                        Some(bundle) -> {
-                            let bid = nsStrPtrToString(msgSend0(rawAutoreleased(bundle), objcSel("bundleIdentifier")));
-                            if (strLen(bid) == 0) None
-                            else Some((bundleDisplayNameFromUrl(appUrl), bid))
-                        },
-                    }
-                }
-            }
+          let appUrl: Id NSURL = idRetain(urlRaw);
+          match nsBundleBundleWithURL(appUrl) {
+            None -> None,
+            Some(bundle) -> {
+              let bid = nsStrPtrToString(msgSend0(rawAutoreleased(bundle), objcSel("bundleIdentifier")));
+              if (strLen(bid) == 0) None
+              else Some((bundleDisplayNameFromUrl(appUrl), bid))
+            },
+          }
         }
+      }
     }
+  }
 }
 
 pub def imkLineHeightRectAtIndex(client: IMKClientHandle, charIdx: Int64): Option CGRect =
-    if (imkIsNull(client)) None
-    else sys.ffi.withStack(32, (buf) -> {
-        sys.ffi.writeF64Le(buf, 0, 0.0); sys.ffi.writeF64Le(buf, 8, 0.0); sys.ffi.writeF64Le(buf, 16, 0.0); sys.ffi.writeF64Le(buf, 24, 0.0);
-        let _ = msgSend1I64_1PtrOut(client.raw, objcSel("attributesForCharacterIndex:lineHeightRectangle:"), charIdx, buf);
-        let r = cgRect(sys.ffi.readF64Le(buf, 0), sys.ffi.readF64Le(buf, 8), sys.ffi.readF64Le(buf, 16), sys.ffi.readF64Le(buf, 24));
-        if (r.size.height > 0.0 || r.origin.x != 0.0 || r.origin.y != 0.0) Some(r) else None
-    })
+  if (imkIsNull(client)) None
+  else sys.ffi.withStack(32, (buf) -> {
+    sys.ffi.writeF64Le(buf, 0, 0.0); sys.ffi.writeF64Le(buf, 8, 0.0); sys.ffi.writeF64Le(buf, 16, 0.0); sys.ffi.writeF64Le(buf, 24, 0.0);
+    let _ = msgSend1I64_1PtrOut(client.raw, objcSel("attributesForCharacterIndex:lineHeightRectangle:"), charIdx, buf);
+    let r = cgRect(sys.ffi.readF64Le(buf, 0), sys.ffi.readF64Le(buf, 8), sys.ffi.readF64Le(buf, 16), sys.ffi.readF64Le(buf, 24));
+    if (r.size.height > 0.0 || r.origin.x != 0.0 || r.origin.y != 0.0) Some(r) else None
+  })
 
 pub def imkSelectedRange(client: IMKClientHandle): NSRange =
-    if (imkIsNull(client)) nsRange(0, 0) else msgSendRange0(client.raw, objcSel("selectedRange"))
+  if (imkIsNull(client)) nsRange(0, 0) else msgSendRange0(client.raw, objcSel("selectedRange"))
 pub def imkSupportsSelectedRange(client: IMKClientHandle): Bool = responds(client.raw, "setSelectedRange:")
 pub def imkSetSelectedRange(client: IMKClientHandle, r: NSRange): Void = if (!imkIsNull(client)) msgSendVoid1Range(client.raw, objcSel("setSelectedRange:"), r)
 pub def imkMarkedRange(client: IMKClientHandle): NSRange =
-    if (imkIsNull(client)) nsRange(0, 0) else msgSendRange0(client.raw, objcSel("markedRange"))
+  if (imkIsNull(client)) nsRange(0, 0) else msgSendRange0(client.raw, objcSel("markedRange"))
 pub def imkLength(client: IMKClientHandle): Int64 = if (imkIsNull(client)) 0 else msgSendI64_0(client.raw, objcSel("length"))
 pub def imkInsertText(client: IMKClientHandle, text: String, replRange: NSRange): Void =
-    if (!imkIsNull(client)) msgSendVoid1Ptr1Range(client.raw, objcSel("insertText:replacementRange:"), nsStr(text), replRange)
+  if (!imkIsNull(client)) msgSendVoid1Ptr1Range(client.raw, objcSel("insertText:replacementRange:"), nsStr(text), replRange)
 
 pub def imkFirstRectForRange(client: IMKClientHandle, r: NSRange): Option CGRect =
-    if (!responds(client.raw, "firstRectForCharacterRange:actualRange:")) None
-    else {
-        let rect = msgSendRect1Range1Ptr(client.raw, objcSel("firstRectForCharacterRange:actualRange:"), r, ptrNull());
-        if (rect.size.height > 0.0 || rect.origin.x != 0.0 || rect.origin.y != 0.0) Some(rect) else None
-    }
+  if (!responds(client.raw, "firstRectForCharacterRange:actualRange:")) None
+  else {
+    let rect = msgSendRect1Range1Ptr(client.raw, objcSel("firstRectForCharacterRange:actualRange:"), r, ptrNull());
+    if (rect.size.height > 0.0 || rect.origin.x != 0.0 || rect.origin.y != 0.0) Some(rect) else None
+  }
 
 pub def imkAttrSubstringOpt(client: IMKClientHandle, r: NSRange): Option String =
-    if (imkIsNull(client)) None
-    else {
-        let attrStr = msgSend1Range(client.raw, objcSel("attributedSubstringFromRange:"), r);
-        if (ptrIsNull(attrStr)) None else nsStrPtrToOpt(msgSend0(attrStr, objcSel("string")))
-    }
+  if (imkIsNull(client)) None
+  else {
+    let attrStr = msgSend1Range(client.raw, objcSel("attributedSubstringFromRange:"), r);
+    if (ptrIsNull(attrStr)) None else nsStrPtrToOpt(msgSend0(attrStr, objcSel("string")))
+  }
 
 pub def imkSetMarkedText(client: IMKClientHandle, text: String, selRange: NSRange, replRange: NSRange, underlined: Bool): Void =
-    if (!imkIsNull(client)) {
-        if (underlined) {
-            let d = nsMutableDictionaryDictionaryWithCapacity(1);
-            nsMutableDictionarySetObjectForKey(d, nsNumberNumberWithInteger(1), nsString("NSUnderline"));
-            let attr = nsAttributedStringInitWithStringAttributes(nsString(text), Some(asNSDictionary(d)));
-            let attrRaw = rawAutoreleased(attr);
-            msgSendVoid1Ptr2Range(client.raw, objcSel("setMarkedText:selectionRange:replacementRange:"), attrRaw, selRange, replRange)
-        } else {
-            msgSendVoid1Ptr2Range(client.raw, objcSel("setMarkedText:selectionRange:replacementRange:"), nsStr(text), selRange, replRange)
-        }
+  if (!imkIsNull(client)) {
+    if (underlined) {
+      let d = nsMutableDictionaryDictionaryWithCapacity(1);
+      nsMutableDictionarySetObjectForKey(d, nsNumberNumberWithInteger(1), nsString("NSUnderline"));
+      let attr = nsAttributedStringInitWithStringAttributes(nsString(text), Some(asNSDictionary(d)));
+      let attrRaw = rawAutoreleased(attr);
+      msgSendVoid1Ptr2Range(client.raw, objcSel("setMarkedText:selectionRange:replacementRange:"), attrRaw, selRange, replRange)
+    } else {
+      msgSendVoid1Ptr2Range(client.raw, objcSel("setMarkedText:selectionRange:replacementRange:"), nsStr(text), selRange, replRange)
     }
+  }
 
 pub data MacMenuItemSpec {
-    MacMenuAction { mmaTitle: String, mmaChecked: Bool, mmaOnSelect: () -> Void },
-    MacMenuSubmenu { mmsTitle: String, mmsChecked: Bool, mmsItems: Vec MacMenuItemSpec },
-    MacMenuSeparator,
+  MacMenuAction { mmaTitle: String, mmaChecked: Bool, mmaOnSelect: () -> Void },
+  MacMenuSubmenu { mmsTitle: String, mmsChecked: Bool, mmsItems: Vec MacMenuItemSpec },
+  MacMenuSeparator,
 }
 
 def gMenuActions: Vec (() -> Void) = vecNew()
 
 def buildMacMenuInner(title: String, items: Vec MacMenuItemSpec): Id NSMenu = {
-    let m = nsMenuInitWithTitle(nsString(title));
-    let n = vecLen(items);
-    let i = cell 0;
-    while (@i < n) {
-        match vecGetOr(items, @i, MacMenuSeparator) {
-            MacMenuSeparator -> nsMenuAddItem(m, nsMenuItemSeparatorItem()),
-            MacMenuAction { mmaTitle, mmaChecked, mmaOnSelect } -> {
-                vecPush(gMenuActions, mmaOnSelect);
-                let item = nsMenuItemInitWithTitleActionKeyEquivalent(nsString(mmaTitle), Some(sel("juxuMenuAction:")), nsString(""));
-                nsMenuItemSetTag(item, vecLen(gMenuActions));
-                nsMenuItemSetState(item, if (mmaChecked) 1 else 0);
-                nsMenuAddItem(m, item)
-            },
-            MacMenuSubmenu { mmsTitle, mmsChecked, mmsItems } -> {
-                let item = nsMenuItemInitWithTitleActionKeyEquivalent(nsString(mmsTitle), None, nsString(""));
-                nsMenuItemSetState(item, if (mmsChecked) 1 else 0);
-                let sub = buildMacMenuInner(mmsTitle, mmsItems);
-                nsMenuItemSetSubmenu(item, Some(sub));
-                nsMenuAddItem(m, item)
-            },
-        };
-        i <- @i + 1
+  let m = nsMenuInitWithTitle(nsString(title));
+  let n = vecLen(items);
+  let i = cell 0;
+  while (@i < n) {
+    match vecGetOr(items, @i, MacMenuSeparator) {
+      MacMenuSeparator -> nsMenuAddItem(m, nsMenuItemSeparatorItem()),
+      MacMenuAction { mmaTitle, mmaChecked, mmaOnSelect } -> {
+        vecPush(gMenuActions, mmaOnSelect);
+        let item = nsMenuItemInitWithTitleActionKeyEquivalent(nsString(mmaTitle), Some(sel("juxuMenuAction:")), nsString(""));
+        nsMenuItemSetTag(item, vecLen(gMenuActions));
+        nsMenuItemSetState(item, if (mmaChecked) 1 else 0);
+        nsMenuAddItem(m, item)
+      },
+      MacMenuSubmenu { mmsTitle, mmsChecked, mmsItems } -> {
+        let item = nsMenuItemInitWithTitleActionKeyEquivalent(nsString(mmsTitle), None, nsString(""));
+        nsMenuItemSetState(item, if (mmsChecked) 1 else 0);
+        let sub = buildMacMenuInner(mmsTitle, mmsItems);
+        nsMenuItemSetSubmenu(item, Some(sub));
+        nsMenuAddItem(m, item)
+      },
     };
-    m
+    i <- @i + 1
+  };
+  m
 }
 
 pub def buildMacMenu(title: String, items: Vec MacMenuItemSpec): NSMenuHandle = {
-    vecClear(gMenuActions);
-    NSMenuHandle { raw: rawRetained(buildMacMenuInner(title, items)) }
+  vecClear(gMenuActions);
+  NSMenuHandle { raw: rawRetained(buildMacMenuInner(title, items)) }
 }
 
 pub data IMKInstanceCallbacks {
-    imkInstRecognizedEvents: (IMKClientHandle) -> Int64,
-    imkInstActivate: (IMKClientHandle) -> Void,
-    imkInstDeactivate: (IMKClientHandle) -> Void,
-    imkInstCommitComposition: (IMKClientHandle) -> Void,
-    imkInstHandleEvent: (NSEventInfo, IMKClientHandle) -> Bool,
-    imkInstMenu: () -> NSMenuHandle,
+  imkInstRecognizedEvents: (IMKClientHandle) -> Int64,
+  imkInstActivate: (IMKClientHandle) -> Void,
+  imkInstDeactivate: (IMKClientHandle) -> Void,
+  imkInstCommitComposition: (IMKClientHandle) -> Void,
+  imkInstHandleEvent: (NSEventInfo, IMKClientHandle) -> Bool,
+  imkInstMenu: () -> NSMenuHandle,
 }
 
 pub data IMKControllerCallbacks {
-    imkOnInit: (IMKClientHandle) -> IMKInstanceCallbacks,
-    imkOnOpenSettings: () -> Void,
+  imkOnInit: (IMKClientHandle) -> IMKInstanceCallbacks,
+  imkOnOpenSettings: () -> Void,
 }
 
 def gImkStateKey: Cell Ptr = cell ptrNull()
@@ -1405,58 +1405,58 @@ def gImkCallbacks: Cell (Option IMKControllerCallbacks) = cell None
 def getImkInstance(self: Ptr): Option IMKInstanceCallbacks = objcGetAssocPinned(self, ensureAssocKey(gImkStateKey, 4))
 
 def imkHostInit(self: Ptr, cmd: Ptr, server: Ptr, delegate: Ptr, client: Ptr): Ptr = {
-    let inst = objcSendSuperInit3Ptr(self, "IMKInputController", cmd, server, delegate, client);
-    if (!ptrIsNull(inst)) {
-        match @gImkCallbacks {
-            Some(cb) -> { let _ = objcAttachPinned(inst, ensureAssocKey(gImkStateKey, 4), cb.imkOnInit(IMKClientHandle { raw: client })); () },
-            None -> (),
-        }
-    };
-    inst
+  let inst = objcSendSuperInit3Ptr(self, "IMKInputController", cmd, server, delegate, client);
+  if (!ptrIsNull(inst)) {
+    match @gImkCallbacks {
+      Some(cb) -> { let _ = objcAttachPinned(inst, ensureAssocKey(gImkStateKey, 4), cb.imkOnInit(IMKClientHandle { raw: client })); () },
+      None -> (),
+    }
+  };
+  inst
 }
 def imkHostRecognizedEvents(self: Ptr, _cmd: Ptr, client: Ptr): Int64 =
-    match getImkInstance(self) { Some(inst) -> inst.imkInstRecognizedEvents(IMKClientHandle { raw: client }), None -> (1 << 10) | (1 << 12) }
+  match getImkInstance(self) { Some(inst) -> inst.imkInstRecognizedEvents(IMKClientHandle { raw: client }), None -> (1 << 10) | (1 << 12) }
 def imkHostActivateServer(self: Ptr, cmd: Ptr, client: Ptr): Void = {
-    objcSendSuperVoid1Ptr(self, "IMKInputController", cmd, client);
-    match getImkInstance(self) { Some(inst) -> inst.imkInstActivate(IMKClientHandle { raw: client }), None -> () }
+  objcSendSuperVoid1Ptr(self, "IMKInputController", cmd, client);
+  match getImkInstance(self) { Some(inst) -> inst.imkInstActivate(IMKClientHandle { raw: client }), None -> () }
 }
 def imkHostDeactivateServer(self: Ptr, cmd: Ptr, client: Ptr): Void = {
-    objcSendSuperVoid1Ptr(self, "IMKInputController", cmd, client);
-    match getImkInstance(self) { Some(inst) -> inst.imkInstDeactivate(IMKClientHandle { raw: client }), None -> () }
+  objcSendSuperVoid1Ptr(self, "IMKInputController", cmd, client);
+  match getImkInstance(self) { Some(inst) -> inst.imkInstDeactivate(IMKClientHandle { raw: client }), None -> () }
 }
 def imkHostCommitComposition(self: Ptr, _cmd: Ptr, client: Ptr): Void =
-    match getImkInstance(self) { Some(inst) -> inst.imkInstCommitComposition(IMKClientHandle { raw: client }), None -> () }
+  match getImkInstance(self) { Some(inst) -> inst.imkInstCommitComposition(IMKClientHandle { raw: client }), None -> () }
 def imkHostHandleEvent(self: Ptr, _cmd: Ptr, event: Ptr, client: Ptr): Bool =
-    match getImkInstance(self) { Some(inst) -> inst.imkInstHandleEvent(extractNSEventInfo(event), IMKClientHandle { raw: client }), None -> false }
+  match getImkInstance(self) { Some(inst) -> inst.imkInstHandleEvent(extractNSEventInfo(event), IMKClientHandle { raw: client }), None -> false }
 pub def imkTestDispatchEvent(controllerRaw: Ptr, ev: NSEventInfo, client: IMKClientHandle): Bool =
-    match getImkInstance(controllerRaw) { Some(inst) -> inst.imkInstHandleEvent(ev, client), None -> false }
+  match getImkInstance(controllerRaw) { Some(inst) -> inst.imkInstHandleEvent(ev, client), None -> false }
 def imkHostMenu(self: Ptr, _cmd: Ptr): Ptr =
-    match getImkInstance(self) { Some(inst) -> (inst.imkInstMenu()).raw, None -> ptrNull() }
+  match getImkInstance(self) { Some(inst) -> (inst.imkInstMenu()).raw, None -> ptrNull() }
 def imkHostMenuAction(_self: Ptr, _cmd: Ptr, sender: Ptr): Void = {
-    let tag = if (responds(sender, "tag")) msgSendI64_0(sender, objcSel("tag"))
-        else if (responds(sender, "objectForKey:")) {
-            let mi = msgSend1Ptr(sender, objcSel("objectForKey:"), nsStr("IMKCommandMenuItem"));
-            if (responds(mi, "tag")) msgSendI64_0(mi, objcSel("tag")) else 0
-        } else 0;
-    if (tag >= 1 && tag <= vecLen(gMenuActions)) (vecGetOr(gMenuActions, tag - 1, () -> ()))()
+  let tag = if (responds(sender, "tag")) msgSendI64_0(sender, objcSel("tag"))
+    else if (responds(sender, "objectForKey:")) {
+      let mi = msgSend1Ptr(sender, objcSel("objectForKey:"), nsStr("IMKCommandMenuItem"));
+      if (responds(mi, "tag")) msgSendI64_0(mi, objcSel("tag")) else 0
+    } else 0;
+  if (tag >= 1 && tag <= vecLen(gMenuActions)) (vecGetOr(gMenuActions, tag - 1, () -> ()))()
 }
 def imkHostOpenSettings(_self: Ptr, _cmd: Ptr, _sender: Ptr): Void =
-    match @gImkCallbacks { Some(cb) -> cb.imkOnOpenSettings(), None -> () }
+  match @gImkCallbacks { Some(cb) -> cb.imkOnOpenSettings(), None -> () }
 
 pub def registerIMKInputControllerClass(cb: IMKControllerCallbacks): Void = {
-    gImkCallbacks <- Some(cb);
-    objcRegisterClassWith("IMKInputController", "JuxuInputController", (cls) -> {
-        objcAddMethodVoid(cls, "initWithServer:delegate:client:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(imkHostInit)), objcMethodEncoding(imkHostInit));
-        objcAddMethodVoid(cls, "recognizedEvents:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(imkHostRecognizedEvents)), objcMethodEncoding(imkHostRecognizedEvents));
-        objcAddMethodVoid(cls, "activateServer:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(imkHostActivateServer)), objcMethodEncoding(imkHostActivateServer));
-        objcAddMethodVoid(cls, "deactivateServer:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(imkHostDeactivateServer)), objcMethodEncoding(imkHostDeactivateServer));
-        objcAddMethodVoid(cls, "commitComposition:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(imkHostCommitComposition)), objcMethodEncoding(imkHostCommitComposition));
-        objcAddMethodVoid(cls, "handleEvent:client:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(imkHostHandleEvent)), objcMethodEncoding(imkHostHandleEvent));
-        objcAddMethodVoid(cls, "menu", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(imkHostMenu)), objcMethodEncoding(imkHostMenu));
-        objcAddMethodVoid(cls, "juxuMenuAction:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(imkHostMenuAction)), objcMethodEncoding(imkHostMenuAction));
-        objcAddMethodVoid(cls, "openSettings:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(imkHostOpenSettings)), objcMethodEncoding(imkHostOpenSettings));
-        objcAddMethodVoid(cls, "showPreferences:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(imkHostOpenSettings)), objcMethodEncoding(imkHostOpenSettings))
-    })
+  gImkCallbacks <- Some(cb);
+  objcRegisterClassWith("IMKInputController", "JuxuInputController", (cls) -> {
+    objcAddMethodVoid(cls, "initWithServer:delegate:client:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(imkHostInit)), objcMethodEncoding(imkHostInit));
+    objcAddMethodVoid(cls, "recognizedEvents:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(imkHostRecognizedEvents)), objcMethodEncoding(imkHostRecognizedEvents));
+    objcAddMethodVoid(cls, "activateServer:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(imkHostActivateServer)), objcMethodEncoding(imkHostActivateServer));
+    objcAddMethodVoid(cls, "deactivateServer:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(imkHostDeactivateServer)), objcMethodEncoding(imkHostDeactivateServer));
+    objcAddMethodVoid(cls, "commitComposition:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(imkHostCommitComposition)), objcMethodEncoding(imkHostCommitComposition));
+    objcAddMethodVoid(cls, "handleEvent:client:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(imkHostHandleEvent)), objcMethodEncoding(imkHostHandleEvent));
+    objcAddMethodVoid(cls, "menu", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(imkHostMenu)), objcMethodEncoding(imkHostMenu));
+    objcAddMethodVoid(cls, "juxuMenuAction:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(imkHostMenuAction)), objcMethodEncoding(imkHostMenuAction));
+    objcAddMethodVoid(cls, "openSettings:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(imkHostOpenSettings)), objcMethodEncoding(imkHostOpenSettings));
+    objcAddMethodVoid(cls, "showPreferences:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(imkHostOpenSettings)), objcMethodEncoding(imkHostOpenSettings))
+  })
 }
 
 def gImkServerCell: Cell (Option (Id IMKServer)) = cell None
@@ -1465,89 +1465,89 @@ def gMacAppLaunchCb: Cell (Option (() -> Void)) = cell None
 def gMacAppTermCb: Cell (Option (() -> Void)) = cell None
 
 def resolvePrimaryInputModeId(bundle: Id NSBundle, bundleId: String): String = {
-    let fallback = bundleId + ".Hans";
-    match nsBundleInfoDictionary(bundle) {
-        None -> fallback,
-        Some(info) -> match nsDictionaryObjectForKey(info, nsString("ComponentInputModeDict")) {
-            None -> fallback,
-            Some(modeObj) -> withId(modeObj, (mp: local Ptr) -> {
-                let md: local (Ref NSDictionary) = Ref(mp);
-                match nsDictionaryObjectForKey(md, nsString("tsVisibleInputModeOrderedArrayKey")) {
-                    None -> fallback,
-                    Some(ordObj) -> withId(ordObj, (op: local Ptr) -> {
-                        let arr: local (Ref NSArray) = Ref(op);
-                        if (nsArrayCount(arr) == 0) fallback
-                        else {
-                            let sObj = nsArrayObjectAtIndex(arr, 0);
-                            let s = fromNSString(unsafeCastId(sObj));
-                            if (strLen(s) > 0) s else fallback
-                        }
-                    }),
-                }
-            }),
-        },
-    }
+  let fallback = bundleId + ".Hans";
+  match nsBundleInfoDictionary(bundle) {
+    None -> fallback,
+    Some(info) -> match nsDictionaryObjectForKey(info, nsString("ComponentInputModeDict")) {
+      None -> fallback,
+      Some(modeObj) -> withId(modeObj, (mp: local Ptr) -> {
+        let md: local (Ref NSDictionary) = Ref(mp);
+        match nsDictionaryObjectForKey(md, nsString("tsVisibleInputModeOrderedArrayKey")) {
+          None -> fallback,
+          Some(ordObj) -> withId(ordObj, (op: local Ptr) -> {
+            let arr: local (Ref NSArray) = Ref(op);
+            if (nsArrayCount(arr) == 0) fallback
+            else {
+              let sObj = nsArrayObjectAtIndex(arr, 0);
+              let s = fromNSString(unsafeCastId(sObj));
+              if (strLen(s) > 0) s else fallback
+            }
+          }),
+        }
+      }),
+    },
+  }
 }
 
 def resolveImkConnectionName(bundle: Id NSBundle, bundleId: String): String = {
-    let fallback = bundleId + ".Connection";
-    let imkCls = objcClass("IMKServer");
-    let modernName = if (responds(imkCls, "connectionNameFor:")) nsStrPtrToString(msgSend1Ptr(imkCls, objcSel("connectionNameFor:"), rawAutoreleased(bundle))) else "";
-    if (strLen(modernName) > 0) modernName
-    else match nsBundleInfoDictionary(bundle) {
-        None -> fallback,
-        Some(info) -> match nsDictionaryObjectForKey(info, nsString("InputMethodConnectionName")) {
-            None -> fallback,
-            Some(connObj) -> {
-                let plistConn = fromNSString(unsafeCastId(connObj));
-                if (strLen(plistConn) > 0) plistConn else fallback
-            },
-        },
-    }
+  let fallback = bundleId + ".Connection";
+  let imkCls = objcClass("IMKServer");
+  let modernName = if (responds(imkCls, "connectionNameFor:")) nsStrPtrToString(msgSend1Ptr(imkCls, objcSel("connectionNameFor:"), rawAutoreleased(bundle))) else "";
+  if (strLen(modernName) > 0) modernName
+  else match nsBundleInfoDictionary(bundle) {
+    None -> fallback,
+    Some(info) -> match nsDictionaryObjectForKey(info, nsString("InputMethodConnectionName")) {
+      None -> fallback,
+      Some(connObj) -> {
+        let plistConn = fromNSString(unsafeCastId(connObj));
+        if (strLen(plistConn) > 0) plistConn else fallback
+      },
+    },
+  }
 }
 
 pub def registerTisSystemCacheFromMainBundle(): Void = {
-    let url = nsBundleBundleURL(nsBundleMainBundle());
-    tisRegisterSystemCache(rawAutoreleased(url))
+  let url = nsBundleBundleURL(nsBundleMainBundle());
+  tisRegisterSystemCache(rawAutoreleased(url))
 }
 
 pub def registerAndEnableMainBundleTis(defaultBundleId: String, shouldSelect: Bool): Void = {
-    let _ = nsApplicationSharedApplication();
-    let bundle = nsBundleMainBundle();
-    let bundleId = mainBundleIdentifier(defaultBundleId);
-    let url = nsBundleBundleURL(bundle);
-    tisRegisterAndEnable(rawAutoreleased(url), bundleId, resolvePrimaryInputModeId(bundle, bundleId), shouldSelect)
+  let _ = nsApplicationSharedApplication();
+  let bundle = nsBundleMainBundle();
+  let bundleId = mainBundleIdentifier(defaultBundleId);
+  let url = nsBundleBundleURL(bundle);
+  tisRegisterAndEnable(rawAutoreleased(url), bundleId, resolvePrimaryInputModeId(bundle, bundleId), shouldSelect)
 }
 
 def macAppDidFinishLaunching(_self: Ptr, _cmd: Ptr, _notif: Ptr): Void = {
-    let bundle = nsBundleMainBundle();
-    let bundleId = mainBundleIdentifier("im.juxu.inputmethod.Juxu");
-    let server = imkServerInitWithNameBundleIdentifier(Some(nsString(resolveImkConnectionName(bundle, bundleId))), Some(nsString(bundleId)));
-    gImkServerCell <- server;
-    match @gMacAppLaunchCb { Some(cb) -> cb(), None -> () }
+  let bundle = nsBundleMainBundle();
+  let bundleId = mainBundleIdentifier("im.juxu.inputmethod.Juxu");
+  let server = imkServerInitWithNameBundleIdentifier(Some(nsString(resolveImkConnectionName(bundle, bundleId))), Some(nsString(bundleId)));
+  gImkServerCell <- server;
+  match @gMacAppLaunchCb { Some(cb) -> cb(), None -> () }
 }
 def macAppWillTerminate(_self: Ptr, _cmd: Ptr, _notif: Ptr): Void =
-    match @gMacAppTermCb { Some(cb) -> cb(), None -> () }
+  match @gMacAppTermCb { Some(cb) -> cb(), None -> () }
 
 pub def withMacAutoreleasePool(f: () -> Void): Void = withAutoreleasePool(f)
 
 pub def runMacosApp(onDidLaunch: () -> Void, onWillTerminate: () -> Void): Void = {
-    gMacAppLaunchCb <- Some(onDidLaunch);
-    gMacAppTermCb <- Some(onWillTerminate);
-    objcRegisterClassWith("NSObject", "JuxuAppDelegate", (cls) -> {
-        objcAddMethodVoid(cls, "applicationDidFinishLaunching:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(macAppDidFinishLaunching)), objcMethodEncoding(macAppDidFinishLaunching));
-        objcAddMethodVoid(cls, "applicationWillTerminate:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(macAppWillTerminate)), objcMethodEncoding(macAppWillTerminate))
-    });
-    let app = nsApplicationSharedApplication();
-    let delegate = objcAllocInit("JuxuAppDelegate");
-    gAppDelegateCell <- delegate;
-    nsApplicationSetDelegate(app, Some(idRetain(delegate)));
-    nsApplicationRun(app)
+  gMacAppLaunchCb <- Some(onDidLaunch);
+  gMacAppTermCb <- Some(onWillTerminate);
+  objcRegisterClassWith("NSObject", "JuxuAppDelegate", (cls) -> {
+    objcAddMethodVoid(cls, "applicationDidFinishLaunching:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(macAppDidFinishLaunching)), objcMethodEncoding(macAppDidFinishLaunching));
+    objcAddMethodVoid(cls, "applicationWillTerminate:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(macAppWillTerminate)), objcMethodEncoding(macAppWillTerminate))
+  });
+  let app = nsApplicationSharedApplication();
+  let delegate = objcAllocInit("JuxuAppDelegate");
+  gAppDelegateCell <- delegate;
+  nsApplicationSetDelegate(app, Some(idRetain(delegate)));
+  nsApplicationRun(app)
 }
 
 pub def nsAppSetAccessoryPolicy(): Void = {
-    let _ = nsApplicationSetActivationPolicy(nsApplicationSharedApplication(), nsApplicationActivationPolicyAccessory());
-    ()
+  let _ = nsApplicationSetActivationPolicy(nsApplicationSharedApplication(), nsApplicationActivationPolicyAccessory());
+  ()
 }
 
 // ============================================================================
@@ -1562,336 +1562,336 @@ def gSwTfCbKey: Cell Ptr = cell ptrNull()
 def gSwTfKeepAliveKey: Cell Ptr = cell ptrNull()
 
 def keepOwnedAssoc(owner: Ptr, keySlot: Cell Ptr, tag: Int, ownedObj: Ptr): Void = {
-    objcSetAssocRetained(owner, ensureAssocKey(keySlot, tag), ownedObj);
-    objcReleaseRaw(ownedObj)
+  objcSetAssocRetained(owner, ensureAssocKey(keySlot, tag), ownedObj);
+  objcReleaseRaw(ownedObj)
 }
 
 def swActionInvoke(self: Ptr, _cmd: Ptr, sender: Ptr): Void = {
-    let cbOpt: Option ((Ptr) -> Void) = objcGetAssocPinned(self, ensureAssocKey(gSwActionKey, 10));
-    match cbOpt { Some(cb) -> cb(sender), None -> () }
+  let cbOpt: Option ((Ptr) -> Void) = objcGetAssocPinned(self, ensureAssocKey(gSwActionKey, 10));
+  match cbOpt { Some(cb) -> cb(sender), None -> () }
 }
 
 def wireSwAction(ctrl: Ptr, cb: (Ptr) -> Void): Void = {
-    if (!@gSwActionRegistered) {
-        gSwActionRegistered <- true;
-        objcRegisterClassWith("NSObject", "JuxuSwActionTarget", (cls) ->
-            objcAddMethodVoid(cls, "invokeSw:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(swActionInvoke)), objcMethodEncoding(swActionInvoke))
-        )
-    };
-    let tgt = objcAllocInit("JuxuSwActionTarget");
-    objcSetAssocHandle(tgt, ensureAssocKey(gSwActionKey, 10), gcHandleRaw(gcPin(cb)));
-    // Use raw `setTarget:` so `tgt` isn't extra-retained by a GC ForeignPtr before deterministic dealloc tests.
-    msgSendVoid1Ptr(ctrl, objcSel("setTarget:"), tgt);
-    withRefFromRaw(ctrl, (cr: local (Ref NSControl)) -> nsControlSetAction(cr, Some(sel("invokeSw:"))));
-    keepOwnedAssoc(ctrl, gSwKeepAliveKey, 11, tgt)
+  if (!@gSwActionRegistered) {
+    gSwActionRegistered <- true;
+    objcRegisterClassWith("NSObject", "JuxuSwActionTarget", (cls) ->
+      objcAddMethodVoid(cls, "invokeSw:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(swActionInvoke)), objcMethodEncoding(swActionInvoke))
+    )
+  };
+  let tgt = objcAllocInit("JuxuSwActionTarget");
+  objcSetAssocHandle(tgt, ensureAssocKey(gSwActionKey, 10), gcHandleRaw(gcPin(cb)));
+  // Use raw `setTarget:` so `tgt` isn't extra-retained by a GC ForeignPtr before deterministic dealloc tests.
+  msgSendVoid1Ptr(ctrl, objcSel("setTarget:"), tgt);
+  withRefFromRaw(ctrl, (cr: local (Ref NSControl)) -> nsControlSetAction(cr, Some(sel("invokeSw:"))));
+  keepOwnedAssoc(ctrl, gSwKeepAliveKey, 11, tgt)
 }
 
 def swTfDidChange(_self: Ptr, _cmd: Ptr, notif: Ptr): Void =
-    if (!ptrIsNull(notif)) {
-        withRefFromRaw(notif, (nr: local (Ref NSNotification)) -> match nsNotificationObject(nr) {
+  if (!ptrIsNull(notif)) {
+    withRefFromRaw(notif, (nr: local (Ref NSNotification)) -> match nsNotificationObject(nr) {
+      None -> (),
+      Some(tfObj) -> {
+        let tfPtr = msgSend0(notif, objcSel("object"));
+        if (!ptrIsNull(tfPtr)) {
+          let cbOpt: Option ((String) -> Void) = objcGetAssocPinned(tfPtr, ensureAssocKey(gSwTfCbKey, 12));
+          match cbOpt {
+            Some(cb) -> cb(withId(tfObj, (tp: local Ptr) -> { let cr: local(Ref NSControl) = Ref(tp); fromNSString(nsControlStringValue(cr)) })),
             None -> (),
-            Some(tfObj) -> {
-                let tfPtr = msgSend0(notif, objcSel("object"));
-                if (!ptrIsNull(tfPtr)) {
-                    let cbOpt: Option ((String) -> Void) = objcGetAssocPinned(tfPtr, ensureAssocKey(gSwTfCbKey, 12));
-                    match cbOpt {
-                        Some(cb) -> cb(withId(tfObj, (tp: local Ptr) -> { let cr: local (Ref NSControl) = Ref(tp); fromNSString(nsControlStringValue(cr)) })),
-                        None -> (),
-                    }
-                }
-            },
-        })
-    }
+          }
+        }
+      },
+    })
+  }
 
 def wireSwTfDelegate(tf: Ptr, onChanged: (String) -> Void): Void = {
-    if (!@gSwTfDelegateRegistered) {
-        gSwTfDelegateRegistered <- true;
-        objcRegisterClassWith("NSObject", "JuxuSwTextFieldDelegate", (cls) ->
-            objcAddMethodVoid(cls, "controlTextDidChange:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(swTfDidChange)), objcMethodEncoding(swTfDidChange))
-        )
-    };
-    let del = objcAllocInit("JuxuSwTextFieldDelegate");
-    // Use raw `setDelegate:` so `del` isn't extra-retained by a GC ForeignPtr before deterministic dealloc tests.
-    msgSendVoid1Ptr(tf, objcSel("setDelegate:"), del);
-    objcSetAssocHandle(tf, ensureAssocKey(gSwTfCbKey, 12), gcHandleRaw(gcPin(onChanged)));
-    keepOwnedAssoc(tf, gSwTfKeepAliveKey, 16, del)
+  if (!@gSwTfDelegateRegistered) {
+    gSwTfDelegateRegistered <- true;
+    objcRegisterClassWith("NSObject", "JuxuSwTextFieldDelegate", (cls) ->
+      objcAddMethodVoid(cls, "controlTextDidChange:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(swTfDidChange)), objcMethodEncoding(swTfDidChange))
+    )
+  };
+  let del = objcAllocInit("JuxuSwTextFieldDelegate");
+  // Use raw `setDelegate:` so `del` isn't extra-retained by a GC ForeignPtr before deterministic dealloc tests.
+  msgSendVoid1Ptr(tf, objcSel("setDelegate:"), del);
+  objcSetAssocHandle(tf, ensureAssocKey(gSwTfCbKey, 12), gcHandleRaw(gcPin(onChanged)));
+  keepOwnedAssoc(tf, gSwTfKeepAliveKey, 16, del)
 }
 
 pub def nvhCreateStaticLabel(frame: CGRect, text: String, font: NSFontHandle, color: NSColorHandle, wraps: Bool): NSViewHandle = {
-    let lbl = objcAllocInitFrame("NSTextField", frame);
-    withRefFromRaw(lbl, (lr: local (Ref NSTextField)) -> {
-        nsTextFieldSetBezeled(lr, false);
-        nsTextFieldSetDrawsBackground(lr, false);
-        nsTextFieldSetEditable(lr, false);
-        nsTextFieldSetSelectable(lr, false);
-        if (!nfhIsNull(font)) nsControlSetFont(lr, optFontId(font));
-        if (!nchIsNull(color)) nsTextFieldSetTextColor(lr, optColorId(color));
-        if (wraps) {
-            nsControlSetUsesSingleLineMode(lr, false);
-            match nsControlCell(lr) {
-                Some(cellObj) -> { nsCellSetWraps(cellObj, true); nsCellSetScrollable(cellObj, false) },
-                None -> (),
-            }
-        } else {
-            nsControlSetUsesSingleLineMode(lr, true);
-            nsControlSetLineBreakMode(lr, nsLineBreakByTruncatingTail())
-        };
-        nsControlSetStringValue(lr, nsString(text))
-    });
-    NSViewHandle { raw: lbl }
+  let lbl = objcAllocInitFrame("NSTextField", frame);
+  withRefFromRaw(lbl, (lr: local (Ref NSTextField)) -> {
+    nsTextFieldSetBezeled(lr, false);
+    nsTextFieldSetDrawsBackground(lr, false);
+    nsTextFieldSetEditable(lr, false);
+    nsTextFieldSetSelectable(lr, false);
+    if (!nfhIsNull(font)) nsControlSetFont(lr, optFontId(font));
+    if (!nchIsNull(color)) nsTextFieldSetTextColor(lr, optColorId(color));
+    if (wraps) {
+      nsControlSetUsesSingleLineMode(lr, false);
+      match nsControlCell(lr) {
+        Some(cellObj) -> { nsCellSetWraps(cellObj, true); nsCellSetScrollable(cellObj, false) },
+        None -> (),
+      }
+    } else {
+      nsControlSetUsesSingleLineMode(lr, true);
+      nsControlSetLineBreakMode(lr, nsLineBreakByTruncatingTail())
+    };
+    nsControlSetStringValue(lr, nsString(text))
+  });
+  NSViewHandle { raw: lbl }
 }
 
 pub def nvhCreateSymbolImageView(frame: CGRect, symbolName: String, ptSize: Float, weight: Float, tintColor: NSColorHandle): NSViewHandle = {
-    let iv = objcAllocInitFrame("NSImageView", frame);
-    withRefFromRaw(iv, (ivr: local (Ref NSImageView)) -> {
-        match nsSymbolImageId(symbolName, ptSize, weight) {
-            Some(img) -> nsImageViewSetImage(ivr, Some(img)),
-            None -> (),
-        };
-        if (!nchIsNull(tintColor)) nsImageViewSetContentTintColor(ivr, optColorId(tintColor))
-    });
-    NSViewHandle { raw: iv }
+  let iv = objcAllocInitFrame("NSImageView", frame);
+  withRefFromRaw(iv, (ivr: local (Ref NSImageView)) -> {
+    match nsSymbolImageId(symbolName, ptSize, weight) {
+      Some(img) -> nsImageViewSetImage(ivr, Some(img)),
+      None -> (),
+    };
+    if (!nchIsNull(tintColor)) nsImageViewSetContentTintColor(ivr, optColorId(tintColor))
+  });
+  NSViewHandle { raw: iv }
 }
 
 pub def nvhCreatePushButton(frame: CGRect, title: String, font: NSFontHandle, bezelStyle: Int, isBordered: Bool, onTap: () -> Void): NSViewHandle = {
-    let btn = objcAllocInitFrame("NSButton", frame);
-    withRefFromRaw(btn, (br: local (Ref NSButton)) -> {
-        nsButtonSetTitle(br, nsString(title));
-        if (!nfhIsNull(font)) nsControlSetFont(br, optFontId(font));
-        nsButtonSetBezelStyle(br, NSBezelStyle(bezelStyle));
-        nsButtonSetBordered(br, isBordered)
-    });
-    wireSwAction(btn, (_s: Ptr) -> onTap());
-    NSViewHandle { raw: btn }
+  let btn = objcAllocInitFrame("NSButton", frame);
+  withRefFromRaw(btn, (br: local (Ref NSButton)) -> {
+    nsButtonSetTitle(br, nsString(title));
+    if (!nfhIsNull(font)) nsControlSetFont(br, optFontId(font));
+    nsButtonSetBezelStyle(br, NSBezelStyle(bezelStyle));
+    nsButtonSetBordered(br, isBordered)
+  });
+  wireSwAction(btn, (_s: Ptr) -> onTap());
+  NSViewHandle { raw: btn }
 }
 
 pub def nvhCreateTextField(frame: CGRect, text: String, placeholder: String, isSecure: Bool, font: NSFontHandle, onChanged: (String) -> Void): NSViewHandle = {
-    let tf = objcAllocInitFrame(if (isSecure) "NSSecureTextField" else "NSTextField", frame);
-    withRefFromRaw(tf, (tfr: local (Ref NSTextField)) -> {
-        nsControlSetStringValue(tfr, nsString(text));
-        nsTextFieldSetPlaceholderString(tfr, Some(nsString(placeholder)));
-        if (!nfhIsNull(font)) nsControlSetFont(tfr, optFontId(font));
-        nsTextFieldSetBezeled(tfr, true);
-        nsTextFieldSetEditable(tfr, true)
-    });
-    wireSwTfDelegate(tf, onChanged);
-    NSViewHandle { raw: tf }
+  let tf = objcAllocInitFrame(if (isSecure) "NSSecureTextField" else "NSTextField", frame);
+  withRefFromRaw(tf, (tfr: local (Ref NSTextField)) -> {
+    nsControlSetStringValue(tfr, nsString(text));
+    nsTextFieldSetPlaceholderString(tfr, Some(nsString(placeholder)));
+    if (!nfhIsNull(font)) nsControlSetFont(tfr, optFontId(font));
+    nsTextFieldSetBezeled(tfr, true);
+    nsTextFieldSetEditable(tfr, true)
+  });
+  wireSwTfDelegate(tf, onChanged);
+  NSViewHandle { raw: tf }
 }
 
 pub def nvhCreateSlider(frame: CGRect, minV: Float, maxV: Float, curV: Float, onChanged: (Float) -> Void): NSViewHandle = {
-    let sl = objcAllocInitFrame("NSSlider", frame);
-    withRefFromRaw(sl, (slr: local (Ref NSSlider)) -> {
-        nsSliderSetMinValue(slr, minV);
-        nsSliderSetMaxValue(slr, maxV);
-        nsControlSetDoubleValue(slr, curV);
-        nsControlSetContinuous(slr, true)
-    });
-    wireSwAction(sl, (s: Ptr) -> if (!ptrIsNull(s)) onChanged(withRefFromRaw(s, (cr: local (Ref NSControl)) -> nsControlDoubleValue(cr))));
-    NSViewHandle { raw: sl }
+  let sl = objcAllocInitFrame("NSSlider", frame);
+  withRefFromRaw(sl, (slr: local (Ref NSSlider)) -> {
+    nsSliderSetMinValue(slr, minV);
+    nsSliderSetMaxValue(slr, maxV);
+    nsControlSetDoubleValue(slr, curV);
+    nsControlSetContinuous(slr, true)
+  });
+  wireSwAction(sl, (s: Ptr) -> if (!ptrIsNull(s)) onChanged(withRefFromRaw(s, (cr: local (Ref NSControl)) -> nsControlDoubleValue(cr))));
+  NSViewHandle { raw: sl }
 }
 
 pub def nvhCreateSegmentedControl(frame: CGRect, labels: Vec String, selectedIdx: Int, font: NSFontHandle, onChanged: (Int) -> Void): NSViewHandle = {
-    let seg = objcAllocInitFrame("NSSegmentedControl", frame);
-    let n = vecLen(labels);
-    withRefFromRaw(seg, (sr: local (Ref NSSegmentedControl)) -> {
-        nsSegmentedControlSetSegmentCount(sr, n);
-        let i = cell 0;
-        while (@i < n) {
-            let idx = @i;
-            nsSegmentedControlSetLabelForSegment(sr, nsString(vecGetOr(labels, idx, "")), idx);
-            i <- idx + 1
-        };
-        if (!nfhIsNull(font)) nsControlSetFont(sr, optFontId(font));
-        nsSegmentedControlSetSelectedSegment(sr, selectedIdx)
-    });
-    wireSwAction(seg, (s: Ptr) -> if (!ptrIsNull(s)) onChanged(withRefFromRaw(s, (sr: local (Ref NSSegmentedControl)) -> nsSegmentedControlSelectedSegment(sr))));
-    NSViewHandle { raw: seg }
+  let seg = objcAllocInitFrame("NSSegmentedControl", frame);
+  let n = vecLen(labels);
+  withRefFromRaw(seg, (sr: local (Ref NSSegmentedControl)) -> {
+    nsSegmentedControlSetSegmentCount(sr, n);
+    let i = cell 0;
+    while (@i < n) {
+      let idx = @i;
+      nsSegmentedControlSetLabelForSegment(sr, nsString(vecGetOr(labels, idx, "")), idx);
+      i <- idx + 1
+    };
+    if (!nfhIsNull(font)) nsControlSetFont(sr, optFontId(font));
+    nsSegmentedControlSetSelectedSegment(sr, selectedIdx)
+  });
+  wireSwAction(seg, (s: Ptr) -> if (!ptrIsNull(s)) onChanged(withRefFromRaw(s, (sr: local (Ref NSSegmentedControl)) -> nsSegmentedControlSelectedSegment(sr))));
+  NSViewHandle { raw: seg }
 }
 
 pub def nvhCreatePopUpButton(frame: CGRect, items: Vec String, selectedIdx: Int, font: NSFontHandle, onChanged: (Int) -> Void): NSViewHandle = {
-    let pop = objcAllocInitFrame("NSPopUpButton", frame);
-    let n = vecLen(items);
-    withRefFromRaw(pop, (pr: local (Ref NSPopUpButton)) -> {
-        let i = cell 0;
-        while (@i < n) {
-            nsPopUpButtonAddItemWithTitle(pr, nsString(vecGetOr(items, @i, "")));
-            i <- @i + 1
-        };
-        if (!nfhIsNull(font)) nsControlSetFont(pr, optFontId(font));
-        if (selectedIdx >= 0 && selectedIdx < n) nsPopUpButtonSelectItemAtIndex(pr, selectedIdx)
-    });
-    wireSwAction(pop, (s: Ptr) -> if (!ptrIsNull(s)) onChanged(withRefFromRaw(s, (pr: local (Ref NSPopUpButton)) -> nsPopUpButtonIndexOfSelectedItem(pr))));
-    NSViewHandle { raw: pop }
+  let pop = objcAllocInitFrame("NSPopUpButton", frame);
+  let n = vecLen(items);
+  withRefFromRaw(pop, (pr: local (Ref NSPopUpButton)) -> {
+    let i = cell 0;
+    while (@i < n) {
+      nsPopUpButtonAddItemWithTitle(pr, nsString(vecGetOr(items, @i, "")));
+      i <- @i + 1
+    };
+    if (!nfhIsNull(font)) nsControlSetFont(pr, optFontId(font));
+    if (selectedIdx >= 0 && selectedIdx < n) nsPopUpButtonSelectItemAtIndex(pr, selectedIdx)
+  });
+  wireSwAction(pop, (s: Ptr) -> if (!ptrIsNull(s)) onChanged(withRefFromRaw(s, (pr: local (Ref NSPopUpButton)) -> nsPopUpButtonIndexOfSelectedItem(pr))));
+  NSViewHandle { raw: pop }
 }
 
 pub def nvhCreateProgressBar(frame: CGRect): NSViewHandle = {
-    let pi = objcAllocInitFrame("NSProgressIndicator", frame);
-    withRefFromRaw(pi, (pir: local (Ref NSProgressIndicator)) -> {
-        nsProgressIndicatorSetIndeterminate(pir, false);
-        nsProgressIndicatorSetMinValue(pir, 0.0);
-        nsProgressIndicatorSetMaxValue(pir, 1.0);
-        nsProgressIndicatorSetDoubleValue(pir, 0.0)
-    });
-    NSViewHandle { raw: pi }
+  let pi = objcAllocInitFrame("NSProgressIndicator", frame);
+  withRefFromRaw(pi, (pir: local (Ref NSProgressIndicator)) -> {
+    nsProgressIndicatorSetIndeterminate(pir, false);
+    nsProgressIndicatorSetMinValue(pir, 0.0);
+    nsProgressIndicatorSetMaxValue(pir, 1.0);
+    nsProgressIndicatorSetDoubleValue(pir, 0.0)
+  });
+  NSViewHandle { raw: pi }
 }
 
 pub def nvhCreateStepper(frame: CGRect, minV: Float, maxV: Float, inc: Float, curV: Float, onChanged: (Int) -> Void): NSViewHandle = {
-    let st = objcAllocInitFrame("NSStepper", frame);
-    withRefFromRaw(st, (str: local (Ref NSStepper)) -> {
-        nsStepperSetMinValue(str, minV);
-        nsStepperSetMaxValue(str, maxV);
-        nsStepperSetIncrement(str, inc);
-        nsControlSetDoubleValue(str, curV);
-        nsStepperSetValueWraps(str, false)
-    });
-    wireSwAction(st, (s: Ptr) -> if (!ptrIsNull(s)) onChanged(floatToInt(withRefFromRaw(s, (cr: local (Ref NSControl)) -> nsControlDoubleValue(cr)) + 0.5)));
-    NSViewHandle { raw: st }
+  let st = objcAllocInitFrame("NSStepper", frame);
+  withRefFromRaw(st, (str: local (Ref NSStepper)) -> {
+    nsStepperSetMinValue(str, minV);
+    nsStepperSetMaxValue(str, maxV);
+    nsStepperSetIncrement(str, inc);
+    nsControlSetDoubleValue(str, curV);
+    nsStepperSetValueWraps(str, false)
+  });
+  wireSwAction(st, (s: Ptr) -> if (!ptrIsNull(s)) onChanged(floatToInt(withRefFromRaw(s, (cr: local (Ref NSControl)) -> nsControlDoubleValue(cr)) + 0.5)));
+  NSViewHandle { raw: st }
 }
 
 pub def nvhCreateVoiceInputField(frame: CGRect, secure: Bool, value: String, placeholder: String, onChange: (String) -> Void): NSViewHandle = {
-    let fld = objcAllocInitFrame(if (secure) "NSSecureTextField" else "NSTextField", frame);
-    withRefFromRaw(fld, (fr: local (Ref NSTextField)) -> {
-        nsTextFieldSetBezeled(fr, false);
-        nsTextFieldSetDrawsBackground(fr, false);
-        nsViewSetFocusRingType(fr, nsFocusRingTypeNone());
-        nsTextFieldSetEditable(fr, true);
-        nsTextFieldSetSelectable(fr, true);
-        nsControlSetUsesSingleLineMode(fr, true);
-        let f = nsFontSystemFontOfSizeWeight(12.5, fontWeightRegular());
-        nsControlSetFont(fr, Some(f));
-        nsTextFieldSetTextColor(fr, nsColorLabelColor());
-        match nsControlCell(fr) {
-            Some(cellObj) -> { nsCellSetWraps(cellObj, false); nsCellSetScrollable(cellObj, true) },
-            None -> (),
-        };
-        if (strLen(placeholder) > 0) {
-            let phAttrs = nsMutableDictionaryDictionaryWithCapacity(2);
-            nsMutableDictionarySetObjectForKey(phAttrs, f, nsString("NSFont"));
-            nsMutableDictionarySetObjectForKey(phAttrs, nsColorColorWithSRGBRedGreenBlueAlpha(0.55, 0.55, 0.58, 1.0), nsString("NSColor"));
-            let phAttrStr = nsAttributedStringInitWithStringAttributes(nsString(placeholder), Some(asNSDictionary(phAttrs)));
-            nsTextFieldSetPlaceholderAttributedString(fr, Some(phAttrStr))
-        };
-        nsControlSetStringValue(fr, nsString(value))
-    });
-    wireSwTfDelegate(fld, onChange);
-    NSViewHandle { raw: fld }
+  let fld = objcAllocInitFrame(if (secure) "NSSecureTextField" else "NSTextField", frame);
+  withRefFromRaw(fld, (fr: local (Ref NSTextField)) -> {
+    nsTextFieldSetBezeled(fr, false);
+    nsTextFieldSetDrawsBackground(fr, false);
+    nsViewSetFocusRingType(fr, nsFocusRingTypeNone());
+    nsTextFieldSetEditable(fr, true);
+    nsTextFieldSetSelectable(fr, true);
+    nsControlSetUsesSingleLineMode(fr, true);
+    let f = nsFontSystemFontOfSizeWeight(12.5, fontWeightRegular());
+    nsControlSetFont(fr, Some(f));
+    nsTextFieldSetTextColor(fr, nsColorLabelColor());
+    match nsControlCell(fr) {
+      Some(cellObj) -> { nsCellSetWraps(cellObj, false); nsCellSetScrollable(cellObj, true) },
+      None -> (),
+    };
+    if (strLen(placeholder) > 0) {
+      let phAttrs = nsMutableDictionaryDictionaryWithCapacity(2);
+      nsMutableDictionarySetObjectForKey(phAttrs, f, nsString("NSFont"));
+      nsMutableDictionarySetObjectForKey(phAttrs, nsColorColorWithSRGBRedGreenBlueAlpha(0.55, 0.55, 0.58, 1.0), nsString("NSColor"));
+      let phAttrStr = nsAttributedStringInitWithStringAttributes(nsString(placeholder), Some(asNSDictionary(phAttrs)));
+      nsTextFieldSetPlaceholderAttributedString(fr, Some(phAttrStr))
+    };
+    nsControlSetStringValue(fr, nsString(value))
+  });
+  wireSwTfDelegate(fld, onChange);
+  NSViewHandle { raw: fld }
 }
 
 pub def nvhCreateVoiceButton(title: String, prominent: Bool, mini: Bool, enabled: Bool, onClick: () -> Void): (NSViewHandle, CGSize) = {
-    let btn = objcAllocInitFrame("NSButton", cgRect(0.0, 0.0, 90.0, 24.0));
-    let sz = withRefFromRaw(btn, (br: local (Ref NSButton)) -> {
-        nsButtonSetBezelStyle(br, NSBezelStyle(1));
-        nsControlSetControlSize(br, NSControlSize(if (mini) 2 else 1));
-        nsControlSetFont(br, Some(nsFontSystemFontOfSizeWeight(if (mini) 10.5 else 11.5, fontWeightRegular())));
-        nsButtonSetTitle(br, nsString(title));
-        nsControlSetEnabled(br, enabled);
-        if (prominent) nsButtonSetBezelColor(br, nsColorControlAccentColor());
-        nsControlSizeToFit(br);
-        fromSdkRect(nsViewFrame(br)).size
-    });
-    wireSwAction(btn, (_s: Ptr) -> onClick());
-    (NSViewHandle { raw: btn }, sz)
+  let btn = objcAllocInitFrame("NSButton", cgRect(0.0, 0.0, 90.0, 24.0));
+  let sz = withRefFromRaw(btn, (br: local (Ref NSButton)) -> {
+    nsButtonSetBezelStyle(br, NSBezelStyle(1));
+    nsControlSetControlSize(br, NSControlSize(if (mini) 2 else 1));
+    nsControlSetFont(br, Some(nsFontSystemFontOfSizeWeight(if (mini) 10.5 else 11.5, fontWeightRegular())));
+    nsButtonSetTitle(br, nsString(title));
+    nsControlSetEnabled(br, enabled);
+    if (prominent) nsButtonSetBezelColor(br, nsColorControlAccentColor());
+    nsControlSizeToFit(br);
+    fromSdkRect(nsViewFrame(br)).size
+  });
+  wireSwAction(btn, (_s: Ptr) -> onClick());
+  (NSViewHandle { raw: btn }, sz)
 }
 
 pub def nvhCreateScrollView(frame: CGRect, hasVerticalScroller: Bool): NSViewHandle = {
-    let sv = objcAllocInitFrame("NSScrollView", frame);
-    withRefFromRaw(sv, (sr: local (Ref NSScrollView)) -> {
-        nsScrollViewSetDrawsBackground(sr, false);
-        nsScrollViewSetHasVerticalScroller(sr, hasVerticalScroller);
-        nsScrollViewSetHasHorizontalScroller(sr, false);
-        nsScrollViewSetAutohidesScrollers(sr, true);
-        nsScrollViewSetAutomaticallyAdjustsContentInsets(sr, false)
-    });
-    NSViewHandle { raw: sv }
+  let sv = objcAllocInitFrame("NSScrollView", frame);
+  withRefFromRaw(sv, (sr: local (Ref NSScrollView)) -> {
+    nsScrollViewSetDrawsBackground(sr, false);
+    nsScrollViewSetHasVerticalScroller(sr, hasVerticalScroller);
+    nsScrollViewSetHasHorizontalScroller(sr, false);
+    nsScrollViewSetAutohidesScrollers(sr, true);
+    nsScrollViewSetAutomaticallyAdjustsContentInsets(sr, false)
+  });
+  NSViewHandle { raw: sv }
 }
 pub def nvhSetScrollDocumentView(sv: NSViewHandle, doc: NSViewHandle): Void =
-    if (!nvhIsNull(sv) && !nvhIsNull(doc)) msgSendVoid1Ptr(sv.raw, objcSel("setDocumentView:"), doc.raw)
+  if (!nvhIsNull(sv) && !nvhIsNull(doc)) msgSendVoid1Ptr(sv.raw, objcSel("setDocumentView:"), doc.raw)
 pub def nvhScrollContentWidth(sv: NSViewHandle): Float =
-    if (nvhIsNull(sv)) 0.0
-    else withRefFromRaw(sv.raw, (sr: local (Ref NSScrollView)) -> nsViewBounds(nsScrollViewContentView(sr)).size.width)
+  if (nvhIsNull(sv)) 0.0
+  else withRefFromRaw(sv.raw, (sr: local (Ref NSScrollView)) -> nsViewBounds(nsScrollViewContentView(sr)).size.width)
 pub def nvhSetScrollBars(sv: NSViewHandle, hasV: Bool, hasH: Bool, drawsBg: Bool): Void =
-    if (!nvhIsNull(sv)) {
-        withRefFromRaw(sv.raw, (sr: local (Ref NSScrollView)) -> {
-            nsScrollViewSetDrawsBackground(sr, drawsBg);
-            nsScrollViewSetHasVerticalScroller(sr, hasV);
-            nsScrollViewSetHasHorizontalScroller(sr, hasH)
-        })
-    }
+  if (!nvhIsNull(sv)) {
+    withRefFromRaw(sv.raw, (sr: local (Ref NSScrollView)) -> {
+      nsScrollViewSetDrawsBackground(sr, drawsBg);
+      nsScrollViewSetHasVerticalScroller(sr, hasV);
+      nsScrollViewSetHasHorizontalScroller(sr, hasH)
+    })
+  }
 pub def nvhScrollOriginY(sv: NSViewHandle): Float =
-    if (nvhIsNull(sv)) 0.0
-    else withRefFromRaw(sv.raw, (sr: local (Ref NSScrollView)) -> nsViewBounds(nsScrollViewContentView(sr)).origin.y)
+  if (nvhIsNull(sv)) 0.0
+  else withRefFromRaw(sv.raw, (sr: local (Ref NSScrollView)) -> nsViewBounds(nsScrollViewContentView(sr)).origin.y)
 pub def nvhScrollToY(sv: NSViewHandle, y: Float): Void =
-    if (!nvhIsNull(sv)) {
-        withRefFromRaw(sv.raw, (sr: local (Ref NSScrollView)) -> nsViewSetBoundsOrigin(nsScrollViewContentView(sr), SdkPoint { x: 0.0, y: y }))
-    }
+  if (!nvhIsNull(sv)) {
+    withRefFromRaw(sv.raw, (sr: local (Ref NSScrollView)) -> nsViewSetBoundsOrigin(nsScrollViewContentView(sr), SdkPoint { x: 0.0, y: y }))
+  }
 pub def nvhSetScrollBackground(sv: NSViewHandle, drawsBg: Bool, bg: NSColorHandle): Void =
-    if (!nvhIsNull(sv)) {
-        withRefFromRaw(sv.raw, (sr: local (Ref NSScrollView)) -> {
-            nsScrollViewSetDrawsBackground(sr, drawsBg);
-            if (!nchIsNull(bg)) withRefFromRaw(bg.raw, (cr: local (Ref NSColor)) -> nsScrollViewSetBackgroundColor(sr, cr))
-        })
-    }
+  if (!nvhIsNull(sv)) {
+    withRefFromRaw(sv.raw, (sr: local (Ref NSScrollView)) -> {
+      nsScrollViewSetDrawsBackground(sr, drawsBg);
+      if (!nchIsNull(bg)) withRefFromRaw(bg.raw, (cr: local (Ref NSColor)) -> nsScrollViewSetBackgroundColor(sr, cr))
+    })
+  }
 
 pub def nvhCreateSpinningProgress(frame: CGRect): NSViewHandle = {
-    let spin = objcAllocInitFrame("NSProgressIndicator", frame);
-    withRefFromRaw(spin, (sr: local (Ref NSProgressIndicator)) -> {
-        nsProgressIndicatorSetStyle(sr, nsProgressIndicatorStyleSpinning());
-        nsProgressIndicatorSetControlSize(sr, NSControlSize(1));
-        nsProgressIndicatorSetIndeterminate(sr, true);
-        nsProgressIndicatorStartAnimation(sr, None)
-    });
-    NSViewHandle { raw: spin }
+  let spin = objcAllocInitFrame("NSProgressIndicator", frame);
+  withRefFromRaw(spin, (sr: local (Ref NSProgressIndicator)) -> {
+    nsProgressIndicatorSetStyle(sr, nsProgressIndicatorStyleSpinning());
+    nsProgressIndicatorSetControlSize(sr, NSControlSize(1));
+    nsProgressIndicatorSetIndeterminate(sr, true);
+    nsProgressIndicatorStartAnimation(sr, None)
+  });
+  NSViewHandle { raw: spin }
 }
 
 pub def nvhSetButtonSymbolImage(btn: NSViewHandle, symbolName: String, ptSize: Float, weight: Float, tint: NSColorHandle): Void =
-    if (!nvhIsNull(btn)) {
-        withRefFromRaw(btn.raw, (br: local (Ref NSButton)) -> {
-            match nsSymbolImageId(symbolName, ptSize, weight) {
-                Some(img) -> nsButtonSetImage(br, Some(img)),
-                None -> (),
-            };
-            if (!nchIsNull(tint)) nsButtonSetContentTintColor(br, optColorId(tint))
-        })
-    }
+  if (!nvhIsNull(btn)) {
+    withRefFromRaw(btn.raw, (br: local (Ref NSButton)) -> {
+      match nsSymbolImageId(symbolName, ptSize, weight) {
+        Some(img) -> nsButtonSetImage(br, Some(img)),
+        None -> (),
+      };
+      if (!nchIsNull(tint)) nsButtonSetContentTintColor(br, optColorId(tint))
+    })
+  }
 
 pub def nvhCreateSidebarVisualEffectView(frame: CGRect, isWithinWindow: Bool): NSViewHandle = {
-    let fx = objcAllocInitFrame("NSVisualEffectView", frame);
-    withRefFromRaw(fx, (fr: local (Ref NSVisualEffectView)) -> {
-        nsVisualEffectViewSetMaterial(fr, nsVisualEffectMaterialSidebar());
-        nsVisualEffectViewSetBlendingMode(fr, if (isWithinWindow) nsVisualEffectBlendingModeWithinWindow() else nsVisualEffectBlendingModeBehindWindow());
-        nsVisualEffectViewSetState(fr, nsVisualEffectStateActive())
-    });
-    NSViewHandle { raw: fx }
+  let fx = objcAllocInitFrame("NSVisualEffectView", frame);
+  withRefFromRaw(fx, (fr: local (Ref NSVisualEffectView)) -> {
+    nsVisualEffectViewSetMaterial(fr, nsVisualEffectMaterialSidebar());
+    nsVisualEffectViewSetBlendingMode(fr, if (isWithinWindow) nsVisualEffectBlendingModeWithinWindow() else nsVisualEffectBlendingModeBehindWindow());
+    nsVisualEffectViewSetState(fr, nsVisualEffectStateActive())
+  });
+  NSViewHandle { raw: fx }
 }
 
 def gSwSplitRegistered: Cell Bool = cell false
 def gSwSplitResizeKey: Cell Ptr = cell ptrNull()
 
 def swSplitResizeSubviews(self: Ptr, cmd: Ptr, oldSz: CGSize): Void = {
-    objcSendSuperVoid1Size(self, "NSView", cmd, oldSz);
-    let cbOpt: Option ((NSViewHandle) -> Void) = objcGetAssocPinned(self, ensureAssocKey(gSwSplitResizeKey, 13));
-    match cbOpt { Some(onResize) -> onResize(NSViewHandle { raw: self }), None -> () }
+  objcSendSuperVoid1Size(self, "NSView", cmd, oldSz);
+  let cbOpt: Option ((NSViewHandle) -> Void) = objcGetAssocPinned(self, ensureAssocKey(gSwSplitResizeKey, 13));
+  match cbOpt { Some(onResize) -> onResize(NSViewHandle { raw: self }), None -> () }
 }
 
 pub def nvhCreateHostedSplitView(frame: CGRect, onDraw: (NSViewHandle, CGRect) -> Void, onResize: (NSViewHandle) -> Void): NSViewHandle = {
-    if (!@gSwSplitRegistered) {
-        gSwSplitRegistered <- true;
-        objcRegisterClassWith("NSView", "JuxuSwHostedSplitView", (cls) -> {
-            objcAddMethodVoid(cls, "isFlipped", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(macHostedIsFlipped)), objcMethodEncoding(macHostedIsFlipped));
-            objcAddMethodVoid(cls, "drawRect:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(macHostedDrawRect)), objcMethodEncoding(macHostedDrawRect));
-            objcAddMethodVoid(cls, "resizeSubviewsWithOldSize:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(swSplitResizeSubviews)), objcMethodEncoding(swSplitResizeSubviews))
-        })
-    };
-    let v = objcAllocInitFrame("JuxuSwHostedSplitView", frame);
-    let d = defaultHostedMacViewCallbacks();
-    let cb = HostedMacViewCallbacks {
-        hvOnDraw: onDraw, hvOnLayout: d.hvOnLayout, hvOnIntrinsicSize: (vh: NSViewHandle) -> nvhBounds(vh).size,
-        hvOnAppearanceChanged: d.hvOnAppearanceChanged, hvOnMouseMoved: d.hvOnMouseMoved,
-        hvOnMouseExited: d.hvOnMouseExited, hvOnMouseDown: d.hvOnMouseDown, hvTrackMouse: false,
-    };
-    objcSetAssocHandle(v, ensureAssocKey(gMacHostedViewKey, 2), gcHandleRaw(gcPin(cb)));
-    objcSetAssocHandle(v, ensureAssocKey(gSwSplitResizeKey, 13), gcHandleRaw(gcPin(onResize)));
-    NSViewHandle { raw: v }
+  if (!@gSwSplitRegistered) {
+    gSwSplitRegistered <- true;
+    objcRegisterClassWith("NSView", "JuxuSwHostedSplitView", (cls) -> {
+      objcAddMethodVoid(cls, "isFlipped", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(macHostedIsFlipped)), objcMethodEncoding(macHostedIsFlipped));
+      objcAddMethodVoid(cls, "drawRect:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(macHostedDrawRect)), objcMethodEncoding(macHostedDrawRect));
+      objcAddMethodVoid(cls, "resizeSubviewsWithOldSize:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(swSplitResizeSubviews)), objcMethodEncoding(swSplitResizeSubviews))
+    })
+  };
+  let v = objcAllocInitFrame("JuxuSwHostedSplitView", frame);
+  let d = defaultHostedMacViewCallbacks();
+  let cb = HostedMacViewCallbacks {
+    hvOnDraw: onDraw, hvOnLayout: d.hvOnLayout, hvOnIntrinsicSize: (vh: NSViewHandle) -> nvhBounds(vh).size,
+    hvOnAppearanceChanged: d.hvOnAppearanceChanged, hvOnMouseMoved: d.hvOnMouseMoved,
+    hvOnMouseExited: d.hvOnMouseExited, hvOnMouseDown: d.hvOnMouseDown, hvTrackMouse: false,
+  };
+  objcSetAssocHandle(v, ensureAssocKey(gMacHostedViewKey, 2), gcHandleRaw(gcPin(cb)));
+  objcSetAssocHandle(v, ensureAssocKey(gSwSplitResizeKey, 13), gcHandleRaw(gcPin(onResize)));
+  NSViewHandle { raw: v }
 }
 
 def gSwWinRegistered: Cell Bool = cell false
@@ -1899,121 +1899,121 @@ def gSwWinCmdWKey: Cell Ptr = cell ptrNull()
 def gSwWinCloseKey: Cell Ptr = cell ptrNull()
 
 pub def isCloseWindowShortcut(nsEvent: Ptr): Bool =
-    if (ptrIsNull(nsEvent)) false
-    else withRefFromRaw(nsEvent, (ev: local (Ref NSEvent)) -> {
-        if (nsEventType(ev) != nsEventTypeKeyDown()) false
-        else {
-            let NSEventModifierFlags(mods) = nsEventModifierFlags(ev);
-            if ((mods & 0x1E0000) != 0x100000) false
-            else {
-                let ign = asciiLower(optStrText(nsEventCharactersIgnoringModifiers(ev)));
-                let chs = asciiLower(optStrText(nsEventCharacters(ev)));
-                ign == "w" || chs == "w" || ((msgSendInt0(nsEvent, objcSel("keyCode")) & 0xFFFF) == 13 && strLen(chs) > 0 && chs != "a")
-            }
-        }
-    })
+  if (ptrIsNull(nsEvent)) false
+  else withRefFromRaw(nsEvent, (ev: local (Ref NSEvent)) -> {
+    if (nsEventType(ev) != nsEventTypeKeyDown()) false
+    else {
+      let NSEventModifierFlags(mods) = nsEventModifierFlags(ev);
+      if ((mods & 0x1E0000) != 0x100000) false
+      else {
+        let ign = asciiLower(optStrText(nsEventCharactersIgnoringModifiers(ev)));
+        let chs = asciiLower(optStrText(nsEventCharacters(ev)));
+        ign == "w" || chs == "w" || ((msgSendInt0(nsEvent, objcSel("keyCode")) & 0xFFFF) == 13 && strLen(chs) > 0 && chs != "a")
+      }
+    }
+  })
 
 def swWinPerformKeyEquivalent(self: Ptr, _cmd: Ptr, event: Ptr): Bool =
-    if (isCloseWindowShortcut(event)) {
-        let cbOpt: Option (() -> Void) = objcGetAssocPinned(self, ensureAssocKey(gSwWinCmdWKey, 14));
-        match cbOpt { Some(cb) -> cb(), None -> () };
-        true
-    } else false
+  if (isCloseWindowShortcut(event)) {
+    let cbOpt: Option (() -> Void) = objcGetAssocPinned(self, ensureAssocKey(gSwWinCmdWKey, 14));
+    match cbOpt { Some(cb) -> cb(), None -> () };
+    true
+  } else false
 
 def swWinWillClose(self: Ptr, _cmd: Ptr, _notif: Ptr): Void = {
-    let cbOpt: Option (() -> Void) = objcGetAssocPinned(self, ensureAssocKey(gSwWinCloseKey, 15));
-    match cbOpt { Some(cb) -> cb(), None -> () }
+  let cbOpt: Option (() -> Void) = objcGetAssocPinned(self, ensureAssocKey(gSwWinCloseKey, 15));
+  match cbOpt { Some(cb) -> cb(), None -> () }
 }
 
 pub def nwhCreateSettingsWindow(frame: CGRect, title: String, _toolbarTitle: String, contentView: NSViewHandle, onCmdW: () -> Void, onWillClose: () -> Void): NSWindowHandle = {
-    if (!@gSwWinRegistered) {
-        gSwWinRegistered <- true;
-        objcRegisterClassWith("NSWindow", "JuxuSwSettingsWindow", (wCls) ->
-            objcAddMethodVoid(wCls, "performKeyEquivalent:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(swWinPerformKeyEquivalent)), objcMethodEncoding(swWinPerformKeyEquivalent))
-        );
-        objcRegisterClassWith("NSObject", "JuxuSwSettingsWindowDelegate", (dCls) ->
-            objcAddMethodVoid(dCls, "windowWillClose:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(swWinWillClose)), objcMethodEncoding(swWinWillClose))
-        )
-    };
-    let win = msgSend1Rect1U64_1I64_1Bool(msgSend0(objcClass("JuxuSwSettingsWindow"), objcSel("alloc")), objcSel("initWithContentRect:styleMask:backing:defer:"), frame, 15, 2, false);
-    withRefFromRaw(win, (wr: local (Ref NSWindow)) -> {
-        nsWindowSetReleasedWhenClosed(wr, false);
-        nsWindowSetTitle(wr, nsString(title));
-        nsWindowCenter(wr)
-    });
-    // Raw `setContentView:` & `setDelegate:` preserve synchronous refcount-0 teardown in leak tests.
-    msgSendVoid1Ptr(win, objcSel("setContentView:"), contentView.raw);
-    objcSetAssocHandle(win, ensureAssocKey(gSwWinCmdWKey, 14), gcHandleRaw(gcPin(onCmdW)));
-    let del = objcAllocInit("JuxuSwSettingsWindowDelegate");
-    objcSetAssocHandle(del, ensureAssocKey(gSwWinCloseKey, 15), gcHandleRaw(gcPin(onWillClose)));
-    msgSendVoid1Ptr(win, objcSel("setDelegate:"), del);
-    keepOwnedAssoc(win, gSwKeepAliveKey, 11, del);
-    NSWindowHandle { raw: win }
+  if (!@gSwWinRegistered) {
+    gSwWinRegistered <- true;
+    objcRegisterClassWith("NSWindow", "JuxuSwSettingsWindow", (wCls) ->
+      objcAddMethodVoid(wCls, "performKeyEquivalent:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(swWinPerformKeyEquivalent)), objcMethodEncoding(swWinPerformKeyEquivalent))
+    );
+    objcRegisterClassWith("NSObject", "JuxuSwSettingsWindowDelegate", (dCls) ->
+      objcAddMethodVoid(dCls, "windowWillClose:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(swWinWillClose)), objcMethodEncoding(swWinWillClose))
+    )
+  };
+  let win = msgSend1Rect1U64_1I64_1Bool(msgSend0(objcClass("JuxuSwSettingsWindow"), objcSel("alloc")), objcSel("initWithContentRect:styleMask:backing:defer:"), frame, 15, 2, false);
+  withRefFromRaw(win, (wr: local (Ref NSWindow)) -> {
+    nsWindowSetReleasedWhenClosed(wr, false);
+    nsWindowSetTitle(wr, nsString(title));
+    nsWindowCenter(wr)
+  });
+  // Raw `setContentView:` & `setDelegate:` preserve synchronous refcount-0 teardown in leak tests.
+  msgSendVoid1Ptr(win, objcSel("setContentView:"), contentView.raw);
+  objcSetAssocHandle(win, ensureAssocKey(gSwWinCmdWKey, 14), gcHandleRaw(gcPin(onCmdW)));
+  let del = objcAllocInit("JuxuSwSettingsWindowDelegate");
+  objcSetAssocHandle(del, ensureAssocKey(gSwWinCloseKey, 15), gcHandleRaw(gcPin(onWillClose)));
+  msgSendVoid1Ptr(win, objcSel("setDelegate:"), del);
+  keepOwnedAssoc(win, gSwKeepAliveKey, 11, del);
+  NSWindowHandle { raw: win }
 }
 
 pub def nwhActivateAndOrderFront(w: NSWindowHandle): Void =
-    if (!nwhIsNull(w)) {
-        nsApplicationActivateIgnoringOtherApps(nsApplicationSharedApplication(), true);
-        withRefFromRaw(w.raw, (wr: local (Ref NSWindow)) -> nsWindowMakeKeyAndOrderFront(wr, None))
-    }
+  if (!nwhIsNull(w)) {
+    nsApplicationActivateIgnoringOtherApps(nsApplicationSharedApplication(), true);
+    withRefFromRaw(w.raw, (wr: local (Ref NSWindow)) -> nsWindowMakeKeyAndOrderFront(wr, None))
+  }
 
 pub def nsRevealFileInFinder(path: String): Void = {
-    let fUrl = nsurlFileURLWithPath(nsString(path));
-    nsWorkspaceActivateFileViewerSelectingURLs(nsWorkspaceSharedWorkspace(), nsArrayArrayWithObject(fUrl))
+  let fUrl = nsurlFileURLWithPath(nsString(path));
+  nsWorkspaceActivateFileViewerSelectingURLs(nsWorkspaceSharedWorkspace(), nsArrayArrayWithObject(fUrl))
 }
 
 pub def nsOpenDirectoryInFinder(dirPath: String): Void = {
-    let dUrl = nsurlFileURLWithPath(nsString(dirPath));
-    let _ = nsWorkspaceOpenURL(nsWorkspaceSharedWorkspace(), dUrl);
-    ()
+  let dUrl = nsurlFileURLWithPath(nsString(dirPath));
+  let _ = nsWorkspaceOpenURL(nsWorkspaceSharedWorkspace(), dUrl);
+  ()
 }
 
 def gPreviewWinRegistered: Cell Bool = cell false
 def previewWinTrue(_self: Ptr, _cmd: Ptr): Bool = true
 
 pub def nvhRenderToPng2x(view: NSViewHandle, isDark: Bool, outPath: String): Bool =
-    if (nvhIsNull(view)) false
+  if (nvhIsNull(view)) false
+  else {
+    if (!@gPreviewWinRegistered) {
+      gPreviewWinRegistered <- true;
+      objcRegisterClassWith("NSWindow", "JuxuSwPreviewKeyWindow", (cls) -> {
+        objcAddMethodVoid(cls, "canBecomeKeyWindow", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(previewWinTrue)), objcMethodEncoding(previewWinTrue));
+        objcAddMethodVoid(cls, "isKeyWindow", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(previewWinTrue)), objcMethodEncoding(previewWinTrue))
+      })
+    };
+    let b = nvhBounds(view);
+    let w = floatToInt(ceil(b.size.width));
+    let h = floatToInt(ceil(b.size.height));
+    if (w <= 0 || h <= 0) false
     else {
-        if (!@gPreviewWinRegistered) {
-            gPreviewWinRegistered <- true;
-            objcRegisterClassWith("NSWindow", "JuxuSwPreviewKeyWindow", (cls) -> {
-                objcAddMethodVoid(cls, "canBecomeKeyWindow", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(previewWinTrue)), objcMethodEncoding(previewWinTrue));
-                objcAddMethodVoid(cls, "isKeyWindow", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(previewWinTrue)), objcMethodEncoding(previewWinTrue))
-            })
-        };
-        let b = nvhBounds(view);
-        let w = floatToInt(ceil(b.size.width));
-        let h = floatToInt(ceil(b.size.height));
-        if (w <= 0 || h <= 0) false
-        else {
-            let appearance = nsAppearanceAppearanceNamed(nsString(if (isDark) "NSAppearanceNameDarkAqua" else "NSAppearanceNameAqua"));
-            let win = msgSend1Rect1U64_1I64_1Bool(msgSend0(objcClass("JuxuSwPreviewKeyWindow"), objcSel("alloc")), objcSel("initWithContentRect:styleMask:backing:defer:"), cgRect(-20000.0, -20000.0, b.size.width, b.size.height), 0, 2, false);
-            withRefFromRaw(win, (wr: local (Ref NSWindow)) -> {
-                nsWindowSetReleasedWhenClosed(wr, false);
-                nsWindowSetAppearance(wr, appearance);
-                msgSendVoid1Ptr(win, objcSel("setContentView:"), view.raw);
-                nsWindowDisplayIfNeeded(wr)
-            });
-            withRefFromRaw(view.raw, (vr: local (Ref NSView)) -> {
-                nsViewLayoutSubtreeIfNeeded(vr);
-                nsViewDisplayIfNeeded(vr)
-            });
-            nsRunLoopRunUntilDate(nsRunLoopMainRunLoop(), nsDateDateWithTimeIntervalSinceNow(0.05));
-            let rep = msgSendBitmapInit(msgSend0(objcClass("NSBitmapImageRep"), objcSel("alloc")), objcSel("initWithBitmapDataPlanes:pixelsWide:pixelsHigh:bitsPerSample:samplesPerPixel:hasAlpha:isPlanar:colorSpaceName:bytesPerRow:bitsPerPixel:"), ptrNull(), w * 2, h * 2, 8, 4, true, false, nsStr("NSCalibratedRGBColorSpace"), 0, 0);
-            let ok = if (ptrIsNull(rep)) false else {
-                let res = withRefFromRaw(rep, (rr: local (Ref NSBitmapImageRep)) -> {
-                    nsImageRepSetSize(rr, toSdkSz(b.size));
-                    withRefFromRaw(view.raw, (vr: local (Ref NSView)) -> nsViewCacheDisplayInRectToBitmapImageRep(vr, toSdkRect(b), rr));
-                    match nsBitmapImageRepRepresentationUsingTypeProperties(rr, nsBitmapImageFileTypePNG(), nsDictionaryDictionary()) {
-                        Some(pngData) -> nsDataWriteToFileAtomically(pngData, nsString(outPath), true),
-                        None -> false,
-                    }
-                });
-                objcReleaseRaw(rep);
-                res
-            };
-            withRefFromRaw(win, (wr: local (Ref NSWindow)) -> nsWindowClose(wr));
-            objcReleaseRaw(win);
-            ok
-        }
+      let appearance = nsAppearanceAppearanceNamed(nsString(if (isDark) "NSAppearanceNameDarkAqua" else "NSAppearanceNameAqua"));
+      let win = msgSend1Rect1U64_1I64_1Bool(msgSend0(objcClass("JuxuSwPreviewKeyWindow"), objcSel("alloc")), objcSel("initWithContentRect:styleMask:backing:defer:"), cgRect(-20000.0, -20000.0, b.size.width, b.size.height), 0, 2, false);
+      withRefFromRaw(win, (wr: local (Ref NSWindow)) -> {
+        nsWindowSetReleasedWhenClosed(wr, false);
+        nsWindowSetAppearance(wr, appearance);
+        msgSendVoid1Ptr(win, objcSel("setContentView:"), view.raw);
+        nsWindowDisplayIfNeeded(wr)
+      });
+      withRefFromRaw(view.raw, (vr: local (Ref NSView)) -> {
+        nsViewLayoutSubtreeIfNeeded(vr);
+        nsViewDisplayIfNeeded(vr)
+      });
+      nsRunLoopRunUntilDate(nsRunLoopMainRunLoop(), nsDateDateWithTimeIntervalSinceNow(0.05));
+      let rep = msgSendBitmapInit(msgSend0(objcClass("NSBitmapImageRep"), objcSel("alloc")), objcSel("initWithBitmapDataPlanes:pixelsWide:pixelsHigh:bitsPerSample:samplesPerPixel:hasAlpha:isPlanar:colorSpaceName:bytesPerRow:bitsPerPixel:"), ptrNull(), w * 2, h * 2, 8, 4, true, false, nsStr("NSCalibratedRGBColorSpace"), 0, 0);
+      let ok = if (ptrIsNull(rep)) false else {
+        let res = withRefFromRaw(rep, (rr: local (Ref NSBitmapImageRep)) -> {
+          nsImageRepSetSize(rr, toSdkSz(b.size));
+          withRefFromRaw(view.raw, (vr: local (Ref NSView)) -> nsViewCacheDisplayInRectToBitmapImageRep(vr, toSdkRect(b), rr));
+          match nsBitmapImageRepRepresentationUsingTypeProperties(rr, nsBitmapImageFileTypePNG(), nsDictionaryDictionary()) {
+            Some(pngData) -> nsDataWriteToFileAtomically(pngData, nsString(outPath), true),
+            None -> false,
+          }
+        });
+        objcReleaseRaw(rep);
+        res
+      };
+      withRefFromRaw(win, (wr: local (Ref NSWindow)) -> nsWindowClose(wr));
+      objcReleaseRaw(win);
+      ok
     }
+  }

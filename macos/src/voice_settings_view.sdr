@@ -6,51 +6,51 @@ use std.math.{ceil, abs}
 use std.str.{intToStr, strTrim}
 use std.path.{pathBasename}
 use juxu_shared.{
-    cgPoint, cgRect, JuxuSession, bridgeRefreshUserPhrases,
-    utf8ScalarCount, dispatchMainAsync, dispatchMainAfterMs,
+  cgPoint, cgRect, JuxuSession, bridgeRefreshUserPhrases,
+  utf8ScalarCount, dispatchMainAsync, dispatchMainAfterMs,
 }
 use macos_ffi.{
-    NSViewHandle,
-    nvhNull, nvhIsNull, nvhFrame, nvhBounds, nvhSetFrame, nvhAddSubview, nvhRemoveAllSubviews,
-    nvhSetStringValue, nvhSetTextColor, nvhSetAlignment, nvhMeasureTextHeight,
-    nvhCreateFlippedView, nvhCreateSymbolImageView, nvhCreateVoiceButton, nvhCreateSpinningProgress,
-    nvhCreateProgressBar, nvhSetProgressValue, nvhSuperview, nvhEnclosingScrollView,
-    measureTextSize, maxFloat, minFloat, clampFloat,
-    fontWeightRegular, fontWeightMedium, fontWeightSemibold, textAlignRight,
-    nfhSystem, nfhMono,
-    nchLabel, nchSecondaryLabel, nchTertiaryLabel, nchGreen, nchOrange, nchRed,
-    nsOpenUrlUtf8, nsCopyPasteboardUtf8,
+  NSViewHandle,
+  nvhNull, nvhIsNull, nvhFrame, nvhBounds, nvhSetFrame, nvhAddSubview, nvhRemoveAllSubviews,
+  nvhSetStringValue, nvhSetTextColor, nvhSetAlignment, nvhMeasureTextHeight,
+  nvhCreateFlippedView, nvhCreateSymbolImageView, nvhCreateVoiceButton, nvhCreateSpinningProgress,
+  nvhCreateProgressBar, nvhSetProgressValue, nvhSuperview, nvhEnclosingScrollView,
+  measureTextSize, maxFloat, minFloat, clampFloat,
+  fontWeightRegular, fontWeightMedium, fontWeightSemibold, textAlignRight,
+  nfhSystem, nfhMono,
+  nchLabel, nchSecondaryLabel, nchTertiaryLabel, nchGreen, nchOrange, nchRed,
+  nsOpenUrlUtf8, nsCopyPasteboardUtf8,
 }
 use settings_widgets.{
-    makeLabel, makeVoiceInputField, finalizeCard, makeCapsuleSwitch, vsMakeOptionCard,
-    vsAddHeader, vsAddSectionLabel, vsAddSwitchRow, vsAddPopupRow, vsAddFieldRow,
-    vsCompactPreview, vsResolvedInspectorLabels, vsAddMonospacedScrollBox, vsAddInstallActionRow,
+  makeLabel, makeVoiceInputField, finalizeCard, makeCapsuleSwitch, vsMakeOptionCard,
+  vsAddHeader, vsAddSectionLabel, vsAddSwitchRow, vsAddPopupRow, vsAddFieldRow,
+  vsCompactPreview, vsResolvedInspectorLabels, vsAddMonospacedScrollBox, vsAddInstallActionRow,
 }
 use voice_common.{
-    VpmCloudBYOK, VpmHybrid, VpmLocal, vpmDisplayName, vpmSummary,
-    VcpGroq, VcpCustom, vcpAllCases, vcpDisplayName, vcpKeyPlaceholder, vcpSubtitle, vcpKeychainAccount,
-    VoiceKeychainAccount, VkaCustomLLM,
-    VlaWhisperTurbo, VlaAppleSpeech, vlaAllCases, vlaDisplayName, vlaSizeLabel, vlaEngineLabel, vlaModelFilename, vlaIsEngineBackend,
-    VllQwen15B, VllOllamaHTTP, vllAllCases, vllDisplayName, vllSizeLabel, vllModelFilename,
-    VtkRightOption, vtkAllCases, vtkDisplayName, vtkIsHoldToTalk,
-    VomSmartPolish, vomAllCases, vomDisplayName,
-    VtmAutoByApp, vtmAllCases, vtmDisplayName,
-    VoicePreferences, VoicePrefsPatch, VpEnabled, VpProviderMode, VpTriggerKey, VpOutputMode, VpToneMode,
-    VpSpeakToEditSelection, VpSyncJuxuLexicon, VpCustomVocabulary,
-    VpCloudPreset, VpCloudPolishEnabled, VpCustomBaseURL, VpCustomASRModel, VpCustomLLMModel,
-    VpCustomSplitLLM, VpCustomLLMBaseURL, VpLocalASRPreset, VpLocalAppleLocale, VpLocalAppleRequireOnDevice,
-    VpLocalHTTPASRBaseURL, VpLocalHTTPASRModel, VpLocalLLMPreset, VpLocalHTTPLLMBaseURL, VpLocalHTTPLLMModel,
-    VpGlobalVoiceHotkey, VpVoiceCues, VpContextCapture, VpContextBlacklist, VpScreenContextToCloud,
-    vpIsGlobalHotkeyEnabled, vpAreVoiceCuesEnabled, vpIsContextCaptureEnabled,
-    vpRespectsContextBlacklist, vpSendsScreenContextToCloud, vpEffectiveCloudLLMModel,
-    voiceKeychainRead, voiceKeychainWrite, voicePrefsGet, voicePrefsFilePath, voicePrefsPatch, gVoicePrefsObservers,
-    VipIdle, VipInstallingDep, VipDownloadingModel, VipCompleted, VipFailed, vipIsBusy,
-    VoiceGlobalPermStatus, voiceAxIsTrusted,
-    gVoiceAsrStatusHook, gVoiceLlmStatusHook, gVoiceInstallPhaseCell, gVoiceInstallRefreshObservers,
-    gVoiceInstallASRHook, gVoiceInstallLLMHook, gVoiceDeleteModelHook, gVoiceCancelInstallHook,
-    gVoiceGlobalPermCurrentHook, gVoiceGlobalPermRequestHook, gVoiceTestConfigHook,
-    gVoiceInspectorPresented, gVoiceInspectorCapturing, gVoiceInspectorCountdown,
-    gVoiceInspectorLastSummary, gVoiceInspectorObservers, gVoiceInspectorTriggerHook, gVoiceInspectorCancelHook,
+  VpmCloudBYOK, VpmHybrid, VpmLocal, vpmDisplayName, vpmSummary,
+  VcpGroq, VcpCustom, vcpAllCases, vcpDisplayName, vcpKeyPlaceholder, vcpSubtitle, vcpKeychainAccount,
+  VoiceKeychainAccount, VkaCustomLLM,
+  VlaWhisperTurbo, VlaAppleSpeech, vlaAllCases, vlaDisplayName, vlaSizeLabel, vlaEngineLabel, vlaModelFilename, vlaIsEngineBackend,
+  VllQwen15B, VllOllamaHTTP, vllAllCases, vllDisplayName, vllSizeLabel, vllModelFilename,
+  VtkRightOption, vtkAllCases, vtkDisplayName, vtkIsHoldToTalk,
+  VomSmartPolish, vomAllCases, vomDisplayName,
+  VtmAutoByApp, vtmAllCases, vtmDisplayName,
+  VoicePreferences, VoicePrefsPatch, VpEnabled, VpProviderMode, VpTriggerKey, VpOutputMode, VpToneMode,
+  VpSpeakToEditSelection, VpSyncJuxuLexicon, VpCustomVocabulary,
+  VpCloudPreset, VpCloudPolishEnabled, VpCustomBaseURL, VpCustomASRModel, VpCustomLLMModel,
+  VpCustomSplitLLM, VpCustomLLMBaseURL, VpLocalASRPreset, VpLocalAppleLocale, VpLocalAppleRequireOnDevice,
+  VpLocalHTTPASRBaseURL, VpLocalHTTPASRModel, VpLocalLLMPreset, VpLocalHTTPLLMBaseURL, VpLocalHTTPLLMModel,
+  VpGlobalVoiceHotkey, VpVoiceCues, VpContextCapture, VpContextBlacklist, VpScreenContextToCloud,
+  vpIsGlobalHotkeyEnabled, vpAreVoiceCuesEnabled, vpIsContextCaptureEnabled,
+  vpRespectsContextBlacklist, vpSendsScreenContextToCloud, vpEffectiveCloudLLMModel,
+  voiceKeychainRead, voiceKeychainWrite, voicePrefsGet, voicePrefsFilePath, voicePrefsPatch, gVoicePrefsObservers,
+  VipIdle, VipInstallingDep, VipDownloadingModel, VipCompleted, VipFailed, vipIsBusy,
+  VoiceGlobalPermStatus, voiceAxIsTrusted,
+  gVoiceAsrStatusHook, gVoiceLlmStatusHook, gVoiceInstallPhaseCell, gVoiceInstallRefreshObservers,
+  gVoiceInstallASRHook, gVoiceInstallLLMHook, gVoiceDeleteModelHook, gVoiceCancelInstallHook,
+  gVoiceGlobalPermCurrentHook, gVoiceGlobalPermRequestHook, gVoiceTestConfigHook,
+  gVoiceInspectorPresented, gVoiceInspectorCapturing, gVoiceInspectorCountdown,
+  gVoiceInspectorLastSummary, gVoiceInspectorObservers, gVoiceInspectorTriggerHook, gVoiceInspectorCancelHook,
 }
 
 // ============================================================================
@@ -58,79 +58,79 @@ use voice_common.{
 // ============================================================================
 
 pub data VoiceSettingsPageState {
-    vsvSession: JuxuSession, vsvPageView: NSViewHandle, vsvWidth: Cell Float,
-    vsvIsWindowVisible: Cell Bool, vsvPermGen: Cell Int64, vsvGlobalPerms: Cell VoiceGlobalPermStatus,
-    vsvPrimaryKeyDraft: Cell String, vsvSplitLLMKeyDraft: Cell String, vsvLoadedKeyAccount: Cell (Option VoiceKeychainAccount),
-    vsvTestStatus: Cell String, vsvTestOK: Cell Bool, vsvIsTesting: Cell Bool,
-    vsvShowRawJSON: Cell Bool, vsvCopiedJSONNotice: Cell Bool, vsvCopiedASRNotice: Cell Bool,
-    vsvSuppressObserver: Cell Bool,
+  vsvSession: JuxuSession, vsvPageView: NSViewHandle, vsvWidth: Cell Float,
+  vsvIsWindowVisible: Cell Bool, vsvPermGen: Cell Int64, vsvGlobalPerms: Cell VoiceGlobalPermStatus,
+  vsvPrimaryKeyDraft: Cell String, vsvSplitLLMKeyDraft: Cell String, vsvLoadedKeyAccount: Cell (Option VoiceKeychainAccount),
+  vsvTestStatus: Cell String, vsvTestOK: Cell Bool, vsvIsTesting: Cell Bool,
+  vsvShowRawJSON: Cell Bool, vsvCopiedJSONNotice: Cell Bool, vsvCopiedASRNotice: Cell Bool,
+  vsvSuppressObserver: Cell Bool,
 }
 
 def gActiveVoiceSettingsPage: Cell (Option VoiceSettingsPageState) = cellNew(None)
 def gVoiceSettingsObserversRegistered: Cell Bool = cellNew(false)
 
 def patchQuiet(st: VoiceSettingsPageState, patch: VoicePrefsPatch): Void = {
-    cellSet(st.vsvSuppressObserver, true); voicePrefsPatch(patch, true); cellSet(st.vsvSuppressObserver, false)
+  cellSet(st.vsvSuppressObserver, true); voicePrefsPatch(patch, true); cellSet(st.vsvSuppressObserver, false)
 }
 
 def reloadKeysForCurrentPreset(st: VoiceSettingsPageState): Void = {
-    let prefs = voicePrefsGet();
-    let acc = vcpKeychainAccount(prefs.vpCloudPreset);
-    let same = match cellGet(st.vsvLoadedKeyAccount) { Some(p) -> p == acc, None -> false };
-    if (!same) { cellSet(st.vsvLoadedKeyAccount, Some(acc)); cellSet(st.vsvPrimaryKeyDraft, voiceKeychainRead(acc)) };
-    if (prefs.vpCloudPreset == VcpCustom) cellSet(st.vsvSplitLLMKeyDraft, voiceKeychainRead(VkaCustomLLM))
+  let prefs = voicePrefsGet();
+  let acc = vcpKeychainAccount(prefs.vpCloudPreset);
+  let same = match cellGet(st.vsvLoadedKeyAccount) { Some(p) -> p == acc, None -> false };
+  if (!same) { cellSet(st.vsvLoadedKeyAccount, Some(acc)); cellSet(st.vsvPrimaryKeyDraft, voiceKeychainRead(acc)) };
+  if (prefs.vpCloudPreset == VcpCustom) cellSet(st.vsvSplitLLMKeyDraft, voiceKeychainRead(VkaCustomLLM))
 }
 
 def clearVoiceDrafts(st: VoiceSettingsPageState): Void = {
-    cellSet(st.vsvPrimaryKeyDraft, ""); cellSet(st.vsvSplitLLMKeyDraft, "");
-    cellSet(st.vsvLoadedKeyAccount, None); cellSet(st.vsvTestStatus, "")
+  cellSet(st.vsvPrimaryKeyDraft, ""); cellSet(st.vsvSplitLLMKeyDraft, "");
+  cellSet(st.vsvLoadedKeyAccount, None); cellSet(st.vsvTestStatus, "")
 }
 
 def vsSyncPermissionPoll(st: VoiceSettingsPageState): Void = {
-    let nextGen = cellGet(st.vsvPermGen) + intToI64(1);
-    cellSet(st.vsvPermGen, nextGen);
-    let prefs = voicePrefsGet();
-    if (prefs.vpEnabled && vpIsGlobalHotkeyEnabled(prefs) && cellGet(st.vsvIsWindowVisible)) {
-        cellSet(st.vsvGlobalPerms, (cellGet(gVoiceGlobalPermCurrentHook))());
-        vsSchedulePermTick(st, nextGen)
-    }
+  let nextGen = cellGet(st.vsvPermGen) + intToI64(1);
+  cellSet(st.vsvPermGen, nextGen);
+  let prefs = voicePrefsGet();
+  if (prefs.vpEnabled && vpIsGlobalHotkeyEnabled(prefs) && cellGet(st.vsvIsWindowVisible)) {
+    cellSet(st.vsvGlobalPerms, (cellGet(gVoiceGlobalPermCurrentHook))());
+    vsSchedulePermTick(st, nextGen)
+  }
 }
 
 def vsSchedulePermTick(st: VoiceSettingsPageState, expectedGen: Int64): Void =
-    dispatchMainAfterMs(2000, () -> {
-        let prefs = voicePrefsGet();
-        if (cellGet(st.vsvPermGen) == expectedGen && cellGet(st.vsvIsWindowVisible) && prefs.vpEnabled && vpIsGlobalHotkeyEnabled(prefs)) {
-            let latest = (cellGet(gVoiceGlobalPermCurrentHook))();
-            if (latest != cellGet(st.vsvGlobalPerms)) { cellSet(st.vsvGlobalPerms, latest); rebuildVoiceSettingsPage(st) }
-            else vsSchedulePermTick(st, expectedGen)
-        }
-    })
+  dispatchMainAfterMs(2000, () -> {
+    let prefs = voicePrefsGet();
+    if (cellGet(st.vsvPermGen) == expectedGen && cellGet(st.vsvIsWindowVisible) && prefs.vpEnabled && vpIsGlobalHotkeyEnabled(prefs)) {
+      let latest = (cellGet(gVoiceGlobalPermCurrentHook))();
+      if (latest != cellGet(st.vsvGlobalPerms)) { cellSet(st.vsvGlobalPerms, latest); rebuildVoiceSettingsPage(st) }
+      else vsSchedulePermTick(st, expectedGen)
+    }
+  })
 
 def addEnumPopup(
-    card: NSViewHandle, y: Cell Float, w: Float, title: String, titleW: Float, sub: String,
-    cases: Vec a, fallback: a, cur: a, displayFn: a -> String, onPick: a -> Void
+  card: NSViewHandle, y: Cell Float, w: Float, title: String, titleW: Float, sub: String,
+  cases: Vec a, fallback: a, cur: a, displayFn: a -> String, onPick: a -> Void
 ): Void = {
-    let titles: Vec String = vecNew();
-    let sel = cellNew(0);
-    let i = cellNew(0);
-    while (cellGet(i) < vecLen(cases)) {
-        let idx = cellGet(i);
-        let it = vecGetOr(cases, idx, fallback);
-        vecPush(titles, displayFn(it));
-        if (it == cur) cellSet(sel, idx);
-        cellSet(i, idx + 1)
-    };
-    cellSet(y, vsAddPopupRow(card, cellGet(y), w, title, titleW, sub, titles, cellGet(sel), (si) -> onPick(vecGetOr(cases, si, fallback))))
+  let titles: Vec String = vecNew();
+  let sel = cellNew(0);
+  let i = cellNew(0);
+  while (cellGet(i) < vecLen(cases)) {
+    let idx = cellGet(i);
+    let it = vecGetOr(cases, idx, fallback);
+    vecPush(titles, displayFn(it));
+    if (it == cur) cellSet(sel, idx);
+    cellSet(i, idx + 1)
+  };
+  cellSet(y, vsAddPopupRow(card, cellGet(y), w, title, titleW, sub, titles, cellGet(sel), (si) -> onPick(vecGetOr(cases, si, fallback))))
 }
 
 def addCopyBtnNotice(st: VoiceSettingsPageState, noticeCell: Cell Bool, text: String): Void = {
-    nsCopyPasteboardUtf8(text);
-    cellSet(noticeCell, true);
-    rebuildVoiceSettingsPage(st);
-    dispatchMainAfterMs(1400, () -> {
-        cellSet(noticeCell, false);
-        match cellGet(gActiveVoiceSettingsPage) { Some(active) -> rebuildVoiceSettingsPage(active), None -> () }
-    })
+  nsCopyPasteboardUtf8(text);
+  cellSet(noticeCell, true);
+  rebuildVoiceSettingsPage(st);
+  dispatchMainAfterMs(1400, () -> {
+    cellSet(noticeCell, false);
+    match cellGet(gActiveVoiceSettingsPage) { Some(active) -> rebuildVoiceSettingsPage(active), None -> () }
+  })
 }
 
 // ============================================================================
@@ -138,491 +138,491 @@ def addCopyBtnNotice(st: VoiceSettingsPageState, noticeCell: Cell Bool, text: St
 // ============================================================================
 
 def appendVoiceProviderSection(page: NSViewHandle, curY: Cell Float, w: Float, st: VoiceSettingsPageState, prefs: VoicePreferences): Void = {
-    cellSet(curY, vsAddSectionLabel(page, 0.0, cellGet(curY), w, "运行方案"));
-    let inner = nvhCreateFlippedView(cgRect(0.0, 0.0, w, 92.0));
-    let optW = (w - 40.0) / 3.0;
-    let addOpt = (x: Float, mode: voice_common.VoiceProviderMode) -> nvhAddSubview(inner, vsMakeOptionCard(
-        cgRect(x, 10.0, optW, 72.0), vpmDisplayName(mode), vpmSummary(mode), prefs.vpProviderMode == mode,
-        () -> if (prefs.vpProviderMode != mode) { patchQuiet(st, VpProviderMode(mode)); rebuildVoiceSettingsPage(st) }));
-    addOpt(10.0, VpmCloudBYOK);
-    addOpt(20.0 + optW, VpmHybrid);
-    addOpt(30.0 + optW * 2.0, VpmLocal);
-    cellSet(curY, finalizeCard(page, 0.0, cellGet(curY), w, inner, 92.0, vecNew(), 16.0))
+  cellSet(curY, vsAddSectionLabel(page, 0.0, cellGet(curY), w, "运行方案"));
+  let inner = nvhCreateFlippedView(cgRect(0.0, 0.0, w, 92.0));
+  let optW = (w - 40.0) / 3.0;
+  let addOpt = (x: Float, mode: voice_common.VoiceProviderMode) -> nvhAddSubview(inner, vsMakeOptionCard(
+    cgRect(x, 10.0, optW, 72.0), vpmDisplayName(mode), vpmSummary(mode), prefs.vpProviderMode == mode,
+    () -> if (prefs.vpProviderMode != mode) { patchQuiet(st, VpProviderMode(mode)); rebuildVoiceSettingsPage(st) }));
+  addOpt(10.0, VpmCloudBYOK);
+  addOpt(20.0 + optW, VpmHybrid);
+  addOpt(30.0 + optW * 2.0, VpmLocal);
+  cellSet(curY, finalizeCard(page, 0.0, cellGet(curY), w, inner, 92.0, vecNew(), 16.0))
 }
 
 def appendVoiceCloudByokCard(page: NSViewHandle, curY: Cell Float, w: Float, st: VoiceSettingsPageState, prefs: VoicePreferences): Void = {
-    let isHybrid = prefs.vpProviderMode == VpmHybrid;
-    cellSet(curY, vsAddSectionLabel(page, 0.0, cellGet(curY), w, if (isHybrid) "云端整理服务（BYOK）" else "云端识别与整理（BYOK）"));
-    let preset = prefs.vpCloudPreset;
-    let inner = nvhCreateFlippedView(cgRect(0.0, 0.0, w, 400.0));
-    let divs: Vec Float = vecNew();
-    let y = cellNew(0.0);
-    addEnumPopup(inner, y, w, "云端服务商", fontWeightSemibold(), vcpSubtitle(preset), vcpAllCases(), VcpGroq, preset, vcpDisplayName, (chosen) -> {
-        patchQuiet(st, VpCloudPreset(chosen)); reloadKeysForCurrentPreset(st); rebuildVoiceSettingsPage(st)
-    });
-    vecPush(divs, cellGet(y));
+  let isHybrid = prefs.vpProviderMode == VpmHybrid;
+  cellSet(curY, vsAddSectionLabel(page, 0.0, cellGet(curY), w, if (isHybrid) "云端整理服务（BYOK）" else "云端识别与整理（BYOK）"));
+  let preset = prefs.vpCloudPreset;
+  let inner = nvhCreateFlippedView(cgRect(0.0, 0.0, w, 400.0));
+  let divs: Vec Float = vecNew();
+  let y = cellNew(0.0);
+  addEnumPopup(inner, y, w, "云端服务商", fontWeightSemibold(), vcpSubtitle(preset), vcpAllCases(), VcpGroq, preset, vcpDisplayName, (chosen) -> {
+    patchQuiet(st, VpCloudPreset(chosen)); reloadKeysForCurrentPreset(st); rebuildVoiceSettingsPage(st)
+  });
+  vecPush(divs, cellGet(y));
 
-    let keyY = cellGet(y);
-    let hasKey = strLen(strTrim(cellGet(st.vsvPrimaryKeyDraft))) > 0;
-    let statusLbl = makeLabel(cgRect(w - 68.0, keyY + 12.0, 54.0, 16.0), if (hasKey) "✓ 钥匙串" else "必填", nfhSystem(11.0, fontWeightMedium()), if (hasKey) nchGreen() else nchOrange(), false, false);
-    nvhSetAlignment(statusLbl, textAlignRight());
-    let (afterKeyY, _) = vsAddFieldRow(inner, keyY, w, "API Key", true, cellGet(st.vsvPrimaryKeyDraft), vcpKeyPlaceholder(preset), 54.0, (nv) -> {
-        cellSet(st.vsvPrimaryKeyDraft, nv);
-        let _ = voiceKeychainWrite(nv, vcpKeychainAccount((voicePrefsGet()).vpCloudPreset));
-        let ok = strLen(strTrim(nv)) > 0;
-        nvhSetStringValue(statusLbl, if (ok) "✓ 钥匙串" else "必填");
-        nvhSetTextColor(statusLbl, if (ok) nchGreen() else nchOrange())
-    });
-    nvhAddSubview(inner, statusLbl);
-    cellSet(y, afterKeyY); vecPush(divs, cellGet(y));
+  let keyY = cellGet(y);
+  let hasKey = strLen(strTrim(cellGet(st.vsvPrimaryKeyDraft))) > 0;
+  let statusLbl = makeLabel(cgRect(w - 68.0, keyY + 12.0, 54.0, 16.0), if (hasKey) "✓ 钥匙串" else "必填", nfhSystem(11.0, fontWeightMedium()), if (hasKey) nchGreen() else nchOrange(), false, false);
+  nvhSetAlignment(statusLbl, textAlignRight());
+  let (afterKeyY, _) = vsAddFieldRow(inner, keyY, w, "API Key", true, cellGet(st.vsvPrimaryKeyDraft), vcpKeyPlaceholder(preset), 54.0, (nv) -> {
+    cellSet(st.vsvPrimaryKeyDraft, nv);
+    let _ = voiceKeychainWrite(nv, vcpKeychainAccount((voicePrefsGet()).vpCloudPreset));
+    let ok = strLen(strTrim(nv)) > 0;
+    nvhSetStringValue(statusLbl, if (ok) "✓ 钥匙串" else "必填");
+    nvhSetTextColor(statusLbl, if (ok) nchGreen() else nchOrange())
+  });
+  nvhAddSubview(inner, statusLbl);
+  cellSet(y, afterKeyY); vecPush(divs, cellGet(y));
 
-    let polishSubCell: Cell NSViewHandle = cellNew(nvhNull());
-    if (preset == VcpCustom) {
-        let addField = (lbl: String, sec: Bool, val: String, ph: String, cb: String -> Void) -> {
-            let (ny, _) = vsAddFieldRow(inner, cellGet(y), w, lbl, sec, val, ph, 0.0, cb);
-            cellSet(y, ny); vecPush(divs, ny)
-        };
-        addField("Base URL", false, prefs.vpCustomBaseURL, "https://api.openai.com/v1", (v) -> patchQuiet(st, VpCustomBaseURL(v)));
-        if (!isHybrid) addField("语音识别模型", false, prefs.vpCustomASRModel, "whisper-1", (v) -> patchQuiet(st, VpCustomASRModel(v)));
-        if (prefs.vpCloudPolishEnabled) {
-            addField("口语整理模型", false, prefs.vpCustomLLMModel, "gpt-4o-mini", (v) -> {
-                patchQuiet(st, VpCustomLLMModel(v));
-                let sub = cellGet(polishSubCell);
-                if (!nvhIsNull(sub)) nvhSetStringValue(sub, "自动去口水词、修正口误并按应用调整语气（" + vpEffectiveCloudLLMModel(voicePrefsGet()) + "）")
-            });
-            if (!isHybrid) {
-                let sy = cellGet(y);
-                nvhAddSubview(inner, makeLabel(cgRect(14.0, sy + 10.0, w - 76.0, 18.0), "整理模型使用独立接口与 Key", nfhSystem(12.0, fontWeightRegular()), nchSecondaryLabel(), false, false));
-                nvhAddSubview(inner, makeCapsuleSwitch(cgPoint(w - 50.0, sy + 9.0), prefs.vpCustomSplitLLM, true, (on) -> { patchQuiet(st, VpCustomSplitLLM(on)); rebuildVoiceSettingsPage(st) }));
-                cellSet(y, sy + 38.0); vecPush(divs, cellGet(y));
-                if (prefs.vpCustomSplitLLM) {
-                    addField("整理 Base URL", false, prefs.vpCustomLLMBaseURL, "https://api.deepseek.com/v1", (v) -> patchQuiet(st, VpCustomLLMBaseURL(v)));
-                    addField("整理 API Key", true, cellGet(st.vsvSplitLLMKeyDraft), "sk-...", (v) -> { cellSet(st.vsvSplitLLMKeyDraft, v); let _ = voiceKeychainWrite(v, VkaCustomLLM); () })
-                }
-            }
-        }
+  let polishSubCell: Cell NSViewHandle = cellNew(nvhNull());
+  if (preset == VcpCustom) {
+    let addField = (lbl: String, sec: Bool, val: String, ph: String, cb: String -> Void) -> {
+      let (ny, _) = vsAddFieldRow(inner, cellGet(y), w, lbl, sec, val, ph, 0.0, cb);
+      cellSet(y, ny); vecPush(divs, ny)
     };
-    let (pEnd, pSub) = vsAddSwitchRow(inner, cellGet(y), w, "启用云端 AI 口语整理", 12.5, fontWeightMedium(),
-        "自动去口水词、修正口误并按应用调整语气（" + vpEffectiveCloudLLMModel(prefs) + "）", 11.0, prefs.vpCloudPolishEnabled, true,
-        (on) -> { patchQuiet(st, VpCloudPolishEnabled(on)); rebuildVoiceSettingsPage(st) });
-    cellSet(polishSubCell, pSub);
-    cellSet(curY, finalizeCard(page, 0.0, cellGet(curY), w, inner, pEnd, divs, 16.0))
+    addField("Base URL", false, prefs.vpCustomBaseURL, "https://api.openai.com/v1", (v) -> patchQuiet(st, VpCustomBaseURL(v)));
+    if (!isHybrid) addField("语音识别模型", false, prefs.vpCustomASRModel, "whisper-1", (v) -> patchQuiet(st, VpCustomASRModel(v)));
+    if (prefs.vpCloudPolishEnabled) {
+      addField("口语整理模型", false, prefs.vpCustomLLMModel, "gpt-4o-mini", (v) -> {
+        patchQuiet(st, VpCustomLLMModel(v));
+        let sub = cellGet(polishSubCell);
+        if (!nvhIsNull(sub)) nvhSetStringValue(sub, "自动去口水词、修正口误并按应用调整语气（" + vpEffectiveCloudLLMModel(voicePrefsGet()) + "）")
+      });
+      if (!isHybrid) {
+        let sy = cellGet(y);
+        nvhAddSubview(inner, makeLabel(cgRect(14.0, sy + 10.0, w - 76.0, 18.0), "整理模型使用独立接口与 Key", nfhSystem(12.0, fontWeightRegular()), nchSecondaryLabel(), false, false));
+        nvhAddSubview(inner, makeCapsuleSwitch(cgPoint(w - 50.0, sy + 9.0), prefs.vpCustomSplitLLM, true, (on) -> { patchQuiet(st, VpCustomSplitLLM(on)); rebuildVoiceSettingsPage(st) }));
+        cellSet(y, sy + 38.0); vecPush(divs, cellGet(y));
+        if (prefs.vpCustomSplitLLM) {
+          addField("整理 Base URL", false, prefs.vpCustomLLMBaseURL, "https://api.deepseek.com/v1", (v) -> patchQuiet(st, VpCustomLLMBaseURL(v)));
+          addField("整理 API Key", true, cellGet(st.vsvSplitLLMKeyDraft), "sk-...", (v) -> { cellSet(st.vsvSplitLLMKeyDraft, v); let _ = voiceKeychainWrite(v, VkaCustomLLM); () })
+        }
+      }
+    }
+  };
+  let (pEnd, pSub) = vsAddSwitchRow(inner, cellGet(y), w, "启用云端 AI 口语整理", 12.5, fontWeightMedium(),
+    "自动去口水词、修正口误并按应用调整语气（" + vpEffectiveCloudLLMModel(prefs) + "）", 11.0, prefs.vpCloudPolishEnabled, true,
+    (on) -> { patchQuiet(st, VpCloudPolishEnabled(on)); rebuildVoiceSettingsPage(st) });
+  cellSet(polishSubCell, pSub);
+  cellSet(curY, finalizeCard(page, 0.0, cellGet(curY), w, inner, pEnd, divs, 16.0))
 }
 
 def appendVoiceLocalCard(page: NSViewHandle, curY: Cell Float, w: Float, st: VoiceSettingsPageState, prefs: VoicePreferences): Void = {
-    let isHybrid = prefs.vpProviderMode == VpmHybrid;
-    cellSet(curY, vsAddSectionLabel(page, 0.0, cellGet(curY), w, if (isHybrid) "本地语音识别（音频不出本机）" else "本地识别与整理引擎"));
-    let asrPreset = prefs.vpLocalASRPreset;
-    let llmPreset = prefs.vpLocalLLMPreset;
-    let phase = cellGet(gVoiceInstallPhaseCell);
-    let busy = vipIsBusy(phase);
-    let inner = nvhCreateFlippedView(cgRect(0.0, 0.0, w, 420.0));
-    let divs: Vec Float = vecNew();
-    let y = cellNew(0.0);
+  let isHybrid = prefs.vpProviderMode == VpmHybrid;
+  cellSet(curY, vsAddSectionLabel(page, 0.0, cellGet(curY), w, if (isHybrid) "本地语音识别（音频不出本机）" else "本地识别与整理引擎"));
+  let asrPreset = prefs.vpLocalASRPreset;
+  let llmPreset = prefs.vpLocalLLMPreset;
+  let phase = cellGet(gVoiceInstallPhaseCell);
+  let busy = vipIsBusy(phase);
+  let inner = nvhCreateFlippedView(cgRect(0.0, 0.0, w, 420.0));
+  let divs: Vec Float = vecNew();
+  let y = cellNew(0.0);
 
-    addEnumPopup(inner, y, w, "本地语音识别模型", fontWeightSemibold(), "选择模型并一键下载；按需运行，闲置自动释放", vlaAllCases(), VlaWhisperTurbo, asrPreset, vlaDisplayName, (c) -> {
-        patchQuiet(st, VpLocalASRPreset(c)); rebuildVoiceSettingsPage(st)
+  addEnumPopup(inner, y, w, "本地语音识别模型", fontWeightSemibold(), "选择模型并一键下载；按需运行，闲置自动释放", vlaAllCases(), VlaWhisperTurbo, asrPreset, vlaDisplayName, (c) -> {
+    patchQuiet(st, VpLocalASRPreset(c)); rebuildVoiceSettingsPage(st)
+  });
+  if (vlaIsEngineBackend(asrPreset)) {
+    cellSet(y, vsAddInstallActionRow(inner, cellGet(y), w, (cellGet(gVoiceAsrStatusHook))(asrPreset), vlaSizeLabel(asrPreset), vlaEngineLabel(asrPreset), busy,
+      () -> { (cellGet(gVoiceInstallASRHook))(asrPreset); rebuildVoiceSettingsPage(st) },
+      () -> { match vlaModelFilename(asrPreset) { Some(f) -> (cellGet(gVoiceDeleteModelHook))(f), None -> () }; rebuildVoiceSettingsPage(st) }))
+  } else if (asrPreset == VlaAppleSpeech) {
+    let ay = cellGet(y);
+    nvhAddSubview(inner, makeLabel(cgRect(14.0, ay + 6.0, 58.0, 18.0), "识别语言", nfhSystem(12.5, fontWeightRegular()), nchSecondaryLabel(), false, false));
+    nvhAddSubview(inner, makeVoiceInputField(cgRect(80.0, ay + 3.0, 90.0, 24.0), false, prefs.vpLocalAppleLocale, "zh-CN", (v) -> patchQuiet(st, VpLocalAppleLocale(v))));
+    nvhAddSubview(inner, makeLabel(cgRect(w - 98.0, ay + 6.0, 42.0, 18.0), "仅离线", nfhSystem(12.5, fontWeightRegular()), nchSecondaryLabel(), false, false));
+    nvhAddSubview(inner, makeCapsuleSwitch(cgPoint(w - 50.0, ay + 5.0), prefs.vpLocalAppleRequireOnDevice, true, (on) -> patchQuiet(st, VpLocalAppleRequireOnDevice(on))));
+    cellSet(y, ay + 36.0)
+  } else {
+    let hy = cellGet(y);
+    let urlW = maxFloat(120.0, w - 146.0);
+    nvhAddSubview(inner, makeVoiceInputField(cgRect(14.0, hy + 3.0, urlW, 24.0), false, prefs.vpLocalHTTPASRBaseURL, "http://127.0.0.1:8080/v1", (v) -> patchQuiet(st, VpLocalHTTPASRBaseURL(v))));
+    nvhAddSubview(inner, makeVoiceInputField(cgRect(22.0 + urlW, hy + 3.0, 110.0, 24.0), false, prefs.vpLocalHTTPASRModel, "whisper-1", (v) -> patchQuiet(st, VpLocalHTTPASRModel(v))));
+    cellSet(y, hy + 36.0)
+  };
+
+  if (!isHybrid) {
+    vecPush(divs, cellGet(y));
+    addEnumPopup(inner, y, w, "本地 LLM 整理引擎", fontWeightSemibold(), "一键下载 Qwen2.5-1.5B（llama.cpp Metal 加速），或接入已有本地 LLM 服务", vllAllCases(), VllQwen15B, llmPreset, vllDisplayName, (c) -> {
+      patchQuiet(st, VpLocalLLMPreset(c)); rebuildVoiceSettingsPage(st)
     });
-    if (vlaIsEngineBackend(asrPreset)) {
-        cellSet(y, vsAddInstallActionRow(inner, cellGet(y), w, (cellGet(gVoiceAsrStatusHook))(asrPreset), vlaSizeLabel(asrPreset), vlaEngineLabel(asrPreset), busy,
-            () -> { (cellGet(gVoiceInstallASRHook))(asrPreset); rebuildVoiceSettingsPage(st) },
-            () -> { match vlaModelFilename(asrPreset) { Some(f) -> (cellGet(gVoiceDeleteModelHook))(f), None -> () }; rebuildVoiceSettingsPage(st) }))
-    } else if (asrPreset == VlaAppleSpeech) {
-        let ay = cellGet(y);
-        nvhAddSubview(inner, makeLabel(cgRect(14.0, ay + 6.0, 58.0, 18.0), "识别语言", nfhSystem(12.5, fontWeightRegular()), nchSecondaryLabel(), false, false));
-        nvhAddSubview(inner, makeVoiceInputField(cgRect(80.0, ay + 3.0, 90.0, 24.0), false, prefs.vpLocalAppleLocale, "zh-CN", (v) -> patchQuiet(st, VpLocalAppleLocale(v))));
-        nvhAddSubview(inner, makeLabel(cgRect(w - 98.0, ay + 6.0, 42.0, 18.0), "仅离线", nfhSystem(12.5, fontWeightRegular()), nchSecondaryLabel(), false, false));
-        nvhAddSubview(inner, makeCapsuleSwitch(cgPoint(w - 50.0, ay + 5.0), prefs.vpLocalAppleRequireOnDevice, true, (on) -> patchQuiet(st, VpLocalAppleRequireOnDevice(on))));
-        cellSet(y, ay + 36.0)
-    } else {
-        let hy = cellGet(y);
-        let urlW = maxFloat(120.0, w - 146.0);
-        nvhAddSubview(inner, makeVoiceInputField(cgRect(14.0, hy + 3.0, urlW, 24.0), false, prefs.vpLocalHTTPASRBaseURL, "http://127.0.0.1:8080/v1", (v) -> patchQuiet(st, VpLocalHTTPASRBaseURL(v))));
-        nvhAddSubview(inner, makeVoiceInputField(cgRect(22.0 + urlW, hy + 3.0, 110.0, 24.0), false, prefs.vpLocalHTTPASRModel, "whisper-1", (v) -> patchQuiet(st, VpLocalHTTPASRModel(v))));
-        cellSet(y, hy + 36.0)
-    };
+    if (llmPreset == VllQwen15B) {
+      cellSet(y, vsAddInstallActionRow(inner, cellGet(y), w, (cellGet(gVoiceLlmStatusHook))(llmPreset), vllSizeLabel(llmPreset), "llama.cpp", busy,
+        () -> { (cellGet(gVoiceInstallLLMHook))(VllQwen15B); rebuildVoiceSettingsPage(st) },
+        () -> { match vllModelFilename(llmPreset) { Some(f) -> (cellGet(gVoiceDeleteModelHook))(f), None -> () }; rebuildVoiceSettingsPage(st) }))
+    } else if (llmPreset == VllOllamaHTTP) {
+      let oy = cellGet(y);
+      let urlW = maxFloat(120.0, w - 156.0);
+      nvhAddSubview(inner, makeVoiceInputField(cgRect(14.0, oy + 3.0, urlW, 24.0), false, prefs.vpLocalHTTPLLMBaseURL, "http://127.0.0.1:11434/v1", (v) -> patchQuiet(st, VpLocalHTTPLLMBaseURL(v))));
+      nvhAddSubview(inner, makeVoiceInputField(cgRect(22.0 + urlW, oy + 3.0, 120.0, 24.0), false, prefs.vpLocalHTTPLLMModel, "qwen2.5:3b", (v) -> patchQuiet(st, VpLocalHTTPLLMModel(v))));
+      cellSet(y, oy + 36.0)
+    }
+  };
 
-    if (!isHybrid) {
-        vecPush(divs, cellGet(y));
-        addEnumPopup(inner, y, w, "本地 LLM 整理引擎", fontWeightSemibold(), "一键下载 Qwen2.5-1.5B（llama.cpp Metal 加速），或接入已有本地 LLM 服务", vllAllCases(), VllQwen15B, llmPreset, vllDisplayName, (c) -> {
-            patchQuiet(st, VpLocalLLMPreset(c)); rebuildVoiceSettingsPage(st)
-        });
-        if (llmPreset == VllQwen15B) {
-            cellSet(y, vsAddInstallActionRow(inner, cellGet(y), w, (cellGet(gVoiceLlmStatusHook))(llmPreset), vllSizeLabel(llmPreset), "llama.cpp", busy,
-                () -> { (cellGet(gVoiceInstallLLMHook))(VllQwen15B); rebuildVoiceSettingsPage(st) },
-                () -> { match vllModelFilename(llmPreset) { Some(f) -> (cellGet(gVoiceDeleteModelHook))(f), None -> () }; rebuildVoiceSettingsPage(st) }))
-        } else if (llmPreset == VllOllamaHTTP) {
-            let oy = cellGet(y);
-            let urlW = maxFloat(120.0, w - 156.0);
-            nvhAddSubview(inner, makeVoiceInputField(cgRect(14.0, oy + 3.0, urlW, 24.0), false, prefs.vpLocalHTTPLLMBaseURL, "http://127.0.0.1:11434/v1", (v) -> patchQuiet(st, VpLocalHTTPLLMBaseURL(v))));
-            nvhAddSubview(inner, makeVoiceInputField(cgRect(22.0 + urlW, oy + 3.0, 120.0, 24.0), false, prefs.vpLocalHTTPLLMModel, "qwen2.5:3b", (v) -> patchQuiet(st, VpLocalHTTPLLMModel(v))));
-            cellSet(y, oy + 36.0)
-        }
-    };
-
-    match phase {
-        VipIdle -> (),
-        VipInstallingDep(depName) -> {
-            vecPush(divs, cellGet(y));
-            let py = cellGet(y);
-            nvhAddSubview(inner, nvhCreateSpinningProgress(cgRect(14.0, py + 10.0, 16.0, 16.0)));
-            let (cBtn, cSz) = nvhCreateVoiceButton("取消", false, true, true, () -> { (cellGet(gVoiceCancelInstallHook))(); rebuildVoiceSettingsPage(st) });
-            nvhAddSubview(inner, makeLabel(cgRect(38.0, py + 10.0, maxFloat(100.0, w - 60.0 - cSz.width), 17.0), "正在通过 Homebrew 安装 " + depName + "…", nfhSystem(11.5, fontWeightRegular()), nchSecondaryLabel(), false, false));
-            nvhSetFrame(cBtn, cgRect(w - 14.0 - cSz.width, py + (36.0 - cSz.height) * 0.5, cSz.width, cSz.height));
-            nvhAddSubview(inner, cBtn);
-            cellSet(y, py + 36.0)
-        },
-        VipDownloadingModel(modelName, progress, detail) -> {
-            vecPush(divs, cellGet(y));
-            let py = cellGet(y);
-            let (cBtn, cSz) = nvhCreateVoiceButton("取消", false, true, true, () -> { (cellGet(gVoiceCancelInstallHook))(); rebuildVoiceSettingsPage(st) });
-            let detFont = nfhMono(11.0, fontWeightRegular());
-            let detW = ceil(measureTextSize(detail, detFont).width) + 6.0;
-            let detX = w - 22.0 - cSz.width - detW;
-            nvhAddSubview(inner, makeLabel(cgRect(14.0, py + 9.0, maxFloat(100.0, detX - 20.0), 17.0), "正在下载 " + modelName, nfhSystem(11.5, fontWeightMedium()), nchLabel(), false, false));
-            nvhAddSubview(inner, makeLabel(cgRect(detX, py + 9.0, detW, 17.0), detail, detFont, nchSecondaryLabel(), false, false));
-            nvhSetFrame(cBtn, cgRect(w - 14.0 - cSz.width, py + 8.0, cSz.width, cSz.height));
-            nvhAddSubview(inner, cBtn);
-            let bar = nvhCreateProgressBar(cgRect(14.0, py + 31.0, w - 28.0, 10.0));
-            nvhSetProgressValue(bar, clampFloat(progress, 0.0, 1.0));
-            nvhAddSubview(inner, bar);
-            cellSet(y, py + 48.0)
-        },
-        VipCompleted(msg) -> {
-            vecPush(divs, cellGet(y));
-            let f = nfhSystem(11.5, fontWeightRegular());
-            let mh = nvhMeasureTextHeight(msg, f, w - 28.0, 16.0);
-            nvhAddSubview(inner, makeLabel(cgRect(14.0, cellGet(y) + 8.0, w - 28.0, mh), msg, f, nchGreen(), true, false));
-            cellSet(y, cellGet(y) + mh + 16.0)
-        },
-        VipFailed(msg) -> {
-            vecPush(divs, cellGet(y));
-            let f = nfhSystem(11.5, fontWeightRegular());
-            let mh = nvhMeasureTextHeight(msg, f, w - 28.0, 16.0);
-            nvhAddSubview(inner, makeLabel(cgRect(14.0, cellGet(y) + 8.0, w - 28.0, mh), msg, f, nchRed(), true, true));
-            cellSet(y, cellGet(y) + mh + 16.0)
-        },
-    };
-    cellSet(curY, finalizeCard(page, 0.0, cellGet(curY), w, inner, cellGet(y), divs, 14.0))
+  match phase {
+    VipIdle -> (),
+    VipInstallingDep(depName) -> {
+      vecPush(divs, cellGet(y));
+      let py = cellGet(y);
+      nvhAddSubview(inner, nvhCreateSpinningProgress(cgRect(14.0, py + 10.0, 16.0, 16.0)));
+      let (cBtn, cSz) = nvhCreateVoiceButton("取消", false, true, true, () -> { (cellGet(gVoiceCancelInstallHook))(); rebuildVoiceSettingsPage(st) });
+      nvhAddSubview(inner, makeLabel(cgRect(38.0, py + 10.0, maxFloat(100.0, w - 60.0 - cSz.width), 17.0), "正在通过 Homebrew 安装 " + depName + "…", nfhSystem(11.5, fontWeightRegular()), nchSecondaryLabel(), false, false));
+      nvhSetFrame(cBtn, cgRect(w - 14.0 - cSz.width, py + (36.0 - cSz.height) * 0.5, cSz.width, cSz.height));
+      nvhAddSubview(inner, cBtn);
+      cellSet(y, py + 36.0)
+    },
+    VipDownloadingModel(modelName, progress, detail) -> {
+      vecPush(divs, cellGet(y));
+      let py = cellGet(y);
+      let (cBtn, cSz) = nvhCreateVoiceButton("取消", false, true, true, () -> { (cellGet(gVoiceCancelInstallHook))(); rebuildVoiceSettingsPage(st) });
+      let detFont = nfhMono(11.0, fontWeightRegular());
+      let detW = ceil(measureTextSize(detail, detFont).width) + 6.0;
+      let detX = w - 22.0 - cSz.width - detW;
+      nvhAddSubview(inner, makeLabel(cgRect(14.0, py + 9.0, maxFloat(100.0, detX - 20.0), 17.0), "正在下载 " + modelName, nfhSystem(11.5, fontWeightMedium()), nchLabel(), false, false));
+      nvhAddSubview(inner, makeLabel(cgRect(detX, py + 9.0, detW, 17.0), detail, detFont, nchSecondaryLabel(), false, false));
+      nvhSetFrame(cBtn, cgRect(w - 14.0 - cSz.width, py + 8.0, cSz.width, cSz.height));
+      nvhAddSubview(inner, cBtn);
+      let bar = nvhCreateProgressBar(cgRect(14.0, py + 31.0, w - 28.0, 10.0));
+      nvhSetProgressValue(bar, clampFloat(progress, 0.0, 1.0));
+      nvhAddSubview(inner, bar);
+      cellSet(y, py + 48.0)
+    },
+    VipCompleted(msg) -> {
+      vecPush(divs, cellGet(y));
+      let f = nfhSystem(11.5, fontWeightRegular());
+      let mh = nvhMeasureTextHeight(msg, f, w - 28.0, 16.0);
+      nvhAddSubview(inner, makeLabel(cgRect(14.0, cellGet(y) + 8.0, w - 28.0, mh), msg, f, nchGreen(), true, false));
+      cellSet(y, cellGet(y) + mh + 16.0)
+    },
+    VipFailed(msg) -> {
+      vecPush(divs, cellGet(y));
+      let f = nfhSystem(11.5, fontWeightRegular());
+      let mh = nvhMeasureTextHeight(msg, f, w - 28.0, 16.0);
+      nvhAddSubview(inner, makeLabel(cgRect(14.0, cellGet(y) + 8.0, w - 28.0, mh), msg, f, nchRed(), true, true));
+      cellSet(y, cellGet(y) + mh + 16.0)
+    },
+  };
+  cellSet(curY, finalizeCard(page, 0.0, cellGet(curY), w, inner, cellGet(y), divs, 14.0))
 }
 
 def appendVoiceTriggerCard(page: NSViewHandle, curY: Cell Float, w: Float, st: VoiceSettingsPageState, prefs: VoicePreferences): Void = {
-    cellSet(curY, vsAddSectionLabel(page, 0.0, cellGet(curY), w, "触发快捷键与输出"));
-    let inner = nvhCreateFlippedView(cgRect(0.0, 0.0, w, 520.0));
-    let divs: Vec Float = vecNew();
-    let y = cellNew(0.0);
+  cellSet(curY, vsAddSectionLabel(page, 0.0, cellGet(curY), w, "触发快捷键与输出"));
+  let inner = nvhCreateFlippedView(cgRect(0.0, 0.0, w, 520.0));
+  let divs: Vec Float = vecNew();
+  let y = cellNew(0.0);
 
-    addEnumPopup(inner, y, w, "触发快捷键", fontWeightMedium(), "在句序激活状态下生效；长按模式需按住超过 0.22 秒避免误触", vtkAllCases(), VtkRightOption, prefs.vpTriggerKey, vtkDisplayName, (c) -> {
-        patchQuiet(st, VpTriggerKey(c)); rebuildVoiceSettingsPage(st)
-    });
-    vecPush(divs, cellGet(y));
+  addEnumPopup(inner, y, w, "触发快捷键", fontWeightMedium(), "在句序激活状态下生效；长按模式需按住超过 0.22 秒避免误触", vtkAllCases(), VtkRightOption, prefs.vpTriggerKey, vtkDisplayName, (c) -> {
+    patchQuiet(st, VpTriggerKey(c)); rebuildVoiceSettingsPage(st)
+  });
+  vecPush(divs, cellGet(y));
 
-    let globalOn = vpIsGlobalHotkeyEnabled(prefs);
-    let (ghEnd, _) = vsAddSwitchRow(inner, cellGet(y), w, "全局语音快捷键", 13.0, fontWeightMedium(), "在任何应用里按住语音键，即使当前输入法不是句序", 11.5, globalOn, true, (on) -> {
-        patchQuiet(st, VpGlobalVoiceHotkey(if (on) Some(true) else None));
-        if (on) (cellGet(gVoiceGlobalPermRequestHook))();
-        cellSet(st.vsvGlobalPerms, (cellGet(gVoiceGlobalPermCurrentHook))());
-        rebuildVoiceSettingsPage(st)
-    });
-    cellSet(y, ghEnd);
-    if (globalOn) {
-        let perms = (cellGet(gVoiceGlobalPermCurrentHook))();
-        cellSet(st.vsvGlobalPerms, perms);
-        if (!vtkIsHoldToTalk(prefs.vpTriggerKey)) {
-            let wf = nfhSystem(11.5, fontWeightRegular());
-            let wt = "全局模式需要长按类触发键，请改选右 Option、右 Command 或 Fn";
-            let wh = nvhMeasureTextHeight(wt, wf, w - 28.0, 16.0);
-            nvhAddSubview(inner, makeLabel(cgRect(14.0, cellGet(y) - 2.0, w - 28.0, wh), wt, wf, nchOrange(), true, false));
-            cellSet(y, cellGet(y) + wh + 4.0)
-        };
-        let addPerm = (pTitle: String, granted: Bool, paneUrl: String) -> {
-            let py = cellGet(y);
-            nvhAddSubview(inner, nvhCreateSymbolImageView(cgRect(14.0, py + 5.0, 15.0, 15.0), if (granted) "checkmark.circle.fill" else "exclamationmark.circle", 12.0, fontWeightMedium(), if (granted) nchGreen() else nchOrange()));
-            nvhAddSubview(inner, makeLabel(cgRect(34.0, py + 4.0, maxFloat(100.0, w - 48.0 - (if (granted) 0.0 else 104.0)), 17.0), pTitle + (if (granted) "：已授权" else "：未授权"), nfhSystem(11.5, fontWeightRegular()), nchSecondaryLabel(), false, false));
-            if (!granted) {
-                let (btn, sz) = nvhCreateVoiceButton("打开系统设置", false, false, true, () -> { let _ = nsOpenUrlUtf8(paneUrl); () });
-                nvhSetFrame(btn, cgRect(w - 14.0 - sz.width, py + (26.0 - sz.height) * 0.5, sz.width, sz.height));
-                nvhAddSubview(inner, btn)
-            };
-            cellSet(y, py + 26.0)
-        };
-        addPerm("输入监控（监听语音键）", perms.vgpInputMonitoring, "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent");
-        addPerm("辅助功能（写入其他应用）", perms.vgpAccessibility, "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility");
-        if (!perms.vgpInputMonitoring || !perms.vgpAccessibility) {
-            let nf = nfhSystem(11.0, fontWeightRegular());
-            let nt = "如果列表里已勾选句序仍显示未授权，通常是应用更新后签名变化：请移除句序后重新添加。";
-            let nh = nvhMeasureTextHeight(nt, nf, w - 28.0, 15.0);
-            nvhAddSubview(inner, makeLabel(cgRect(14.0, cellGet(y) + 2.0, w - 28.0, nh), nt, nf, nchSecondaryLabel(), true, false));
-            cellSet(y, cellGet(y) + nh + 8.0)
-        } else cellSet(y, cellGet(y) + 6.0)
+  let globalOn = vpIsGlobalHotkeyEnabled(prefs);
+  let (ghEnd, _) = vsAddSwitchRow(inner, cellGet(y), w, "全局语音快捷键", 13.0, fontWeightMedium(), "在任何应用里按住语音键，即使当前输入法不是句序", 11.5, globalOn, true, (on) -> {
+    patchQuiet(st, VpGlobalVoiceHotkey(if (on) Some(true) else None));
+    if (on) (cellGet(gVoiceGlobalPermRequestHook))();
+    cellSet(st.vsvGlobalPerms, (cellGet(gVoiceGlobalPermCurrentHook))());
+    rebuildVoiceSettingsPage(st)
+  });
+  cellSet(y, ghEnd);
+  if (globalOn) {
+    let perms = (cellGet(gVoiceGlobalPermCurrentHook))();
+    cellSet(st.vsvGlobalPerms, perms);
+    if (!vtkIsHoldToTalk(prefs.vpTriggerKey)) {
+      let wf = nfhSystem(11.5, fontWeightRegular());
+      let wt = "全局模式需要长按类触发键，请改选右 Option、右 Command 或 Fn";
+      let wh = nvhMeasureTextHeight(wt, wf, w - 28.0, 16.0);
+      nvhAddSubview(inner, makeLabel(cgRect(14.0, cellGet(y) - 2.0, w - 28.0, wh), wt, wf, nchOrange(), true, false));
+      cellSet(y, cellGet(y) + wh + 4.0)
     };
-    vecPush(divs, cellGet(y));
-
-    let (cueEnd, _) = vsAddSwitchRow(inner, cellGet(y), w, "开始和结束提示音", 13.0, fontWeightMedium(), "双击语音键可免按住长录，再按一下结束，Esc 取消", 11.5, vpAreVoiceCuesEnabled(prefs), true, (on) -> patchQuiet(st, VpVoiceCues(if (on) None else Some(false))));
-    cellSet(y, cueEnd); vecPush(divs, cellGet(y));
-
-    addEnumPopup(inner, y, w, "输出模式与语气", fontWeightMedium(), "智能整理会自动去口水词、修正口误，并按聊天/IDE/邮件切换风格", vomAllCases(), VomSmartPolish, prefs.vpOutputMode, vomDisplayName, (c) -> {
-        patchQuiet(st, VpOutputMode(c)); rebuildVoiceSettingsPage(st)
-    });
-    vecPush(divs, cellGet(y));
-
-    if (prefs.vpOutputMode == VomSmartPolish) {
-        addEnumPopup(inner, y, w, "语气风格", fontWeightRegular(), "", vtmAllCases(), VtmAutoByApp, prefs.vpToneMode, vtmDisplayName, (c) -> patchQuiet(st, VpToneMode(c)));
-        vecPush(divs, cellGet(y))
+    let addPerm = (pTitle: String, granted: Bool, paneUrl: String) -> {
+      let py = cellGet(y);
+      nvhAddSubview(inner, nvhCreateSymbolImageView(cgRect(14.0, py + 5.0, 15.0, 15.0), if (granted) "checkmark.circle.fill" else "exclamationmark.circle", 12.0, fontWeightMedium(), if (granted) nchGreen() else nchOrange()));
+      nvhAddSubview(inner, makeLabel(cgRect(34.0, py + 4.0, maxFloat(100.0, w - 48.0 - (if (granted) 0.0 else 104.0)), 17.0), pTitle + (if (granted) "：已授权" else "：未授权"), nfhSystem(11.5, fontWeightRegular()), nchSecondaryLabel(), false, false));
+      if (!granted) {
+        let (btn, sz) = nvhCreateVoiceButton("打开系统设置", false, false, true, () -> { let _ = nsOpenUrlUtf8(paneUrl); () });
+        nvhSetFrame(btn, cgRect(w - 14.0 - sz.width, py + (26.0 - sz.height) * 0.5, sz.width, sz.height));
+        nvhAddSubview(inner, btn)
+      };
+      cellSet(y, py + 26.0)
     };
+    addPerm("输入监控（监听语音键）", perms.vgpInputMonitoring, "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent");
+    addPerm("辅助功能（写入其他应用）", perms.vgpAccessibility, "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility");
+    if (!perms.vgpInputMonitoring || !perms.vgpAccessibility) {
+      let nf = nfhSystem(11.0, fontWeightRegular());
+      let nt = "如果列表里已勾选句序仍显示未授权，通常是应用更新后签名变化：请移除句序后重新添加。";
+      let nh = nvhMeasureTextHeight(nt, nf, w - 28.0, 15.0);
+      nvhAddSubview(inner, makeLabel(cgRect(14.0, cellGet(y) + 2.0, w - 28.0, nh), nt, nf, nchSecondaryLabel(), true, false));
+      cellSet(y, cellGet(y) + nh + 8.0)
+    } else cellSet(y, cellGet(y) + 6.0)
+  };
+  vecPush(divs, cellGet(y));
 
-    let (steEnd, _) = vsAddSwitchRow(inner, cellGet(y), w, "选中文本语音改写（Speak to Edit）", 13.0, fontWeightMedium(), "先选中文字再说出修改指令（如“改正式一点 / 翻成英文”），直接替换选区", 11.5, prefs.vpSpeakToEditSelection, true, (on) -> patchQuiet(st, VpSpeakToEditSelection(on)));
-    cellSet(curY, finalizeCard(page, 0.0, cellGet(curY), w, inner, steEnd, divs, 14.0))
+  let (cueEnd, _) = vsAddSwitchRow(inner, cellGet(y), w, "开始和结束提示音", 13.0, fontWeightMedium(), "双击语音键可免按住长录，再按一下结束，Esc 取消", 11.5, vpAreVoiceCuesEnabled(prefs), true, (on) -> patchQuiet(st, VpVoiceCues(if (on) None else Some(false))));
+  cellSet(y, cueEnd); vecPush(divs, cellGet(y));
+
+  addEnumPopup(inner, y, w, "输出模式与语气", fontWeightMedium(), "智能整理会自动去口水词、修正口误，并按聊天/IDE/邮件切换风格", vomAllCases(), VomSmartPolish, prefs.vpOutputMode, vomDisplayName, (c) -> {
+    patchQuiet(st, VpOutputMode(c)); rebuildVoiceSettingsPage(st)
+  });
+  vecPush(divs, cellGet(y));
+
+  if (prefs.vpOutputMode == VomSmartPolish) {
+    addEnumPopup(inner, y, w, "语气风格", fontWeightRegular(), "", vtmAllCases(), VtmAutoByApp, prefs.vpToneMode, vtmDisplayName, (c) -> patchQuiet(st, VpToneMode(c)));
+    vecPush(divs, cellGet(y))
+  };
+
+  let (steEnd, _) = vsAddSwitchRow(inner, cellGet(y), w, "选中文本语音改写（Speak to Edit）", 13.0, fontWeightMedium(), "先选中文字再说出修改指令（如“改正式一点 / 翻成英文”），直接替换选区", 11.5, prefs.vpSpeakToEditSelection, true, (on) -> patchQuiet(st, VpSpeakToEditSelection(on)));
+  cellSet(curY, finalizeCard(page, 0.0, cellGet(curY), w, inner, steEnd, divs, 14.0))
 }
 
 def appendVoiceContextPrivacyCard(page: NSViewHandle, curY: Cell Float, w: Float, st: VoiceSettingsPageState, prefs: VoicePreferences): Void = {
-    cellSet(curY, vsAddSectionLabel(page, 0.0, cellGet(curY), w, "上下文感知与隐私"));
-    let capOn = vpIsContextCaptureEnabled(prefs);
-    let inner = nvhCreateFlippedView(cgRect(0.0, 0.0, w, 300.0));
-    let divs: Vec Float = vecNew();
-    let (y1, _) = vsAddSwitchRow(inner, 0.0, w, "读取当前应用的上下文", 13.0, fontWeightMedium(), "通过辅助功能读取窗口标题、网址、光标前后文和屏幕可见文字，帮助识别专有名词、衔接前文。密码框、密码管理器、终端和浏览器无痕窗口始终不读。", 11.5, capOn, true, (on) -> { patchQuiet(st, VpContextCapture(Some(on))); rebuildVoiceSettingsPage(st) });
-    vecPush(divs, y1);
-    let (y2, _) = vsAddSwitchRow(inner, y1, w, "敏感应用/网址黑名单", 13.0, fontWeightMedium(), "开启时，微信、Excel、WPS、Google 文档、腾讯文档等黑名单应用和网页不读取任何窗口、光标或屏幕文字，只发送应用名和个人词表（“选中改写”时会发送你选中的文字）。", 11.5, vpRespectsContextBlacklist(prefs), capOn, (on) -> patchQuiet(st, VpContextBlacklist(Some(on))));
-    vecPush(divs, y2);
-    let (y3, _) = vsAddSwitchRow(inner, y2, w, "把屏幕和输入框周围的文字发给云端", 13.0, fontWeightMedium(), "关闭时，云端识别和整理只收到窗口标题、网址和光标前后文，不含屏幕可见文字和输入框周围的文字；本地模型不受影响。", 11.5, vpSendsScreenContextToCloud(prefs), capOn, (on) -> patchQuiet(st, VpScreenContextToCloud(Some(on))));
-    cellSet(curY, finalizeCard(page, 0.0, cellGet(curY), w, inner, y3, divs, 14.0))
+  cellSet(curY, vsAddSectionLabel(page, 0.0, cellGet(curY), w, "上下文感知与隐私"));
+  let capOn = vpIsContextCaptureEnabled(prefs);
+  let inner = nvhCreateFlippedView(cgRect(0.0, 0.0, w, 300.0));
+  let divs: Vec Float = vecNew();
+  let (y1, _) = vsAddSwitchRow(inner, 0.0, w, "读取当前应用的上下文", 13.0, fontWeightMedium(), "通过辅助功能读取窗口标题、网址、光标前后文和屏幕可见文字，帮助识别专有名词、衔接前文。密码框、密码管理器、终端和浏览器无痕窗口始终不读。", 11.5, capOn, true, (on) -> { patchQuiet(st, VpContextCapture(Some(on))); rebuildVoiceSettingsPage(st) });
+  vecPush(divs, y1);
+  let (y2, _) = vsAddSwitchRow(inner, y1, w, "敏感应用/网址黑名单", 13.0, fontWeightMedium(), "开启时，微信、Excel、WPS、Google 文档、腾讯文档等黑名单应用和网页不读取任何窗口、光标或屏幕文字，只发送应用名和个人词表（“选中改写”时会发送你选中的文字）。", 11.5, vpRespectsContextBlacklist(prefs), capOn, (on) -> patchQuiet(st, VpContextBlacklist(Some(on))));
+  vecPush(divs, y2);
+  let (y3, _) = vsAddSwitchRow(inner, y2, w, "把屏幕和输入框周围的文字发给云端", 13.0, fontWeightMedium(), "关闭时，云端识别和整理只收到窗口标题、网址和光标前后文，不含屏幕可见文字和输入框周围的文字；本地模型不受影响。", 11.5, vpSendsScreenContextToCloud(prefs), capOn, (on) -> patchQuiet(st, VpScreenContextToCloud(Some(on))));
+  cellSet(curY, finalizeCard(page, 0.0, cellGet(curY), w, inner, y3, divs, 14.0))
 }
 
 def appendVoiceInspectorCard(page: NSViewHandle, curY: Cell Float, w: Float, st: VoiceSettingsPageState, prefs: VoicePreferences): Void = {
-    let axTrusted = voiceAxIsTrusted();
-    let isCapturing = cellGet(gVoiceInspectorCapturing);
-    let countdown = cellGet(gVoiceInspectorCountdown);
-    let lastSummaryOpt = cellGet(gVoiceInspectorLastSummary);
-    let inner = nvhCreateFlippedView(cgRect(0.0, 0.0, w, 720.0));
-    let divs: Vec Float = vecNew();
-    let y = cellNew(10.0);
+  let axTrusted = voiceAxIsTrusted();
+  let isCapturing = cellGet(gVoiceInspectorCapturing);
+  let countdown = cellGet(gVoiceInspectorCountdown);
+  let lastSummaryOpt = cellGet(gVoiceInspectorLastSummary);
+  let inner = nvhCreateFlippedView(cgRect(0.0, 0.0, w, 720.0));
+  let divs: Vec Float = vecNew();
+  let y = cellNew(10.0);
 
-    let axTxt = if (axTrusted) "辅助功能已授权" else "未授权辅助功能";
-    let axFont = nfhSystem(11.0, fontWeightRegular());
-    let badgeW = ceil(measureTextSize(axTxt, axFont).width) + 30.0;
-    let hdrW = maxFloat(120.0, w - 36.0 - badgeW);
-    let subFont = nfhSystem(11.5, fontWeightRegular());
-    let subTxt = "抓取前台 App、窗口标题、网页 URL、光标前后文、选区与屏幕可见文本";
-    let subH = nvhMeasureTextHeight(subTxt, subFont, hdrW, 16.0);
-    nvhAddSubview(inner, makeLabel(cgRect(14.0, 10.0, hdrW, 18.0), "上下文抓取实测（AXUIElement）", nfhSystem(13.0, fontWeightSemibold()), nchLabel(), false, false));
-    nvhAddSubview(inner, makeLabel(cgRect(14.0, 30.0, hdrW, subH), subTxt, subFont, nchSecondaryLabel(), true, false));
-    nvhAddSubview(inner, nvhCreateSymbolImageView(cgRect(w - 14.0 - badgeW, 20.0, 15.0, 15.0), if (axTrusted) "checkmark.circle.fill" else "exclamationmark.triangle.fill", 11.5, fontWeightMedium(), if (axTrusted) nchGreen() else nchOrange()));
-    nvhAddSubview(inner, makeLabel(cgRect(w - 14.0 - badgeW + 19.0, 20.0, badgeW - 19.0, 16.0), axTxt, axFont, nchSecondaryLabel(), false, false));
-    cellSet(y, 40.0 + subH);
+  let axTxt = if (axTrusted) "辅助功能已授权" else "未授权辅助功能";
+  let axFont = nfhSystem(11.0, fontWeightRegular());
+  let badgeW = ceil(measureTextSize(axTxt, axFont).width) + 30.0;
+  let hdrW = maxFloat(120.0, w - 36.0 - badgeW);
+  let subFont = nfhSystem(11.5, fontWeightRegular());
+  let subTxt = "抓取前台 App、窗口标题、网页 URL、光标前后文、选区与屏幕可见文本";
+  let subH = nvhMeasureTextHeight(subTxt, subFont, hdrW, 16.0);
+  nvhAddSubview(inner, makeLabel(cgRect(14.0, 10.0, hdrW, 18.0), "上下文抓取实测（AXUIElement）", nfhSystem(13.0, fontWeightSemibold()), nchLabel(), false, false));
+  nvhAddSubview(inner, makeLabel(cgRect(14.0, 30.0, hdrW, subH), subTxt, subFont, nchSecondaryLabel(), true, false));
+  nvhAddSubview(inner, nvhCreateSymbolImageView(cgRect(w - 14.0 - badgeW, 20.0, 15.0, 15.0), if (axTrusted) "checkmark.circle.fill" else "exclamationmark.triangle.fill", 11.5, fontWeightMedium(), if (axTrusted) nchGreen() else nchOrange()));
+  nvhAddSubview(inner, makeLabel(cgRect(w - 14.0 - badgeW + 19.0, 20.0, badgeW - 19.0, 16.0), axTxt, axFont, nchSecondaryLabel(), false, false));
+  cellSet(y, 40.0 + subH);
 
-    let btnY = cellGet(y);
-    let (mainBtn, mainSz) = if (isCapturing) {
-        nvhCreateVoiceButton(if (countdown > 0) "切到目标 App… (" + intToStr(countdown) + "s)" else "抓取中…", false, false, true, () -> { (cellGet(gVoiceInspectorCancelHook))(); rebuildVoiceSettingsPage(st) })
-    } else {
-        nvhCreateVoiceButton("3 秒后抓取前台窗口", true, false, true, () -> { (cellGet(gVoiceInspectorTriggerHook))(3, vpRespectsContextBlacklist(voicePrefsGet())); rebuildVoiceSettingsPage(st) })
-    };
-    nvhSetFrame(mainBtn, cgRect(14.0, btnY, mainSz.width, mainSz.height));
-    nvhAddSubview(inner, mainBtn);
+  let btnY = cellGet(y);
+  let (mainBtn, mainSz) = if (isCapturing) {
+    nvhCreateVoiceButton(if (countdown > 0) "切到目标 App… (" + intToStr(countdown) + "s)" else "抓取中…", false, false, true, () -> { (cellGet(gVoiceInspectorCancelHook))(); rebuildVoiceSettingsPage(st) })
+  } else {
+    nvhCreateVoiceButton("3 秒后抓取前台窗口", true, false, true, () -> { (cellGet(gVoiceInspectorTriggerHook))(3, vpRespectsContextBlacklist(voicePrefsGet())); rebuildVoiceSettingsPage(st) })
+  };
+  nvhSetFrame(mainBtn, cgRect(14.0, btnY, mainSz.width, mainSz.height));
+  nvhAddSubview(inner, mainBtn);
 
-    match lastSummaryOpt {
-        Some(cap) -> {
-            let (rawBtn, rawSz) = nvhCreateVoiceButton(if (cellGet(st.vsvShowRawJSON)) "收起 JSON" else "展开 JSON", false, false, true, () -> { cellSet(st.vsvShowRawJSON, !cellGet(st.vsvShowRawJSON)); rebuildVoiceSettingsPage(st) });
-            let (cpBtn, cpSz) = nvhCreateVoiceButton(if (cellGet(st.vsvCopiedJSONNotice)) "已复制" else "复制 JSON", false, false, true, () -> addCopyBtnNotice(st, st.vsvCopiedJSONNotice, cap.vcsPrettyJSON));
-            let rawX = w - 14.0 - rawSz.width;
-            nvhSetFrame(cpBtn, cgRect(rawX - 8.0 - cpSz.width, btnY, cpSz.width, cpSz.height));
-            nvhSetFrame(rawBtn, cgRect(rawX, btnY, rawSz.width, rawSz.height));
-            nvhAddSubview(inner, cpBtn); nvhAddSubview(inner, rawBtn)
-        },
-        None -> (),
-    };
-    cellSet(y, btnY + 32.0);
+  match lastSummaryOpt {
+    Some(cap) -> {
+      let (rawBtn, rawSz) = nvhCreateVoiceButton(if (cellGet(st.vsvShowRawJSON)) "收起 JSON" else "展开 JSON", false, false, true, () -> { cellSet(st.vsvShowRawJSON, !cellGet(st.vsvShowRawJSON)); rebuildVoiceSettingsPage(st) });
+      let (cpBtn, cpSz) = nvhCreateVoiceButton(if (cellGet(st.vsvCopiedJSONNotice)) "已复制" else "复制 JSON", false, false, true, () -> addCopyBtnNotice(st, st.vsvCopiedJSONNotice, cap.vcsPrettyJSON));
+      let rawX = w - 14.0 - rawSz.width;
+      nvhSetFrame(cpBtn, cgRect(rawX - 8.0 - cpSz.width, btnY, cpSz.width, cpSz.height));
+      nvhSetFrame(rawBtn, cgRect(rawX, btnY, rawSz.width, rawSz.height));
+      nvhAddSubview(inner, cpBtn); nvhAddSubview(inner, rawBtn)
+    },
+    None -> (),
+  };
+  cellSet(y, btnY + 32.0);
 
-    match lastSummaryOpt {
-        None -> {
-            let hf = nfhSystem(11.0, fontWeightRegular());
-            let ht = "点击「3 秒后抓取前台窗口」后切到 Chrome / Slack / Cursor / 微信等任意应用，或在任意窗口按右 Command 语音输入，即可在此看到实时抓取结果。";
-            let hh = nvhMeasureTextHeight(ht, hf, w - 28.0, 16.0);
-            nvhAddSubview(inner, makeLabel(cgRect(14.0, cellGet(y), w - 28.0, hh), ht, hf, nchSecondaryLabel(), true, false));
-            cellSet(y, cellGet(y) + hh + 12.0)
-        },
-        Some(cap) -> {
-            vecPush(divs, cellGet(y)); cellSet(y, cellGet(y) + 8.0);
-            let addRow = (k: String, v: String) -> {
-                let ry = cellGet(y);
-                let valW = maxFloat(80.0, w - 106.0);
-                let vf = nfhSystem(11.0, fontWeightRegular());
-                let ch = minFloat(32.0, nvhMeasureTextHeight(v, vf, valW, 15.0));
-                nvhAddSubview(inner, makeLabel(cgRect(14.0, ry, 70.0, 15.0), k, nfhSystem(11.0, fontWeightMedium()), nchSecondaryLabel(), false, false));
-                nvhAddSubview(inner, makeLabel(cgRect(92.0, ry, valW, ch), v, vf, nchLabel(), true, true));
-                cellSet(y, ry + ch + 4.0)
-            };
-            addRow("应用", (if (strLen(cap.vcsAppName) == 0) "(未知)" else cap.vcsAppName) + " · " + cap.vcsAppIdentifier + " (" + cap.vcsAppType + ") · " + intToStr(cap.vcsElapsedMs) + " ms");
-            if (strLen(cap.vcsWindowTitle) > 0) addRow("窗口", cap.vcsWindowTitle);
-            match cap.vcsWebURL { Some(u) -> if (strLen(u) > 0) addRow("URL", u), None -> () };
-            let blSuf = if (cap.vcsIsBlacklisted) " · 命中黑名单(" + (match cap.vcsBlacklistReason { Some(r) -> r, None -> "" }) + ")" else "";
-            addRow("状态", "enhancedUI=" + (if (cap.vcsEnhancedUI) "是" else "否") + " · role=" + (if (strLen(cap.vcsRole) == 0) "无" else cap.vcsRole) + " · editable=" + (if (cap.vcsIsEditable) "是" else "否") + blSuf + (if (cap.vcsIsSecureInput) " · 密码框已跳过" else ""));
-            if (strLen(cap.vcsSelectedText) > 0) addRow("选区", vsCompactPreview(cap.vcsSelectedText, 90));
-            if (strLen(cap.vcsTextBeforeCursor) > 0 || strLen(cap.vcsTextAfterCursor) > 0) addRow("光标前/后", "前(" + intToStr(utf8ScalarCount(cap.vcsTextBeforeCursor)) + "字)：" + vsCompactPreview(cap.vcsTextBeforeCursor, 60) + " | 后(" + intToStr(utf8ScalarCount(cap.vcsTextAfterCursor)) + "字)：" + vsCompactPreview(cap.vcsTextAfterCursor, 40));
-            if (strLen(cap.vcsTextBeforeArea) > 0 || strLen(cap.vcsTextAfterArea) > 0) addRow("周边上下文", "上(" + intToStr(utf8ScalarCount(cap.vcsTextBeforeArea)) + "字) / 下(" + intToStr(utf8ScalarCount(cap.vcsTextAfterArea)) + "字)");
-            let visStr = match cap.vcsVisibleScreenContent { Some(v) -> v, None -> "" };
-            let visCnt = utf8ScalarCount(visStr);
-            addRow("屏幕可见文本", if (visCnt > 0) intToStr(visCnt) + " 字：" + vsCompactPreview(visStr, 80) else if (cap.vcsIsBlacklisted) "黑名单跳过" else "无");
+  match lastSummaryOpt {
+    None -> {
+      let hf = nfhSystem(11.0, fontWeightRegular());
+      let ht = "点击「3 秒后抓取前台窗口」后切到 Chrome / Slack / Cursor / 微信等任意应用，或在任意窗口按右 Command 语音输入，即可在此看到实时抓取结果。";
+      let hh = nvhMeasureTextHeight(ht, hf, w - 28.0, 16.0);
+      nvhAddSubview(inner, makeLabel(cgRect(14.0, cellGet(y), w - 28.0, hh), ht, hf, nchSecondaryLabel(), true, false));
+      cellSet(y, cellGet(y) + hh + 12.0)
+    },
+    Some(cap) -> {
+      vecPush(divs, cellGet(y)); cellSet(y, cellGet(y) + 8.0);
+      let addRow = (k: String, v: String) -> {
+        let ry = cellGet(y);
+        let valW = maxFloat(80.0, w - 106.0);
+        let vf = nfhSystem(11.0, fontWeightRegular());
+        let ch = minFloat(32.0, nvhMeasureTextHeight(v, vf, valW, 15.0));
+        nvhAddSubview(inner, makeLabel(cgRect(14.0, ry, 70.0, 15.0), k, nfhSystem(11.0, fontWeightMedium()), nchSecondaryLabel(), false, false));
+        nvhAddSubview(inner, makeLabel(cgRect(92.0, ry, valW, ch), v, vf, nchLabel(), true, true));
+        cellSet(y, ry + ch + 4.0)
+      };
+      addRow("应用", (if (strLen(cap.vcsAppName) == 0) "(未知)" else cap.vcsAppName) + " · " + cap.vcsAppIdentifier + " (" + cap.vcsAppType + ") · " + intToStr(cap.vcsElapsedMs) + " ms");
+      if (strLen(cap.vcsWindowTitle) > 0) addRow("窗口", cap.vcsWindowTitle);
+      match cap.vcsWebURL { Some(u) -> if (strLen(u) > 0) addRow("URL", u), None -> () };
+      let blSuf = if (cap.vcsIsBlacklisted) " · 命中黑名单(" + (match cap.vcsBlacklistReason { Some(r) -> r, None -> "" }) + ")" else "";
+      addRow("状态", "enhancedUI=" + (if (cap.vcsEnhancedUI) "是" else "否") + " · role=" + (if (strLen(cap.vcsRole) == 0) "无" else cap.vcsRole) + " · editable=" + (if (cap.vcsIsEditable) "是" else "否") + blSuf + (if (cap.vcsIsSecureInput) " · 密码框已跳过" else ""));
+      if (strLen(cap.vcsSelectedText) > 0) addRow("选区", vsCompactPreview(cap.vcsSelectedText, 90));
+      if (strLen(cap.vcsTextBeforeCursor) > 0 || strLen(cap.vcsTextAfterCursor) > 0) addRow("光标前/后", "前(" + intToStr(utf8ScalarCount(cap.vcsTextBeforeCursor)) + "字)：" + vsCompactPreview(cap.vcsTextBeforeCursor, 60) + " | 后(" + intToStr(utf8ScalarCount(cap.vcsTextAfterCursor)) + "字)：" + vsCompactPreview(cap.vcsTextAfterCursor, 40));
+      if (strLen(cap.vcsTextBeforeArea) > 0 || strLen(cap.vcsTextAfterArea) > 0) addRow("周边上下文", "上(" + intToStr(utf8ScalarCount(cap.vcsTextBeforeArea)) + "字) / 下(" + intToStr(utf8ScalarCount(cap.vcsTextAfterArea)) + "字)");
+      let visStr = match cap.vcsVisibleScreenContent { Some(v) -> v, None -> "" };
+      let visCnt = utf8ScalarCount(visStr);
+      addRow("屏幕可见文本", if (visCnt > 0) intToStr(visCnt) + " 字：" + vsCompactPreview(visStr, 80) else if (cap.vcsIsBlacklisted) "黑名单跳过" else "无");
 
-            cellSet(y, cellGet(y) + 4.0); vecPush(divs, cellGet(y)); cellSet(y, cellGet(y) + 8.0);
-            let (asrLbl, asrCtx, polLbl, polCtx) = vsResolvedInspectorLabels(cap, prefs);
-            let addCtxSection = (hdr: String, meta: String, rightReserve: Float, minH: Float, maxH: Float, pt: Float, accent: Bool, body: String, emptyTxt: String, padAfter: Float, hasCopy: Bool) -> {
-                let hy = cellGet(y);
-                let hf = nfhSystem(11.5, fontWeightSemibold());
-                let hw = ceil(measureTextSize(hdr, hf).width) + 4.0;
-                nvhAddSubview(inner, makeLabel(cgRect(14.0, hy, hw, 16.0), hdr, hf, nchLabel(), false, false));
-                nvhAddSubview(inner, makeLabel(cgRect(20.0 + hw, hy + 1.0, maxFloat(80.0, w - rightReserve - hw), 15.0), meta, nfhSystem(10.5, fontWeightRegular()), nchSecondaryLabel(), false, false));
-                if (hasCopy && strLen(body) > 0) {
-                    let (cb, cs) = nvhCreateVoiceButton(if (cellGet(st.vsvCopiedASRNotice)) "已复制" else "复制", false, true, true, () -> addCopyBtnNotice(st, st.vsvCopiedASRNotice, body));
-                    nvhSetFrame(cb, cgRect(w - 14.0 - cs.width, hy - 1.0, cs.width, cs.height));
-                    nvhAddSubview(inner, cb)
-                };
-                let isEmpty = strLen(body) == 0;
-                cellSet(y, vsAddMonospacedScrollBox(inner, 14.0, hy + 20.0, w - 28.0, minH, maxH, pt, accent, false, if (isEmpty) emptyTxt else body, isEmpty) + padAfter)
-            };
-            addCtxSection("实际送给 ASR 模型的上下文", asrLbl + " · 实发 " + intToStr(utf8ScalarCount(asrCtx)) + " 字", 116.0, 36.0, 110.0, 11.0, true, asrCtx, "（无上下文发送）", 8.0, true);
-            addCtxSection("实际送给润色模型的上下文", polLbl + " · " + intToStr(utf8ScalarCount(polCtx)) + " 字", 46.0, 32.0, 100.0, 10.5, false, polCtx, "（无参考上下文）", 10.0, false);
-            if (cellGet(st.vsvShowRawJSON)) cellSet(y, vsAddMonospacedScrollBox(inner, 14.0, cellGet(y), w - 28.0, 80.0, 210.0, 10.5, false, true, cap.vcsPrettyJSON, false) + 10.0)
-        },
-    };
-    cellSet(curY, finalizeCard(page, 0.0, cellGet(curY), w, inner, cellGet(y), divs, 14.0))
+      cellSet(y, cellGet(y) + 4.0); vecPush(divs, cellGet(y)); cellSet(y, cellGet(y) + 8.0);
+      let (asrLbl, asrCtx, polLbl, polCtx) = vsResolvedInspectorLabels(cap, prefs);
+      let addCtxSection = (hdr: String, meta: String, rightReserve: Float, minH: Float, maxH: Float, pt: Float, accent: Bool, body: String, emptyTxt: String, padAfter: Float, hasCopy: Bool) -> {
+        let hy = cellGet(y);
+        let hf = nfhSystem(11.5, fontWeightSemibold());
+        let hw = ceil(measureTextSize(hdr, hf).width) + 4.0;
+        nvhAddSubview(inner, makeLabel(cgRect(14.0, hy, hw, 16.0), hdr, hf, nchLabel(), false, false));
+        nvhAddSubview(inner, makeLabel(cgRect(20.0 + hw, hy + 1.0, maxFloat(80.0, w - rightReserve - hw), 15.0), meta, nfhSystem(10.5, fontWeightRegular()), nchSecondaryLabel(), false, false));
+        if (hasCopy && strLen(body) > 0) {
+          let (cb, cs) = nvhCreateVoiceButton(if (cellGet(st.vsvCopiedASRNotice)) "已复制" else "复制", false, true, true, () -> addCopyBtnNotice(st, st.vsvCopiedASRNotice, body));
+          nvhSetFrame(cb, cgRect(w - 14.0 - cs.width, hy - 1.0, cs.width, cs.height));
+          nvhAddSubview(inner, cb)
+        };
+        let isEmpty = strLen(body) == 0;
+        cellSet(y, vsAddMonospacedScrollBox(inner, 14.0, hy + 20.0, w - 28.0, minH, maxH, pt, accent, false, if (isEmpty) emptyTxt else body, isEmpty) + padAfter)
+      };
+      addCtxSection("实际送给 ASR 模型的上下文", asrLbl + " · 实发 " + intToStr(utf8ScalarCount(asrCtx)) + " 字", 116.0, 36.0, 110.0, 11.0, true, asrCtx, "（无上下文发送）", 8.0, true);
+      addCtxSection("实际送给润色模型的上下文", polLbl + " · " + intToStr(utf8ScalarCount(polCtx)) + " 字", 46.0, 32.0, 100.0, 10.5, false, polCtx, "（无参考上下文）", 10.0, false);
+      if (cellGet(st.vsvShowRawJSON)) cellSet(y, vsAddMonospacedScrollBox(inner, 14.0, cellGet(y), w - 28.0, 80.0, 210.0, 10.5, false, true, cap.vcsPrettyJSON, false) + 10.0)
+    },
+  };
+  cellSet(curY, finalizeCard(page, 0.0, cellGet(curY), w, inner, cellGet(y), divs, 14.0))
 }
 
 def appendVoiceVocabAndTestCard(page: NSViewHandle, curY: Cell Float, w: Float, st: VoiceSettingsPageState, prefs: VoicePreferences): Void = {
-    cellSet(curY, vsAddSectionLabel(page, 0.0, cellGet(curY), w, "词库热词与配置检测"));
-    let _ = bridgeRefreshUserPhrases(st.vsvSession);
-    let inner = nvhCreateFlippedView(cgRect(0.0, 0.0, w, 240.0));
-    let divs: Vec Float = vecNew();
-    let (y1, _) = vsAddSwitchRow(inner, 0.0, w, "联动句序个人词库（" + intToStr(vecLen(cellGet(st.vsvSession.userPhrases))) + " 条）", 13.0, fontWeightMedium(), "自动把句序里的自造词作为热词注入语音识别与整理", 11.5, prefs.vpSyncJuxuLexicon, true, (on) -> patchQuiet(st, VpSyncJuxuLexicon(on)));
-    vecPush(divs, y1);
-    nvhAddSubview(inner, makeLabel(cgRect(14.0, y1 + 9.0, w - 28.0, 18.0), "自定义语音热词（逗号或换行分隔）", nfhSystem(12.5, fontWeightMedium()), nchLabel(), false, false));
-    nvhAddSubview(inner, makeVoiceInputField(cgRect(14.0, y1 + 31.0, w - 28.0, 24.0), false, prefs.vpCustomVocabulary, "例如：句序, Juxu, RWKV-7, Typeless, SwiftUI", (v) -> patchQuiet(st, VpCustomVocabulary(v))));
-    let testY = y1 + 65.0;
-    vecPush(divs, testY);
-    let testing = cellGet(st.vsvIsTesting);
-    let (testBtn, testSz) = nvhCreateVoiceButton(if (testing) "检测中…" else "检测当前配置", false, false, !testing, () -> {
-        if (!cellGet(st.vsvIsTesting)) {
-            cellSet(st.vsvIsTesting, true); cellSet(st.vsvTestStatus, ""); rebuildVoiceSettingsPage(st);
-            (cellGet(gVoiceTestConfigHook))((ok, msg) -> dispatchMainAsync(() -> {
-                cellSet(st.vsvIsTesting, false); cellSet(st.vsvTestOK, ok); cellSet(st.vsvTestStatus, msg);
-                match cellGet(gActiveVoiceSettingsPage) { Some(a) -> rebuildVoiceSettingsPage(a), None -> rebuildVoiceSettingsPage(st) }
-            }))
-        }
-    });
-    nvhSetFrame(testBtn, cgRect(14.0, testY + 10.0, testSz.width, testSz.height));
-    nvhAddSubview(inner, testBtn);
-    let cfgName = pathBasename(voicePrefsFilePath());
-    let cfgStr = "配置：" + (if (strLen(cfgName) > 0) cfgName else "voice.json");
-    let cfgFont = nfhSystem(11.0, fontWeightRegular());
-    let cfgW = ceil(measureTextSize(cfgStr, cfgFont).width) + 6.0;
-    nvhAddSubview(inner, makeLabel(cgRect(w - 14.0 - cfgW, testY + 13.0, cfgW, 16.0), cfgStr, cfgFont, nchTertiaryLabel(), false, false));
-    let endY = cellNew(testY + 42.0);
-    let ts = cellGet(st.vsvTestStatus);
-    if (strLen(ts) > 0) {
-        let tsf = nfhSystem(11.5, fontWeightRegular());
-        let tsh = nvhMeasureTextHeight(ts, tsf, w - 28.0, 16.0);
-        nvhAddSubview(inner, makeLabel(cgRect(14.0, cellGet(endY) - 2.0, w - 28.0, tsh), ts, tsf, if (cellGet(st.vsvTestOK)) nchGreen() else nchRed(), true, true));
-        cellSet(endY, cellGet(endY) + tsh + 10.0)
-    };
-    cellSet(curY, finalizeCard(page, 0.0, cellGet(curY), w, inner, cellGet(endY), divs, 14.0))
+  cellSet(curY, vsAddSectionLabel(page, 0.0, cellGet(curY), w, "词库热词与配置检测"));
+  let _ = bridgeRefreshUserPhrases(st.vsvSession);
+  let inner = nvhCreateFlippedView(cgRect(0.0, 0.0, w, 240.0));
+  let divs: Vec Float = vecNew();
+  let (y1, _) = vsAddSwitchRow(inner, 0.0, w, "联动句序个人词库（" + intToStr(vecLen(cellGet(st.vsvSession.userPhrases))) + " 条）", 13.0, fontWeightMedium(), "自动把句序里的自造词作为热词注入语音识别与整理", 11.5, prefs.vpSyncJuxuLexicon, true, (on) -> patchQuiet(st, VpSyncJuxuLexicon(on)));
+  vecPush(divs, y1);
+  nvhAddSubview(inner, makeLabel(cgRect(14.0, y1 + 9.0, w - 28.0, 18.0), "自定义语音热词（逗号或换行分隔）", nfhSystem(12.5, fontWeightMedium()), nchLabel(), false, false));
+  nvhAddSubview(inner, makeVoiceInputField(cgRect(14.0, y1 + 31.0, w - 28.0, 24.0), false, prefs.vpCustomVocabulary, "例如：句序, Juxu, RWKV-7, Typeless, SwiftUI", (v) -> patchQuiet(st, VpCustomVocabulary(v))));
+  let testY = y1 + 65.0;
+  vecPush(divs, testY);
+  let testing = cellGet(st.vsvIsTesting);
+  let (testBtn, testSz) = nvhCreateVoiceButton(if (testing) "检测中…" else "检测当前配置", false, false, !testing, () -> {
+    if (!cellGet(st.vsvIsTesting)) {
+      cellSet(st.vsvIsTesting, true); cellSet(st.vsvTestStatus, ""); rebuildVoiceSettingsPage(st);
+      (cellGet(gVoiceTestConfigHook))((ok, msg) -> dispatchMainAsync(() -> {
+        cellSet(st.vsvIsTesting, false); cellSet(st.vsvTestOK, ok); cellSet(st.vsvTestStatus, msg);
+        match cellGet(gActiveVoiceSettingsPage) { Some(a) -> rebuildVoiceSettingsPage(a), None -> rebuildVoiceSettingsPage(st) }
+      }))
+    }
+  });
+  nvhSetFrame(testBtn, cgRect(14.0, testY + 10.0, testSz.width, testSz.height));
+  nvhAddSubview(inner, testBtn);
+  let cfgName = pathBasename(voicePrefsFilePath());
+  let cfgStr = "配置：" + (if (strLen(cfgName) > 0) cfgName else "voice.json");
+  let cfgFont = nfhSystem(11.0, fontWeightRegular());
+  let cfgW = ceil(measureTextSize(cfgStr, cfgFont).width) + 6.0;
+  nvhAddSubview(inner, makeLabel(cgRect(w - 14.0 - cfgW, testY + 13.0, cfgW, 16.0), cfgStr, cfgFont, nchTertiaryLabel(), false, false));
+  let endY = cellNew(testY + 42.0);
+  let ts = cellGet(st.vsvTestStatus);
+  if (strLen(ts) > 0) {
+    let tsf = nfhSystem(11.5, fontWeightRegular());
+    let tsh = nvhMeasureTextHeight(ts, tsf, w - 28.0, 16.0);
+    nvhAddSubview(inner, makeLabel(cgRect(14.0, cellGet(endY) - 2.0, w - 28.0, tsh), ts, tsf, if (cellGet(st.vsvTestOK)) nchGreen() else nchRed(), true, true));
+    cellSet(endY, cellGet(endY) + tsh + 10.0)
+  };
+  cellSet(curY, finalizeCard(page, 0.0, cellGet(curY), w, inner, cellGet(endY), divs, 14.0))
 }
 
 def rebuildVoiceSettingsPage(st: VoiceSettingsPageState): Void = {
-    let page = st.vsvPageView;
-    let w = maxFloat(360.0, cellGet(st.vsvWidth));
-    nvhRemoveAllSubviews(page);
-    let prefs = voicePrefsGet();
-    if (prefs.vpEnabled) reloadKeysForCurrentPreset(st);
-    cellSet(gVoiceInspectorPresented, prefs.vpEnabled && vpIsContextCaptureEnabled(prefs) && cellGet(st.vsvIsWindowVisible));
+  let page = st.vsvPageView;
+  let w = maxFloat(360.0, cellGet(st.vsvWidth));
+  nvhRemoveAllSubviews(page);
+  let prefs = voicePrefsGet();
+  if (prefs.vpEnabled) reloadKeysForCurrentPreset(st);
+  cellSet(gVoiceInspectorPresented, prefs.vpEnabled && vpIsContextCaptureEnabled(prefs) && cellGet(st.vsvIsWindowVisible));
 
-    let curY = cellNew(vsAddHeader(page, 0.0, w, "语音识别与智能整理", "云端预设填 Key 即用，本地一键下载模型与依赖；未开启时不占内存、不申请麦克风权限"));
-    let masterInner = nvhCreateFlippedView(cgRect(0.0, 0.0, w, 120.0));
-    let masterDivs: Vec Float = vecNew();
-    let (mRowEnd, _) = vsAddSwitchRow(masterInner, 0.0, w, "开启句序语音输入入口", 13.5, fontWeightSemibold(),
-        if (prefs.vpEnabled) "已激活：" + vtkDisplayName(prefs.vpTriggerKey) + "说话，松手自动整理上屏（Esc 取消）" else "默认关闭。未开启时不加载音频引擎、语音识别器、网络会话与悬浮窗",
-        11.5, prefs.vpEnabled, true, (isOn) -> {
-            patchQuiet(st, VpEnabled(isOn));
-            if (isOn) reloadKeysForCurrentPreset(st) else clearVoiceDrafts(st);
-            rebuildVoiceSettingsPage(st)
-        });
-    let mY = cellNew(mRowEnd);
-    if (!prefs.vpEnabled) {
-        vecPush(masterDivs, mRowEnd);
-        let nf = nfhSystem(11.5, fontWeightRegular());
-        let nt = "按需加载：开启后才加载语音模块与配置；随时关闭即立刻释放全部资源。";
-        let nw = maxFloat(120.0, w - 52.0);
-        let nh = nvhMeasureTextHeight(nt, nf, nw, 16.0);
-        let rh = maxFloat(34.0, nh + 14.0);
-        nvhAddSubview(masterInner, nvhCreateSymbolImageView(cgRect(14.0, mRowEnd + (rh - 15.0) * 0.5, 16.0, 15.0), "bolt.shield", 12.0, fontWeightRegular(), nchSecondaryLabel()));
-        nvhAddSubview(masterInner, makeLabel(cgRect(36.0, mRowEnd + (rh - nh) * 0.5, nw, nh), nt, nf, nchSecondaryLabel(), true, false));
-        cellSet(mY, mRowEnd + rh)
-    };
-    cellSet(curY, finalizeCard(page, 0.0, cellGet(curY), w, masterInner, cellGet(mY), masterDivs, 14.0));
+  let curY = cellNew(vsAddHeader(page, 0.0, w, "语音识别与智能整理", "云端预设填 Key 即用，本地一键下载模型与依赖；未开启时不占内存、不申请麦克风权限"));
+  let masterInner = nvhCreateFlippedView(cgRect(0.0, 0.0, w, 120.0));
+  let masterDivs: Vec Float = vecNew();
+  let (mRowEnd, _) = vsAddSwitchRow(masterInner, 0.0, w, "开启句序语音输入入口", 13.5, fontWeightSemibold(),
+    if (prefs.vpEnabled) "已激活：" + vtkDisplayName(prefs.vpTriggerKey) + "说话，松手自动整理上屏（Esc 取消）" else "默认关闭。未开启时不加载音频引擎、语音识别器、网络会话与悬浮窗",
+    11.5, prefs.vpEnabled, true, (isOn) -> {
+      patchQuiet(st, VpEnabled(isOn));
+      if (isOn) reloadKeysForCurrentPreset(st) else clearVoiceDrafts(st);
+      rebuildVoiceSettingsPage(st)
+  });
+  let mY = cellNew(mRowEnd);
+  if (!prefs.vpEnabled) {
+    vecPush(masterDivs, mRowEnd);
+    let nf = nfhSystem(11.5, fontWeightRegular());
+    let nt = "按需加载：开启后才加载语音模块与配置；随时关闭即立刻释放全部资源。";
+    let nw = maxFloat(120.0, w - 52.0);
+    let nh = nvhMeasureTextHeight(nt, nf, nw, 16.0);
+    let rh = maxFloat(34.0, nh + 14.0);
+    nvhAddSubview(masterInner, nvhCreateSymbolImageView(cgRect(14.0, mRowEnd + (rh - 15.0) * 0.5, 16.0, 15.0), "bolt.shield", 12.0, fontWeightRegular(), nchSecondaryLabel()));
+    nvhAddSubview(masterInner, makeLabel(cgRect(36.0, mRowEnd + (rh - nh) * 0.5, nw, nh), nt, nf, nchSecondaryLabel(), true, false));
+    cellSet(mY, mRowEnd + rh)
+  };
+  cellSet(curY, finalizeCard(page, 0.0, cellGet(curY), w, masterInner, cellGet(mY), masterDivs, 14.0));
 
-    if (prefs.vpEnabled) {
-        appendVoiceProviderSection(page, curY, w, st, prefs);
-        match prefs.vpProviderMode {
-            VpmCloudBYOK -> appendVoiceCloudByokCard(page, curY, w, st, prefs),
-            VpmHybrid -> {
-                appendVoiceLocalCard(page, curY, w, st, prefs);
-                appendVoiceCloudByokCard(page, curY, w, st, prefs)
-            },
-            VpmLocal -> appendVoiceLocalCard(page, curY, w, st, prefs),
-        };
-        appendVoiceTriggerCard(page, curY, w, st, prefs);
-        appendVoiceContextPrivacyCard(page, curY, w, st, prefs);
-        if (vpIsContextCaptureEnabled(prefs)) appendVoiceInspectorCard(page, curY, w, st, prefs);
-        appendVoiceVocabAndTestCard(page, curY, w, st, prefs)
+  if (prefs.vpEnabled) {
+    appendVoiceProviderSection(page, curY, w, st, prefs);
+    match prefs.vpProviderMode {
+      VpmCloudBYOK -> appendVoiceCloudByokCard(page, curY, w, st, prefs),
+      VpmHybrid -> {
+        appendVoiceLocalCard(page, curY, w, st, prefs);
+        appendVoiceCloudByokCard(page, curY, w, st, prefs)
+      },
+      VpmLocal -> appendVoiceLocalCard(page, curY, w, st, prefs),
     };
+    appendVoiceTriggerCard(page, curY, w, st, prefs);
+    appendVoiceContextPrivacyCard(page, curY, w, st, prefs);
+    if (vpIsContextCaptureEnabled(prefs)) appendVoiceInspectorCard(page, curY, w, st, prefs);
+    appendVoiceVocabAndTestCard(page, curY, w, st, prefs)
+  };
 
-    let totalH = maxFloat(220.0, cellGet(curY));
-    let oldFrame = nvhFrame(page);
-    nvhSetFrame(page, cgRect(oldFrame.origin.x, oldFrame.origin.y, w, totalH));
-    let docSuper = nvhSuperview(page);
-    let encScroll = nvhEnclosingScrollView(page);
-    if (!nvhIsNull(docSuper) && !nvhIsNull(encScroll)) {
-        let docFrame = nvhFrame(docSuper);
-        let neededH = maxFloat(nvhBounds(encScroll).size.height, oldFrame.origin.y + maxFloat(420.0, totalH) + 24.0);
-        if (abs(docFrame.size.height - neededH) > 0.5) nvhSetFrame(docSuper, cgRect(docFrame.origin.x, docFrame.origin.y, docFrame.size.width, neededH))
-    };
-    vsSyncPermissionPoll(st)
+  let totalH = maxFloat(220.0, cellGet(curY));
+  let oldFrame = nvhFrame(page);
+  nvhSetFrame(page, cgRect(oldFrame.origin.x, oldFrame.origin.y, w, totalH));
+  let docSuper = nvhSuperview(page);
+  let encScroll = nvhEnclosingScrollView(page);
+  if (!nvhIsNull(docSuper) && !nvhIsNull(encScroll)) {
+    let docFrame = nvhFrame(docSuper);
+    let neededH = maxFloat(nvhBounds(encScroll).size.height, oldFrame.origin.y + maxFloat(420.0, totalH) + 24.0);
+    if (abs(docFrame.size.height - neededH) > 0.5) nvhSetFrame(docSuper, cgRect(docFrame.origin.x, docFrame.origin.y, docFrame.size.width, neededH))
+  };
+  vsSyncPermissionPoll(st)
 }
 
 def scheduleActiveRebuild(): Void =
-    match cellGet(gActiveVoiceSettingsPage) { Some(st) -> dispatchMainAsync(() -> rebuildVoiceSettingsPage(st)), None -> () }
+  match cellGet(gActiveVoiceSettingsPage) { Some(st) -> dispatchMainAsync(() -> rebuildVoiceSettingsPage(st)), None -> () }
 
 pub def voiceBuildSettingsPageView(session: JuxuSession, width: Float): NSViewHandle = {
-    if (!cellGet(gVoiceSettingsObserversRegistered)) {
-        cellSet(gVoiceSettingsObserversRegistered, true);
-        vecPush(gVoicePrefsObservers, (_p) -> match cellGet(gActiveVoiceSettingsPage) {
-            Some(st) -> if (!cellGet(st.vsvSuppressObserver)) dispatchMainAsync(() -> rebuildVoiceSettingsPage(st)),
-            None -> (),
-        });
-        vecPush(gVoiceInstallRefreshObservers, scheduleActiveRebuild);
-        vecPush(gVoiceInspectorObservers, scheduleActiveRebuild)
-    };
-    match cellGet(gActiveVoiceSettingsPage) {
-        Some(prev) -> { cellSet(prev.vsvIsWindowVisible, false); cellSet(prev.vsvPermGen, cellGet(prev.vsvPermGen) + intToI64(1)) },
-        None -> (),
-    };
-    let safeW = maxFloat(360.0, width);
-    let rawView = nvhCreateFlippedView(cgRect(0.0, 0.0, safeW, 420.0));
-    let st = VoiceSettingsPageState {
-        vsvSession: session, vsvPageView: rawView, vsvWidth: cellNew(safeW), vsvIsWindowVisible: cellNew(true),
-        vsvPermGen: cellNew(intToI64(0)), vsvGlobalPerms: cellNew((cellGet(gVoiceGlobalPermCurrentHook))()),
-        vsvPrimaryKeyDraft: cellNew(""), vsvSplitLLMKeyDraft: cellNew(""), vsvLoadedKeyAccount: cellNew(None),
-        vsvTestStatus: cellNew(""), vsvTestOK: cellNew(true), vsvIsTesting: cellNew(false),
-        vsvShowRawJSON: cellNew(false), vsvCopiedJSONNotice: cellNew(false), vsvCopiedASRNotice: cellNew(false),
-        vsvSuppressObserver: cellNew(false),
-    };
-    cellSet(gActiveVoiceSettingsPage, Some(st));
-    rebuildVoiceSettingsPage(st);
-    rawView
+  if (!cellGet(gVoiceSettingsObserversRegistered)) {
+    cellSet(gVoiceSettingsObserversRegistered, true);
+    vecPush(gVoicePrefsObservers, (_p) -> match cellGet(gActiveVoiceSettingsPage) {
+      Some(st) -> if (!cellGet(st.vsvSuppressObserver)) dispatchMainAsync(() -> rebuildVoiceSettingsPage(st)),
+      None -> (),
+    });
+    vecPush(gVoiceInstallRefreshObservers, scheduleActiveRebuild);
+    vecPush(gVoiceInspectorObservers, scheduleActiveRebuild)
+  };
+  match cellGet(gActiveVoiceSettingsPage) {
+    Some(prev) -> { cellSet(prev.vsvIsWindowVisible, false); cellSet(prev.vsvPermGen, cellGet(prev.vsvPermGen) + intToI64(1)) },
+    None -> (),
+  };
+  let safeW = maxFloat(360.0, width);
+  let rawView = nvhCreateFlippedView(cgRect(0.0, 0.0, safeW, 420.0));
+  let st = VoiceSettingsPageState {
+    vsvSession: session, vsvPageView: rawView, vsvWidth: cellNew(safeW), vsvIsWindowVisible: cellNew(true),
+    vsvPermGen: cellNew(intToI64(0)), vsvGlobalPerms: cellNew((cellGet(gVoiceGlobalPermCurrentHook))()),
+    vsvPrimaryKeyDraft: cellNew(""), vsvSplitLLMKeyDraft: cellNew(""), vsvLoadedKeyAccount: cellNew(None),
+    vsvTestStatus: cellNew(""), vsvTestOK: cellNew(true), vsvIsTesting: cellNew(false),
+    vsvShowRawJSON: cellNew(false), vsvCopiedJSONNotice: cellNew(false), vsvCopiedASRNotice: cellNew(false),
+    vsvSuppressObserver: cellNew(false),
+  };
+  cellSet(gActiveVoiceSettingsPage, Some(st));
+  rebuildVoiceSettingsPage(st);
+  rawView
 }
 
 pub def voiceOnSettingsWindowClosed(): Void = {
-    cellSet(gVoiceInspectorPresented, false);
-    match cellGet(gActiveVoiceSettingsPage) {
-        Some(st) -> { cellSet(st.vsvIsWindowVisible, false); cellSet(st.vsvPermGen, cellGet(st.vsvPermGen) + intToI64(1)); clearVoiceDrafts(st); cellSet(gActiveVoiceSettingsPage, None) },
-        None -> (),
-    }
+  cellSet(gVoiceInspectorPresented, false);
+  match cellGet(gActiveVoiceSettingsPage) {
+    Some(st) -> { cellSet(st.vsvIsWindowVisible, false); cellSet(st.vsvPermGen, cellGet(st.vsvPermGen) + intToI64(1)); clearVoiceDrafts(st); cellSet(gActiveVoiceSettingsPage, None) },
+    None -> (),
+  }
 }

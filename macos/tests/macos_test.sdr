@@ -15,414 +15,414 @@ use std.vec.{Vec, vecNew, vecWithCap, vecLen, vecPush, vecGetOr}
 use sys.proc.{exit}
 use sys.ffi
 use objc.{
-    objcClass, objcSel, objcAllocateClass, objcAddMethod, objcRegisterClass, objcMethodEncoding,
-    objcReleaseRaw, withAutoreleasePool,
-    msgSend0, msgSend1Ptr, msgSend1I64, msgSendI64_0, msgSendVoid0, msgSendVoid1Ptr, msgSendVoid1Bool,
+  objcClass, objcSel, objcAllocateClass, objcAddMethod, objcRegisterClass, objcMethodEncoding,
+  objcReleaseRaw, withAutoreleasePool,
+  msgSend0, msgSend1Ptr, msgSend1I64, msgSendI64_0, msgSendVoid0, msgSendVoid1Ptr, msgSendVoid1Bool,
 }
 use juxu_core.{Candidate, MkCandidate, Wubi98}
 use juxu_shared.{
-    MkJuxuConfig,
-    JuxuActionState, emptyActionState, macOSPreedit,
-    QuickReplyConfig, defaultQuickReplyConfig, quickReplyAddItem,
-    quickReplyAddEnabledGlobalApp, quickReplySetSingleDirectCommit,
-    bridgeNew, bridgeApplyAndSaveConfig, bridgeSaveQuickReplies, bridgeHandleKey, bridgeSetContext, bridgeClearComposition,
-    CGPoint, CGRect, NSRange, cgPoint, cgSize, cgRect, nsRange, nsNotFound,
-    ptrNull, ptrIsNull, objcRegisterClassWith, nsStr, nsStrPtrToString, strUtf16Len, objcAllocInit,
-    utf8ToScalars, scalarsToUtf8,
-    msgSendVoid1Rect, msgSendBool1Ptr, msgSendBool2Ptr, msgSend2Ptr,
+  MkJuxuConfig,
+  JuxuActionState, emptyActionState, macOSPreedit,
+  QuickReplyConfig, defaultQuickReplyConfig, quickReplyAddItem,
+  quickReplyAddEnabledGlobalApp, quickReplySetSingleDirectCommit,
+  bridgeNew, bridgeApplyAndSaveConfig, bridgeSaveQuickReplies, bridgeHandleKey, bridgeSetContext, bridgeClearComposition,
+  CGPoint, CGRect, NSRange, cgPoint, cgSize, cgRect, nsRange, nsNotFound,
+  ptrNull, ptrIsNull, objcRegisterClassWith, nsStr, nsStrPtrToString, strUtf16Len, objcAllocInit,
+  utf8ToScalars, scalarsToUtf8,
+  msgSendVoid1Rect, msgSendBool1Ptr, msgSendBool2Ptr, msgSend2Ptr,
 }
 use input_controller.{
-    freshReplacementRange, resolveCommitReplacementRange,
-    inputControllerSetSession, inputControllerSetSecureInputOverride,
-    registerInputControllerClass, testControllerFlagsChangedDedup,
+  freshReplacementRange, resolveCommitReplacementRange,
+  inputControllerSetSession, inputControllerSetSecureInputOverride,
+  registerInputControllerClass, testControllerFlagsChangedDedup,
 }
 use macos_ffi.{
-    msgSendKeyEvent, isCloseWindowShortcut,
-    IMKClientHandle, NSEventInfo, imkTestDispatchEvent, NSViewHandle, NSWindowHandle, nwhNull, nwhClose, nwhCreateSettingsWindow,
-    HostedMacViewCallbacks, defaultHostedMacViewCallbacks, nvhCreateHostedView, nvhSetFrame,
-    nvhCreatePushButton, nvhCreateTextField, nfhNull,
-    MacMenuItemSpec, MacMenuAction, buildMacMenu,
+  msgSendKeyEvent, isCloseWindowShortcut,
+  IMKClientHandle, NSEventInfo, imkTestDispatchEvent, NSViewHandle, NSWindowHandle, nwhNull, nwhClose, nwhCreateSettingsWindow,
+  HostedMacViewCallbacks, defaultHostedMacViewCallbacks, nvhCreateHostedView, nvhSetFrame,
+  nvhCreatePushButton, nvhCreateTextField, nfhNull,
+  MacMenuItemSpec, MacMenuAction, buildMacMenu,
 }
 use voice_ui_root.{voiceHUDWeakBoxNew, voiceHUDWeakBoxIsAlive, voiceHUDWeakBoxFree}
 use shift_tap.{
-    leftShiftKeyCode, rightShiftKeyCode,
-    modNone, modShift, modControl, modOption, modCommand, modFunction,
-    shiftTapDetectorNew, shiftTapReset, shiftTapHandleKeyDown,
-    shiftTapHandleFlagsChanged, shiftTapHandleFlagsChangedWithHid,
+  leftShiftKeyCode, rightShiftKeyCode,
+  modNone, modShift, modControl, modOption, modCommand, modFunction,
+  shiftTapDetectorNew, shiftTapReset, shiftTapHandleKeyDown,
+  shiftTapHandleFlagsChanged, shiftTapHandleFlagsChangedWithHid,
 }
 use floating_hud.{floatingPanelResolvedOrigin}
 use candidate_panel.{
-    candidateBarHeight, cleanCandidateAnnotation,
-    candidateViewCreate, candidateViewSetMaxAllowedWidth,
-    candidateViewSetState, candidateViewSetStateWithSelection, candidateViewComputeFittingSize,
+  candidateBarHeight, cleanCandidateAnnotation,
+  candidateViewCreate, candidateViewSetMaxAllowedWidth,
+  candidateViewSetState, candidateViewSetStateWithSelection, candidateViewComputeFittingSize,
 }
 use quick_reply_controller.{
-    QuickReplyGateContext, quickReplyCanTriggerEmptyTab, quickReplyIsLineStartBefore,
-    QrNotHandled, QrShowPanel, QrCommitAndExit, QrCancelAndConsume, QrCancelAndForwardToEngine,
-    qrControllerNew, qrControllerIsActive, qrControllerSelectedIndex, qrControllerCurrentPage,
-    qrControllerTotalPages, qrControllerRelativeSelected, qrControllerReset,
-    qrControllerHandleKeyDown, qrControllerSelectRelative, qrControllerTurnPage,
-    qrControllerBuildPanelState,
+  QuickReplyGateContext, quickReplyCanTriggerEmptyTab, quickReplyIsLineStartBefore,
+  QrNotHandled, QrShowPanel, QrCommitAndExit, QrCancelAndConsume, QrCancelAndForwardToEngine,
+  qrControllerNew, qrControllerIsActive, qrControllerSelectedIndex, qrControllerCurrentPage,
+  qrControllerTotalPages, qrControllerRelativeSelected, qrControllerReset,
+  qrControllerHandleKeyDown, qrControllerSelectRelative, qrControllerTurnPage,
+  qrControllerBuildPanelState,
 }
 use settings_window.{
-    SecSchema, SecQuickReplies, parseSettingsSection, buildSettingsRootView,
+  SecSchema, SecQuickReplies, parseSettingsSection, buildSettingsRootView,
 }
 
 def assertTrue(cond: Bool, msg: String): Void =
-    if (!cond) {
-        printLn("ASSERTION FAILED: " + msg);
-        exit(1)
-    } else ()
+  if (!cond) {
+    printLn("ASSERTION FAILED: " + msg);
+    exit(1)
+  } else ()
 
 def gCloseSpyCount: Cell Int = cellNew(0)
 
 def closeSpyWillClose(_self: Ptr, _cmd: Ptr, _notif: Ptr): Void =
-    cellSet(gCloseSpyCount, cellGet(gCloseSpyCount) + 1)
+  cellSet(gCloseSpyCount, cellGet(gCloseSpyCount) + 1)
 
 extern init(110) def registerCloseSpyClass(): Void =
-    objcRegisterClassWith("NSObject", "JuxuCloseSpyDelegate", (cls) -> {
-        let _ = objcAddMethod(cls, "windowWillClose:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(closeSpyWillClose)), objcMethodEncoding(closeSpyWillClose));
-        ()
-    })
+  objcRegisterClassWith("NSObject", "JuxuCloseSpyDelegate", (cls) -> {
+    let _ = objcAddMethod(cls, "windowWillClose:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(closeSpyWillClose)), objcMethodEncoding(closeSpyWillClose));
+    ()
+  })
 
 def makeKeyEvent(
-    evType: Int64,
-    chars: String,
-    ignoringMods: String,
-    modifiers: Int64,
-    keyCode: Int
+  evType: Int64,
+  chars: String,
+  ignoringMods: String,
+  modifiers: Int64,
+  keyCode: Int
 ): Ptr =
-    msgSendKeyEvent(
-        objcClass("NSEvent"),
-        objcSel("keyEventWithType:location:modifierFlags:timestamp:windowNumber:context:characters:charactersIgnoringModifiers:isARepeat:keyCode:"),
-        evType,
-        cgPoint(0.0, 0.0),
-        modifiers,
-        0.0,
-        intToI64(0),
-        ptrNull(),
-        nsStr(chars),
-        nsStr(ignoringMods),
-        false,
-        keyCode
-    )
+  msgSendKeyEvent(
+    objcClass("NSEvent"),
+    objcSel("keyEventWithType:location:modifierFlags:timestamp:windowNumber:context:characters:charactersIgnoringModifiers:isARepeat:keyCode:"),
+    evType,
+    cgPoint(0.0, 0.0),
+    modifiers,
+    0.0,
+    intToI64(0),
+    ptrNull(),
+    nsStr(chars),
+    nsStr(ignoringMods),
+    false,
+    keyCode
+  )
 
 def makeTestActionState(
-    preedit: String,
-    totalPages: Int,
-    vertical: Bool,
-    cands: Vec Candidate
+  preedit: String,
+  totalPages: Int,
+  vertical: Bool,
+  cands: Vec Candidate
 ): JuxuActionState = {
-    let base = emptyActionState();
-    JuxuActionState {
-        asConsumed: true,
-        asBell: false,
-        asAsciiMode: false,
-        asSchemaId: 86,
-        asPage: 0,
-        asTotalPages: totalPages,
-        asVertical: vertical,
-        asSchemaName: "86版五笔",
-        asCommitText: "",
-        asPreedit: preedit,
-        asSegmentedCode: "",
-        asNotice: "",
-        asUserPhraseCount: 0,
-        asCalibratedKeyCount: 0,
-        asValidNextMask: base.asValidNextMask,
-        asNextKeyPriors: base.asNextKeyPriors,
-        asTouchOffsets: base.asTouchOffsets,
-        asT9Mode: false,
-        asT9ValidNextMask: base.asT9ValidNextMask,
-        asT9NextKeyPriors: base.asT9NextKeyPriors,
-        asT9TouchOffsets: base.asT9TouchOffsets,
-        asT9LockedPrefix: "",
-        asT9Syllables: vecNew(),
-        asCandidates: cands,
-        asHasDecodedTouchOffsets: true,
-        asHasDecodedT9TouchOffsets: true,
-    }
+  let base = emptyActionState();
+  JuxuActionState {
+    asConsumed: true,
+    asBell: false,
+    asAsciiMode: false,
+    asSchemaId: 86,
+    asPage: 0,
+    asTotalPages: totalPages,
+    asVertical: vertical,
+    asSchemaName: "86版五笔",
+    asCommitText: "",
+    asPreedit: preedit,
+    asSegmentedCode: "",
+    asNotice: "",
+    asUserPhraseCount: 0,
+    asCalibratedKeyCount: 0,
+    asValidNextMask: base.asValidNextMask,
+    asNextKeyPriors: base.asNextKeyPriors,
+    asTouchOffsets: base.asTouchOffsets,
+    asT9Mode: false,
+    asT9ValidNextMask: base.asT9ValidNextMask,
+    asT9NextKeyPriors: base.asT9NextKeyPriors,
+    asT9TouchOffsets: base.asT9TouchOffsets,
+    asT9LockedPrefix: "",
+    asT9Syllables: vecNew(),
+    asCandidates: cands,
+    asHasDecodedTouchOffsets: true,
+    asHasDecodedT9TouchOffsets: true,
+  }
 }
 
 def testShiftTapDetectorAll10Cases(): Void = {
-    let lShift = leftShiftKeyCode();
-    let rShift = rightShiftKeyCode();
-    let lCmd = 0x37;
-    let lCtrl = 0x3B;
-    let lOpt = 0x3A;
-    let fnKey = 0x3F;
+  let lShift = leftShiftKeyCode();
+  let rShift = rightShiftKeyCode();
+  let lCmd = 0x37;
+  let lCtrl = 0x3B;
+  let lOpt = 0x3A;
+  let fnKey = 0x3F;
 
-    let d = shiftTapDetectorNew();
+  let d = shiftTapDetectorNew();
 
-    // 8(a): Bare Left/Right Shift taps within threshold toggle
-    assertTrue(!shiftTapHandleFlagsChanged(d, lShift, modShift(), 10.0), "8a tap1Down");
-    assertTrue(shiftTapHandleFlagsChanged(d, lShift, modNone(), 10.12), "8a tap1Up");
-    assertTrue(!shiftTapHandleFlagsChanged(d, rShift, modShift(), 11.0), "8a tap2Down");
-    assertTrue(shiftTapHandleFlagsChanged(d, rShift, modNone(), 11.20), "8a tap2Up");
+  // 8(a): Bare Left/Right Shift taps within threshold toggle
+  assertTrue(!shiftTapHandleFlagsChanged(d, lShift, modShift(), 10.0), "8a tap1Down");
+  assertTrue(shiftTapHandleFlagsChanged(d, lShift, modNone(), 10.12), "8a tap1Up");
+  assertTrue(!shiftTapHandleFlagsChanged(d, rShift, modShift(), 11.0), "8a tap2Down");
+  assertTrue(shiftTapHandleFlagsChanged(d, rShift, modNone(), 11.20), "8a tap2Up");
 
-    // 8(b): Slow Shift hold (>= 0.35s) does not toggle
-    assertTrue(!shiftTapHandleFlagsChanged(d, lShift, modShift(), 12.0), "8b holdDown");
-    assertTrue(!shiftTapHandleFlagsChanged(d, lShift, modNone(), 12.40), "8b holdUp");
+  // 8(b): Slow Shift hold (>= 0.35s) does not toggle
+  assertTrue(!shiftTapHandleFlagsChanged(d, lShift, modShift(), 12.0), "8b holdDown");
+  assertTrue(!shiftTapHandleFlagsChanged(d, lShift, modNone(), 12.40), "8b holdUp");
 
-    // 8(c): Cmd+Shift+S releasing Cmd before Shift must NOT toggle
-    let c1 = shiftTapHandleFlagsChanged(d, lCmd, modCommand(), 13.0);
-    let c2 = shiftTapHandleFlagsChanged(d, lShift, modCommand() | modShift(), 13.05);
-    shiftTapHandleKeyDown(d);
-    let c3 = shiftTapHandleFlagsChanged(d, lCmd, modShift(), 13.15);
-    let c4 = shiftTapHandleFlagsChanged(d, lShift, modNone(), 13.20);
-    assertTrue(!c1 && !c2 && !c3 && !c4, "8c Cmd+Shift+S");
+  // 8(c): Cmd+Shift+S releasing Cmd before Shift must NOT toggle
+  let c1 = shiftTapHandleFlagsChanged(d, lCmd, modCommand(), 13.0);
+  let c2 = shiftTapHandleFlagsChanged(d, lShift, modCommand() | modShift(), 13.05);
+  shiftTapHandleKeyDown(d);
+  let c3 = shiftTapHandleFlagsChanged(d, lCmd, modShift(), 13.15);
+  let c4 = shiftTapHandleFlagsChanged(d, lShift, modNone(), 13.20);
+  assertTrue(!c1 && !c2 && !c3 && !c4, "8c Cmd+Shift+S");
 
-    // 8(d): Shift+Cmd releasing Cmd before Shift (even without IMK keyDown) must NOT toggle
-    let d1 = shiftTapHandleFlagsChanged(d, lShift, modShift(), 14.0);
-    let d2 = shiftTapHandleFlagsChanged(d, lCmd, modShift() | modCommand(), 14.03);
-    let d3 = shiftTapHandleFlagsChanged(d, lCmd, modShift(), 14.10);
-    let d4 = shiftTapHandleFlagsChanged(d, lShift, modNone(), 14.15);
-    assertTrue(!d1 && !d2 && !d3 && !d4, "8d Shift+Cmd");
+  // 8(d): Shift+Cmd releasing Cmd before Shift (even without IMK keyDown) must NOT toggle
+  let d1 = shiftTapHandleFlagsChanged(d, lShift, modShift(), 14.0);
+  let d2 = shiftTapHandleFlagsChanged(d, lCmd, modShift() | modCommand(), 14.03);
+  let d3 = shiftTapHandleFlagsChanged(d, lCmd, modShift(), 14.10);
+  let d4 = shiftTapHandleFlagsChanged(d, lShift, modNone(), 14.15);
+  assertTrue(!d1 && !d2 && !d3 && !d4, "8d Shift+Cmd");
 
-    // 8(e): Ctrl+Shift, Opt+Shift, Fn+Shift releasing other modifier first must NOT toggle
-    let checkChord = (code: Int, m: Int) -> {
-        let e1 = shiftTapHandleFlagsChanged(d, code, m, 15.0);
-        let e2 = shiftTapHandleFlagsChanged(d, lShift, m | modShift(), 15.02);
-        let e3 = shiftTapHandleFlagsChanged(d, code, modShift(), 15.08);
-        let e4 = shiftTapHandleFlagsChanged(d, lShift, modNone(), 15.12);
-        assertTrue(!e1 && !e2 && !e3 && !e4, "8e modifier chord")
-    };
-    checkChord(lCtrl, modControl());
-    checkChord(lOpt, modOption());
-    checkChord(fnKey, modFunction());
+  // 8(e): Ctrl+Shift, Opt+Shift, Fn+Shift releasing other modifier first must NOT toggle
+  let checkChord = (code: Int, m: Int) -> {
+    let e1 = shiftTapHandleFlagsChanged(d, code, m, 15.0);
+    let e2 = shiftTapHandleFlagsChanged(d, lShift, m | modShift(), 15.02);
+    let e3 = shiftTapHandleFlagsChanged(d, code, modShift(), 15.08);
+    let e4 = shiftTapHandleFlagsChanged(d, lShift, modNone(), 15.12);
+    assertTrue(!e1 && !e2 && !e3 && !e4, "8e modifier chord")
+  };
+  checkChord(lCtrl, modControl());
+  checkChord(lOpt, modOption());
+  checkChord(fnKey, modFunction());
 
-    // 8(f): Focus switch while holding Cmd+Shift (reset detector, then Cmd up -> Shift up) must NOT toggle
-    shiftTapReset(d);
-    let f1 = shiftTapHandleFlagsChanged(d, lCmd, modShift(), 16.0);
-    let f2 = shiftTapHandleFlagsChanged(d, lShift, modNone(), 16.05);
-    assertTrue(!f1 && !f2, "8f focus switch while holding Cmd+Shift");
+  // 8(f): Focus switch while holding Cmd+Shift (reset detector, then Cmd up -> Shift up) must NOT toggle
+  shiftTapReset(d);
+  let f1 = shiftTapHandleFlagsChanged(d, lCmd, modShift(), 16.0);
+  let f2 = shiftTapHandleFlagsChanged(d, lShift, modNone(), 16.05);
+  assertTrue(!f1 && !f2, "8f focus switch while holding Cmd+Shift");
 
-    // 8(g): Shift + regular keyDown (e.g. Shift+A) must NOT toggle
-    let g1 = shiftTapHandleFlagsChanged(d, lShift, modShift(), 17.0);
-    shiftTapHandleKeyDown(d);
-    let g2 = shiftTapHandleFlagsChanged(d, lShift, modNone(), 17.10);
-    assertTrue(!g1 && !g2, "8g Shift + keyDown");
+  // 8(g): Shift + regular keyDown (e.g. Shift+A) must NOT toggle
+  let g1 = shiftTapHandleFlagsChanged(d, lShift, modShift(), 17.0);
+  shiftTapHandleKeyDown(d);
+  let g2 = shiftTapHandleFlagsChanged(d, lShift, modNone(), 17.10);
+  assertTrue(!g1 && !g2, "8g Shift + keyDown");
 
-    // 8(h): Shift + intercepted key/mouse (e.g. Shift+Tab, Shift+Click) caught via HID callback must NOT toggle
-    let h1 = shiftTapHandleFlagsChanged(d, lShift, modShift(), 18.0);
-    let sawExpectedDownTs = cellNew(false);
-    let h2 = shiftTapHandleFlagsChangedWithHid(d, lShift, modNone(), 18.10, (downTs: Float) -> {
-        if (downTs == 18.0) cellSet(sawExpectedDownTs, true) else ();
-        true
-    });
-    assertTrue(cellGet(sawExpectedDownTs), "8h downTs == 18.0 passed to HID callback");
-    assertTrue(!h1 && !h2, "8h HID callback suppresses Shift tap");
+  // 8(h): Shift + intercepted key/mouse (e.g. Shift+Tab, Shift+Click) caught via HID callback must NOT toggle
+  let h1 = shiftTapHandleFlagsChanged(d, lShift, modShift(), 18.0);
+  let sawExpectedDownTs = cellNew(false);
+  let h2 = shiftTapHandleFlagsChangedWithHid(d, lShift, modNone(), 18.10, (downTs: Float) -> {
+    if (downTs == 18.0) cellSet(sawExpectedDownTs, true) else ();
+    true
+  });
+  assertTrue(cellGet(sawExpectedDownTs), "8h downTs == 18.0 passed to HID callback");
+  assertTrue(!h1 && !h2, "8h HID callback suppresses Shift tap");
 
-    // 8(i): Left Shift + Right Shift chord must NOT toggle
-    let i1 = shiftTapHandleFlagsChanged(d, lShift, modShift(), 19.0);
-    let i2 = shiftTapHandleFlagsChanged(d, rShift, modShift(), 19.05);
-    let i3 = shiftTapHandleFlagsChanged(d, lShift, modShift(), 19.10);
-    let i4 = shiftTapHandleFlagsChanged(d, rShift, modNone(), 19.15);
-    assertTrue(!i1 && !i2 && !i3 && !i4, "8i LShift + RShift chord");
+  // 8(i): Left Shift + Right Shift chord must NOT toggle
+  let i1 = shiftTapHandleFlagsChanged(d, lShift, modShift(), 19.0);
+  let i2 = shiftTapHandleFlagsChanged(d, rShift, modShift(), 19.05);
+  let i3 = shiftTapHandleFlagsChanged(d, lShift, modShift(), 19.10);
+  let i4 = shiftTapHandleFlagsChanged(d, rShift, modNone(), 19.15);
+  assertTrue(!i1 && !i2 && !i3 && !i4, "8i LShift + RShift chord");
 
-    // 8(j): Subsequent bare Shift tap after combinations still works normally
-    let j1 = shiftTapHandleFlagsChanged(d, lShift, modShift(), 20.0);
-    let j2 = shiftTapHandleFlagsChanged(d, lShift, modNone(), 20.08);
-    assertTrue(!j1 && j2, "8j bare Shift tap recovery")
+  // 8(j): Subsequent bare Shift tap after combinations still works normally
+  let j1 = shiftTapHandleFlagsChanged(d, lShift, modShift(), 20.0);
+  let j2 = shiftTapHandleFlagsChanged(d, lShift, modNone(), 20.08);
+  assertTrue(!j1 && j2, "8j bare Shift tap recovery")
 }
 
 def testCandidateViewAndPanelPositioning(): Void = {
-    // Verify cleanCandidateAnnotation formatting (`CandidatePanel.swift` lines 122-136)
-    let typoCand = MkCandidate { text: "我们", comment: "⌖trwu 96%", badge: 2, confidence: 0.96, isExact: false };
-    let shortCand = MkCandidate { text: "中", comment: "⚡k", badge: 1, confidence: 1.0, isExact: true };
-    let lookupCand = MkCandidate { text: "过", comment: "fp · fpi (guō)", badge: 4, confidence: 1.0, isExact: true };
-    let userCand = MkCandidate { text: "棱五笔", comment: "sggtt", badge: 5, confidence: 1.0, isExact: true };
-    let compCand = MkCandidate { text: "言", comment: "…yn", badge: 0, confidence: 1.0, isExact: true };
-    let userCompCand = MkCandidate { text: "测试", comment: "…tt", badge: 5, confidence: 1.0, isExact: true };
-    assertTrue(cleanCandidateAnnotation(typoCand) == "trwu", "cleanAnnotation typoCorrected");
-    assertTrue(cleanCandidateAnnotation(shortCand) == "k", "cleanAnnotation shortcode");
-    assertTrue(cleanCandidateAnnotation(lookupCand) == "fp · fpi (guō)", "cleanAnnotation lookup");
-    assertTrue(cleanCandidateAnnotation(userCand) == "", "cleanAnnotation userPhrase hidden");
-    assertTrue(cleanCandidateAnnotation(compCand) == "…yn", "cleanAnnotation completion hint");
-    assertTrue(cleanCandidateAnnotation(userCompCand) == "…tt", "cleanAnnotation user completion hint");
+  // Verify cleanCandidateAnnotation formatting (`CandidatePanel.swift` lines 122-136)
+  let typoCand = MkCandidate { text: "我们", comment: "⌖trwu 96%", badge: 2, confidence: 0.96, isExact: false };
+  let shortCand = MkCandidate { text: "中", comment: "⚡k", badge: 1, confidence: 1.0, isExact: true };
+  let lookupCand = MkCandidate { text: "过", comment: "fp · fpi (guō)", badge: 4, confidence: 1.0, isExact: true };
+  let userCand = MkCandidate { text: "棱五笔", comment: "sggtt", badge: 5, confidence: 1.0, isExact: true };
+  let compCand = MkCandidate { text: "言", comment: "…yn", badge: 0, confidence: 1.0, isExact: true };
+  let userCompCand = MkCandidate { text: "测试", comment: "…tt", badge: 5, confidence: 1.0, isExact: true };
+  assertTrue(cleanCandidateAnnotation(typoCand) == "trwu", "cleanAnnotation typoCorrected");
+  assertTrue(cleanCandidateAnnotation(shortCand) == "k", "cleanAnnotation shortcode");
+  assertTrue(cleanCandidateAnnotation(lookupCand) == "fp · fpi (guō)", "cleanAnnotation lookup");
+  assertTrue(cleanCandidateAnnotation(userCand) == "", "cleanAnnotation userPhrase hidden");
+  assertTrue(cleanCandidateAnnotation(compCand) == "…yn", "cleanAnnotation completion hint");
+  assertTrue(cleanCandidateAnnotation(userCompCand) == "…tt", "cleanAnnotation user completion hint");
 
-    // Verify FloatingHUDPanel clamping & bottom-edge flip
-    let vis = cgRect(0.0, 40.0, 1440.0, 860.0);
-    let flippedOrigin: CGPoint = floatingPanelResolvedOrigin(
-        cgSize(240.0, 32.0),
-        cgRect(1300.0, 52.0, 2.0, 18.0),
-        Some(vis),
-        5.0,
-        6.0,
-        8.0
-    );
-    assertTrue(flippedOrigin.y == 75.0, "panel flips above caret when near bottom of visibleFrame");
-    assertTrue(flippedOrigin.x == 1192.0, "panel clamps right edge to visibleFrame.maxX - 8");
+  // Verify FloatingHUDPanel clamping & bottom-edge flip
+  let vis = cgRect(0.0, 40.0, 1440.0, 860.0);
+  let flippedOrigin: CGPoint = floatingPanelResolvedOrigin(
+    cgSize(240.0, 32.0),
+    cgRect(1300.0, 52.0, 2.0, 18.0),
+    Some(vis),
+    5.0,
+    6.0,
+    8.0
+  );
+  assertTrue(flippedOrigin.y == 75.0, "panel flips above caret when near bottom of visibleFrame");
+  assertTrue(flippedOrigin.x == 1192.0, "panel clamps right edge to visibleFrame.maxX - 8");
 
-    // Section 5 from SwiftBridgeTests: pure AppKit NativeCandidateContentView NEVER wraps lines
-    let _ = msgSend0(objcClass("NSApplication"), objcSel("sharedApplication"));
-    let candView = candidateViewCreate(cgRect(0.0, 0.0, 90.0, 30.0));
-    candidateViewSetMaxAllowedWidth(candView, 800.0);
+  // Section 5 from SwiftBridgeTests: pure AppKit NativeCandidateContentView NEVER wraps lines
+  let _ = msgSend0(objcClass("NSApplication"), objcSel("sharedApplication"));
+  let candView = candidateViewCreate(cgRect(0.0, 0.0, 90.0, 30.0));
+  candidateViewSetMaxAllowedWidth(candView, 800.0);
 
-    let narrowCands: Vec Candidate = vecWithCap(1);
-    vecPush(narrowCands, MkCandidate { text: "一", comment: "", badge: 0, confidence: 1.0, isExact: true });
-    let narrowState = makeTestActionState("g", 1, false, narrowCands);
-    candidateViewSetState(candView, narrowState);
-    let sz1 = candidateViewComputeFittingSize(candView);
-    assertTrue(sz1.height == candidateBarHeight(), "sz1.height == barHeight (32.0)");
+  let narrowCands: Vec Candidate = vecWithCap(1);
+  vecPush(narrowCands, MkCandidate { text: "一", comment: "", badge: 0, confidence: 1.0, isExact: true });
+  let narrowState = makeTestActionState("g", 1, false, narrowCands);
+  candidateViewSetState(candView, narrowState);
+  let sz1 = candidateViewComputeFittingSize(candView);
+  assertTrue(sz1.height == candidateBarHeight(), "sz1.height == barHeight (32.0)");
 
-    let wideCands: Vec Candidate = vecWithCap(5);
-    vecPush(wideCands, MkCandidate { text: "中华人民共和国", comment: "⚡k", badge: 1, confidence: 1.0, isExact: true });
-    vecPush(wideCands, MkCandidate { text: "一心一意", comment: "", badge: 0, confidence: 1.0, isExact: true });
-    vecPush(wideCands, MkCandidate { text: "实事求是", comment: "", badge: 0, confidence: 1.0, isExact: true });
-    vecPush(wideCands, MkCandidate { text: "千方百计", comment: "", badge: 0, confidence: 1.0, isExact: true });
-    vecPush(wideCands, MkCandidate { text: "自力更生", comment: "", badge: 0, confidence: 1.0, isExact: true });
-    let wideState = makeTestActionState("khk", 3, false, wideCands);
-    candidateViewSetState(candView, wideState);
-    let sz2 = candidateViewComputeFittingSize(candView);
-    assertTrue(sz2.height == candidateBarHeight(), "sz2 strictly single-line barHeight without wrapping");
-    assertTrue(sz2.width > sz1.width + 200.0, "sz2 horizontal candidate bar expands cleanly on single line");
+  let wideCands: Vec Candidate = vecWithCap(5);
+  vecPush(wideCands, MkCandidate { text: "中华人民共和国", comment: "⚡k", badge: 1, confidence: 1.0, isExact: true });
+  vecPush(wideCands, MkCandidate { text: "一心一意", comment: "", badge: 0, confidence: 1.0, isExact: true });
+  vecPush(wideCands, MkCandidate { text: "实事求是", comment: "", badge: 0, confidence: 1.0, isExact: true });
+  vecPush(wideCands, MkCandidate { text: "千方百计", comment: "", badge: 0, confidence: 1.0, isExact: true });
+  vecPush(wideCands, MkCandidate { text: "自力更生", comment: "", badge: 0, confidence: 1.0, isExact: true });
+  let wideState = makeTestActionState("khk", 3, false, wideCands);
+  candidateViewSetState(candView, wideState);
+  let sz2 = candidateViewComputeFittingSize(candView);
+  assertTrue(sz2.height == candidateBarHeight(), "sz2 strictly single-line barHeight without wrapping");
+  assertTrue(sz2.width > sz1.width + 200.0, "sz2 horizontal candidate bar expands cleanly on single line");
 
-    // Verify vertical candidate sizing expands height > barHeight and keeps subviews empty
-    let vertState = makeTestActionState("khk", 3, true, wideCands);
-    candidateViewSetState(candView, vertState);
-    let szVert = candidateViewComputeFittingSize(candView);
-    assertTrue(szVert.height > candidateBarHeight() * 3.0, "vertical layout multi-row height");
+  // Verify vertical candidate sizing expands height > barHeight and keeps subviews empty
+  let vertState = makeTestActionState("khk", 3, true, wideCands);
+  candidateViewSetState(candView, vertState);
+  let szVert = candidateViewComputeFittingSize(candView);
+  assertTrue(szVert.height > candidateBarHeight() * 3.0, "vertical layout multi-row height");
 
-    // Live engine `qdgip` test from SwiftBridgeTests lines 412-422 (spaceless 98 Wubi)
-    let bridge = bridgeNew(Some("../resources/dicts"), true);
-    let curCfg = cellGet(bridge.jsConfig);
-    bridgeApplyAndSaveConfig(bridge, MkJuxuConfig {
-        schema: Wubi98,
-        fourthCodeAutoCommit: curCfg.fourthCodeAutoCommit,
-        fifthCodePushCommit: curCfg.fifthCodePushCommit,
-        fourthEmptyBehavior: curCfg.fourthEmptyBehavior,
-        shortestCodeFirst: curCfg.shortestCodeFirst,
-        strictShortcode: curCfg.strictShortcode,
-        spaceless: true,
-        showShortcodeHint: curCfg.showShortcodeHint,
-        showCompletionHint: curCfg.showCompletionHint,
-        dynamicWordFreq: curCfg.dynamicWordFreq,
-        dynamicCharFreq: curCfg.dynamicCharFreq,
-        autoPhrase: curCfg.autoPhrase,
-        autoPhraseThreshold: curCfg.autoPhraseThreshold,
-        zOmnipotent: curCfg.zOmnipotent,
-        semicolonQuoteSelect: curCfg.semicolonQuoteSelect,
-        smartPunctuation: curCfg.smartPunctuation,
-        autoSpaceZhEn: curCfg.autoSpaceZhEn,
-        autoSpaceDigits: curCfg.autoSpaceDigits,
-        clipboardSuggestion: curCfg.clipboardSuggestion,
-        cangjieKeycapRadicals: curCfg.cangjieKeycapRadicals,
-        wubiKeycapRadicals: curCfg.wubiKeycapRadicals,
-        keySwipeUpInput: curCfg.keySwipeUpInput,
-        spaceCommaKey: curCfg.spaceCommaKey,
-        keyLongPressAlternates: curCfg.keyLongPressAlternates,
-        backspaceSwipeClear: curCfg.backspaceSwipeClear,
-        keyboardHoldCursor: curCfg.keyboardHoldCursor,
-        enableRareCharset: curCfg.enableRareCharset,
-        pinyinInitialAbbr: curCfg.pinyinInitialAbbr,
-        pinyinT9Layout: curCfg.pinyinT9Layout,
-        shiftToggleMode: curCfg.shiftToggleMode,
-        pageSize: curCfg.pageSize,
-        orientation: curCfg.orientation,
-        evalLogging: curCfg.evalLogging,
-        emojiCandidates: curCfg.emojiCandidates,
-        typo: curCfg.typo,
-    }, false);
-    bridgeSetContext(bridge, "");
-    let qdgip = "qdgip";
-    let k = cellNew(0);
-    while (cellGet(k) < strLen(qdgip)) {
-        let idx = cellGet(k);
-        let _ = bridgeHandleKey(bridge, 0, strByteAt(qdgip, idx), false, intToI64(600 + idx * 10));
-        cellSet(k, idx + 1)
+  // Live engine `qdgip` test from SwiftBridgeTests lines 412-422 (spaceless 98 Wubi)
+  let bridge = bridgeNew(Some("../resources/dicts"), true);
+  let curCfg = cellGet(bridge.jsConfig);
+  bridgeApplyAndSaveConfig(bridge, MkJuxuConfig {
+    schema: Wubi98,
+    fourthCodeAutoCommit: curCfg.fourthCodeAutoCommit,
+    fifthCodePushCommit: curCfg.fifthCodePushCommit,
+    fourthEmptyBehavior: curCfg.fourthEmptyBehavior,
+    shortestCodeFirst: curCfg.shortestCodeFirst,
+    strictShortcode: curCfg.strictShortcode,
+    spaceless: true,
+    showShortcodeHint: curCfg.showShortcodeHint,
+    showCompletionHint: curCfg.showCompletionHint,
+    dynamicWordFreq: curCfg.dynamicWordFreq,
+    dynamicCharFreq: curCfg.dynamicCharFreq,
+    autoPhrase: curCfg.autoPhrase,
+    autoPhraseThreshold: curCfg.autoPhraseThreshold,
+    zOmnipotent: curCfg.zOmnipotent,
+    semicolonQuoteSelect: curCfg.semicolonQuoteSelect,
+    smartPunctuation: curCfg.smartPunctuation,
+    autoSpaceZhEn: curCfg.autoSpaceZhEn,
+    autoSpaceDigits: curCfg.autoSpaceDigits,
+    clipboardSuggestion: curCfg.clipboardSuggestion,
+    cangjieKeycapRadicals: curCfg.cangjieKeycapRadicals,
+    wubiKeycapRadicals: curCfg.wubiKeycapRadicals,
+    keySwipeUpInput: curCfg.keySwipeUpInput,
+    spaceCommaKey: curCfg.spaceCommaKey,
+    keyLongPressAlternates: curCfg.keyLongPressAlternates,
+    backspaceSwipeClear: curCfg.backspaceSwipeClear,
+    keyboardHoldCursor: curCfg.keyboardHoldCursor,
+    enableRareCharset: curCfg.enableRareCharset,
+    pinyinInitialAbbr: curCfg.pinyinInitialAbbr,
+    pinyinT9Layout: curCfg.pinyinT9Layout,
+    shiftToggleMode: curCfg.shiftToggleMode,
+    pageSize: curCfg.pageSize,
+    orientation: curCfg.orientation,
+    evalLogging: curCfg.evalLogging,
+    emojiCandidates: curCfg.emojiCandidates,
+    typo: curCfg.typo,
+  }, false);
+  bridgeSetContext(bridge, "");
+  let qdgip = "qdgip";
+  let k = cellNew(0);
+  while (cellGet(k) < strLen(qdgip)) {
+    let idx = cellGet(k);
+    let _ = bridgeHandleKey(bridge, 0, strByteAt(qdgip, idx), false, intToI64(600 + idx * 10));
+    cellSet(k, idx + 1)
+  };
+  let liveSt = cellGet(bridge.jsState);
+  candidateViewSetState(candView, liveSt);
+  let liveSz = candidateViewComputeFittingSize(candView);
+  msgSendVoid1Rect(candView.raw, objcSel("setFrame:"), cgRect(0.0, 0.0, liveSz.width, liveSz.height));
+  msgSendVoid0(candView.raw, objcSel("layout"));
+  assertTrue(liveSt.asPreedit == "我感觉" && macOSPreedit(liveSt) == "q·dgip", "qdgip preedit & macOSPreedit");
+  let subviews = msgSend0(candView.raw, objcSel("subviews"));
+  assertTrue(liveSz.height == candidateBarHeight() && msgSendI64_0(subviews, objcSel("count")) == intToI64(0), "NativeCandidateContentView subviews empty");
+
+  // Wubi98 spaceless mid-sentence 'z' regression through macOS bridge (never forcibly commits on 'z')
+  bridgeClearComposition(bridge);
+  bridgeSetContext(bridge, "");
+  let typeBridgeNoCommit = (seq: String, t0: Int, label: String) -> {
+    let i = cell 0;
+    while (@i < strLen(seq)) {
+      let st = bridgeHandleKey(bridge, 0, strByteAt(seq, @i), false, t0 + @i * 20);
+      assertTrue(strLen(st.asCommitText) == 0, label + " key[" + intToStr(@i) + "] must not forcibly commit");
+      i <- @i + 1
     };
-    let liveSt = cellGet(bridge.jsState);
-    candidateViewSetState(candView, liveSt);
-    let liveSz = candidateViewComputeFittingSize(candView);
-    msgSendVoid1Rect(candView.raw, objcSel("setFrame:"), cgRect(0.0, 0.0, liveSz.width, liveSz.height));
-    msgSendVoid0(candView.raw, objcSel("layout"));
-    assertTrue(liveSt.asPreedit == "我感觉" && macOSPreedit(liveSt) == "q·dgip", "qdgip preedit & macOSPreedit");
-    let subviews = msgSend0(candView.raw, objcSel("subviews"));
-    assertTrue(liveSz.height == candidateBarHeight() && msgSendI64_0(subviews, objcSel("count")) == intToI64(0), "NativeCandidateContentView subviews empty");
-
-    // Wubi98 spaceless mid-sentence 'z' regression through macOS bridge (never forcibly commits on 'z')
-    bridgeClearComposition(bridge);
-    bridgeSetContext(bridge, "");
-    let typeBridgeNoCommit = (seq: String, t0: Int, label: String) -> {
-        let i = cell 0;
-        while (@i < strLen(seq)) {
-            let st = bridgeHandleKey(bridge, 0, strByteAt(seq, @i), false, t0 + @i * 20);
-            assertTrue(strLen(st.asCommitText) == 0, label + " key[" + intToStr(@i) + "] must not forcibly commit");
-            i <- @i + 1
-        };
-        @bridge.jsState
-    };
-    let stSize = typeBridgeNoCommit("qetsize", 700, "macos wubi98 qetsize");
-    assertTrue(stSize.asPreedit == "我用size", "macos wubi98 spaceless qetsize -> 我用size");
-    bridgeClearComposition(bridge);
-    let stWc = typeBridgeNoCommit("qettrzu", 900, "macos wubi98 qettrzu");
-    assertTrue(stWc.asPreedit == "我用我们", "macos wubi98 spaceless wildcard qettrzu -> 我用我们");
-    bridgeClearComposition(bridge);
-    let _ = typeBridgeNoCommit("qetz", 1100, "macos wubi98 qetz");
-    let stBs = bridgeHandleKey(bridge, 0x33, 0, false, 1200);
-    assertTrue(stBs.asPreedit == "我用", "macos wubi98 backspace after mid-sentence z restores 我用");
+    @bridge.jsState
+  };
+  let stSize = typeBridgeNoCommit("qetsize", 700, "macos wubi98 qetsize");
+  assertTrue(stSize.asPreedit == "我用size", "macos wubi98 spaceless qetsize -> 我用size");
+  bridgeClearComposition(bridge);
+  let stWc = typeBridgeNoCommit("qettrzu", 900, "macos wubi98 qettrzu");
+  assertTrue(stWc.asPreedit == "我用我们", "macos wubi98 spaceless wildcard qettrzu -> 我用我们");
+  bridgeClearComposition(bridge);
+  let _ = typeBridgeNoCommit("qetz", 1100, "macos wubi98 qetz");
+  let stBs = bridgeHandleKey(bridge, 0x33, 0, false, 1200);
+  assertTrue(stBs.asPreedit == "我用", "macos wubi98 backspace after mid-sentence z restores 我用");
 }
 
 def testSettingsWindowCloseShortcutAll9Cases(): Void = {
-    let evKeyDown = intToI64(10);
-    let evKeyUp = intToI64(11);
-    let flagCmd = intToI64(0x100000);
-    let flagCaps = intToI64(0x10000);
-    let flagShift = intToI64(0x20000);
-    let flagOpt = intToI64(0x80000);
-    let flagCtrl = intToI64(0x40000);
+  let evKeyDown = intToI64(10);
+  let evKeyUp = intToI64(11);
+  let flagCmd = intToI64(0x100000);
+  let flagCaps = intToI64(0x10000);
+  let flagShift = intToI64(0x20000);
+  let flagOpt = intToI64(0x80000);
+  let flagCtrl = intToI64(0x40000);
 
-    let cmdW = makeKeyEvent(evKeyDown, "w", "w", flagCmd, 13);
-    let cmdCapsW = makeKeyEvent(evKeyDown, "W", "W", flagCmd | flagCaps, 13);
-    let cmdNonLatinW = makeKeyEvent(evKeyDown, "w", "ц", flagCmd, 13);
-    let cmdShiftW = makeKeyEvent(evKeyDown, "W", "w", flagCmd | flagShift, 13);
-    let cmdOptW = makeKeyEvent(evKeyDown, "∑", "w", flagCmd | flagOpt, 13);
-    let cmdCtrlW = makeKeyEvent(evKeyDown, "w", "w", flagCmd | flagCtrl, 13);
-    let plainW = makeKeyEvent(evKeyDown, "w", "w", intToI64(0), 13);
-    let cmdA = makeKeyEvent(evKeyDown, "a", "a", flagCmd, 0);
-    let cmdWKeyUp = makeKeyEvent(evKeyUp, "w", "w", flagCmd, 13);
+  let cmdW = makeKeyEvent(evKeyDown, "w", "w", flagCmd, 13);
+  let cmdCapsW = makeKeyEvent(evKeyDown, "W", "W", flagCmd | flagCaps, 13);
+  let cmdNonLatinW = makeKeyEvent(evKeyDown, "w", "ц", flagCmd, 13);
+  let cmdShiftW = makeKeyEvent(evKeyDown, "W", "w", flagCmd | flagShift, 13);
+  let cmdOptW = makeKeyEvent(evKeyDown, "∑", "w", flagCmd | flagOpt, 13);
+  let cmdCtrlW = makeKeyEvent(evKeyDown, "w", "w", flagCmd | flagCtrl, 13);
+  let plainW = makeKeyEvent(evKeyDown, "w", "w", intToI64(0), 13);
+  let cmdA = makeKeyEvent(evKeyDown, "a", "a", flagCmd, 0);
+  let cmdWKeyUp = makeKeyEvent(evKeyUp, "w", "w", flagCmd, 13);
 
-    assertTrue(isCloseWindowShortcut(cmdW), "10.1 cmdW");
-    assertTrue(isCloseWindowShortcut(cmdCapsW), "10.2 cmdCapsW");
-    assertTrue(isCloseWindowShortcut(cmdNonLatinW), "10.3 cmdNonLatinW");
-    assertTrue(!isCloseWindowShortcut(cmdShiftW), "10.4 !cmdShiftW");
-    assertTrue(!isCloseWindowShortcut(cmdOptW), "10.5 !cmdOptW");
-    assertTrue(!isCloseWindowShortcut(cmdCtrlW), "10.6 !cmdCtrlW");
-    assertTrue(!isCloseWindowShortcut(plainW), "10.7 !plainW");
-    assertTrue(!isCloseWindowShortcut(cmdA), "10.8 !cmdA");
-    assertTrue(!isCloseWindowShortcut(cmdWKeyUp), "10.9 !cmdWKeyUp");
+  assertTrue(isCloseWindowShortcut(cmdW), "10.1 cmdW");
+  assertTrue(isCloseWindowShortcut(cmdCapsW), "10.2 cmdCapsW");
+  assertTrue(isCloseWindowShortcut(cmdNonLatinW), "10.3 cmdNonLatinW");
+  assertTrue(!isCloseWindowShortcut(cmdShiftW), "10.4 !cmdShiftW");
+  assertTrue(!isCloseWindowShortcut(cmdOptW), "10.5 !cmdOptW");
+  assertTrue(!isCloseWindowShortcut(cmdCtrlW), "10.6 !cmdCtrlW");
+  assertTrue(!isCloseWindowShortcut(plainW), "10.7 !plainW");
+  assertTrue(!isCloseWindowShortcut(cmdA), "10.8 !cmdA");
+  assertTrue(!isCloseWindowShortcut(cmdWKeyUp), "10.9 !cmdWKeyUp");
 
-    // Live SettingsWindow `performKeyEquivalent:` + `CloseSpy` delegate verification
-    let _ = msgSend0(objcClass("NSApplication"), objcSel("sharedApplication"));
-    cellSet(gCloseSpyCount, 0);
-    let bridge = bridgeNew(Some("../resources/dicts"), true);
-    let (rootView, _) = buildSettingsRootView(bridge, cgRect(0.0, 0.0, 720.0, 580.0), SecSchema, false);
-    let winCell: Cell NSWindowHandle = cellNew(nwhNull());
-    let settingsWin = nwhCreateSettingsWindow(
-        cgRect(0.0, 0.0, 720.0, 580.0),
-        "Test",
-        "TestToolbar",
-        rootView,
-        () -> nwhClose(cellGet(winCell)),
-        () -> cellSet(gCloseSpyCount, cellGet(gCloseSpyCount) + 1)
-    );
-    cellSet(winCell, settingsWin);
+  // Live SettingsWindow `performKeyEquivalent:` + `CloseSpy` delegate verification
+  let _ = msgSend0(objcClass("NSApplication"), objcSel("sharedApplication"));
+  cellSet(gCloseSpyCount, 0);
+  let bridge = bridgeNew(Some("../resources/dicts"), true);
+  let (rootView, _) = buildSettingsRootView(bridge, cgRect(0.0, 0.0, 720.0, 580.0), SecSchema, false);
+  let winCell: Cell NSWindowHandle = cellNew(nwhNull());
+  let settingsWin = nwhCreateSettingsWindow(
+    cgRect(0.0, 0.0, 720.0, 580.0),
+    "Test",
+    "TestToolbar",
+    rootView,
+    () -> nwhClose(cellGet(winCell)),
+    () -> cellSet(gCloseSpyCount, cellGet(gCloseSpyCount) + 1)
+  );
+  cellSet(winCell, settingsWin);
 
-    let pkeSel = objcSel("performKeyEquivalent:");
-    let handledShiftW = msgSendBool1Ptr(settingsWin.raw, pkeSel, cmdShiftW);
-    let handledPlainW = msgSendBool1Ptr(settingsWin.raw, pkeSel, plainW);
-    let handledCmdA = msgSendBool1Ptr(settingsWin.raw, pkeSel, cmdA);
-    assertTrue(!handledShiftW && !handledPlainW && !handledCmdA, "non-close equivalents rejected");
-    assertTrue(cellGet(gCloseSpyCount) == 0, "closeCount == 0 before Cmd+W");
+  let pkeSel = objcSel("performKeyEquivalent:");
+  let handledShiftW = msgSendBool1Ptr(settingsWin.raw, pkeSel, cmdShiftW);
+  let handledPlainW = msgSendBool1Ptr(settingsWin.raw, pkeSel, plainW);
+  let handledCmdA = msgSendBool1Ptr(settingsWin.raw, pkeSel, cmdA);
+  assertTrue(!handledShiftW && !handledPlainW && !handledCmdA, "non-close equivalents rejected");
+  assertTrue(cellGet(gCloseSpyCount) == 0, "closeCount == 0 before Cmd+W");
 
-    let handledCmdW = msgSendBool1Ptr(settingsWin.raw, pkeSel, cmdW);
-    assertTrue(handledCmdW, "Cmd+W handled by SettingsWindow.performKeyEquivalent:");
-    assertTrue(cellGet(gCloseSpyCount) == 1, "Expected Cmd+W to close SettingsWindow (closeCount == 1)")
+  let handledCmdW = msgSendBool1Ptr(settingsWin.raw, pkeSel, cmdW);
+  assertTrue(handledCmdW, "Cmd+W handled by SettingsWindow.performKeyEquivalent:");
+  assertTrue(cellGet(gCloseSpyCount) == 1, "Expected Cmd+W to close SettingsWindow (closeCount == 1)")
 }
 
 extern "objc_msgSend" def testMsgSendInit3Ptr(
-    obj: Ptr, sel: Ptr, server: Ptr, delegate: Ptr, client: Ptr
+  obj: Ptr, sel: Ptr, server: Ptr, delegate: Ptr, client: Ptr
 ): Ptr
 
 def gMockSelLoc: Cell Int64 = cellNew(intToI64(0))
@@ -437,353 +437,353 @@ def gMockLastInsertReplLoc: Cell Int64 = cellNew(intToI64(0))
 def gMockLastInsertReplLen: Cell Int64 = cellNew(intToI64(0))
 
 def mockExtractStringLen(textObj: Ptr): Int64 =
-    if (ptrIsNull(textObj)) intToI64(0)
-    else {
-        let sPtr =
-            if (msgSendBool1Ptr(textObj, objcSel("respondsToSelector:"), objcSel("string")))
-                msgSend0(textObj, objcSel("string"))
-            else textObj;
-        strUtf16Len(nsStrPtrToString(sPtr))
-    }
+  if (ptrIsNull(textObj)) intToI64(0)
+  else {
+    let sPtr =
+      if (msgSendBool1Ptr(textObj, objcSel("respondsToSelector:"), objcSel("string")))
+        msgSend0(textObj, objcSel("string"))
+      else textObj;
+    strUtf16Len(nsStrPtrToString(sPtr))
+  }
 
 def mockClientLength(_self: Ptr, _cmd: Ptr): Int64 =
-    intToI64(11)
+  intToI64(11)
 
 def mockClientSelectedRange(_self: Ptr, _cmd: Ptr): NSRange =
-    nsRange(cellGet(gMockSelLoc), cellGet(gMockSelLen))
+  nsRange(cellGet(gMockSelLoc), cellGet(gMockSelLen))
 
 def mockClientMarkedRange(_self: Ptr, _cmd: Ptr): NSRange =
-    nsRange(cellGet(gMockMarkedLoc), cellGet(gMockMarkedLen))
+  nsRange(cellGet(gMockMarkedLoc), cellGet(gMockMarkedLen))
 
 def mockClientAttributedSubstring(_self: Ptr, _cmd: Ptr, _rng: NSRange): Ptr =
-    ptrNull()
+  ptrNull()
 
 def mockClientAttributesForIndex(_self: Ptr, _cmd: Ptr, _idx: Int64, _rectOut: Ptr): Ptr =
-    ptrNull()
+  ptrNull()
 
 def mockClientSetMarkedText(
-    _self: Ptr, _cmd: Ptr, textObj: Ptr, selRange: NSRange, replRange: NSRange
+  _self: Ptr, _cmd: Ptr, textObj: Ptr, selRange: NSRange, replRange: NSRange
 ): Void = {
-    let mLen = mockExtractStringLen(textObj);
-    cellSet(gMockMarkedCalls, cellGet(gMockMarkedCalls) + 1);
-    cellSet(gMockLastMarkedReplLoc, replRange.location);
-    cellSet(gMockLastMarkedReplLen, replRange.length);
-    let anchor =
-        if (replRange.location != nsNotFound()) replRange.location
-        else if (cellGet(gMockMarkedLoc) != nsNotFound()) cellGet(gMockMarkedLoc)
-        else cellGet(gMockSelLoc);
-    if (mLen > intToI64(0)) {
-        cellSet(gMockMarkedLoc, anchor);
-        cellSet(gMockMarkedLen, mLen)
-    } else {
-        cellSet(gMockMarkedLoc, nsNotFound());
-        cellSet(gMockMarkedLen, intToI64(0))
-    };
-    cellSet(gMockSelLoc, anchor + selRange.location);
-    cellSet(gMockSelLen, selRange.length)
+  let mLen = mockExtractStringLen(textObj);
+  cellSet(gMockMarkedCalls, cellGet(gMockMarkedCalls) + 1);
+  cellSet(gMockLastMarkedReplLoc, replRange.location);
+  cellSet(gMockLastMarkedReplLen, replRange.length);
+  let anchor =
+    if (replRange.location != nsNotFound()) replRange.location
+    else if (cellGet(gMockMarkedLoc) != nsNotFound()) cellGet(gMockMarkedLoc)
+    else cellGet(gMockSelLoc);
+  if (mLen > intToI64(0)) {
+    cellSet(gMockMarkedLoc, anchor);
+    cellSet(gMockMarkedLen, mLen)
+  } else {
+    cellSet(gMockMarkedLoc, nsNotFound());
+    cellSet(gMockMarkedLen, intToI64(0))
+  };
+  cellSet(gMockSelLoc, anchor + selRange.location);
+  cellSet(gMockSelLen, selRange.length)
 }
 
 def mockClientInsertText(_self: Ptr, _cmd: Ptr, textObj: Ptr, replRange: NSRange): Void = {
-    let iLen = mockExtractStringLen(textObj);
-    cellSet(gMockInsertCalls, cellGet(gMockInsertCalls) + 1);
-    cellSet(gMockLastInsertReplLoc, replRange.location);
-    cellSet(gMockLastInsertReplLen, replRange.length);
-    let anchor =
-        if (replRange.location != nsNotFound()) replRange.location
-        else if (cellGet(gMockMarkedLoc) != nsNotFound()) cellGet(gMockMarkedLoc)
-        else cellGet(gMockSelLoc);
-    cellSet(gMockMarkedLoc, nsNotFound());
-    cellSet(gMockMarkedLen, intToI64(0));
-    cellSet(gMockSelLoc, anchor + iLen);
-    cellSet(gMockSelLen, intToI64(0))
+  let iLen = mockExtractStringLen(textObj);
+  cellSet(gMockInsertCalls, cellGet(gMockInsertCalls) + 1);
+  cellSet(gMockLastInsertReplLoc, replRange.location);
+  cellSet(gMockLastInsertReplLen, replRange.length);
+  let anchor =
+    if (replRange.location != nsNotFound()) replRange.location
+    else if (cellGet(gMockMarkedLoc) != nsNotFound()) cellGet(gMockMarkedLoc)
+    else cellGet(gMockSelLoc);
+  cellSet(gMockMarkedLoc, nsNotFound());
+  cellSet(gMockMarkedLen, intToI64(0));
+  cellSet(gMockSelLoc, anchor + iLen);
+  cellSet(gMockSelLen, intToI64(0))
 }
 
 extern init(111) def registerMockIMKClientClass(): Void =
-    objcRegisterClassWith("NSObject", "JuxuMockIMKClient", (cls) -> {
-        let _ = objcAddMethod(cls, "length", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(mockClientLength)), objcMethodEncoding(mockClientLength));
-        let _ = objcAddMethod(cls, "selectedRange", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(mockClientSelectedRange)), objcMethodEncoding(mockClientSelectedRange));
-        let _ = objcAddMethod(cls, "markedRange", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(mockClientMarkedRange)), objcMethodEncoding(mockClientMarkedRange));
-        let _ = objcAddMethod(cls, "attributedSubstringFromRange:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(mockClientAttributedSubstring)), objcMethodEncoding(mockClientAttributedSubstring));
-        let _ = objcAddMethod(cls, "attributesForCharacterIndex:lineHeightRectangle:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(mockClientAttributesForIndex)), objcMethodEncoding(mockClientAttributesForIndex));
-        let _ = objcAddMethod(cls, "setMarkedText:selectionRange:replacementRange:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(mockClientSetMarkedText)), objcMethodEncoding(mockClientSetMarkedText));
-        let _ = objcAddMethod(cls, "insertText:replacementRange:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(mockClientInsertText)), objcMethodEncoding(mockClientInsertText));
-        ()
-    })
+  objcRegisterClassWith("NSObject", "JuxuMockIMKClient", (cls) -> {
+    let _ = objcAddMethod(cls, "length", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(mockClientLength)), objcMethodEncoding(mockClientLength));
+    let _ = objcAddMethod(cls, "selectedRange", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(mockClientSelectedRange)), objcMethodEncoding(mockClientSelectedRange));
+    let _ = objcAddMethod(cls, "markedRange", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(mockClientMarkedRange)), objcMethodEncoding(mockClientMarkedRange));
+    let _ = objcAddMethod(cls, "attributedSubstringFromRange:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(mockClientAttributedSubstring)), objcMethodEncoding(mockClientAttributedSubstring));
+    let _ = objcAddMethod(cls, "attributesForCharacterIndex:lineHeightRectangle:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(mockClientAttributesForIndex)), objcMethodEncoding(mockClientAttributesForIndex));
+    let _ = objcAddMethod(cls, "setMarkedText:selectionRange:replacementRange:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(mockClientSetMarkedText)), objcMethodEncoding(mockClientSetMarkedText));
+    let _ = objcAddMethod(cls, "insertText:replacementRange:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(mockClientInsertText)), objcMethodEncoding(mockClientInsertText));
+    ()
+  })
 
 def testSelectionReplacementOnMockIMKClient(): Void = {
-    registerInputControllerClass();
-    let bridge = bridgeNew(Some("../resources/dicts"), true);
-    inputControllerSetSession(bridge);
-    let client = objcAllocInit("JuxuMockIMKClient");
-    let controller = testMsgSendInit3Ptr(
-        msgSend0(objcClass("JuxuInputController"), objcSel("alloc")),
-        objcSel("initWithServer:delegate:client:"),
-        ptrNull(),
-        ptrNull(),
-        ptrNull()
-    );
-    assertTrue(!ptrIsNull(controller), "JuxuInputController created for mock IMK client");
+  registerInputControllerClass();
+  let bridge = bridgeNew(Some("../resources/dicts"), true);
+  inputControllerSetSession(bridge);
+  let client = objcAllocInit("JuxuMockIMKClient");
+  let controller = testMsgSendInit3Ptr(
+    msgSend0(objcClass("JuxuInputController"), objcSel("alloc")),
+    objcSel("initWithServer:delegate:client:"),
+    ptrNull(),
+    ptrNull(),
+    ptrNull()
+  );
+  assertTrue(!ptrIsNull(controller), "JuxuInputController created for mock IMK client");
 
-    cellSet(gMockSelLoc, intToI64(6));
-    cellSet(gMockSelLen, intToI64(5));
-    cellSet(gMockMarkedLoc, nsNotFound());
-    cellSet(gMockMarkedLen, intToI64(0));
-    cellSet(gMockMarkedCalls, 0);
-    cellSet(gMockInsertCalls, 0);
+  cellSet(gMockSelLoc, intToI64(6));
+  cellSet(gMockSelLen, intToI64(5));
+  cellSet(gMockMarkedLoc, nsNotFound());
+  cellSet(gMockMarkedLen, intToI64(0));
+  cellSet(gMockMarkedCalls, 0);
+  cellSet(gMockInsertCalls, 0);
 
-    let r0 = freshReplacementRange(IMKClientHandle { raw: client });
-    assertTrue(r0.location == intToI64(6) && r0.length == intToI64(5), "freshReplacementRange returns active selection {6, 5}");
+  let r0 = freshReplacementRange(IMKClientHandle { raw: client });
+  assertTrue(r0.location == intToI64(6) && r0.length == intToI64(5), "freshReplacementRange returns active selection {6, 5}");
 
-    let evKeyDown = intToI64(10);
-    let evW = makeKeyEvent(evKeyDown, "w", "w", intToI64(0), 13);
-    let handledW = msgSendBool2Ptr(controller, objcSel("handleEvent:client:"), evW, client);
-    assertTrue(handledW, "handleEvent handles 'w' on selected text");
-    assertTrue(cellGet(gMockMarkedCalls) == 1, "first preedit calls setMarkedText");
-    assertTrue(
-        cellGet(gMockLastMarkedReplLoc) == intToI64(6) && cellGet(gMockLastMarkedReplLen) == intToI64(5),
-        "first preedit passes replacementRange == {6, 5}"
-    );
-    assertTrue(cellGet(gMockSelLen) == intToI64(0) && cellGet(gMockMarkedLoc) == intToI64(6), "mock host tracks marked text at 6");
+  let evKeyDown = intToI64(10);
+  let evW = makeKeyEvent(evKeyDown, "w", "w", intToI64(0), 13);
+  let handledW = msgSendBool2Ptr(controller, objcSel("handleEvent:client:"), evW, client);
+  assertTrue(handledW, "handleEvent handles 'w' on selected text");
+  assertTrue(cellGet(gMockMarkedCalls) == 1, "first preedit calls setMarkedText");
+  assertTrue(
+    cellGet(gMockLastMarkedReplLoc) == intToI64(6) && cellGet(gMockLastMarkedReplLen) == intToI64(5),
+    "first preedit passes replacementRange == {6, 5}"
+  );
+  assertTrue(cellGet(gMockSelLen) == intToI64(0) && cellGet(gMockMarkedLoc) == intToI64(6), "mock host tracks marked text at 6");
 
-    let rActive = freshReplacementRange(IMKClientHandle { raw: client });
-    assertTrue(rActive.location == nsNotFound() && rActive.length == intToI64(0), "freshReplacementRange ignores selection while markedRange is active");
+  let rActive = freshReplacementRange(IMKClientHandle { raw: client });
+  assertTrue(rActive.location == nsNotFound() && rActive.length == intToI64(0), "freshReplacementRange ignores selection while markedRange is active");
 
-    let evQ = makeKeyEvent(evKeyDown, "q", "q", intToI64(0), 12);
-    let handledQ = msgSendBool2Ptr(controller, objcSel("handleEvent:client:"), evQ, client);
-    assertTrue(handledQ && cellGet(gMockMarkedCalls) == 2, "second key updates marked text");
-    assertTrue(
-        cellGet(gMockLastMarkedReplLoc) == nsNotFound() && cellGet(gMockLastMarkedReplLen) == intToI64(0),
-        "subsequent preedit uses {NSNotFound, 0} replacementRange"
-    );
+  let evQ = makeKeyEvent(evKeyDown, "q", "q", intToI64(0), 12);
+  let handledQ = msgSendBool2Ptr(controller, objcSel("handleEvent:client:"), evQ, client);
+  assertTrue(handledQ && cellGet(gMockMarkedCalls) == 2, "second key updates marked text");
+  assertTrue(
+    cellGet(gMockLastMarkedReplLoc) == nsNotFound() && cellGet(gMockLastMarkedReplLen) == intToI64(0),
+    "subsequent preedit uses {NSNotFound, 0} replacementRange"
+  );
 
-    let evOne = makeKeyEvent(evKeyDown, "1", "1", intToI64(0), 18);
-    let handledOne = msgSendBool2Ptr(controller, objcSel("handleEvent:client:"), evOne, client);
-    assertTrue(handledOne && cellGet(gMockInsertCalls) == 1, "'1' commits candidate");
-    assertTrue(
-        cellGet(gMockLastInsertReplLoc) == nsNotFound() && cellGet(gMockLastInsertReplLen) == intToI64(0),
-        "commit from active markedText uses {NSNotFound, 0} replacementRange"
-    );
-    assertTrue(cellGet(gMockMarkedLoc) == nsNotFound(), "markedRange cleared after commit");
+  let evOne = makeKeyEvent(evKeyDown, "1", "1", intToI64(0), 18);
+  let handledOne = msgSendBool2Ptr(controller, objcSel("handleEvent:client:"), evOne, client);
+  assertTrue(handledOne && cellGet(gMockInsertCalls) == 1, "'1' commits candidate");
+  assertTrue(
+    cellGet(gMockLastInsertReplLoc) == nsNotFound() && cellGet(gMockLastInsertReplLen) == intToI64(0),
+    "commit from active markedText uses {NSNotFound, 0} replacementRange"
+  );
+  assertTrue(cellGet(gMockMarkedLoc) == nsNotFound(), "markedRange cleared after commit");
 
-    msgSendVoid1Ptr(controller, objcSel("deactivateServer:"), ptrNull());
+  msgSendVoid1Ptr(controller, objcSel("deactivateServer:"), ptrNull());
 
-    // Verify IMK menu routing via `juxuMenuAction:` + `NSMenuItem.tag` and `IMKCommandMenuItem` dictionary
-    let menuFired = cellNew(0);
-    let mItems: Vec MacMenuItemSpec = vecNew();
-    vecPush(mItems, MacMenuAction { mmaTitle: "Test Item", mmaChecked: false, mmaOnSelect: () -> cellSet(menuFired, cellGet(menuFired) + 1) });
-    let menuH = buildMacMenu("Test", mItems);
-    let firstItem = msgSend1I64(menuH.raw, objcSel("itemAtIndex:"), intToI64(0));
-    msgSendVoid1Ptr(controller, objcSel("juxuMenuAction:"), firstItem);
-    assertTrue(cellGet(menuFired) == 1, "juxuMenuAction dispatches NSMenuItem directly");
-    let infoDict = msgSend2Ptr(objcClass("NSDictionary"), objcSel("dictionaryWithObject:forKey:"), firstItem, nsStr("IMKCommandMenuItem"));
-    msgSendVoid1Ptr(controller, objcSel("juxuMenuAction:"), infoDict);
-    assertTrue(cellGet(menuFired) == 2, "juxuMenuAction dispatches IMKCommandMenuItem dictionary");
-    objcReleaseRaw(menuH.raw);
+  // Verify IMK menu routing via `juxuMenuAction:` + `NSMenuItem.tag` and `IMKCommandMenuItem` dictionary
+  let menuFired = cellNew(0);
+  let mItems: Vec MacMenuItemSpec = vecNew();
+  vecPush(mItems, MacMenuAction { mmaTitle: "Test Item", mmaChecked: false, mmaOnSelect: () -> cellSet(menuFired, cellGet(menuFired) + 1) });
+  let menuH = buildMacMenu("Test", mItems);
+  let firstItem = msgSend1I64(menuH.raw, objcSel("itemAtIndex:"), intToI64(0));
+  msgSendVoid1Ptr(controller, objcSel("juxuMenuAction:"), firstItem);
+  assertTrue(cellGet(menuFired) == 1, "juxuMenuAction dispatches NSMenuItem directly");
+  let infoDict = msgSend2Ptr(objcClass("NSDictionary"), objcSel("dictionaryWithObject:forKey:"), firstItem, nsStr("IMKCommandMenuItem"));
+  msgSendVoid1Ptr(controller, objcSel("juxuMenuAction:"), infoDict);
+  assertTrue(cellGet(menuFired) == 2, "juxuMenuAction dispatches IMKCommandMenuItem dictionary");
+  objcReleaseRaw(menuH.raw);
 
-    // Verify FlagsChanged dedup (same timestamp/keyCode/mods only toggles once)
-    assertTrue(testControllerFlagsChangedDedup(bridge), "duplicate FlagsChanged event is deduplicated");
+  // Verify FlagsChanged dedup (same timestamp/keyCode/mods only toggles once)
+  assertTrue(testControllerFlagsChangedDedup(bridge), "duplicate FlagsChanged event is deduplicated");
 
-    objcReleaseRaw(controller);
-    objcReleaseRaw(client)
+  objcReleaseRaw(controller);
+  objcReleaseRaw(client)
 }
 
 def testHostedViewTrackingAreaLifecycle(): Void = {
-    let base = defaultHostedMacViewCallbacks();
-    let v = nvhCreateHostedView(
-        cgRect(0.0, 0.0, 120.0, 36.0),
-        HostedMacViewCallbacks {
-            hvOnDraw: base.hvOnDraw,
-            hvOnLayout: base.hvOnLayout,
-            hvOnIntrinsicSize: base.hvOnIntrinsicSize,
-            hvOnAppearanceChanged: base.hvOnAppearanceChanged,
-            hvOnMouseMoved: base.hvOnMouseMoved,
-            hvOnMouseExited: base.hvOnMouseExited,
-            hvOnMouseDown: base.hvOnMouseDown,
-            hvTrackMouse: true,
-        }
-    );
-    msgSendVoid0(v.raw, objcSel("updateTrackingAreas"));
-    let tas1 = msgSend0(v.raw, objcSel("trackingAreas"));
-    assertTrue(msgSendI64_0(tas1, objcSel("count")) == intToI64(1), "hostedView adds 1 trackingArea when bounds non-empty");
+  let base = defaultHostedMacViewCallbacks();
+  let v = nvhCreateHostedView(
+    cgRect(0.0, 0.0, 120.0, 36.0),
+    HostedMacViewCallbacks {
+      hvOnDraw: base.hvOnDraw,
+      hvOnLayout: base.hvOnLayout,
+      hvOnIntrinsicSize: base.hvOnIntrinsicSize,
+      hvOnAppearanceChanged: base.hvOnAppearanceChanged,
+      hvOnMouseMoved: base.hvOnMouseMoved,
+      hvOnMouseExited: base.hvOnMouseExited,
+      hvOnMouseDown: base.hvOnMouseDown,
+      hvTrackMouse: true,
+    }
+  );
+  msgSendVoid0(v.raw, objcSel("updateTrackingAreas"));
+  let tas1 = msgSend0(v.raw, objcSel("trackingAreas"));
+  assertTrue(msgSendI64_0(tas1, objcSel("count")) == intToI64(1), "hostedView adds 1 trackingArea when bounds non-empty");
 
-    nvhSetFrame(v, cgRect(0.0, 0.0, 0.0, 0.0));
-    msgSendVoid0(v.raw, objcSel("updateTrackingAreas"));
-    let tas2 = msgSend0(v.raw, objcSel("trackingAreas"));
-    assertTrue(msgSendI64_0(tas2, objcSel("count")) == intToI64(0), "hostedView clears trackingArea when bounds become zero");
+  nvhSetFrame(v, cgRect(0.0, 0.0, 0.0, 0.0));
+  msgSendVoid0(v.raw, objcSel("updateTrackingAreas"));
+  let tas2 = msgSend0(v.raw, objcSel("trackingAreas"));
+  assertTrue(msgSendI64_0(tas2, objcSel("count")) == intToI64(0), "hostedView clears trackingArea when bounds become zero");
 
-    nvhSetFrame(v, cgRect(0.0, 0.0, 140.0, 40.0));
-    msgSendVoid0(v.raw, objcSel("updateTrackingAreas"));
-    let tas3 = msgSend0(v.raw, objcSel("trackingAreas"));
-    assertTrue(msgSendI64_0(tas3, objcSel("count")) == intToI64(1), "hostedView restores trackingArea after zero->non-zero resize");
+  nvhSetFrame(v, cgRect(0.0, 0.0, 140.0, 40.0));
+  msgSendVoid0(v.raw, objcSel("updateTrackingAreas"));
+  let tas3 = msgSend0(v.raw, objcSel("trackingAreas"));
+  assertTrue(msgSendI64_0(tas3, objcSel("count")) == intToI64(1), "hostedView restores trackingArea after zero->non-zero resize");
 
-    objcReleaseRaw(v.raw)
+  objcReleaseRaw(v.raw)
 }
 
 def testControlTargetDelegateZeroLeak(): Void = {
-    let i = cellNew(0);
-    while (cellGet(i) < 16) {
-        let btnWeak = cellNew(None);
-        let tfWeak = cellNew(None);
-        let winWeak = cellNew(None);
-        withAutoreleasePool(() -> {
-            let btn = nvhCreatePushButton(cgRect(0.0, 0.0, 80.0, 24.0), "Test", nfhNull(), 1, true, () -> ());
-            let tgt = msgSend0(btn.raw, objcSel("target"));
-            assertTrue(!ptrIsNull(tgt), "button target non-null");
-            let wb = voiceHUDWeakBoxNew(NSViewHandle { raw: tgt });
-            assertTrue(voiceHUDWeakBoxIsAlive(wb), "button target alive before release");
-            cellSet(btnWeak, Some(wb));
-            objcReleaseRaw(btn.raw);
+  let i = cellNew(0);
+  while (cellGet(i) < 16) {
+    let btnWeak = cellNew(None);
+    let tfWeak = cellNew(None);
+    let winWeak = cellNew(None);
+    withAutoreleasePool(() -> {
+      let btn = nvhCreatePushButton(cgRect(0.0, 0.0, 80.0, 24.0), "Test", nfhNull(), 1, true, () -> ());
+      let tgt = msgSend0(btn.raw, objcSel("target"));
+      assertTrue(!ptrIsNull(tgt), "button target non-null");
+      let wb = voiceHUDWeakBoxNew(NSViewHandle { raw: tgt });
+      assertTrue(voiceHUDWeakBoxIsAlive(wb), "button target alive before release");
+      cellSet(btnWeak, Some(wb));
+      objcReleaseRaw(btn.raw);
 
-            let tf = nvhCreateTextField(cgRect(0.0, 0.0, 120.0, 24.0), "", "", false, nfhNull(), (_s: String) -> ());
-            let del = msgSend0(tf.raw, objcSel("delegate"));
-            assertTrue(!ptrIsNull(del), "textfield delegate non-null");
-            let wtf = voiceHUDWeakBoxNew(NSViewHandle { raw: del });
-            assertTrue(voiceHUDWeakBoxIsAlive(wtf), "textfield delegate alive before release");
-            cellSet(tfWeak, Some(wtf));
-            objcReleaseRaw(tf.raw);
+      let tf = nvhCreateTextField(cgRect(0.0, 0.0, 120.0, 24.0), "", "", false, nfhNull(), (_s: String) -> ());
+      let del = msgSend0(tf.raw, objcSel("delegate"));
+      assertTrue(!ptrIsNull(del), "textfield delegate non-null");
+      let wtf = voiceHUDWeakBoxNew(NSViewHandle { raw: del });
+      assertTrue(voiceHUDWeakBoxIsAlive(wtf), "textfield delegate alive before release");
+      cellSet(tfWeak, Some(wtf));
+      objcReleaseRaw(tf.raw);
 
-            let root = nvhCreateHostedView(cgRect(0.0, 0.0, 200.0, 120.0), defaultHostedMacViewCallbacks());
-            let win = nwhCreateSettingsWindow(cgRect(0.0, 0.0, 200.0, 120.0), "LeakTest", "", root, () -> (), () -> ());
-            let wdel = msgSend0(win.raw, objcSel("delegate"));
-            assertTrue(!ptrIsNull(wdel), "window delegate non-null");
-            let ww = voiceHUDWeakBoxNew(NSViewHandle { raw: wdel });
-            assertTrue(voiceHUDWeakBoxIsAlive(ww), "window delegate alive before release");
-            cellSet(winWeak, Some(ww));
-            objcReleaseRaw(root.raw);
-            objcReleaseRaw(win.raw)
-        });
-        match cellGet(btnWeak) { Some(w) -> { assertTrue(!voiceHUDWeakBoxIsAlive(w), "button target deallocated (0 leak)"); voiceHUDWeakBoxFree(w) }, None -> assertTrue(false, "btnWeak") };
-        match cellGet(tfWeak) { Some(w) -> { assertTrue(!voiceHUDWeakBoxIsAlive(w), "textfield delegate deallocated (0 leak)"); voiceHUDWeakBoxFree(w) }, None -> assertTrue(false, "tfWeak") };
-        match cellGet(winWeak) { Some(w) -> { assertTrue(!voiceHUDWeakBoxIsAlive(w), "window delegate deallocated (0 leak)"); voiceHUDWeakBoxFree(w) }, None -> assertTrue(false, "winWeak") };
-        cellSet(i, cellGet(i) + 1)
-    }
+      let root = nvhCreateHostedView(cgRect(0.0, 0.0, 200.0, 120.0), defaultHostedMacViewCallbacks());
+      let win = nwhCreateSettingsWindow(cgRect(0.0, 0.0, 200.0, 120.0), "LeakTest", "", root, () -> (), () -> ());
+      let wdel = msgSend0(win.raw, objcSel("delegate"));
+      assertTrue(!ptrIsNull(wdel), "window delegate non-null");
+      let ww = voiceHUDWeakBoxNew(NSViewHandle { raw: wdel });
+      assertTrue(voiceHUDWeakBoxIsAlive(ww), "window delegate alive before release");
+      cellSet(winWeak, Some(ww));
+      objcReleaseRaw(root.raw);
+      objcReleaseRaw(win.raw)
+    });
+    match cellGet(btnWeak) { Some(w) -> { assertTrue(!voiceHUDWeakBoxIsAlive(w), "button target deallocated (0 leak)"); voiceHUDWeakBoxFree(w) }, None -> assertTrue(false, "btnWeak") };
+    match cellGet(tfWeak) { Some(w) -> { assertTrue(!voiceHUDWeakBoxIsAlive(w), "textfield delegate deallocated (0 leak)"); voiceHUDWeakBoxFree(w) }, None -> assertTrue(false, "tfWeak") };
+    match cellGet(winWeak) { Some(w) -> { assertTrue(!voiceHUDWeakBoxIsAlive(w), "window delegate deallocated (0 leak)"); voiceHUDWeakBoxFree(w) }, None -> assertTrue(false, "winWeak") };
+    cellSet(i, cellGet(i) + 1)
+  }
 }
 
 def testQuickRepliesTabGateAndPlanAStateMachine(): Void = {
-    let wechat: Vec String = vecWithCap(1);
-    vecPush(wechat, "com.tencent.xinWeChat");
-    let singleApp: Vec String = vecWithCap(1);
-    vecPush(singleApp, "com.example.single");
+  let wechat: Vec String = vecWithCap(1);
+  vecPush(wechat, "com.tencent.xinWeChat");
+  let singleApp: Vec String = vecWithCap(1);
+  vecPush(singleApp, "com.example.single");
 
-    let c0 = defaultQuickReplyConfig();
-    let c1 = quickReplyAddItem(c0, "微信回复1", wechat);
-    let c2 = quickReplyAddItem(c1, "微信回复2", wechat);
-    let c3 = quickReplyAddItem(c2, "微信回复3", wechat);
-    let c4 = quickReplyAddItem(c3, "全局回复1", vecNew());
-    let c5 = quickReplyAddItem(c4, "全局回复2", vecNew());
-    let c6 = quickReplyAddItem(c5, "全局回复3", vecNew());
-    let cfg = quickReplyAddEnabledGlobalApp(c6, "com.apple.MobileSMS");
+  let c0 = defaultQuickReplyConfig();
+  let c1 = quickReplyAddItem(c0, "微信回复1", wechat);
+  let c2 = quickReplyAddItem(c1, "微信回复2", wechat);
+  let c3 = quickReplyAddItem(c2, "微信回复3", wechat);
+  let c4 = quickReplyAddItem(c3, "全局回复1", vecNew());
+  let c5 = quickReplyAddItem(c4, "全局回复2", vecNew());
+  let c6 = quickReplyAddItem(c5, "全局回复3", vecNew());
+  let cfg = quickReplyAddEnabledGlobalApp(c6, "com.apple.MobileSMS");
 
-    let mkCtx = (bid: String, kc: Int, cmd: Bool, opt: Bool, ctrlMod: Bool, shift: Bool, pre: String, sec: Bool, selLen: Int, hostB: Option String, shadowB: String) ->
-        QuickReplyGateContext {
-            qrgBundleId: bid, qrgKeyCode: kc,
-            qrgHasCmd: cmd, qrgHasOption: opt, qrgHasCtrl: ctrlMod, qrgHasShift: shift,
-            qrgPreedit: pre, qrgIsSecureInput: sec, qrgSelectionLength: selLen,
-            qrgHostBeforeOpt: hostB, qrgShadowBefore: shadowB,
-        };
+  let mkCtx = (bid: String, kc: Int, cmd: Bool, opt: Bool, ctrlMod: Bool, shift: Bool, pre: String, sec: Bool, selLen: Int, hostB: Option String, shadowB: String) ->
+    QuickReplyGateContext {
+      qrgBundleId: bid, qrgKeyCode: kc,
+      qrgHasCmd: cmd, qrgHasOption: opt, qrgHasCtrl: ctrlMod, qrgHasShift: shift,
+      qrgPreedit: pre, qrgIsSecureInput: sec, qrgSelectionLength: selLen,
+      qrgHostBeforeOpt: hostB, qrgShadowBefore: shadowB,
+    };
 
-    // 1. Gate checks: unconfigured app NEVER hijacks Tab
-    assertTrue(!quickReplyCanTriggerEmptyTab(cfg, mkCtx("com.apple.Terminal", 0x30, false, false, false, false, "", false, 0, Some(""), "")), "Terminal Tab passthrough");
-    assertTrue(!quickReplyCanTriggerEmptyTab(cfg, mkCtx("com.apple.Safari", 0x30, false, false, false, false, "", false, 0, Some(""), "")), "Safari Tab passthrough");
-    assertTrue(!quickReplyCanTriggerEmptyTab(cfg, mkCtx("", 0x30, false, false, false, false, "", false, 0, Some(""), "")), "Empty bundleId Tab passthrough");
+  // 1. Gate checks: unconfigured app NEVER hijacks Tab
+  assertTrue(!quickReplyCanTriggerEmptyTab(cfg, mkCtx("com.apple.Terminal", 0x30, false, false, false, false, "", false, 0, Some(""), "")), "Terminal Tab passthrough");
+  assertTrue(!quickReplyCanTriggerEmptyTab(cfg, mkCtx("com.apple.Safari", 0x30, false, false, false, false, "", false, 0, Some(""), "")), "Safari Tab passthrough");
+  assertTrue(!quickReplyCanTriggerEmptyTab(cfg, mkCtx("", 0x30, false, false, false, false, "", false, 0, Some(""), "")), "Empty bundleId Tab passthrough");
 
-    // 2. Gate checks: Option+Tab / Cmd+Tab / Ctrl+Tab / Shift+Tab passthrough when idle
-    assertTrue(!quickReplyCanTriggerEmptyTab(cfg, mkCtx("com.tencent.xinWeChat", 0x30, false, true, false, false, "", false, 0, Some(""), "")), "Option+Tab escape hatch");
-    assertTrue(!quickReplyCanTriggerEmptyTab(cfg, mkCtx("com.tencent.xinWeChat", 0x30, true, false, false, false, "", false, 0, Some(""), "")), "Cmd+Tab passthrough");
-    assertTrue(!quickReplyCanTriggerEmptyTab(cfg, mkCtx("com.tencent.xinWeChat", 0x30, false, false, true, false, "", false, 0, Some(""), "")), "Ctrl+Tab passthrough");
-    assertTrue(!quickReplyCanTriggerEmptyTab(cfg, mkCtx("com.tencent.xinWeChat", 0x30, false, false, false, true, "", false, 0, Some(""), "")), "Shift+Tab idle passthrough");
+  // 2. Gate checks: Option+Tab / Cmd+Tab / Ctrl+Tab / Shift+Tab passthrough when idle
+  assertTrue(!quickReplyCanTriggerEmptyTab(cfg, mkCtx("com.tencent.xinWeChat", 0x30, false, true, false, false, "", false, 0, Some(""), "")), "Option+Tab escape hatch");
+  assertTrue(!quickReplyCanTriggerEmptyTab(cfg, mkCtx("com.tencent.xinWeChat", 0x30, true, false, false, false, "", false, 0, Some(""), "")), "Cmd+Tab passthrough");
+  assertTrue(!quickReplyCanTriggerEmptyTab(cfg, mkCtx("com.tencent.xinWeChat", 0x30, false, false, true, false, "", false, 0, Some(""), "")), "Ctrl+Tab passthrough");
+  assertTrue(!quickReplyCanTriggerEmptyTab(cfg, mkCtx("com.tencent.xinWeChat", 0x30, false, false, false, true, "", false, 0, Some(""), "")), "Shift+Tab idle passthrough");
 
-    // 3. Gate checks: preedit / secure input / non-empty selection / mid-line context block trigger
-    assertTrue(!quickReplyCanTriggerEmptyTab(cfg, mkCtx("com.tencent.xinWeChat", 0x30, false, false, false, false, "ni", false, 0, Some(""), "")), "preedit blocks Tab");
-    assertTrue(!quickReplyCanTriggerEmptyTab(cfg, mkCtx("com.tencent.xinWeChat", 0x30, false, false, false, false, "", true, 0, Some(""), "")), "secure input blocks Tab");
-    assertTrue(!quickReplyCanTriggerEmptyTab(cfg, mkCtx("com.tencent.xinWeChat", 0x30, false, false, false, false, "", false, 3, Some(""), "")), "selection blocks Tab");
-    assertTrue(!quickReplyCanTriggerEmptyTab(cfg, mkCtx("com.tencent.xinWeChat", 0x30, false, false, false, false, "", false, 0, Some("你好"), "")), "mid-line hostBefore blocks Tab");
-    assertTrue(!quickReplyCanTriggerEmptyTab(cfg, mkCtx("com.tencent.xinWeChat", 0x30, false, false, false, false, "", false, 0, None, "abc")), "mid-line shadow blocks Tab");
+  // 3. Gate checks: preedit / secure input / non-empty selection / mid-line context block trigger
+  assertTrue(!quickReplyCanTriggerEmptyTab(cfg, mkCtx("com.tencent.xinWeChat", 0x30, false, false, false, false, "ni", false, 0, Some(""), "")), "preedit blocks Tab");
+  assertTrue(!quickReplyCanTriggerEmptyTab(cfg, mkCtx("com.tencent.xinWeChat", 0x30, false, false, false, false, "", true, 0, Some(""), "")), "secure input blocks Tab");
+  assertTrue(!quickReplyCanTriggerEmptyTab(cfg, mkCtx("com.tencent.xinWeChat", 0x30, false, false, false, false, "", false, 3, Some(""), "")), "selection blocks Tab");
+  assertTrue(!quickReplyCanTriggerEmptyTab(cfg, mkCtx("com.tencent.xinWeChat", 0x30, false, false, false, false, "", false, 0, Some("你好"), "")), "mid-line hostBefore blocks Tab");
+  assertTrue(!quickReplyCanTriggerEmptyTab(cfg, mkCtx("com.tencent.xinWeChat", 0x30, false, false, false, false, "", false, 0, None, "abc")), "mid-line shadow blocks Tab");
 
-    // 4. Gate checks: empty / line-start / shadow line-start allow trigger
-    assertTrue(quickReplyCanTriggerEmptyTab(cfg, mkCtx("com.tencent.xinWeChat", 0x30, false, false, false, false, "", false, 0, Some(""), "")), "empty hostBefore triggers");
-    assertTrue(quickReplyCanTriggerEmptyTab(cfg, mkCtx("com.tencent.xinWeChat", 0x30, false, false, false, false, "", false, 0, Some("上一行\n"), "")), "newline hostBefore triggers");
-    assertTrue(quickReplyCanTriggerEmptyTab(cfg, mkCtx("com.tencent.xinWeChat", 0x30, false, false, false, false, "", false, 0, None, "")), "empty shadow triggers");
-    assertTrue(quickReplyCanTriggerEmptyTab(cfg, mkCtx("com.tencent.xinWeChat", 0x30, false, false, false, false, "", false, 0, None, "line1\n")), "newline shadow triggers");
-    assertTrue(quickReplyIsLineStartBefore(Some("abc\n"), "xyz"), "hostBefore takes precedence over shadow");
+  // 4. Gate checks: empty / line-start / shadow line-start allow trigger
+  assertTrue(quickReplyCanTriggerEmptyTab(cfg, mkCtx("com.tencent.xinWeChat", 0x30, false, false, false, false, "", false, 0, Some(""), "")), "empty hostBefore triggers");
+  assertTrue(quickReplyCanTriggerEmptyTab(cfg, mkCtx("com.tencent.xinWeChat", 0x30, false, false, false, false, "", false, 0, Some("上一行\n"), "")), "newline hostBefore triggers");
+  assertTrue(quickReplyCanTriggerEmptyTab(cfg, mkCtx("com.tencent.xinWeChat", 0x30, false, false, false, false, "", false, 0, None, "")), "empty shadow triggers");
+  assertTrue(quickReplyCanTriggerEmptyTab(cfg, mkCtx("com.tencent.xinWeChat", 0x30, false, false, false, false, "", false, 0, None, "line1\n")), "newline shadow triggers");
+  assertTrue(quickReplyIsLineStartBefore(Some("abc\n"), "xyz"), "hostBefore takes precedence over shadow");
 
-    // 5. Plan A: singleQuickReplyDirectCommit = true commits on 1st Tab without entering candidate state
-    let singleCfg = quickReplySetSingleDirectCommit(quickReplyAddItem(defaultQuickReplyConfig(), "仅此一条", singleApp), true);
-    let cDirect = qrControllerNew();
-    let actDirect = qrControllerHandleKeyDown(cDirect, singleCfg, mkCtx("com.example.single", 0x30, false, false, false, false, "", false, 0, Some(""), ""), 9, 5);
-    assertTrue(actDirect == QrCommitAndExit("仅此一条") && !qrControllerIsActive(cDirect), "single direct commit on 1st Tab");
+  // 5. Plan A: singleQuickReplyDirectCommit = true commits on 1st Tab without entering candidate state
+  let singleCfg = quickReplySetSingleDirectCommit(quickReplyAddItem(defaultQuickReplyConfig(), "仅此一条", singleApp), true);
+  let cDirect = qrControllerNew();
+  let actDirect = qrControllerHandleKeyDown(cDirect, singleCfg, mkCtx("com.example.single", 0x30, false, false, false, false, "", false, 0, Some(""), ""), 9, 5);
+  assertTrue(actDirect == QrCommitAndExit("仅此一条") && !qrControllerIsActive(cDirect), "single direct commit on 1st Tab");
 
-    // When singleQuickReplyDirectCommit = false, 1st Tab opens panel
-    let singleCfgOff = quickReplySetSingleDirectCommit(singleCfg, false);
-    let actPanel = qrControllerHandleKeyDown(cDirect, singleCfgOff, mkCtx("com.example.single", 0x30, false, false, false, false, "", false, 0, Some(""), ""), 9, 5);
-    assertTrue(actPanel == QrShowPanel && qrControllerIsActive(cDirect), "single non-direct opens panel");
-    qrControllerReset(cDirect);
+  // When singleQuickReplyDirectCommit = false, 1st Tab opens panel
+  let singleCfgOff = quickReplySetSingleDirectCommit(singleCfg, false);
+  let actPanel = qrControllerHandleKeyDown(cDirect, singleCfgOff, mkCtx("com.example.single", 0x30, false, false, false, false, "", false, 0, Some(""), ""), 9, 5);
+  assertTrue(actPanel == QrShowPanel && qrControllerIsActive(cDirect), "single non-direct opens panel");
+  qrControllerReset(cDirect);
 
-    // 6. Plan A multi-item cycling, wrapping, pagination & commit (6 items for WeChat, pageSize = 3 -> 2 pages)
-    let ctrl = qrControllerNew();
-    let wxTab = mkCtx("com.tencent.xinWeChat", 0x30, false, false, false, false, "", false, 0, Some(""), "");
-    assertTrue(qrControllerHandleKeyDown(ctrl, cfg, wxTab, 9, 3) == QrShowPanel, "1st Tab activates");
-    assertTrue(qrControllerIsActive(ctrl) && qrControllerSelectedIndex(ctrl) == 0 && qrControllerTotalPages(ctrl) == 2, "active idx 0, 2 pages");
+  // 6. Plan A multi-item cycling, wrapping, pagination & commit (6 items for WeChat, pageSize = 3 -> 2 pages)
+  let ctrl = qrControllerNew();
+  let wxTab = mkCtx("com.tencent.xinWeChat", 0x30, false, false, false, false, "", false, 0, Some(""), "");
+  assertTrue(qrControllerHandleKeyDown(ctrl, cfg, wxTab, 9, 3) == QrShowPanel, "1st Tab activates");
+  assertTrue(qrControllerIsActive(ctrl) && qrControllerSelectedIndex(ctrl) == 0 && qrControllerTotalPages(ctrl) == 2, "active idx 0, 2 pages");
 
-    // Tab -> idx 1, Down -> idx 2, Right -> idx 3 (page 1, rel 0)
-    assertTrue(qrControllerHandleKeyDown(ctrl, cfg, wxTab, 9, 3) == QrShowPanel && qrControllerSelectedIndex(ctrl) == 1, "2nd Tab -> idx 1");
-    assertTrue(qrControllerHandleKeyDown(ctrl, cfg, mkCtx("com.tencent.xinWeChat", 0x7D, false, false, false, false, "", false, 0, None, ""), 0, 3) == QrShowPanel && qrControllerSelectedIndex(ctrl) == 2, "Down -> idx 2");
-    assertTrue(qrControllerHandleKeyDown(ctrl, cfg, mkCtx("com.tencent.xinWeChat", 0x7C, false, false, false, false, "", false, 0, None, ""), 0, 3) == QrShowPanel && qrControllerSelectedIndex(ctrl) == 3 && qrControllerCurrentPage(ctrl) == 1 && qrControllerRelativeSelected(ctrl) == 0, "Right -> idx 3 page 1 rel 0");
+  // Tab -> idx 1, Down -> idx 2, Right -> idx 3 (page 1, rel 0)
+  assertTrue(qrControllerHandleKeyDown(ctrl, cfg, wxTab, 9, 3) == QrShowPanel && qrControllerSelectedIndex(ctrl) == 1, "2nd Tab -> idx 1");
+  assertTrue(qrControllerHandleKeyDown(ctrl, cfg, mkCtx("com.tencent.xinWeChat", 0x7D, false, false, false, false, "", false, 0, None, ""), 0, 3) == QrShowPanel && qrControllerSelectedIndex(ctrl) == 2, "Down -> idx 2");
+  assertTrue(qrControllerHandleKeyDown(ctrl, cfg, mkCtx("com.tencent.xinWeChat", 0x7C, false, false, false, false, "", false, 0, None, ""), 0, 3) == QrShowPanel && qrControllerSelectedIndex(ctrl) == 3 && qrControllerCurrentPage(ctrl) == 1 && qrControllerRelativeSelected(ctrl) == 0, "Right -> idx 3 page 1 rel 0");
 
-    // Shift+Tab -> idx 2, Up -> idx 1, Left -> idx 0, Shift+Tab wraps -> idx 5
-    assertTrue(qrControllerHandleKeyDown(ctrl, cfg, mkCtx("com.tencent.xinWeChat", 0x30, false, false, false, true, "", false, 0, None, ""), 25, 3) == QrShowPanel && qrControllerSelectedIndex(ctrl) == 2, "Shift+Tab -> idx 2");
-    assertTrue(qrControllerHandleKeyDown(ctrl, cfg, mkCtx("com.tencent.xinWeChat", 0x7E, false, false, false, false, "", false, 0, None, ""), 0, 3) == QrShowPanel && qrControllerSelectedIndex(ctrl) == 1, "Up -> idx 1");
-    assertTrue(qrControllerHandleKeyDown(ctrl, cfg, mkCtx("com.tencent.xinWeChat", 0x7B, false, false, false, false, "", false, 0, None, ""), 0, 3) == QrShowPanel && qrControllerSelectedIndex(ctrl) == 0, "Left -> idx 0");
-    assertTrue(qrControllerHandleKeyDown(ctrl, cfg, mkCtx("com.tencent.xinWeChat", 0x30, false, false, false, true, "", false, 0, None, ""), 25, 3) == QrShowPanel && qrControllerSelectedIndex(ctrl) == 5, "Shift+Tab wraps 0 -> 5");
-    assertTrue(qrControllerHandleKeyDown(ctrl, cfg, wxTab, 9, 3) == QrShowPanel && qrControllerSelectedIndex(ctrl) == 0, "Tab wraps 5 -> 0");
+  // Shift+Tab -> idx 2, Up -> idx 1, Left -> idx 0, Shift+Tab wraps -> idx 5
+  assertTrue(qrControllerHandleKeyDown(ctrl, cfg, mkCtx("com.tencent.xinWeChat", 0x30, false, false, false, true, "", false, 0, None, ""), 25, 3) == QrShowPanel && qrControllerSelectedIndex(ctrl) == 2, "Shift+Tab -> idx 2");
+  assertTrue(qrControllerHandleKeyDown(ctrl, cfg, mkCtx("com.tencent.xinWeChat", 0x7E, false, false, false, false, "", false, 0, None, ""), 0, 3) == QrShowPanel && qrControllerSelectedIndex(ctrl) == 1, "Up -> idx 1");
+  assertTrue(qrControllerHandleKeyDown(ctrl, cfg, mkCtx("com.tencent.xinWeChat", 0x7B, false, false, false, false, "", false, 0, None, ""), 0, 3) == QrShowPanel && qrControllerSelectedIndex(ctrl) == 0, "Left -> idx 0");
+  assertTrue(qrControllerHandleKeyDown(ctrl, cfg, mkCtx("com.tencent.xinWeChat", 0x30, false, false, false, true, "", false, 0, None, ""), 25, 3) == QrShowPanel && qrControllerSelectedIndex(ctrl) == 5, "Shift+Tab wraps 0 -> 5");
+  assertTrue(qrControllerHandleKeyDown(ctrl, cfg, wxTab, 9, 3) == QrShowPanel && qrControllerSelectedIndex(ctrl) == 0, "Tab wraps 5 -> 0");
 
-    // Confirm with Return (consumes Return so WeChat doesn't send)
-    let commitRet = qrControllerHandleKeyDown(ctrl, cfg, mkCtx("com.tencent.xinWeChat", 0x24, false, false, false, false, "", false, 0, None, ""), 13, 3);
-    assertTrue(commitRet == QrCommitAndExit("微信回复1") && !qrControllerIsActive(ctrl), "Return commits idx 0 & exits");
+  // Confirm with Return (consumes Return so WeChat doesn't send)
+  let commitRet = qrControllerHandleKeyDown(ctrl, cfg, mkCtx("com.tencent.xinWeChat", 0x24, false, false, false, false, "", false, 0, None, ""), 13, 3);
+  assertTrue(commitRet == QrCommitAndExit("微信回复1") && !qrControllerIsActive(ctrl), "Return commits idx 0 & exits");
 
-    // Confirm with Space on idx 1
-    let _ = qrControllerHandleKeyDown(ctrl, cfg, wxTab, 9, 3);
-    let _ = qrControllerHandleKeyDown(ctrl, cfg, wxTab, 9, 3);
-    let commitSp = qrControllerHandleKeyDown(ctrl, cfg, mkCtx("com.tencent.xinWeChat", 0x31, false, false, false, false, "", false, 0, None, ""), 32, 3);
-    assertTrue(commitSp == QrCommitAndExit("微信回复2") && !qrControllerIsActive(ctrl), "Space commits idx 1 & exits");
+  // Confirm with Space on idx 1
+  let _ = qrControllerHandleKeyDown(ctrl, cfg, wxTab, 9, 3);
+  let _ = qrControllerHandleKeyDown(ctrl, cfg, wxTab, 9, 3);
+  let commitSp = qrControllerHandleKeyDown(ctrl, cfg, mkCtx("com.tencent.xinWeChat", 0x31, false, false, false, false, "", false, 0, None, ""), 32, 3);
+  assertTrue(commitSp == QrCommitAndExit("微信回复2") && !qrControllerIsActive(ctrl), "Space commits idx 1 & exits");
 
-    // Turn page via mouse pager + select via digit key '2' on page 1 -> abs index 4 ("全局回复2")
-    let _ = qrControllerHandleKeyDown(ctrl, cfg, wxTab, 9, 3);
-    assertTrue(qrControllerTurnPage(ctrl, 1) && qrControllerCurrentPage(ctrl) == 1, "mouse pager next page");
-    let commitDig = qrControllerHandleKeyDown(ctrl, cfg, mkCtx("com.tencent.xinWeChat", 0x13, false, false, false, false, "", false, 0, None, ""), 50, 3);
-    assertTrue(commitDig == QrCommitAndExit("全局回复2") && !qrControllerIsActive(ctrl), "digit 2 on page 1 commits abs 4");
+  // Turn page via mouse pager + select via digit key '2' on page 1 -> abs index 4 ("全局回复2")
+  let _ = qrControllerHandleKeyDown(ctrl, cfg, wxTab, 9, 3);
+  assertTrue(qrControllerTurnPage(ctrl, 1) && qrControllerCurrentPage(ctrl) == 1, "mouse pager next page");
+  let commitDig = qrControllerHandleKeyDown(ctrl, cfg, mkCtx("com.tencent.xinWeChat", 0x13, false, false, false, false, "", false, 0, None, ""), 50, 3);
+  assertTrue(commitDig == QrCommitAndExit("全局回复2") && !qrControllerIsActive(ctrl), "digit 2 on page 1 commits abs 4");
 
-    // Mouse click relative item
-    let _ = qrControllerHandleKeyDown(ctrl, cfg, wxTab, 9, 3);
-    assertTrue(qrControllerSelectRelative(ctrl, 2) == Some("微信回复3") && !qrControllerIsActive(ctrl), "mouse select rel 2");
+  // Mouse click relative item
+  let _ = qrControllerHandleKeyDown(ctrl, cfg, wxTab, 9, 3);
+  assertTrue(qrControllerSelectRelative(ctrl, 2) == Some("微信回复3") && !qrControllerIsActive(ctrl), "mouse select rel 2");
 
-    // Cancel with Esc & Backspace -> QrCancelAndConsume
-    let _ = qrControllerHandleKeyDown(ctrl, cfg, wxTab, 9, 3);
-    assertTrue(qrControllerHandleKeyDown(ctrl, cfg, mkCtx("com.tencent.xinWeChat", 0x35, false, false, false, false, "", false, 0, None, ""), 27, 3) == QrCancelAndConsume && !qrControllerIsActive(ctrl), "Esc cancels & consumes");
-    let _ = qrControllerHandleKeyDown(ctrl, cfg, wxTab, 9, 3);
-    assertTrue(qrControllerHandleKeyDown(ctrl, cfg, mkCtx("com.tencent.xinWeChat", 0x33, false, false, false, false, "", false, 0, None, ""), 8, 3) == QrCancelAndConsume && !qrControllerIsActive(ctrl), "Backspace cancels & consumes");
+  // Cancel with Esc & Backspace -> QrCancelAndConsume
+  let _ = qrControllerHandleKeyDown(ctrl, cfg, wxTab, 9, 3);
+  assertTrue(qrControllerHandleKeyDown(ctrl, cfg, mkCtx("com.tencent.xinWeChat", 0x35, false, false, false, false, "", false, 0, None, ""), 27, 3) == QrCancelAndConsume && !qrControllerIsActive(ctrl), "Esc cancels & consumes");
+  let _ = qrControllerHandleKeyDown(ctrl, cfg, wxTab, 9, 3);
+  assertTrue(qrControllerHandleKeyDown(ctrl, cfg, mkCtx("com.tencent.xinWeChat", 0x33, false, false, false, false, "", false, 0, None, ""), 8, 3) == QrCancelAndConsume && !qrControllerIsActive(ctrl), "Backspace cancels & consumes");
 
-    // Seamless switch back to typing on normal character key ('a') -> QrCancelAndForwardToEngine
-    let _ = qrControllerHandleKeyDown(ctrl, cfg, wxTab, 9, 3);
-    assertTrue(qrControllerHandleKeyDown(ctrl, cfg, mkCtx("com.tencent.xinWeChat", 0x00, false, false, false, false, "", false, 0, None, ""), 97, 3) == QrCancelAndForwardToEngine && !qrControllerIsActive(ctrl), "letter key cancels & forwards seamlessly");
+  // Seamless switch back to typing on normal character key ('a') -> QrCancelAndForwardToEngine
+  let _ = qrControllerHandleKeyDown(ctrl, cfg, wxTab, 9, 3);
+  assertTrue(qrControllerHandleKeyDown(ctrl, cfg, mkCtx("com.tencent.xinWeChat", 0x00, false, false, false, false, "", false, 0, None, ""), 97, 3) == QrCancelAndForwardToEngine && !qrControllerIsActive(ctrl), "letter key cancels & forwards seamlessly");
 
-    // Panel state builder + CandidateView with non-zero selection + Settings SecQuickReplies smoke
-    let _ = qrControllerHandleKeyDown(ctrl, cfg, wxTab, 9, 3);
-    let _ = qrControllerHandleKeyDown(ctrl, cfg, wxTab, 9, 3);
-    let (panelSt, relSel) = qrControllerBuildPanelState(ctrl, emptyActionState());
-    assertTrue(panelSt.asVertical && relSel == 1 && vecLen(panelSt.asCandidates) == 3, "panel state vertical & relSel=1");
-    let cv = candidateViewCreate(cgRect(0.0, 0.0, 200.0, 32.0));
-    candidateViewSetStateWithSelection(cv, panelSt, relSel);
-    let csz = candidateViewComputeFittingSize(cv);
-    assertTrue(csz.width > 80.0 && csz.height > 70.0, "quick reply candidate view fitting size");
-    objcReleaseRaw(cv.raw);
+  // Panel state builder + CandidateView with non-zero selection + Settings SecQuickReplies smoke
+  let _ = qrControllerHandleKeyDown(ctrl, cfg, wxTab, 9, 3);
+  let _ = qrControllerHandleKeyDown(ctrl, cfg, wxTab, 9, 3);
+  let (panelSt, relSel) = qrControllerBuildPanelState(ctrl, emptyActionState());
+  assertTrue(panelSt.asVertical && relSel == 1 && vecLen(panelSt.asCandidates) == 3, "panel state vertical & relSel=1");
+  let cv = candidateViewCreate(cgRect(0.0, 0.0, 200.0, 32.0));
+  candidateViewSetStateWithSelection(cv, panelSt, relSel);
+  let csz = candidateViewComputeFittingSize(cv);
+  assertTrue(csz.width > 80.0 && csz.height > 70.0, "quick reply candidate view fitting size");
+  objcReleaseRaw(cv.raw);
 
-    assertTrue(parseSettingsSection("quick-replies") == SecQuickReplies && parseSettingsSection("快捷回复") == SecQuickReplies, "parseSettingsSection SecQuickReplies");
-    let s = bridgeNew(Some("../resources/dicts"), true);
-    bridgeSaveQuickReplies(s, cfg, false);
-    let (qrSettingsRoot, _) = buildSettingsRootView(s, cgRect(0.0, 0.0, 840.0, 680.0), SecQuickReplies, true);
-    assertTrue(!ptrIsNull(qrSettingsRoot.raw), "SecQuickReplies settings view builds cleanly");
-    objcReleaseRaw(qrSettingsRoot.raw)
+  assertTrue(parseSettingsSection("quick-replies") == SecQuickReplies && parseSettingsSection("快捷回复") == SecQuickReplies, "parseSettingsSection SecQuickReplies");
+  let s = bridgeNew(Some("../resources/dicts"), true);
+  bridgeSaveQuickReplies(s, cfg, false);
+  let (qrSettingsRoot, _) = buildSettingsRootView(s, cgRect(0.0, 0.0, 840.0, 680.0), SecQuickReplies, true);
+  assertTrue(!ptrIsNull(qrSettingsRoot.raw), "SecQuickReplies settings view builds cleanly");
+  objcReleaseRaw(qrSettingsRoot.raw)
 }
 
 def gRichStorage: Cell String = cell ""
@@ -794,270 +794,270 @@ def gRichMarkedLen: Cell Int64 = cell 0
 def gRichAllowSubstring: Cell Bool = cell true
 
 def richExtractString(textObj: Ptr): String =
-    if (ptrIsNull(textObj)) ""
-    else {
-        let sPtr =
-            if (msgSendBool1Ptr(textObj, objcSel("respondsToSelector:"), objcSel("string")))
-                msgSend0(textObj, objcSel("string"))
-            else textObj;
-        nsStrPtrToString(sPtr)
-    }
+  if (ptrIsNull(textObj)) ""
+  else {
+    let sPtr =
+      if (msgSendBool1Ptr(textObj, objcSel("respondsToSelector:"), objcSel("string")))
+        msgSend0(textObj, objcSel("string"))
+      else textObj;
+    nsStrPtrToString(sPtr)
+  }
 
 def richUtf16ScalarIdx(scs: Vec Int, targetU16: Int64): Int = {
-    let n = vecLen(scs);
-    let u16 = cell 0;
-    let idx = cell 0;
-    let stop = cell false;
-    while (@idx < n && !(@stop)) {
-        if (@u16 >= targetU16) stop <- true
-        else {
-            let cp = vecGetOr(scs, @idx, 0);
-            let w = if (cp >= 0x10000) 2 else 1;
-            if (@u16 + w > targetU16) stop <- true
-            else {
-                u16 <- @u16 + w;
-                idx <- @idx + 1
-            }
-        }
-    };
-    @idx
+  let n = vecLen(scs);
+  let u16 = cell 0;
+  let idx = cell 0;
+  let stop = cell false;
+  while (@idx < n && !(@stop)) {
+    if (@u16 >= targetU16) stop <- true
+    else {
+      let cp = vecGetOr(scs, @idx, 0);
+      let w = if (cp >= 0x10000) 2 else 1;
+      if (@u16 + w > targetU16) stop <- true
+      else {
+        u16 <- @u16 + w;
+        idx <- @idx + 1
+      }
+    }
+  };
+  @idx
 }
 
 def richUtf16Sub(s: String, loc: Int64, len: Int64): String = {
-    let scs = utf8ToScalars(s);
-    let sIdx = richUtf16ScalarIdx(scs, loc);
-    let eIdx = richUtf16ScalarIdx(scs, loc + len);
-    scalarsToUtf8(scs, sIdx, eIdx)
+  let scs = utf8ToScalars(s);
+  let sIdx = richUtf16ScalarIdx(scs, loc);
+  let eIdx = richUtf16ScalarIdx(scs, loc + len);
+  scalarsToUtf8(scs, sIdx, eIdx)
 }
 
 def richUtf16Replace(s: String, loc: Int64, len: Int64, repl: String): String = {
-    let scs = utf8ToScalars(s);
-    let n = vecLen(scs);
-    let sIdx = richUtf16ScalarIdx(scs, loc);
-    let eIdx = richUtf16ScalarIdx(scs, loc + len);
-    scalarsToUtf8(scs, 0, sIdx) + repl + scalarsToUtf8(scs, eIdx, n)
+  let scs = utf8ToScalars(s);
+  let n = vecLen(scs);
+  let sIdx = richUtf16ScalarIdx(scs, loc);
+  let eIdx = richUtf16ScalarIdx(scs, loc + len);
+  scalarsToUtf8(scs, 0, sIdx) + repl + scalarsToUtf8(scs, eIdx, n)
 }
 
 def richClientLength(_self: Ptr, _cmd: Ptr): Int64 =
-    strUtf16Len(@gRichStorage)
+  strUtf16Len(@gRichStorage)
 
 def richClientSelectedRange(_self: Ptr, _cmd: Ptr): NSRange =
-    nsRange(@gRichSelLoc, @gRichSelLen)
+  nsRange(@gRichSelLoc, @gRichSelLen)
 
 def richClientSetSelectedRange(_self: Ptr, _cmd: Ptr, r: NSRange): Void = {
-    gRichSelLoc <- r.location;
-    gRichSelLen <- r.length
+  gRichSelLoc <- r.location;
+  gRichSelLen <- r.length
 }
 
 def richClientMarkedRange(_self: Ptr, _cmd: Ptr): NSRange =
-    nsRange(@gRichMarkedLoc, @gRichMarkedLen)
+  nsRange(@gRichMarkedLoc, @gRichMarkedLen)
 
 def richClientAttributedSubstring(_self: Ptr, _cmd: Ptr, rng: NSRange): Ptr =
-    if (!(@gRichAllowSubstring) || rng.location == nsNotFound() || rng.location < 0 || rng.length <= 0) ptrNull()
+  if (!(@gRichAllowSubstring) || rng.location == nsNotFound() || rng.location < 0 || rng.length <= 0) ptrNull()
+  else {
+    let total = strUtf16Len(@gRichStorage);
+    if (rng.location + rng.length > total) ptrNull()
     else {
-        let total = strUtf16Len(@gRichStorage);
-        if (rng.location + rng.length > total) ptrNull()
-        else {
-            let sub = richUtf16Sub(@gRichStorage, rng.location, rng.length);
-            let alloc = msgSend0(objcClass("NSAttributedString"), objcSel("alloc"));
-            let obj = msgSend1Ptr(alloc, objcSel("initWithString:"), nsStr(sub));
-            msgSend0(obj, objcSel("autorelease"))
-        }
+      let sub = richUtf16Sub(@gRichStorage, rng.location, rng.length);
+      let alloc = msgSend0(objcClass("NSAttributedString"), objcSel("alloc"));
+      let obj = msgSend1Ptr(alloc, objcSel("initWithString:"), nsStr(sub));
+      msgSend0(obj, objcSel("autorelease"))
     }
+  }
 
 def richClientAttributesForIndex(_self: Ptr, _cmd: Ptr, _idx: Int64, _rectOut: Ptr): Ptr =
-    ptrNull()
+  ptrNull()
 
 def richClientSetMarkedText(
-    _self: Ptr, _cmd: Ptr, textObj: Ptr, selRange: NSRange, replRange: NSRange
+  _self: Ptr, _cmd: Ptr, textObj: Ptr, selRange: NSRange, replRange: NSRange
 ): Void = {
-    let txt = richExtractString(textObj);
-    let mLen = strUtf16Len(txt);
-    let (rLoc, rLen) =
-        if (replRange.location != nsNotFound()) (replRange.location, replRange.length)
-        else if (@gRichMarkedLoc != nsNotFound()) (@gRichMarkedLoc, @gRichMarkedLen)
-        else (@gRichSelLoc, @gRichSelLen);
-    gRichStorage <- richUtf16Replace(@gRichStorage, rLoc, rLen, txt);
-    if (mLen > 0) {
-        gRichMarkedLoc <- rLoc;
-        gRichMarkedLen <- mLen
-    } else {
-        gRichMarkedLoc <- nsNotFound();
-        gRichMarkedLen <- 0
-    };
-    gRichSelLoc <- rLoc + selRange.location;
-    gRichSelLen <- selRange.length
+  let txt = richExtractString(textObj);
+  let mLen = strUtf16Len(txt);
+  let (rLoc, rLen) =
+    if (replRange.location != nsNotFound()) (replRange.location, replRange.length)
+    else if (@gRichMarkedLoc != nsNotFound()) (@gRichMarkedLoc, @gRichMarkedLen)
+    else (@gRichSelLoc, @gRichSelLen);
+  gRichStorage <- richUtf16Replace(@gRichStorage, rLoc, rLen, txt);
+  if (mLen > 0) {
+    gRichMarkedLoc <- rLoc;
+    gRichMarkedLen <- mLen
+  } else {
+    gRichMarkedLoc <- nsNotFound();
+    gRichMarkedLen <- 0
+  };
+  gRichSelLoc <- rLoc + selRange.location;
+  gRichSelLen <- selRange.length
 }
 
 def richClientInsertText(_self: Ptr, _cmd: Ptr, textObj: Ptr, replRange: NSRange): Void = {
-    let txt = richExtractString(textObj);
-    let iLen = strUtf16Len(txt);
-    let (rLoc, rLen) =
-        if (replRange.location != nsNotFound()) (replRange.location, replRange.length)
-        else if (@gRichMarkedLoc != nsNotFound()) (@gRichMarkedLoc, @gRichMarkedLen)
-        else (@gRichSelLoc, @gRichSelLen);
-    gRichStorage <- richUtf16Replace(@gRichStorage, rLoc, rLen, txt);
-    gRichMarkedLoc <- nsNotFound();
-    gRichMarkedLen <- 0;
-    gRichSelLoc <- rLoc + iLen;
-    gRichSelLen <- 0
+  let txt = richExtractString(textObj);
+  let iLen = strUtf16Len(txt);
+  let (rLoc, rLen) =
+    if (replRange.location != nsNotFound()) (replRange.location, replRange.length)
+    else if (@gRichMarkedLoc != nsNotFound()) (@gRichMarkedLoc, @gRichMarkedLen)
+    else (@gRichSelLoc, @gRichSelLen);
+  gRichStorage <- richUtf16Replace(@gRichStorage, rLoc, rLen, txt);
+  gRichMarkedLoc <- nsNotFound();
+  gRichMarkedLen <- 0;
+  gRichSelLoc <- rLoc + iLen;
+  gRichSelLen <- 0
 }
 
 extern init(112) def registerRichMockIMKClientClass(): Void =
-    objcRegisterClassWith("NSObject", "JuxuRichMockIMKClient", (cls) -> {
-        let _ = objcAddMethod(cls, "length", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(richClientLength)), objcMethodEncoding(richClientLength));
-        let _ = objcAddMethod(cls, "selectedRange", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(richClientSelectedRange)), objcMethodEncoding(richClientSelectedRange));
-        let _ = objcAddMethod(cls, "setSelectedRange:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(richClientSetSelectedRange)), objcMethodEncoding(richClientSetSelectedRange));
-        let _ = objcAddMethod(cls, "markedRange", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(richClientMarkedRange)), objcMethodEncoding(richClientMarkedRange));
-        let _ = objcAddMethod(cls, "attributedSubstringFromRange:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(richClientAttributedSubstring)), objcMethodEncoding(richClientAttributedSubstring));
-        let _ = objcAddMethod(cls, "attributesForCharacterIndex:lineHeightRectangle:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(richClientAttributesForIndex)), objcMethodEncoding(richClientAttributesForIndex));
-        let _ = objcAddMethod(cls, "setMarkedText:selectionRange:replacementRange:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(richClientSetMarkedText)), objcMethodEncoding(richClientSetMarkedText));
-        let _ = objcAddMethod(cls, "insertText:replacementRange:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(richClientInsertText)), objcMethodEncoding(richClientInsertText));
-        ()
-    })
+  objcRegisterClassWith("NSObject", "JuxuRichMockIMKClient", (cls) -> {
+    let _ = objcAddMethod(cls, "length", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(richClientLength)), objcMethodEncoding(richClientLength));
+    let _ = objcAddMethod(cls, "selectedRange", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(richClientSelectedRange)), objcMethodEncoding(richClientSelectedRange));
+    let _ = objcAddMethod(cls, "setSelectedRange:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(richClientSetSelectedRange)), objcMethodEncoding(richClientSetSelectedRange));
+    let _ = objcAddMethod(cls, "markedRange", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(richClientMarkedRange)), objcMethodEncoding(richClientMarkedRange));
+    let _ = objcAddMethod(cls, "attributedSubstringFromRange:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(richClientAttributedSubstring)), objcMethodEncoding(richClientAttributedSubstring));
+    let _ = objcAddMethod(cls, "attributesForCharacterIndex:lineHeightRectangle:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(richClientAttributesForIndex)), objcMethodEncoding(richClientAttributesForIndex));
+    let _ = objcAddMethod(cls, "setMarkedText:selectionRange:replacementRange:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(richClientSetMarkedText)), objcMethodEncoding(richClientSetMarkedText));
+    let _ = objcAddMethod(cls, "insertText:replacementRange:", sys.ffi.fnPtrRaw(sys.ffi.fnPtrTyped(richClientInsertText)), objcMethodEncoding(richClientInsertText));
+    ()
+  })
 
 def richReset(text: String, caretU16: Int64): Void = {
-    gRichStorage <- text;
-    gRichSelLoc <- caretU16;
-    gRichSelLen <- 0;
-    gRichMarkedLoc <- nsNotFound();
-    gRichMarkedLen <- 0;
-    gRichAllowSubstring <- true
+  gRichStorage <- text;
+  gRichSelLoc <- caretU16;
+  gRichSelLen <- 0;
+  gRichMarkedLoc <- nsNotFound();
+  gRichMarkedLen <- 0;
+  gRichAllowSubstring <- true
 }
 
 def richHostBackspace(): Void =
-    if (@gRichSelLen > 0) {
-        gRichStorage <- richUtf16Replace(@gRichStorage, @gRichSelLoc, @gRichSelLen, "");
-        gRichSelLen <- 0
-    } else if (@gRichSelLoc > 0) {
-        let scs = utf8ToScalars(@gRichStorage);
-        let idx = richUtf16ScalarIdx(scs, @gRichSelLoc);
-        if (idx > 0) {
-            let prevCp = vecGetOr(scs, idx - 1, 0);
-            let w = if (prevCp >= 0x10000) 2 else 1;
-            let start = @gRichSelLoc - w;
-            gRichStorage <- richUtf16Replace(@gRichStorage, start, w, "");
-            gRichSelLoc <- start
-        }
+  if (@gRichSelLen > 0) {
+    gRichStorage <- richUtf16Replace(@gRichStorage, @gRichSelLoc, @gRichSelLen, "");
+    gRichSelLen <- 0
+  } else if (@gRichSelLoc > 0) {
+    let scs = utf8ToScalars(@gRichStorage);
+    let idx = richUtf16ScalarIdx(scs, @gRichSelLoc);
+    if (idx > 0) {
+      let prevCp = vecGetOr(scs, idx - 1, 0);
+      let w = if (prevCp >= 0x10000) 2 else 1;
+      let start = @gRichSelLoc - w;
+      gRichStorage <- richUtf16Replace(@gRichStorage, start, w, "");
+      gRichSelLoc <- start
     }
+  }
 
 def testAutoSpaceBoundaryReanchorOnMacIMK(): Void = {
-    registerInputControllerClass();
-    inputControllerSetSecureInputOverride(Some(false));
-    let bridge = bridgeNew(Some("../resources/dicts"), true);
-    inputControllerSetSession(bridge);
-    let client = objcAllocInit("JuxuRichMockIMKClient");
-    let clientH = IMKClientHandle { raw: client };
-    let controller = testMsgSendInit3Ptr(
-        msgSend0(objcClass("JuxuInputController"), objcSel("alloc")),
-        objcSel("initWithServer:delegate:client:"),
-        ptrNull(), ptrNull(), ptrNull()
-    );
-    assertTrue(!ptrIsNull(controller), "JuxuInputController created for rich mock IMK client");
+  registerInputControllerClass();
+  inputControllerSetSecureInputOverride(Some(false));
+  let bridge = bridgeNew(Some("../resources/dicts"), true);
+  inputControllerSetSession(bridge);
+  let client = objcAllocInit("JuxuRichMockIMKClient");
+  let clientH = IMKClientHandle { raw: client };
+  let controller = testMsgSendInit3Ptr(
+    msgSend0(objcClass("JuxuInputController"), objcSel("alloc")),
+    objcSel("initWithServer:delegate:client:"),
+    ptrNull(), ptrNull(), ptrNull()
+  );
+  assertTrue(!ptrIsNull(controller), "JuxuInputController created for rich mock IMK client");
 
-    // 1. Direct UTF-16 replacementRange calculation (with/without markedText + surrogate pair emoji)
-    richReset("中文 abc", 3);
-    let (rr1, dl1, dt1) = resolveCommitReplacementRange(clientH, nsRange(nsNotFound(), 0), true, false);
-    assertTrue(rr1 == nsRange(2, 1) && dl1 && !dt1, "no markedText deleteLeading -> {2, 1}");
+  // 1. Direct UTF-16 replacementRange calculation (with/without markedText + surrogate pair emoji)
+  richReset("中文 abc", 3);
+  let (rr1, dl1, dt1) = resolveCommitReplacementRange(clientH, nsRange(nsNotFound(), 0), true, false);
+  assertTrue(rr1 == nsRange(2, 1) && dl1 && !dt1, "no markedText deleteLeading -> {2, 1}");
 
-    richReset("😀中文 ceuiabc", 9);
-    gRichMarkedLoc <- 5;
-    gRichMarkedLen <- 4;
-    let (rr2, dl2, dt2) = resolveCommitReplacementRange(clientH, nsRange(nsNotFound(), 0), true, false);
-    assertTrue(rr2 == nsRange(4, 5) && dl2 && !dt2, "emoji + markedText deleteLeading -> {4, 5}");
+  richReset("😀中文 ceuiabc", 9);
+  gRichMarkedLoc <- 5;
+  gRichMarkedLen <- 4;
+  let (rr2, dl2, dt2) = resolveCommitReplacementRange(clientH, nsRange(nsNotFound(), 0), true, false);
+  assertTrue(rr2 == nsRange(4, 5) && dl2 && !dt2, "emoji + markedText deleteLeading -> {4, 5}");
 
-    richReset("😀abc ceui 中文", 9);
-    gRichMarkedLoc <- 5;
-    gRichMarkedLen <- 4;
-    let (rr3, dl3, dt3) = resolveCommitReplacementRange(clientH, nsRange(nsNotFound(), 0), false, true);
-    assertTrue(rr3 == nsRange(5, 5) && !dl3 && dt3, "emoji + markedText deleteTrailing -> {5, 5}");
+  richReset("😀abc ceui 中文", 9);
+  gRichMarkedLoc <- 5;
+  gRichMarkedLen <- 4;
+  let (rr3, dl3, dt3) = resolveCommitReplacementRange(clientH, nsRange(nsNotFound(), 0), false, true);
+  assertTrue(rr3 == nsRange(5, 5) && !dl3 && dt3, "emoji + markedText deleteTrailing -> {5, 5}");
 
-    let sendKey = (ch: String, kc: Int) -> {
-        let ev = NSEventInfo {
-            evType: 10, evKeyCode: kc, evMods: 0,
-            evChars: ch, evCharsIgnoringMods: ch,
-            evIsRepeat: false, evTimestamp: 0.0, evWinNum: 0,
-            evLoc: cgPoint(0.0, 0.0),
-        };
-        imkTestDispatchEvent(controller, ev, clientH)
+  let sendKey = (ch: String, kc: Int) -> {
+    let ev = NSEventInfo {
+      evType: 10, evKeyCode: kc, evMods: 0,
+      evChars: ch, evCharsIgnoringMods: ch,
+      evIsRepeat: false, evTimestamp: 0.0, evWinNum: 0,
+      evLoc: cgPoint(0.0, 0.0),
     };
+    imkTestDispatchEvent(controller, ev, clientH)
+  };
 
-    // 2. `abc| 中文` + Wubi `wq` + Space (`你`) -> `abc 你|中文`
-    richReset("abc 中文", 3);
-    assertTrue(sendKey("w", 13), "abc| 中文 type w");
-    assertTrue(sendKey("q", 12), "abc| 中文 type q");
-    assertTrue(sendKey(" ", 0x31), "abc| 中文 commit 你");
-    assertTrue(@gRichStorage == "abc 你中文" && @gRichSelLoc == 5, "abc| 中文 + 你 -> abc 你|中文, got: " + @gRichStorage);
+  // 2. `abc| 中文` + Wubi `wq` + Space (`你`) -> `abc 你|中文`
+  richReset("abc 中文", 3);
+  assertTrue(sendKey("w", 13), "abc| 中文 type w");
+  assertTrue(sendKey("q", 12), "abc| 中文 type q");
+  assertTrue(sendKey(" ", 0x31), "abc| 中文 commit 你");
+  assertTrue(@gRichStorage == "abc 你中文" && @gRichSelLoc == 5, "abc| 中文 + 你 -> abc 你|中文, got: " + @gRichStorage);
 
-    // 3. `中文 |abc` + Wubi `wq` + Space (`你`) -> `中文你| abc`, then `trwu` (`我们`) -> `中文你我们| abc`
-    richReset("中文 abc", 3);
-    assertTrue(sendKey("w", 13), "中文 |abc type w");
-    assertTrue(sendKey("q", 12), "中文 |abc type q");
-    assertTrue(sendKey(" ", 0x31), "中文 |abc commit 你");
-    assertTrue(@gRichStorage == "中文你 abc" && @gRichSelLoc == 3, "中文 |abc + 你 -> 中文你| abc, got: " + @gRichStorage);
-    assertTrue(sendKey("t", 17), "follow-up t");
-    assertTrue(sendKey("r", 15), "follow-up r");
-    assertTrue(sendKey("w", 13), "follow-up w");
-    assertTrue(sendKey("u", 32), "follow-up u auto-commit 我们");
-    assertTrue(@gRichStorage == "中文你我们 abc" && @gRichSelLoc == 5, "中文你| abc + 我们 -> 中文你我们| abc, got: " + @gRichStorage);
+  // 3. `中文 |abc` + Wubi `wq` + Space (`你`) -> `中文你| abc`, then `trwu` (`我们`) -> `中文你我们| abc`
+  richReset("中文 abc", 3);
+  assertTrue(sendKey("w", 13), "中文 |abc type w");
+  assertTrue(sendKey("q", 12), "中文 |abc type q");
+  assertTrue(sendKey(" ", 0x31), "中文 |abc commit 你");
+  assertTrue(@gRichStorage == "中文你 abc" && @gRichSelLoc == 3, "中文 |abc + 你 -> 中文你| abc, got: " + @gRichStorage);
+  assertTrue(sendKey("t", 17), "follow-up t");
+  assertTrue(sendKey("r", 15), "follow-up r");
+  assertTrue(sendKey("w", 13), "follow-up w");
+  assertTrue(sendKey("u", 32), "follow-up u auto-commit 我们");
+  assertTrue(@gRichStorage == "中文你我们 abc" && @gRichSelLoc == 5, "中文你| abc + 我们 -> 中文你我们| abc, got: " + @gRichStorage);
 
-    // 4. Fullwidth Chinese comma `,` -> `，` collapses existing boundary spaces on both sides
-    richReset("abc 中文", 3);
-    assertTrue(sendKey(",", 0x2B), "abc| 中文 + ,");
-    assertTrue(@gRichStorage == "abc，中文" && @gRichSelLoc == 4, "abc| 中文 + ， -> abc，|中文, got: " + @gRichStorage);
+  // 4. Fullwidth Chinese comma `,` -> `，` collapses existing boundary spaces on both sides
+  richReset("abc 中文", 3);
+  assertTrue(sendKey(",", 0x2B), "abc| 中文 + ,");
+  assertTrue(@gRichStorage == "abc，中文" && @gRichSelLoc == 4, "abc| 中文 + ， -> abc，|中文, got: " + @gRichStorage);
 
-    richReset("中文 abc", 3);
-    assertTrue(sendKey(",", 0x2B), "中文 |abc + ,");
-    assertTrue(@gRichStorage == "中文，abc" && @gRichSelLoc == 3, "中文 |abc + ， -> 中文，|abc, got: " + @gRichStorage);
+  richReset("中文 abc", 3);
+  assertTrue(sendKey(",", 0x2B), "中文 |abc + ,");
+  assertTrue(@gRichStorage == "中文，abc" && @gRichSelLoc == 3, "中文 |abc + ， -> 中文，|abc, got: " + @gRichStorage);
 
-    // 5. Manual Backspace at `abc |中文` suppresses leading auto-space -> `abc你|中文`
-    richReset("abc 中文", 4);
-    assertTrue(!sendKey("", 0x33), "backspace passthrough at abc |中文");
-    richHostBackspace();
-    assertTrue(@gRichStorage == "abc中文" && @gRichSelLoc == 3, "host deleted space -> abc|中文");
-    assertTrue(sendKey("w", 13), "post-bs w");
-    assertTrue(sendKey("q", 12), "post-bs q");
-    assertTrue(sendKey(" ", 0x31), "post-bs commit 你");
-    assertTrue(@gRichStorage == "abc你中文" && @gRichSelLoc == 4, "abc |中文 -> BS -> 你 -> abc你|中文, got: " + @gRichStorage);
+  // 5. Manual Backspace at `abc |中文` suppresses leading auto-space -> `abc你|中文`
+  richReset("abc 中文", 4);
+  assertTrue(!sendKey("", 0x33), "backspace passthrough at abc |中文");
+  richHostBackspace();
+  assertTrue(@gRichStorage == "abc中文" && @gRichSelLoc == 3, "host deleted space -> abc|中文");
+  assertTrue(sendKey("w", 13), "post-bs w");
+  assertTrue(sendKey("q", 12), "post-bs q");
+  assertTrue(sendKey(" ", 0x31), "post-bs commit 你");
+  assertTrue(@gRichStorage == "abc你中文" && @gRichSelLoc == 4, "abc |中文 -> BS -> 你 -> abc你|中文, got: " + @gRichStorage);
 
-    // 6. Manual Backspace at `中文 |abc` suppresses trailing auto-space -> `中文你|abc` -> `中文你我们|abc`
-    richReset("中文 abc", 3);
-    assertTrue(!sendKey("", 0x33), "backspace passthrough at 中文 |abc");
-    richHostBackspace();
-    assertTrue(@gRichStorage == "中文abc" && @gRichSelLoc == 2, "host deleted space -> 中文|abc");
-    assertTrue(sendKey("w", 13), "post-bs2 w");
-    assertTrue(sendKey("q", 12), "post-bs2 q");
-    assertTrue(sendKey(" ", 0x31), "post-bs2 commit 你");
-    assertTrue(@gRichStorage == "中文你abc" && @gRichSelLoc == 3, "中文 |abc -> BS -> 你 -> 中文你|abc, got: " + @gRichStorage);
-    assertTrue(sendKey("t", 17) && sendKey("r", 15) && sendKey("w", 13) && sendKey("u", 32), "post-bs2 我们");
-    assertTrue(@gRichStorage == "中文你我们abc" && @gRichSelLoc == 5, "中文你|abc + 我们 stays suppressed, got: " + @gRichStorage);
+  // 6. Manual Backspace at `中文 |abc` suppresses trailing auto-space -> `中文你|abc` -> `中文你我们|abc`
+  richReset("中文 abc", 3);
+  assertTrue(!sendKey("", 0x33), "backspace passthrough at 中文 |abc");
+  richHostBackspace();
+  assertTrue(@gRichStorage == "中文abc" && @gRichSelLoc == 2, "host deleted space -> 中文|abc");
+  assertTrue(sendKey("w", 13), "post-bs2 w");
+  assertTrue(sendKey("q", 12), "post-bs2 q");
+  assertTrue(sendKey(" ", 0x31), "post-bs2 commit 你");
+  assertTrue(@gRichStorage == "中文你abc" && @gRichSelLoc == 3, "中文 |abc -> BS -> 你 -> 中文你|abc, got: " + @gRichStorage);
+  assertTrue(sendKey("t", 17) && sendKey("r", 15) && sendKey("w", 13) && sendKey("u", 32), "post-bs2 我们");
+  assertTrue(@gRichStorage == "中文你我们abc" && @gRichSelLoc == 5, "中文你|abc + 我们 stays suppressed, got: " + @gRichStorage);
 
-    // 7. Stubbed client (attributedSubstringFromRange: == nil) never blindly deletes existing text
-    richReset("中文 abc", 3);
-    gRichAllowSubstring <- false;
-    assertTrue(sendKey("w", 13) && sendKey("q", 12) && sendKey(" ", 0x31), "stubbed client commit 你");
-    assertTrue(@gRichStorage == "中文 你abc", "stubbed client never blindly deletes left space: " + @gRichStorage);
+  // 7. Stubbed client (attributedSubstringFromRange: == nil) never blindly deletes existing text
+  richReset("中文 abc", 3);
+  gRichAllowSubstring <- false;
+  assertTrue(sendKey("w", 13) && sendKey("q", 12) && sendKey(" ", 0x31), "stubbed client commit 你");
+  assertTrue(@gRichStorage == "中文 你abc", "stubbed client never blindly deletes left space: " + @gRichStorage);
 
-    // 8. Secure input disables auto-space and boundary cleanup
-    inputControllerSetSecureInputOverride(Some(true));
-    richReset("abc 中文", 3);
-    assertTrue(sendKey("w", 13) && sendKey("q", 12) && sendKey(" ", 0x31), "secure input commit 你");
-    assertTrue(@gRichStorage == "abc你 中文", "secure input disables auto-space: " + @gRichStorage);
-    inputControllerSetSecureInputOverride(None);
+  // 8. Secure input disables auto-space and boundary cleanup
+  inputControllerSetSecureInputOverride(Some(true));
+  richReset("abc 中文", 3);
+  assertTrue(sendKey("w", 13) && sendKey("q", 12) && sendKey(" ", 0x31), "secure input commit 你");
+  assertTrue(@gRichStorage == "abc你 中文", "secure input disables auto-space: " + @gRichStorage);
+  inputControllerSetSecureInputOverride(None);
 
-    msgSendVoid1Ptr(controller, objcSel("deactivateServer:"), ptrNull());
-    objcReleaseRaw(controller);
-    objcReleaseRaw(client)
+  msgSendVoid1Ptr(controller, objcSel("deactivateServer:"), ptrNull());
+  objcReleaseRaw(controller);
+  objcReleaseRaw(client)
 }
 
 def main(): Void = withAutoreleasePool(() -> {
-    testShiftTapDetectorAll10Cases();
-    testCandidateViewAndPanelPositioning();
-    testSettingsWindowCloseShortcutAll9Cases();
-    testSelectionReplacementOnMockIMKClient();
-    testAutoSpaceBoundaryReanchorOnMacIMK();
-    testHostedViewTrackingAreaLifecycle();
-    testControlTargetDelegateZeroLeak();
-    testQuickRepliesTabGateAndPlanAStateMachine();
-    printLn("macos_test: ALL SHIFT-TAP, CANDIDATE-VIEW, SETTINGS-WINDOW, SELECTION, AUTOSPACE & QUICK-REPLIES TESTS PASSED!")
+  testShiftTapDetectorAll10Cases();
+  testCandidateViewAndPanelPositioning();
+  testSettingsWindowCloseShortcutAll9Cases();
+  testSelectionReplacementOnMockIMKClient();
+  testAutoSpaceBoundaryReanchorOnMacIMK();
+  testHostedViewTrackingAreaLifecycle();
+  testControlTargetDelegateZeroLeak();
+  testQuickRepliesTabGateAndPlanAStateMachine();
+  printLn("macos_test: ALL SHIFT-TAP, CANDIDATE-VIEW, SETTINGS-WINDOW, SELECTION, AUTOSPACE & QUICK-REPLIES TESTS PASSED!")
 })

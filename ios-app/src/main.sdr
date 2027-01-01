@@ -4,14 +4,14 @@
 
 use std.option.{Option, Some, None}
 use juxu_shared.{
-    systemUptimeSeconds, hasProcessArgument, dispatchMainAfterMs,
-    IOSSettingsPage, PageRoot, PageSetupGuide, PageSchema, PageKeyboard, PageCorrection,
-    PageFormatting, PageQuickReplies, PageLexicon, PageDiagnostics, PageAbout,
-    iosSettingsPageForRoute, iosSettingsPageTitle,
-    bridgeShared, bridgeLoadConfigAndUser, bridgeFlushUserDataSync, bridgeHandleMemoryWarning,
+  systemUptimeSeconds, hasProcessArgument, dispatchMainAfterMs,
+  IOSSettingsPage, PageRoot, PageSetupGuide, PageSchema, PageKeyboard, PageCorrection,
+  PageFormatting, PageQuickReplies, PageLexicon, PageDiagnostics, PageAbout,
+  iosSettingsPageForRoute, iosSettingsPageTitle,
+  bridgeShared, bridgeLoadConfigAndUser, bridgeFlushUserDataSync, bridgeHandleMemoryWarning,
 }
 use uikit_kit.{
-    IOSNavAppCallbacks, appNavigateToClass, runIOSNavApp,
+  IOSNavAppCallbacks, appNavigateToClass, runIOSNavApp,
 }
 use page_root.{registerRootPageClass, refreshRootPage, dismissRootKeyboardState}
 use page_setup_guide.{registerSetupGuidePageClass, refreshSetupGuidePage}
@@ -27,99 +27,99 @@ use page_about.{registerAboutPageClass, refreshAboutPage}
 def gLastFgReloadUptime: Cell Float = cell 0.0
 
 def classForPage(page: IOSSettingsPage): Option (String, String) =
-    match page {
-        PageRoot -> None,
-        PageSetupGuide -> Some(("JuxuSetupGuideVC", iosSettingsPageTitle(page))),
-        PageSchema -> Some(("JuxuSchemaSettingsVC", iosSettingsPageTitle(page))),
-        PageKeyboard -> Some(("JuxuKeyboardSettingsVC", iosSettingsPageTitle(page))),
-        PageCorrection -> Some(("JuxuCorrectionSettingsVC", iosSettingsPageTitle(page))),
-        PageFormatting -> Some(("JuxuFormattingSettingsVC", iosSettingsPageTitle(page))),
-        PageQuickReplies -> Some(("JuxuQuickRepliesVC", iosSettingsPageTitle(page))),
-        PageLexicon -> Some(("JuxuLexiconVC", iosSettingsPageTitle(page))),
-        PageDiagnostics -> Some(("JuxuDiagnosticsVC", iosSettingsPageTitle(page))),
-        PageAbout -> Some(("JuxuAboutVC", iosSettingsPageTitle(page))),
-    }
+  match page {
+    PageRoot -> None,
+    PageSetupGuide -> Some(("JuxuSetupGuideVC", iosSettingsPageTitle(page))),
+    PageSchema -> Some(("JuxuSchemaSettingsVC", iosSettingsPageTitle(page))),
+    PageKeyboard -> Some(("JuxuKeyboardSettingsVC", iosSettingsPageTitle(page))),
+    PageCorrection -> Some(("JuxuCorrectionSettingsVC", iosSettingsPageTitle(page))),
+    PageFormatting -> Some(("JuxuFormattingSettingsVC", iosSettingsPageTitle(page))),
+    PageQuickReplies -> Some(("JuxuQuickRepliesVC", iosSettingsPageTitle(page))),
+    PageLexicon -> Some(("JuxuLexiconVC", iosSettingsPageTitle(page))),
+    PageDiagnostics -> Some(("JuxuDiagnosticsVC", iosSettingsPageTitle(page))),
+    PageAbout -> Some(("JuxuAboutVC", iosSettingsPageTitle(page))),
+  }
 
 def navigateToPage(page: IOSSettingsPage, animated: Bool): Void = {
-    dismissRootKeyboardState();
-    dismissLexiconKeyboardState();
-    dismissQuickRepliesKeyboardState();
-    appNavigateToClass(classForPage(page), animated);
-    refreshRootPage()
+  dismissRootKeyboardState();
+  dismissLexiconKeyboardState();
+  dismissQuickRepliesKeyboardState();
+  appNavigateToClass(classForPage(page), animated);
+  refreshRootPage()
 }
 
 def handleDeepLink(scheme: String, hostOrPath: String): Bool =
-    if (scheme != "juxu") false
-    else {
-        navigateToPage(iosSettingsPageForRoute(hostOrPath), true);
-        true
-    }
+  if (scheme != "juxu") false
+  else {
+    navigateToPage(iosSettingsPageForRoute(hostOrPath), true);
+    true
+  }
 
 def performForegroundSync(): Void = {
-    let now = systemUptimeSeconds();
-    if (now - @gLastFgReloadUptime >= 0.15 || @gLastFgReloadUptime == 0.0) {
-        gLastFgReloadUptime <- now;
-        let s = bridgeShared();
-        bridgeLoadConfigAndUser(s, true);
-        refreshRootPage();
-        refreshSetupGuidePage();
-        refreshSchemaPage();
-        refreshKeyboardPage();
-        refreshCorrectionPage();
-        refreshFormattingPage();
-        syncLexiconPageUiOnly();
-        syncQuickRepliesPageUiOnly();
-        refreshDiagnosticsPage();
-        refreshAboutPage()
-    } else ()
+  let now = systemUptimeSeconds();
+  if (now - @gLastFgReloadUptime >= 0.15 || @gLastFgReloadUptime == 0.0) {
+    gLastFgReloadUptime <- now;
+    let s = bridgeShared();
+    bridgeLoadConfigAndUser(s, true);
+    refreshRootPage();
+    refreshSetupGuidePage();
+    refreshSchemaPage();
+    refreshKeyboardPage();
+    refreshCorrectionPage();
+    refreshFormattingPage();
+    syncLexiconPageUiOnly();
+    syncQuickRepliesPageUiOnly();
+    refreshDiagnosticsPage();
+    refreshAboutPage()
+  } else ()
 }
 
 def performBackgroundFlush(): Void = {
-    let s = bridgeShared();
-    bridgeFlushUserDataSync(s)
+  let s = bridgeShared();
+  bridgeFlushUserDataSync(s)
 }
 
 def handleMemoryWarning(): Void = {
-    let s = bridgeShared();
-    bridgeHandleMemoryWarning(s)
+  let s = bridgeShared();
+  bridgeHandleMemoryWarning(s)
 }
 
 def initialLaunchPage(): IOSSettingsPage =
-    if (hasProcessArgument("--page-setup")) PageSetupGuide
-    else if (hasProcessArgument("--page-schema") || hasProcessArgument("--tab-typing")) PageSchema
-    else if (hasProcessArgument("--page-keyboard")) PageKeyboard
-    else if (hasProcessArgument("--page-correction") || hasProcessArgument("--tab-typo")) PageCorrection
-    else if (hasProcessArgument("--page-formatting")) PageFormatting
-    else if (hasProcessArgument("--page-quick-replies") || hasProcessArgument("--tab-quick-replies")) PageQuickReplies
-    else if (hasProcessArgument("--page-lexicon") || hasProcessArgument("--tab-lexicon")) PageLexicon
-    else if (hasProcessArgument("--page-diagnostics")) PageDiagnostics
-    else if (hasProcessArgument("--page-about")) PageAbout
-    else PageRoot
+  if (hasProcessArgument("--page-setup")) PageSetupGuide
+  else if (hasProcessArgument("--page-schema") || hasProcessArgument("--tab-typing")) PageSchema
+  else if (hasProcessArgument("--page-keyboard")) PageKeyboard
+  else if (hasProcessArgument("--page-correction") || hasProcessArgument("--tab-typo")) PageCorrection
+  else if (hasProcessArgument("--page-formatting")) PageFormatting
+  else if (hasProcessArgument("--page-quick-replies") || hasProcessArgument("--tab-quick-replies")) PageQuickReplies
+  else if (hasProcessArgument("--page-lexicon") || hasProcessArgument("--tab-lexicon")) PageLexicon
+  else if (hasProcessArgument("--page-diagnostics")) PageDiagnostics
+  else if (hasProcessArgument("--page-about")) PageAbout
+  else PageRoot
 
 def main(): Void = {
-    let _ = bridgeShared();
-    registerRootPageClass();
-    registerSetupGuidePageClass();
-    registerSchemaPageClass();
-    registerKeyboardPageClass();
-    registerCorrectionPageClass();
-    registerFormattingPageClass();
-    registerQuickRepliesPageClass();
-    registerLexiconPageClass();
-    registerDiagnosticsPageClass();
-    registerAboutPageClass();
+  let _ = bridgeShared();
+  registerRootPageClass();
+  registerSetupGuidePageClass();
+  registerSchemaPageClass();
+  registerKeyboardPageClass();
+  registerCorrectionPageClass();
+  registerFormattingPageClass();
+  registerQuickRepliesPageClass();
+  registerLexiconPageClass();
+  registerDiagnosticsPageClass();
+  registerAboutPageClass();
 
-    let startPage = initialLaunchPage();
-    if (startPage != PageRoot) {
-        dispatchMainAfterMs(150, () -> navigateToPage(startPage, false))
-    };
+  let startPage = initialLaunchPage();
+  if (startPage != PageRoot) {
+    dispatchMainAfterMs(150, () -> navigateToPage(startPage, false))
+  };
 
-    runIOSNavApp(IOSNavAppCallbacks {
-        navRootClassName: "JuxuRootVC",
-        navRootTitle: "句序",
-        navOnForegroundSync: performForegroundSync,
-        navOnBackgroundFlush: performBackgroundFlush,
-        navOnMemoryWarning: handleMemoryWarning,
-        navOnOpenUrl: handleDeepLink,
-    })
+  runIOSNavApp(IOSNavAppCallbacks {
+    navRootClassName: "JuxuRootVC",
+    navRootTitle: "句序",
+    navOnForegroundSync: performForegroundSync,
+    navOnBackgroundFlush: performBackgroundFlush,
+    navOnMemoryWarning: handleMemoryWarning,
+    navOnOpenUrl: handleDeepLink,
+  })
 }

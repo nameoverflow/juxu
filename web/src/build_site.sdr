@@ -17,396 +17,396 @@ use std.str.{intToStr, strEndsWith}
 use sys.env.{args}
 use sys.fs.{readFile, writeFile, readFileBytes, writeFileBytes, readDir, mkdirAll}
 use html.{
-    TmplVal, tObj, tList, tStr, tBool,
-    renderTemplateWithPartials, compileTemplate
+  TmplVal, tObj, tList, tStr, tBool,
+  renderTemplateWithPartials, compileTemplate
 }
 use models.{
-    GlyphEntry, SentenceToken, SentenceSpec, SchemeRowView,
-    isQuietCell, isBackdropCangjieCell, formatBackdropCode, schemeRowsFor
+  GlyphEntry, SentenceToken, SentenceSpec, SchemeRowView,
+  isQuietCell, isBackdropCangjieCell, formatBackdropCode, schemeRowsFor
 }
 use tables.{VerifiedSiteData, loadVerifiedSiteData}
 
 def glyphToTmplVal(g: GlyphEntry): TmplVal = tObj([
-    ("ch", tStr(g.ch)),
-    ("wb86", tStr(g.wb86)),
-    ("wb86_short", tStr(g.wb86Short)),
-    ("wb98", tStr(g.wb98)),
-    ("wb06", tStr(g.wb06)),
-    ("cj5", tStr(g.cj5)),
-    ("cj5_roots", tStr(g.cj5Roots)),
-    ("cj3", tStr(g.cj3)),
-    ("cj6", tStr(g.cj6)),
-    ("sp", tStr(g.sp)),
-    ("flypy", tStr(g.flypy)),
-    ("py", tStr(g.py)),
+  ("ch", tStr(g.ch)),
+  ("wb86", tStr(g.wb86)),
+  ("wb86_short", tStr(g.wb86Short)),
+  ("wb98", tStr(g.wb98)),
+  ("wb06", tStr(g.wb06)),
+  ("cj5", tStr(g.cj5)),
+  ("cj5_roots", tStr(g.cj5Roots)),
+  ("cj3", tStr(g.cj3)),
+  ("cj6", tStr(g.cj6)),
+  ("sp", tStr(g.sp)),
+  ("flypy", tStr(g.flypy)),
+  ("py", tStr(g.py)),
 ])
 
 def tokenToTmplVal(tk: SentenceToken): TmplVal = tObj([
-    ("ch", tStr(tk.stCh)),
-    ("code", tStr(tk.stCode)),
-    ("sub", tStr(tk.stSub)),
-    ("space", tBool(tk.stSpace)),
-    ("en", tBool(tk.stEn)),
+  ("ch", tStr(tk.stCh)),
+  ("code", tStr(tk.stCode)),
+  ("sub", tStr(tk.stSub)),
+  ("space", tBool(tk.stSpace)),
+  ("en", tBool(tk.stEn)),
 ])
 
 def sentenceToTmplVal(s: SentenceSpec): TmplVal = {
-    let toksRev: Cell (List TmplVal) = cell Nil;
-    for tk in s.ssTokens {
-        toksRev <- Cons(tokenToTmplVal(tk), @toksRev)
-    };
-    tObj([
-        ("id", tStr(s.ssId)),
-        ("tabLabel", tStr(s.ssTabLabel)),
-        ("label", tStr(s.ssLabel)),
-        ("tag", tStr(s.ssTag)),
-        ("metric", tStr(s.ssMetric)),
-        ("context", tStr(s.ssContext)),
-        ("alt1", tStr(s.ssAlt1)),
-        ("alt2", tStr(s.ssAlt2)),
-        ("alt3", tStr(s.ssAlt3)),
-        ("tokens", tList(listRev(@toksRev))),
-    ])
+  let toksRev: Cell (List TmplVal) = cell Nil;
+  for tk in s.ssTokens {
+    toksRev <- Cons(tokenToTmplVal(tk), @toksRev)
+  };
+  tObj([
+    ("id", tStr(s.ssId)),
+    ("tabLabel", tStr(s.ssTabLabel)),
+    ("label", tStr(s.ssLabel)),
+    ("tag", tStr(s.ssTag)),
+    ("metric", tStr(s.ssMetric)),
+    ("context", tStr(s.ssContext)),
+    ("alt1", tStr(s.ssAlt1)),
+    ("alt2", tStr(s.ssAlt2)),
+    ("alt3", tStr(s.ssAlt3)),
+    ("tokens", tList(listRev(@toksRev))),
+  ])
 }
 
 def schemeRowToTmplVal(r: SchemeRowView): TmplVal = tObj([
-    ("label", tStr(r.srvLabel)),
-    ("val", tStr(r.srvCode)),
-    ("roots", tStr(r.srvRoots)),
+  ("label", tStr(r.srvLabel)),
+  ("val", tStr(r.srvCode)),
+  ("roots", tStr(r.srvRoots)),
 ])
 
 def sdrStrLit(s: String): String = {
-    let n = strLen(s);
-    let out = bytesWithCap(n + 8);
-    bytesPushByte(out, 34);
-    let i = cell 0;
-    while (@i < n) {
-        let b = strByteAt(s, @i);
-        if (b == 34) { bytesPushStr(out, "\\\"") }
-        else if (b == 92) { bytesPushStr(out, "\\\\") }
-        else if (b == 10) { bytesPushStr(out, "\\n") }
-        else if (b == 13) { bytesPushStr(out, "\\r") }
-        else if (b == 9) { bytesPushStr(out, "\\t") }
-        else { bytesPushByte(out, b) };
-        i <- @i + 1
-    };
-    bytesPushByte(out, 34);
-    bytesToString(out)
+  let n = strLen(s);
+  let out = bytesWithCap(n + 8);
+  bytesPushByte(out, 34);
+  let i = cell 0;
+  while (@i < n) {
+    let b = strByteAt(s, @i);
+    if (b == 34) { bytesPushStr(out, "\\\"") }
+    else if (b == 92) { bytesPushStr(out, "\\\\") }
+    else if (b == 10) { bytesPushStr(out, "\\n") }
+    else if (b == 13) { bytesPushStr(out, "\\r") }
+    else if (b == 9) { bytesPushStr(out, "\\t") }
+    else { bytesPushByte(out, b) };
+    i <- @i + 1
+  };
+  bytesPushByte(out, 34);
+  bytesToString(out)
 }
 
 def emitGlyphExpr(out: Bytes, g: GlyphEntry): Void = {
-    bytesPushStr(out, "    GlyphEntry { ch: " + sdrStrLit(g.ch)
-        + ", wb86: " + sdrStrLit(g.wb86)
-        + ", wb86Short: " + sdrStrLit(g.wb86Short)
-        + ", wb98: " + sdrStrLit(g.wb98)
-        + ", wb06: " + sdrStrLit(g.wb06)
-        + ", cj5: " + sdrStrLit(g.cj5)
-        + ", cj5Roots: " + sdrStrLit(g.cj5Roots)
-        + ", cj3: " + sdrStrLit(g.cj3)
-        + ", cj6: " + sdrStrLit(g.cj6)
-        + ", sp: " + sdrStrLit(g.sp)
-        + ", flypy: " + sdrStrLit(g.flypy)
-        + ", py: " + sdrStrLit(g.py) + " },\n")
+  bytesPushStr(out, "    GlyphEntry { ch: " + sdrStrLit(g.ch)
+    + ", wb86: " + sdrStrLit(g.wb86)
+    + ", wb86Short: " + sdrStrLit(g.wb86Short)
+    + ", wb98: " + sdrStrLit(g.wb98)
+    + ", wb06: " + sdrStrLit(g.wb06)
+    + ", cj5: " + sdrStrLit(g.cj5)
+    + ", cj5Roots: " + sdrStrLit(g.cj5Roots)
+    + ", cj3: " + sdrStrLit(g.cj3)
+    + ", cj6: " + sdrStrLit(g.cj6)
+    + ", sp: " + sdrStrLit(g.sp)
+    + ", flypy: " + sdrStrLit(g.flypy)
+    + ", py: " + sdrStrLit(g.py) + " },\n")
 }
 
 def generateGlyphDataModule(siteData: VerifiedSiteData): String = {
-    let out = bytesWithCap(16384);
-    bytesPushStr(out, "// Auto-generated by web/src/build_site.sdr from resources/raw-tables/ — do not edit by hand.\n\n");
-    bytesPushStr(out, "use models.{GlyphEntry, SentenceToken, SentenceSpec}\n\n");
+  let out = bytesWithCap(16384);
+  bytesPushStr(out, "// Auto-generated by web/src/build_site.sdr from resources/raw-tables/ — do not edit by hand.\n\n");
+  bytesPushStr(out, "use models.{GlyphEntry, SentenceToken, SentenceSpec}\n\n");
 
-    bytesPushStr(out, "/// All 72 Hero ambient glyphs verified directly from `resources/raw-tables/`.\n");
-    bytesPushStr(out, "pub def heroGlyphs(): List GlyphEntry = [\n");
-    for g in siteData.vsdGlyphs { emitGlyphExpr(out, g) };
-    bytesPushStr(out, "]\n\n");
+  bytesPushStr(out, "/// All 72 Hero ambient glyphs verified directly from `resources/raw-tables/`.\n");
+  bytesPushStr(out, "pub def heroGlyphs(): List GlyphEntry = [\n");
+  for g in siteData.vsdGlyphs { emitGlyphExpr(out, g) };
+  bytesPushStr(out, "]\n\n");
 
-    bytesPushStr(out, "/// All 8 single-character 9-scheme comparator showcase glyphs.\n");
-    bytesPushStr(out, "pub def showcaseGlyphs(): List GlyphEntry = [\n");
-    for g in siteData.vsdShowcase { emitGlyphExpr(out, g) };
-    bytesPushStr(out, "]\n\n");
+  bytesPushStr(out, "/// All 8 single-character 9-scheme comparator showcase glyphs.\n");
+  bytesPushStr(out, "pub def showcaseGlyphs(): List GlyphEntry = [\n");
+  for g in siteData.vsdShowcase { emitGlyphExpr(out, g) };
+  bytesPushStr(out, "]\n\n");
 
-    bytesPushStr(out, "/// All 4 whole-sentence context-decoding specimens.\n");
-    bytesPushStr(out, "pub def specimenSentences(): List SentenceSpec = [\n");
-    for s in siteData.vsdSentences {
-        bytesPushStr(out, "    SentenceSpec {\n");
-        bytesPushStr(out, "        ssId: " + sdrStrLit(s.ssId) + ",\n");
-        bytesPushStr(out, "        ssTabLabel: " + sdrStrLit(s.ssTabLabel) + ",\n");
-        bytesPushStr(out, "        ssLabel: " + sdrStrLit(s.ssLabel) + ",\n");
-        bytesPushStr(out, "        ssTag: " + sdrStrLit(s.ssTag) + ",\n");
-        bytesPushStr(out, "        ssMetric: " + sdrStrLit(s.ssMetric) + ",\n");
-        bytesPushStr(out, "        ssContext: " + sdrStrLit(s.ssContext) + ",\n");
-        bytesPushStr(out, "        ssAlt1: " + sdrStrLit(s.ssAlt1) + ",\n");
-        bytesPushStr(out, "        ssAlt2: " + sdrStrLit(s.ssAlt2) + ",\n");
-        bytesPushStr(out, "        ssAlt3: " + sdrStrLit(s.ssAlt3) + ",\n");
-        bytesPushStr(out, "        ssTokens: [\n");
-        for tk in s.ssTokens {
-            bytesPushStr(out, "            SentenceToken { stCh: " + sdrStrLit(tk.stCh)
-                + ", stCode: " + sdrStrLit(tk.stCode)
-                + ", stSub: " + sdrStrLit(tk.stSub)
-                + ", stSpace: " + (if (tk.stSpace) "true" else "false")
-                + ", stEn: " + (if (tk.stEn) "true" else "false") + " },\n")
-        };
-        bytesPushStr(out, "        ],\n");
-        bytesPushStr(out, "    },\n")
+  bytesPushStr(out, "/// All 4 whole-sentence context-decoding specimens.\n");
+  bytesPushStr(out, "pub def specimenSentences(): List SentenceSpec = [\n");
+  for s in siteData.vsdSentences {
+    bytesPushStr(out, "    SentenceSpec {\n");
+    bytesPushStr(out, "        ssId: " + sdrStrLit(s.ssId) + ",\n");
+    bytesPushStr(out, "        ssTabLabel: " + sdrStrLit(s.ssTabLabel) + ",\n");
+    bytesPushStr(out, "        ssLabel: " + sdrStrLit(s.ssLabel) + ",\n");
+    bytesPushStr(out, "        ssTag: " + sdrStrLit(s.ssTag) + ",\n");
+    bytesPushStr(out, "        ssMetric: " + sdrStrLit(s.ssMetric) + ",\n");
+    bytesPushStr(out, "        ssContext: " + sdrStrLit(s.ssContext) + ",\n");
+    bytesPushStr(out, "        ssAlt1: " + sdrStrLit(s.ssAlt1) + ",\n");
+    bytesPushStr(out, "        ssAlt2: " + sdrStrLit(s.ssAlt2) + ",\n");
+    bytesPushStr(out, "        ssAlt3: " + sdrStrLit(s.ssAlt3) + ",\n");
+    bytesPushStr(out, "        ssTokens: [\n");
+    for tk in s.ssTokens {
+      bytesPushStr(out, "            SentenceToken { stCh: " + sdrStrLit(tk.stCh)
+        + ", stCode: " + sdrStrLit(tk.stCode)
+        + ", stSub: " + sdrStrLit(tk.stSub)
+        + ", stSpace: " + (if (tk.stSpace) "true" else "false")
+        + ", stEn: " + (if (tk.stEn) "true" else "false") + " },\n")
     };
-    bytesPushStr(out, "]\n");
-    bytesToString(out)
+    bytesPushStr(out, "        ],\n");
+    bytesPushStr(out, "    },\n")
+  };
+  bytesPushStr(out, "]\n");
+  bytesToString(out)
 }
 
 def loadPartials(dirPath: String): Result (Map String String) String = {
-    let entries = readDir(dirPath)?;
-    let partials: Map String String = mapNew();
-    for entry in entries {
-        if (strEndsWith(entry, ".shtm")) {
-            let content = readFile(pathJoin(dirPath, entry))?;
-            mapInsert(partials, pathStem(entry), content)
-        }
-    };
-    Ok(partials)
+  let entries = readDir(dirPath)?;
+  let partials: Map String String = mapNew();
+  for entry in entries {
+    if (strEndsWith(entry, ".shtm")) {
+      let content = readFile(pathJoin(dirPath, entry))?;
+      mapInsert(partials, pathStem(entry), content)
+    }
+  };
+  Ok(partials)
 }
 
 def findGlyphOrFail(xs: List GlyphEntry, target: String): Result GlyphEntry String = {
-    let found: Cell (Option GlyphEntry) = cell None;
-    for g in xs {
-        if (g.ch == target) {
-            found <- Some(g);
-            break
-        }
-    };
-    match @found {
-        Some(g) -> Ok(g),
-        None -> Err("missing required glyph: " + target),
+  let found: Cell (Option GlyphEntry) = cell None;
+  for g in xs {
+    if (g.ch == target) {
+      found <- Some(g);
+      break
     }
+  };
+  match @found {
+    Some(g) -> Ok(g),
+    None -> Err("missing required glyph: " + target),
+  }
 }
 
 def assetHref(relPath: String, filePath: String): Result String String = {
-    let raw = readFile(filePath)?;
-    let digest = strSlice(sha256Hex(raw), 0, 12);
-    Ok(relPath + "?v=" + digest)
+  let raw = readFile(filePath)?;
+  let digest = strSlice(sha256Hex(raw), 0, 12);
+  Ok(relPath + "?v=" + digest)
 }
 
 def syncUiImageAsset(fileName: String): Result String String = {
-    let srcPath = pathJoin("assets/ui", fileName);
-    let dstDir = "../site/assets/ui";
-    mkdirAll(dstDir)?;
-    let dstPath = pathJoin(dstDir, fileName);
-    let raw = readFileBytes(srcPath)?;
-    writeFileBytes(dstPath, raw)?;
-    let digest = strSlice(sha256Hex(bytesToString(raw)), 0, 12);
-    Ok("./assets/ui/" + fileName + "?v=" + digest)
+  let srcPath = pathJoin("assets/ui", fileName);
+  let dstDir = "../site/assets/ui";
+  mkdirAll(dstDir)?;
+  let dstPath = pathJoin(dstDir, fileName);
+  let raw = readFileBytes(srcPath)?;
+  writeFileBytes(dstPath, raw)?;
+  let digest = strSlice(sha256Hex(bytesToString(raw)), 0, 12);
+  Ok("./assets/ui/" + fileName + "?v=" + digest)
 }
 
 def uiTabVal(id: String, label: String, src: String, alt: String, caption: String, active: Bool): TmplVal = tObj([
-    ("id", tStr(id)),
-    ("label", tStr(label)),
-    ("src", tStr(src)),
-    ("alt", tStr(alt)),
-    ("caption", tStr(caption)),
-    ("active", tBool(active)),
+  ("id", tStr(id)),
+  ("label", tStr(label)),
+  ("src", tStr(src)),
+  ("alt", tStr(alt)),
+  ("caption", tStr(caption)),
+  ("active", tBool(active)),
 ])
 
 def buildInitialBackdropVals(glyphs: List GlyphEntry): List TmplVal = {
-    let cols = 12;
-    let total = 72;
-    let rev: Cell (List TmplVal) = cell Nil;
-    let i = cell 0;
-    for g in glyphs {
-        let idx = @i;
-        if (idx >= total) { break };
-        rev <- Cons(tObj([
-            ("idx", tStr(intToStr(idx))),
-            ("ch", tStr(g.ch)),
-            ("code", tStr(formatBackdropCode(g, idx, cols))),
-            ("isRoots", tBool(isBackdropCangjieCell(idx, cols))),
-            ("quiet", tBool(isQuietCell(idx, cols))),
-        ]), @rev);
-        i <- idx + 1
-    };
-    listRev(@rev)
+  let cols = 12;
+  let total = 72;
+  let rev: Cell (List TmplVal) = cell Nil;
+  let i = cell 0;
+  for g in glyphs {
+    let idx = @i;
+    if (idx >= total) { break };
+    rev <- Cons(tObj([
+      ("idx", tStr(intToStr(idx))),
+      ("ch", tStr(g.ch)),
+      ("code", tStr(formatBackdropCode(g, idx, cols))),
+      ("isRoots", tBool(isBackdropCangjieCell(idx, cols))),
+      ("quiet", tBool(isQuietCell(idx, cols))),
+    ]), @rev);
+    i <- idx + 1
+  };
+  listRev(@rev)
 }
 
 pub def main(): Result Void String = {
-    let mode = match args() {
-        Cons(_, Cons(cmd, _)) -> cmd,
-        _ -> "all",
+  let mode = match args() {
+    Cons(_, Cons(cmd, _)) -> cmd,
+    _ -> "all",
+  };
+  let doCodegen = mode == "all" || mode == "codegen";
+  let doRender = mode == "all" || mode == "render";
+  if (!doCodegen && !doRender) {
+    Err("unknown build_site mode: " + mode + " (expected: codegen | render | all)")
+  } else {
+    // 1. Load & verify real codes from ../resources/raw-tables/
+    let siteData = loadVerifiedSiteData("../resources/raw-tables")?;
+
+    if (doCodegen) {
+      // 2. Emit verified src/generated/glyph_data.sdr
+      mkdirAll("src/generated")?;
+      let glyphMod = generateGlyphDataModule(siteData);
+      writeFile("src/generated/glyph_data.sdr", glyphMod)?;
+      printLn("Generated src/generated/glyph_data.sdr from resources/raw-tables/");
+
+      // 3. Compile templates/islands.shtm -> src/generated/islands_tpl.sdr
+      let islandsSrc = readFile("templates/islands.shtm")?;
+      let islandsMod = compileTemplate(islandsSrc, "templates/islands.shtm")?;
+      writeFile("src/generated/islands_tpl.sdr", islandsMod)?;
+      printLn("Compiled templates/islands.shtm -> src/generated/islands_tpl.sdr")
     };
-    let doCodegen = mode == "all" || mode == "codegen";
-    let doRender = mode == "all" || mode == "render";
-    if (!doCodegen && !doRender) {
-        Err("unknown build_site mode: " + mode + " (expected: codegen | render | all)")
-    } else {
-        // 1. Load & verify real codes from ../resources/raw-tables/
-        let siteData = loadVerifiedSiteData("../resources/raw-tables")?;
 
-        if (doCodegen) {
-            // 2. Emit verified src/generated/glyph_data.sdr
-            mkdirAll("src/generated")?;
-            let glyphMod = generateGlyphDataModule(siteData);
-            writeFile("src/generated/glyph_data.sdr", glyphMod)?;
-            printLn("Generated src/generated/glyph_data.sdr from resources/raw-tables/");
+    if (doRender) {
+      let juGlyph = findGlyphOrFail(siteData.vsdGlyphs, "句")?;
+      let xuGlyph = findGlyphOrFail(siteData.vsdGlyphs, "序")?;
+      let firstSentence = match siteData.vsdSentences {
+        Cons(s, _) -> Ok(s),
+        Nil -> Err("no sentences loaded"),
+      }?;
 
-            // 3. Compile templates/islands.shtm -> src/generated/islands_tpl.sdr
-            let islandsSrc = readFile("templates/islands.shtm")?;
-            let islandsMod = compileTemplate(islandsSrc, "templates/islands.shtm")?;
-            writeFile("src/generated/islands_tpl.sdr", islandsMod)?;
-            printLn("Compiled templates/islands.shtm -> src/generated/islands_tpl.sdr")
-        };
+      // 4. Content-hash built static assets so CDN/Safari never serve mismatched HTML + JS/CSS
+      let stylesHref = assetHref("./styles.css", "../site/styles.css")?;
+      let domHostHref = assetHref("./dom_host.mjs", "../site/dom_host.mjs")?;
+      let appHref = assetHref("./app.mjs", "../site/app.mjs")?;
+      let bootScript = "import \"" + domHostHref + "\";\nimport \"" + appHref + "\";";
 
-        if (doRender) {
-            let juGlyph = findGlyphOrFail(siteData.vsdGlyphs, "句")?;
-            let xuGlyph = findGlyphOrFail(siteData.vsdGlyphs, "序")?;
-            let firstSentence = match siteData.vsdSentences {
-                Cons(s, _) -> Ok(s),
-                Nil -> Err("no sentences loaded"),
-            }?;
+      // 4b. Sync & content-hash real macOS / iOS native UI screenshots into ../site/assets/ui/
+      let macHorizHref = syncUiImageAsset("macos-horizontal-light.png")?;
+      let macVertHref = syncUiImageAsset("macos-vertical-light.png")?;
+      let macDarkHref = syncUiImageAsset("macos-dark.png")?;
+      let ios26Href = syncUiImageAsset("ios-26-light.png")?;
+      let iosT9Href = syncUiImageAsset("ios-t9-light.png")?;
+      let iosDarkHref = syncUiImageAsset("ios-26-dark.png")?;
 
-            // 4. Content-hash built static assets so CDN/Safari never serve mismatched HTML + JS/CSS
-            let stylesHref = assetHref("./styles.css", "../site/styles.css")?;
-            let domHostHref = assetHref("./dom_host.mjs", "../site/dom_host.mjs")?;
-            let appHref = assetHref("./app.mjs", "../site/app.mjs")?;
-            let bootScript = "import \"" + domHostHref + "\";\nimport \"" + appHref + "\";";
+      let macosUiTabs = [
+        uiTabVal(
+          "mac-horiz",
+          "横排候选",
+          macHorizHref,
+          "句序 macOS 原生横排候选窗，正在全拼整句输入「去公园散步」",
+          "原生单行横排候选窗，行内预编辑与系统光标自然衔接",
+          true
+        ),
+        uiTabVal(
+          "mac-vert",
+          "竖排候选",
+          macVertHref,
+          "句序 macOS 原生竖排候选窗，正在全拼整句输入「今天晚上风很轻柔」",
+          "支持切换竖排候选列表，长句与多候选一目了然",
+          false
+        ),
+        uiTabVal(
+          "mac-dark",
+          "深色外观",
+          macDarkHref,
+          "句序 macOS 深色模式下的原生横排候选窗，正在输入「去公园散步」",
+          "深浅色外观随 macOS 系统自动切换，夜间输入柔和清晰",
+          false
+        ),
+      ];
+      let iosUiTabs = [
+        uiTabVal(
+          "ios-26",
+          "全拼 26 键",
+          ios26Href,
+          "句序 iOS 原生全拼 26 键键盘与候选栏，正在整句输入「去公园散步」",
+          "贴合原生尺寸的纯平 26 键与独立候选栏，整句连打利落跟手",
+          true
+        ),
+        uiTabVal(
+          "ios-t9",
+          "九宫格",
+          iosT9Href,
+          "句序 iOS 原生九宫格全拼键盘与左侧音节栏，正在输入「去公园跑步 / 去公园散步」",
+          "单手九宫格全拼，左侧实时显示候选音节，轻松切分多音词",
+          false
+        ),
+        uiTabVal(
+          "ios-dark",
+          "深色外观",
+          iosDarkHref,
+          "句序 iOS 深色模式下的全拼 26 键键盘与候选栏，正在输入「去公园散步」",
+          "深色模式自动适配，低光环境下键帽对比度依然清晰",
+          false
+        ),
+      ];
 
-            // 4b. Sync & content-hash real macOS / iOS native UI screenshots into ../site/assets/ui/
-            let macHorizHref = syncUiImageAsset("macos-horizontal-light.png")?;
-            let macVertHref = syncUiImageAsset("macos-vertical-light.png")?;
-            let macDarkHref = syncUiImageAsset("macos-dark.png")?;
-            let ios26Href = syncUiImageAsset("ios-26-light.png")?;
-            let iosT9Href = syncUiImageAsset("ios-t9-light.png")?;
-            let iosDarkHref = syncUiImageAsset("ios-26-dark.png")?;
+      // 5. Build runtime TmplVal context and render ../site/index.html from Jade `.shtm`
+      let showcaseValsRev: Cell (List TmplVal) = cell Nil;
+      for g in siteData.vsdShowcase { showcaseValsRev <- Cons(glyphToTmplVal(g), @showcaseValsRev) };
+      let sentenceValsRev: Cell (List TmplVal) = cell Nil;
+      for s in siteData.vsdSentences { sentenceValsRev <- Cons(sentenceToTmplVal(s), @sentenceValsRev) };
+      let compRowsRev: Cell (List TmplVal) = cell Nil;
+      for r in schemeRowsFor(juGlyph) { compRowsRev <- Cons(schemeRowToTmplVal(r), @compRowsRev) };
 
-            let macosUiTabs = [
-                uiTabVal(
-                    "mac-horiz",
-                    "横排候选",
-                    macHorizHref,
-                    "句序 macOS 原生横排候选窗，正在全拼整句输入「去公园散步」",
-                    "原生单行横排候选窗，行内预编辑与系统光标自然衔接",
-                    true
-                ),
-                uiTabVal(
-                    "mac-vert",
-                    "竖排候选",
-                    macVertHref,
-                    "句序 macOS 原生竖排候选窗，正在全拼整句输入「今天晚上风很轻柔」",
-                    "支持切换竖排候选列表，长句与多候选一目了然",
-                    false
-                ),
-                uiTabVal(
-                    "mac-dark",
-                    "深色外观",
-                    macDarkHref,
-                    "句序 macOS 深色模式下的原生横排候选窗，正在输入「去公园散步」",
-                    "深浅色外观随 macOS 系统自动切换，夜间输入柔和清晰",
-                    false
-                ),
-            ];
-            let iosUiTabs = [
-                uiTabVal(
-                    "ios-26",
-                    "全拼 26 键",
-                    ios26Href,
-                    "句序 iOS 原生全拼 26 键键盘与候选栏，正在整句输入「去公园散步」",
-                    "贴合原生尺寸的纯平 26 键与独立候选栏，整句连打利落跟手",
-                    true
-                ),
-                uiTabVal(
-                    "ios-t9",
-                    "九宫格",
-                    iosT9Href,
-                    "句序 iOS 原生九宫格全拼键盘与左侧音节栏，正在输入「去公园跑步 / 去公园散步」",
-                    "单手九宫格全拼，左侧实时显示候选音节，轻松切分多音词",
-                    false
-                ),
-                uiTabVal(
-                    "ios-dark",
-                    "深色外观",
-                    iosDarkHref,
-                    "句序 iOS 深色模式下的全拼 26 键键盘与候选栏，正在输入「去公园散步」",
-                    "深色模式自动适配，低光环境下键帽对比度依然清晰",
-                    false
-                ),
-            ];
+      let ctx = tObj([
+        ("site", tObj([
+          ("lang", tStr("zh-Hans")),
+          ("title", tStr("句序 Juxu — 纯本地智能中文输入法")),
+          ("description", tStr("面向 macOS 与 iOS 的纯本地中文输入法。支持全拼、双拼、五笔与仓颉 9 套方案，统一提供整句连打与上下文联想，完全离线运行，不联网、不上传隐私。")),
+          ("ogDescription", tStr("面向 macOS 与 iOS 的纯本地中文输入法。支持全拼、双拼、五笔与仓颉整句连打，完全离线运行，不联网、不上传隐私。")),
+          ("url", tStr("https://hcyue.me/juxu/")),
+          ("repoUrl", tStr("https://github.com/nameoverflow/juxu")),
+          ("releasesUrl", tStr("https://github.com/nameoverflow/juxu/releases/latest")),
+        ])),
+        ("assets", tObj([
+          ("stylesHref", tStr(stylesHref)),
+          ("domHostHref", tStr(domHostHref)),
+          ("appHref", tStr(appHref)),
+          ("bootScript", tStr(bootScript)),
+        ])),
+        ("leadGlyph", glyphToTmplVal(juGlyph)),
+        ("juGlyph", glyphToTmplVal(juGlyph)),
+        ("xuGlyph", glyphToTmplVal(xuGlyph)),
+        ("initialBackdropCells", tList(buildInitialBackdropVals(siteData.vsdGlyphs))),
+        ("showcase", tList(listRev(@showcaseValsRev))),
+        ("initialCompRows", tList(listRev(@compRowsRev))),
+        ("firstSentence", sentenceToTmplVal(firstSentence)),
+        ("sentences", tList(listRev(@sentenceValsRev))),
+        ("platformUi", tObj([
+          ("macos", tObj([
+            ("defaultSrc", tStr(macHorizHref)),
+            ("defaultAlt", tStr("句序 macOS 原生横排候选窗，正在全拼整句输入「去公园散步」")),
+            ("defaultCaption", tStr("原生单行横排候选窗，行内预编辑与系统光标自然衔接")),
+            ("tabs", tList(macosUiTabs)),
+          ])),
+          ("ios", tObj([
+            ("defaultSrc", tStr(ios26Href)),
+            ("defaultAlt", tStr("句序 iOS 原生全拼 26 键键盘与候选栏，正在整句输入「去公园散步」")),
+            ("defaultCaption", tStr("贴合原生尺寸的纯平 26 键与独立候选栏，整句连打利落跟手")),
+            ("tabs", tList(iosUiTabs)),
+          ])),
+        ])),
+        ("metrics", tList([
+          tObj([("label", tStr("联网上传")), ("value", tStr("0 B")), ("note", tStr("词典与联想全部离线运行"))]),
+          tObj([("label", tStr("启动速度")), ("value", tStr("~1 ms")), ("note", tStr("打开即用，内存占用极低"))]),
+          tObj([("label", tStr("按键响应")), ("value", tStr("< 0.25 ms")), ("note", tStr("快速连打依然跟手不卡顿"))]),
+          tObj([("label", tStr("输入方案")), ("value", tStr("9 套")), ("note", tStr("拼音、五笔、仓颉整句互通"))]),
+        ])),
+        ("install", tObj([
+          ("macosCmd", tStr("curl -fsSL https://raw.githubusercontent.com/nameoverflow/juxu/main/scripts/install-macos.sh | sh")),
+          ("iosPrompt", tStr("请从 https://github.com/nameoverflow/juxu/releases/latest 下载最新的 Juxu-*-iOS-arm64.ipa 并解压 Payload/Juxu.app，查找我本机 Xcode 已登录的 Apple Development 签名证书、Team ID 和对应设备（通过 `xcrun devicectl list devices`），为宿主 App（`Juxu.app`）和键盘扩展（`PlugIns/JuxuKeyboard.appex`）改写唯一的 Bundle ID 与匹配的个人 `.mobileprovision`，注意将两者 `Info.plist` 中的 `JuxuSettingsGroup` 与签名 entitlements 中的 `keychain-access-groups` 均设为显式 `<TEAM_ID>.im.juxu.settings`（不要原样嵌入通配 `<TEAM_ID>.*`，否则 iOS Keychain 会报 -34018），先签 `JuxuKeyboard.appex` 再签 `Juxu.app`，最后通过 `xcrun devicectl device install app` 安装到我连接的 iPhone。")),
+        ])),
+      ]);
 
-            // 5. Build runtime TmplVal context and render ../site/index.html from Jade `.shtm`
-            let showcaseValsRev: Cell (List TmplVal) = cell Nil;
-            for g in siteData.vsdShowcase { showcaseValsRev <- Cons(glyphToTmplVal(g), @showcaseValsRev) };
-            let sentenceValsRev: Cell (List TmplVal) = cell Nil;
-            for s in siteData.vsdSentences { sentenceValsRev <- Cons(sentenceToTmplVal(s), @sentenceValsRev) };
-            let compRowsRev: Cell (List TmplVal) = cell Nil;
-            for r in schemeRowsFor(juGlyph) { compRowsRev <- Cons(schemeRowToTmplVal(r), @compRowsRev) };
+      let partials = loadPartials("templates/partials")?;
+      let privacyStylesHref = assetHref("../styles.css", "../site/styles.css")?;
+      let privacyCtx = tObj([
+        ("site", tObj([
+          ("lang", tStr("zh-Hans")),
+          ("repoUrl", tStr("https://github.com/nameoverflow/juxu")),
+        ])),
+        ("privacy", tObj([
+          ("url", tStr("https://hcyue.me/juxu/privacy/")),
+          ("stylesHref", tStr(privacyStylesHref)),
+        ])),
+      ]);
+      let privacySrc = readFile("templates/privacy.shtm")?;
+      let renderedPrivacy = renderTemplateWithPartials(privacySrc, privacyCtx, partials)?;
+      mkdirAll("../site/privacy")?;
+      writeFile("../site/privacy/index.html", renderedPrivacy)?;
+      printLn("Generated ../site/privacy/index.html (" + privacyStylesHref + ")");
 
-            let ctx = tObj([
-                ("site", tObj([
-                    ("lang", tStr("zh-Hans")),
-                    ("title", tStr("句序 Juxu — 纯本地智能中文输入法")),
-                    ("description", tStr("面向 macOS 与 iOS 的纯本地中文输入法。支持全拼、双拼、五笔与仓颉 9 套方案，统一提供整句连打与上下文联想，完全离线运行，不联网、不上传隐私。")),
-                    ("ogDescription", tStr("面向 macOS 与 iOS 的纯本地中文输入法。支持全拼、双拼、五笔与仓颉整句连打，完全离线运行，不联网、不上传隐私。")),
-                    ("url", tStr("https://hcyue.me/juxu/")),
-                    ("repoUrl", tStr("https://github.com/nameoverflow/juxu")),
-                    ("releasesUrl", tStr("https://github.com/nameoverflow/juxu/releases/latest")),
-                ])),
-                ("assets", tObj([
-                    ("stylesHref", tStr(stylesHref)),
-                    ("domHostHref", tStr(domHostHref)),
-                    ("appHref", tStr(appHref)),
-                    ("bootScript", tStr(bootScript)),
-                ])),
-                ("leadGlyph", glyphToTmplVal(juGlyph)),
-                ("juGlyph", glyphToTmplVal(juGlyph)),
-                ("xuGlyph", glyphToTmplVal(xuGlyph)),
-                ("initialBackdropCells", tList(buildInitialBackdropVals(siteData.vsdGlyphs))),
-                ("showcase", tList(listRev(@showcaseValsRev))),
-                ("initialCompRows", tList(listRev(@compRowsRev))),
-                ("firstSentence", sentenceToTmplVal(firstSentence)),
-                ("sentences", tList(listRev(@sentenceValsRev))),
-                ("platformUi", tObj([
-                    ("macos", tObj([
-                        ("defaultSrc", tStr(macHorizHref)),
-                        ("defaultAlt", tStr("句序 macOS 原生横排候选窗，正在全拼整句输入「去公园散步」")),
-                        ("defaultCaption", tStr("原生单行横排候选窗，行内预编辑与系统光标自然衔接")),
-                        ("tabs", tList(macosUiTabs)),
-                    ])),
-                    ("ios", tObj([
-                        ("defaultSrc", tStr(ios26Href)),
-                        ("defaultAlt", tStr("句序 iOS 原生全拼 26 键键盘与候选栏，正在整句输入「去公园散步」")),
-                        ("defaultCaption", tStr("贴合原生尺寸的纯平 26 键与独立候选栏，整句连打利落跟手")),
-                        ("tabs", tList(iosUiTabs)),
-                    ])),
-                ])),
-                ("metrics", tList([
-                    tObj([("label", tStr("联网上传")), ("value", tStr("0 B")), ("note", tStr("词典与联想全部离线运行"))]),
-                    tObj([("label", tStr("启动速度")), ("value", tStr("~1 ms")), ("note", tStr("打开即用，内存占用极低"))]),
-                    tObj([("label", tStr("按键响应")), ("value", tStr("< 0.25 ms")), ("note", tStr("快速连打依然跟手不卡顿"))]),
-                    tObj([("label", tStr("输入方案")), ("value", tStr("9 套")), ("note", tStr("拼音、五笔、仓颉整句互通"))]),
-                ])),
-                ("install", tObj([
-                    ("macosCmd", tStr("curl -fsSL https://raw.githubusercontent.com/nameoverflow/juxu/main/scripts/install-macos.sh | sh")),
-                    ("iosPrompt", tStr("请从 https://github.com/nameoverflow/juxu/releases/latest 下载最新的 Juxu-*-iOS-arm64.ipa 并解压 Payload/Juxu.app，查找我本机 Xcode 已登录的 Apple Development 签名证书、Team ID 和对应设备（通过 `xcrun devicectl list devices`），为宿主 App（`Juxu.app`）和键盘扩展（`PlugIns/JuxuKeyboard.appex`）改写唯一的 Bundle ID 与匹配的个人 `.mobileprovision`，注意将两者 `Info.plist` 中的 `JuxuSettingsGroup` 与签名 entitlements 中的 `keychain-access-groups` 均设为显式 `<TEAM_ID>.im.juxu.settings`（不要原样嵌入通配 `<TEAM_ID>.*`，否则 iOS Keychain 会报 -34018），先签 `JuxuKeyboard.appex` 再签 `Juxu.app`，最后通过 `xcrun devicectl device install app` 安装到我连接的 iPhone。")),
-                ])),
-            ]);
+      let indexSrc = readFile("templates/index.shtm")?;
+      let renderedHtml = renderTemplateWithPartials(indexSrc, ctx, partials)?;
+      writeFile("../site/index.html", renderedHtml)?;
+      printLn("Generated ../site/index.html (" + stylesHref + ", " + domHostHref + ", " + appHref + ")")
+    };
 
-            let partials = loadPartials("templates/partials")?;
-            let privacyStylesHref = assetHref("../styles.css", "../site/styles.css")?;
-            let privacyCtx = tObj([
-                ("site", tObj([
-                    ("lang", tStr("zh-Hans")),
-                    ("repoUrl", tStr("https://github.com/nameoverflow/juxu")),
-                ])),
-                ("privacy", tObj([
-                    ("url", tStr("https://hcyue.me/juxu/privacy/")),
-                    ("stylesHref", tStr(privacyStylesHref)),
-                ])),
-            ]);
-            let privacySrc = readFile("templates/privacy.shtm")?;
-            let renderedPrivacy = renderTemplateWithPartials(privacySrc, privacyCtx, partials)?;
-            mkdirAll("../site/privacy")?;
-            writeFile("../site/privacy/index.html", renderedPrivacy)?;
-            printLn("Generated ../site/privacy/index.html (" + privacyStylesHref + ")");
-
-            let indexSrc = readFile("templates/index.shtm")?;
-            let renderedHtml = renderTemplateWithPartials(indexSrc, ctx, partials)?;
-            writeFile("../site/index.html", renderedHtml)?;
-            printLn("Generated ../site/index.html (" + stylesHref + ", " + domHostHref + ", " + appHref + ")")
-        };
-
-        Ok(())
-    }
+    Ok(())
+  }
 }

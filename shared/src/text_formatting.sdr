@@ -7,10 +7,10 @@ use std.str.{strStartsWith, strEndsWith}
 use std.generic
 use juxu_core.{JuxuConfig}
 use apple_geom.{
-    isUnicodeWhitespaceScalar,
-    utf8FirstScalar, utf8LastScalar, firstCharStr, lastCharStr,
-    utf8ToScalars, utf8ScalarCount, scalarsToUtf8, scalarToString,
-    tailScalars, headScalars, dropLastScalars,
+  isUnicodeWhitespaceScalar,
+  utf8FirstScalar, utf8LastScalar, firstCharStr, lastCharStr,
+  utf8ToScalars, utf8ScalarCount, scalarsToUtf8, scalarToString,
+  tailScalars, headScalars, dropLastScalars,
 }
 
 pub use apple_geom.{isUnicodeWhitespaceScalar}
@@ -22,18 +22,18 @@ pub use apple_geom.{isUnicodeWhitespaceScalar}
 data CharClass { CCjk, CAsciiLetter, CAsciiDigit, CWhitespace, COther } : Eq
 
 def classifyScalar(v: Int): CharClass =
-    if (isUnicodeWhitespaceScalar(v) || v == 0x200B || v == 0x200C || v == 0x200D || v == 0xFEFF) CWhitespace
-    else if (v >= 0x30 && v <= 0x39) CAsciiDigit
-    else if ((v >= 0x41 && v <= 0x5A) || (v >= 0x61 && v <= 0x7A)
-        || (v >= 0x00C0 && v <= 0x00D6) || (v >= 0x00D8 && v <= 0x00F6)
-        || (v >= 0x00F8 && v <= 0x024F) || (v >= 0x1E00 && v <= 0x1EFF)) CAsciiLetter
-    else if ((v >= 0x4E00 && v <= 0x9FFF) || (v >= 0x3400 && v <= 0x4DBF)
-        || (v >= 0x20000 && v <= 0x2A6DF) || (v >= 0x2A700 && v <= 0x2EBEF)
-        || (v >= 0x30000 && v <= 0x323AF) || (v >= 0xF900 && v <= 0xFAFF)
-        || (v >= 0x2F800 && v <= 0x2FA1F) || (v >= 0x2E80 && v <= 0x2EFF)
-        || (v >= 0x2F00 && v <= 0x2FDF) || (v >= 0x3100 && v <= 0x312F)
-        || (v >= 0x31A0 && v <= 0x31BF) || v == 0x3007) CCjk
-    else COther
+  if (isUnicodeWhitespaceScalar(v) || v == 0x200B || v == 0x200C || v == 0x200D || v == 0xFEFF) CWhitespace
+  else if (v >= 0x30 && v <= 0x39) CAsciiDigit
+  else if ((v >= 0x41 && v <= 0x5A) || (v >= 0x61 && v <= 0x7A)
+    || (v >= 0x00C0 && v <= 0x00D6) || (v >= 0x00D8 && v <= 0x00F6)
+    || (v >= 0x00F8 && v <= 0x024F) || (v >= 0x1E00 && v <= 0x1EFF)) CAsciiLetter
+  else if ((v >= 0x4E00 && v <= 0x9FFF) || (v >= 0x3400 && v <= 0x4DBF)
+    || (v >= 0x20000 && v <= 0x2A6DF) || (v >= 0x2A700 && v <= 0x2EBEF)
+    || (v >= 0x30000 && v <= 0x323AF) || (v >= 0xF900 && v <= 0xFAFF)
+    || (v >= 0x2F800 && v <= 0x2FA1F) || (v >= 0x2E80 && v <= 0x2EFF)
+    || (v >= 0x2F00 && v <= 0x2FDF) || (v >= 0x3100 && v <= 0x312F)
+    || (v >= 0x31A0 && v <= 0x31BF) || v == 0x3007) CCjk
+  else COther
 
 // ============================================================================
 // Chinese Punctuation Pairing & Tracker
@@ -42,122 +42,122 @@ def classifyScalar(v: Int): CharClass =
 pub data PunctuationAction { Plain, InsertPair(String), SkipClose } : Eq
 
 pub def closerForOpen(openSym: String): Option String =
-    if (openSym == "“") Some("”")
-    else if (openSym == "‘") Some("’")
-    else if (openSym == "（") Some("）")
-    else if (openSym == "《") Some("》")
-    else if (openSym == "〈") Some("〉")
-    else if (openSym == "【") Some("】")
-    else if (openSym == "〔") Some("〕")
-    else if (openSym == "「") Some("」")
-    else if (openSym == "『") Some("』")
-    else None
+  if (openSym == "“") Some("”")
+  else if (openSym == "‘") Some("’")
+  else if (openSym == "（") Some("）")
+  else if (openSym == "《") Some("》")
+  else if (openSym == "〈") Some("〉")
+  else if (openSym == "【") Some("】")
+  else if (openSym == "〔") Some("〕")
+  else if (openSym == "「") Some("」")
+  else if (openSym == "『") Some("』")
+  else None
 
 def isCloserSymbol(sym: String): Bool =
-    sym == "”" || sym == "’" || sym == "）" || sym == "》" || sym == "〉"
-    || sym == "】" || sym == "〕" || sym == "」" || sym == "』"
+  sym == "”" || sym == "’" || sym == "）" || sym == "》" || sym == "〉"
+  || sym == "】" || sym == "〕" || sym == "」" || sym == "』"
 
 def isSafeFollowerChar(ch: String): Bool = {
-    let (cp, len) = utf8FirstScalar(ch);
-    len == 0 || isUnicodeWhitespaceScalar(cp)
-        || ch == "，" || ch == "。" || ch == "！" || ch == "？" || ch == "；" || ch == "：" || ch == "、"
-        || isCloserSymbol(ch)
-        || ch == "," || ch == "." || ch == "!" || ch == "?" || ch == ";" || ch == ":"
-        || ch == ")" || ch == "]" || ch == "}"
+  let (cp, len) = utf8FirstScalar(ch);
+  len == 0 || isUnicodeWhitespaceScalar(cp)
+    || ch == "，" || ch == "。" || ch == "！" || ch == "？" || ch == "；" || ch == "：" || ch == "、"
+    || isCloserSymbol(ch)
+    || ch == "," || ch == "." || ch == "!" || ch == "?" || ch == ";" || ch == ":"
+    || ch == ")" || ch == "]" || ch == "}"
 }
 
 pub def punctuationAction(symbol: String, after: String, openClosers: Vec String): PunctuationAction =
-    match closerForOpen(symbol) {
-        Some(close) -> {
-            let nextCh = firstCharStr(after);
-            if (strLen(nextCh) == 0 || isSafeFollowerChar(nextCh)) InsertPair(close) else Plain
-        },
-        None -> {
-            let n = vecLen(openClosers);
-            if (isCloserSymbol(symbol) && n > 0 && vecGetOr(openClosers, n - 1, "") == symbol && firstCharStr(after) == symbol) SkipClose
-            else Plain
-        },
-    }
+  match closerForOpen(symbol) {
+    Some(close) -> {
+      let nextCh = firstCharStr(after);
+      if (strLen(nextCh) == 0 || isSafeFollowerChar(nextCh)) InsertPair(close) else Plain
+    },
+    None -> {
+      let n = vecLen(openClosers);
+      if (isCloserSymbol(symbol) && n > 0 && vecGetOr(openClosers, n - 1, "") == symbol && firstCharStr(after) == symbol) SkipClose
+      else Plain
+    },
+  }
 
 pub def punctuationShouldDeletePair(before: String, after: String, openClosers: Vec String): Bool = {
-    let n = vecLen(openClosers);
-    if (n == 0) false
-    else {
-        let close = vecGetOr(openClosers, n - 1, "");
-        match closerForOpen(lastCharStr(before)) {
-            Some(expected) -> expected == close && firstCharStr(after) == close,
-            None -> false,
-        }
+  let n = vecLen(openClosers);
+  if (n == 0) false
+  else {
+    let close = vecGetOr(openClosers, n - 1, "");
+    match closerForOpen(lastCharStr(before)) {
+      Some(expected) -> expected == close && firstCharStr(after) == close,
+      None -> false,
     }
+  }
 }
 
 pub def punctuationPruned(openClosers: Vec String, after: String): Bool = {
-    let n = vecLen(openClosers);
-    n == 0 || firstCharStr(after) == vecGetOr(openClosers, n - 1, "")
+  let n = vecLen(openClosers);
+  n == 0 || firstCharStr(after) == vecGetOr(openClosers, n - 1, "")
 }
 
 pub def punctuationCursorStaysInPairs(openClosers: Vec String, tail: String, after: String): Bool = {
-    let n = vecLen(openClosers);
-    if (n == 0) true
-    else {
-        let b = bufNew();
-        let i = cellNew(n - 1);
-        while (cellGet(i) >= 0) {
-            bufPushStr(b, vecGetOr(openClosers, cellGet(i), ""));
-            cellSet(i, cellGet(i) - 1)
-        };
-        bufPushStr(b, tail);
-        let expected = bufToString(b);
-        let expLen = utf8ScalarCount(expected);
-        let visLen = utf8ScalarCount(after);
-        let cmpLen = if (expLen < visLen) expLen else visLen;
-        visLen >= n && headScalars(expected, cmpLen) == headScalars(after, cmpLen)
-    }
+  let n = vecLen(openClosers);
+  if (n == 0) true
+  else {
+    let b = bufNew();
+    let i = cellNew(n - 1);
+    while (cellGet(i) >= 0) {
+      bufPushStr(b, vecGetOr(openClosers, cellGet(i), ""));
+      cellSet(i, cellGet(i) - 1)
+    };
+    bufPushStr(b, tail);
+    let expected = bufToString(b);
+    let expLen = utf8ScalarCount(expected);
+    let visLen = utf8ScalarCount(after);
+    let cmpLen = if (expLen < visLen) expLen else visLen;
+    visLen >= n && headScalars(expected, cmpLen) == headScalars(after, cmpLen)
+  }
 }
 
 pub data PunctuationPairingTracker { openClosers: Vec String, openPairTail: Cell String }
 
 pub def punctuationTrackerNew(): PunctuationPairingTracker =
-    PunctuationPairingTracker { openClosers: vecNew(), openPairTail: cellNew("") }
+  PunctuationPairingTracker { openClosers: vecNew(), openPairTail: cellNew("") }
 
 pub def punctuationTrackerReset(t: PunctuationPairingTracker): Void = {
-    vecClear(t.openClosers);
-    cellSet(t.openPairTail, "")
+  vecClear(t.openClosers);
+  cellSet(t.openPairTail, "")
 }
 
 pub def punctuationTrackerPrune(t: PunctuationPairingTracker, after: String): Void = {
-    if (!punctuationPruned(t.openClosers, after)) vecClear(t.openClosers);
-    if (!punctuationCursorStaysInPairs(t.openClosers, cellGet(t.openPairTail), after)) vecClear(t.openClosers);
-    if (vecLen(t.openClosers) == 0) cellSet(t.openPairTail, "")
+  if (!punctuationPruned(t.openClosers, after)) vecClear(t.openClosers);
+  if (!punctuationCursorStaysInPairs(t.openClosers, cellGet(t.openPairTail), after)) vecClear(t.openClosers);
+  if (vecLen(t.openClosers) == 0) cellSet(t.openPairTail, "")
 }
 
 pub def punctuationTrackerHandleSymbol(t: PunctuationPairingTracker, symbol: String, after: String): PunctuationAction = {
-    punctuationTrackerPrune(t, after);
-    let act = punctuationAction(symbol, after, t.openClosers);
-    match act {
-        InsertPair(close) -> {
-            if (vecLen(t.openClosers) == 0) cellSet(t.openPairTail, after);
-            vecPush(t.openClosers, close)
-        },
-        SkipClose -> {
-            let _ = vecPop(t.openClosers);
-            if (vecLen(t.openClosers) == 0) cellSet(t.openPairTail, "")
-        },
-        Plain -> (),
-    };
-    act
+  punctuationTrackerPrune(t, after);
+  let act = punctuationAction(symbol, after, t.openClosers);
+  match act {
+    InsertPair(close) -> {
+      if (vecLen(t.openClosers) == 0) cellSet(t.openPairTail, after);
+      vecPush(t.openClosers, close)
+    },
+    SkipClose -> {
+      let _ = vecPop(t.openClosers);
+      if (vecLen(t.openClosers) == 0) cellSet(t.openPairTail, "")
+    },
+    Plain -> (),
+  };
+  act
 }
 
 pub def punctuationTrackerConsumeBackspacePair(t: PunctuationPairingTracker, before: String, after: String): Bool =
-    if (vecLen(t.openClosers) == 0) false
-    else {
-        punctuationTrackerPrune(t, after);
-        if (punctuationShouldDeletePair(before, after, t.openClosers)) {
-            let _ = vecPop(t.openClosers);
-            if (vecLen(t.openClosers) == 0) cellSet(t.openPairTail, "");
-            true
-        } else false
-    }
+  if (vecLen(t.openClosers) == 0) false
+  else {
+    punctuationTrackerPrune(t, after);
+    if (punctuationShouldDeletePair(before, after, t.openClosers)) {
+      let _ = vecPop(t.openClosers);
+      if (vecLen(t.openClosers) == 0) cellSet(t.openPairTail, "");
+      true
+    } else false
+  }
 
 // ============================================================================
 // Chinese / English Auto-Spacing Engine (`AutoSpaceFormatter`)
@@ -166,904 +166,904 @@ pub def punctuationTrackerConsumeBackspacePair(t: PunctuationPairingTracker, bef
 pub data AutoSpaceOptions { asoEnabled: Bool, asoSpaceDigits: Bool } : Eq
 
 pub def defaultAutoSpaceOptions(): AutoSpaceOptions =
-    AutoSpaceOptions { asoEnabled: true, asoSpaceDigits: true }
+  AutoSpaceOptions { asoEnabled: true, asoSpaceDigits: true }
 
 pub def autoSpaceOptionsFromConfig(cfg: JuxuConfig): AutoSpaceOptions =
-    AutoSpaceOptions { asoEnabled: cfg.autoSpaceZhEn, asoSpaceDigits: cfg.autoSpaceDigits }
+  AutoSpaceOptions { asoEnabled: cfg.autoSpaceZhEn, asoSpaceDigits: cfg.autoSpaceDigits }
 
 def alnumRunContainsLetter(s: String, fromEnd: Bool): Bool = {
-    let scs = utf8ToScalars(s);
-    let n = vecLen(scs);
-    let i = cellNew(if (fromEnd) n - 1 else 0);
-    let step = if (fromEnd) -1 else 1;
-    let found = cellNew(false);
-    let stop = cellNew(false);
-    while (cellGet(i) >= 0 && cellGet(i) < n && !cellGet(found) && !cellGet(stop)) {
-        let c = classifyScalar(vecGetOr(scs, cellGet(i), 0));
-        if (c == CAsciiLetter) cellSet(found, true)
-        else if (c != CAsciiDigit) cellSet(stop, true);
-        cellSet(i, cellGet(i) + step)
-    };
-    cellGet(found)
+  let scs = utf8ToScalars(s);
+  let n = vecLen(scs);
+  let i = cellNew(if (fromEnd) n - 1 else 0);
+  let step = if (fromEnd) -1 else 1;
+  let found = cellNew(false);
+  let stop = cellNew(false);
+  while (cellGet(i) >= 0 && cellGet(i) < n && !cellGet(found) && !cellGet(stop)) {
+    let c = classifyScalar(vecGetOr(scs, cellGet(i), 0));
+    if (c == CAsciiLetter) cellSet(found, true)
+    else if (c != CAsciiDigit) cellSet(stop, true);
+    cellSet(i, cellGet(i) + step)
+  };
+  cellGet(found)
 }
 
 def findSchemeColonSlashSlash(token: String): Option Int = {
-    let n = strLen(token);
-    if (n < 4) None
-    else {
-        let i = cellNew(0);
-        let res: Cell (Option Int) = cellNew(None);
-        while (cellGet(i) <= n - 3 && match cellGet(res) { None -> true, Some(_) -> false }) {
-            let idx = cellGet(i);
-            if (strSlice(token, idx, idx + 3) == "://") cellSet(res, Some(idx));
-            cellSet(i, idx + 1)
-        };
-        cellGet(res)
-    }
+  let n = strLen(token);
+  if (n < 4) None
+  else {
+    let i = cellNew(0);
+    let res: Cell (Option Int) = cellNew(None);
+    while (cellGet(i) <= n - 3 && match cellGet(res) { None -> true, Some(_) -> false }) {
+      let idx = cellGet(i);
+      if (strSlice(token, idx, idx + 3) == "://") cellSet(res, Some(idx));
+      cellSet(i, idx + 1)
+    };
+    cellGet(res)
+  }
 }
 
 def isInsideCJKURL(before: String): Bool = {
-    let scs = utf8ToScalars(before);
-    let n = vecLen(scs);
-    let startIdx = cellNew(n);
-    while (cellGet(startIdx) > 0 && classifyScalar(vecGetOr(scs, cellGet(startIdx) - 1, 0)) != CWhitespace) {
-        cellSet(startIdx, cellGet(startIdx) - 1)
-    };
-    let sIdx = cellGet(startIdx);
-    if (sIdx >= n) false
-    else {
-        let token = scalarsToUtf8(scs, sIdx, n);
-        match findSchemeColonSlashSlash(token) {
-            Some(colonByte) if (colonByte > 0) -> {
-                let schemeOk = cellNew(true);
-                let k = cellNew(0);
-                while (cellGet(k) < colonByte && cellGet(schemeOk)) {
-                    let b = strByteAt(token, cellGet(k));
-                    let valid = (b >= 0x41 && b <= 0x5A) || (b >= 0x61 && b <= 0x7A)
-                        || (b >= 0x30 && b <= 0x39) || b == 0x2B || b == 0x2D || b == 0x2E;
-                    if (!valid) cellSet(schemeOk, false);
-                    cellSet(k, cellGet(k) + 1)
-                };
-                if (!cellGet(schemeOk)) false
-                else {
-                    let afterScs = utf8ToScalars(strSlice(token, colonByte + 3, strLen(token)));
-                    let j = cellNew(0);
-                    let hasCjk = cellNew(false);
-                    while (cellGet(j) < vecLen(afterScs) && !cellGet(hasCjk)) {
-                        if (classifyScalar(vecGetOr(afterScs, cellGet(j), 0)) == CCjk) cellSet(hasCjk, true);
-                        cellSet(j, cellGet(j) + 1)
-                    };
-                    cellGet(hasCjk)
-                }
-            },
-            _ -> false,
+  let scs = utf8ToScalars(before);
+  let n = vecLen(scs);
+  let startIdx = cellNew(n);
+  while (cellGet(startIdx) > 0 && classifyScalar(vecGetOr(scs, cellGet(startIdx) - 1, 0)) != CWhitespace) {
+    cellSet(startIdx, cellGet(startIdx) - 1)
+  };
+  let sIdx = cellGet(startIdx);
+  if (sIdx >= n) false
+  else {
+    let token = scalarsToUtf8(scs, sIdx, n);
+    match findSchemeColonSlashSlash(token) {
+      Some(colonByte) if (colonByte > 0) -> {
+        let schemeOk = cellNew(true);
+        let k = cellNew(0);
+        while (cellGet(k) < colonByte && cellGet(schemeOk)) {
+          let b = strByteAt(token, cellGet(k));
+          let valid = (b >= 0x41 && b <= 0x5A) || (b >= 0x61 && b <= 0x7A)
+            || (b >= 0x30 && b <= 0x39) || b == 0x2B || b == 0x2D || b == 0x2E;
+          if (!valid) cellSet(schemeOk, false);
+          cellSet(k, cellGet(k) + 1)
+        };
+        if (!cellGet(schemeOk)) false
+        else {
+          let afterScs = utf8ToScalars(strSlice(token, colonByte + 3, strLen(token)));
+          let j = cellNew(0);
+          let hasCjk = cellNew(false);
+          while (cellGet(j) < vecLen(afterScs) && !cellGet(hasCjk)) {
+            if (classifyScalar(vecGetOr(afterScs, cellGet(j), 0)) == CCjk) cellSet(hasCjk, true);
+            cellSet(j, cellGet(j) + 1)
+          };
+          cellGet(hasCjk)
         }
+      },
+      _ -> false,
     }
+  }
 }
 
 def endsWithSpacedLanguageToken(before: String): Bool = {
-    let scs = utf8ToScalars(before);
-    let n = vecLen(scs);
-    if (n >= 3 && vecGetOr(scs, n - 1, 0) == 43 && vecGetOr(scs, n - 2, 0) == 43
-        && classifyScalar(vecGetOr(scs, n - 3, 0)) == CAsciiLetter) true
-    else if (n >= 2 && vecGetOr(scs, n - 1, 0) == 35) {
-        let prev = vecGetOr(scs, n - 2, 0);
-        if (prev == 67 || prev == 99 || prev == 70 || prev == 102) {
-            if (n == 2) true
-            else {
-                let bp = vecGetOr(scs, n - 3, 0);
-                let c = classifyScalar(bp);
-                c != CAsciiLetter && c != CAsciiDigit && bp != 35
-            }
-        } else false
+  let scs = utf8ToScalars(before);
+  let n = vecLen(scs);
+  if (n >= 3 && vecGetOr(scs, n - 1, 0) == 43 && vecGetOr(scs, n - 2, 0) == 43
+    && classifyScalar(vecGetOr(scs, n - 3, 0)) == CAsciiLetter) true
+  else if (n >= 2 && vecGetOr(scs, n - 1, 0) == 35) {
+    let prev = vecGetOr(scs, n - 2, 0);
+    if (prev == 67 || prev == 99 || prev == 70 || prev == 102) {
+      if (n == 2) true
+      else {
+        let bp = vecGetOr(scs, n - 3, 0);
+        let c = classifyScalar(bp);
+        c != CAsciiLetter && c != CAsciiDigit && bp != 35
+      }
     } else false
+  } else false
 }
 
 def endsWithNumberPercent(before: String): Bool = {
-    let scs = utf8ToScalars(before);
-    let n = vecLen(scs);
-    if (n < 2 || vecGetOr(scs, n - 1, 0) != 37) false
-    else {
-        let i = cellNew(n - 2);
-        let sawDigit = cellNew(false);
-        let rejected = cellNew(false);
-        let done = cellNew(false);
-        while (cellGet(i) >= 0 && !cellGet(done) && !cellGet(rejected)) {
-            let s = vecGetOr(scs, cellGet(i), 0);
-            if (classifyScalar(s) == CAsciiDigit) cellSet(sawDigit, true)
-            else if (s == 46 && cellGet(sawDigit)) ()
-            else if (s == 37) cellSet(rejected, true)
-            else cellSet(done, true);
-            cellSet(i, cellGet(i) - 1)
-        };
-        !cellGet(rejected) && cellGet(sawDigit)
-    }
+  let scs = utf8ToScalars(before);
+  let n = vecLen(scs);
+  if (n < 2 || vecGetOr(scs, n - 1, 0) != 37) false
+  else {
+    let i = cellNew(n - 2);
+    let sawDigit = cellNew(false);
+    let rejected = cellNew(false);
+    let done = cellNew(false);
+    while (cellGet(i) >= 0 && !cellGet(done) && !cellGet(rejected)) {
+      let s = vecGetOr(scs, cellGet(i), 0);
+      if (classifyScalar(s) == CAsciiDigit) cellSet(sawDigit, true)
+      else if (s == 46 && cellGet(sawDigit)) ()
+      else if (s == 37) cellSet(rejected, true)
+      else cellSet(done, true);
+      cellSet(i, cellGet(i) - 1)
+    };
+    !cellGet(rejected) && cellGet(sawDigit)
+  }
 }
 
 pub def isAutoSpaceRightTrigger(text: String, opts: AutoSpaceOptions): Bool =
-    if (!opts.asoEnabled || strLen(text) == 0) false
-    else {
-        let (firstCp, _) = utf8FirstScalar(text);
-        let c = classifyScalar(firstCp);
-        c == CCjk || c == CAsciiLetter
-            || (c == CAsciiDigit && (opts.asoSpaceDigits || alnumRunContainsLetter(text, false)))
-    }
+  if (!opts.asoEnabled || strLen(text) == 0) false
+  else {
+    let (firstCp, _) = utf8FirstScalar(text);
+    let c = classifyScalar(firstCp);
+    c == CCjk || c == CAsciiLetter
+      || (c == CAsciiDigit && (opts.asoSpaceDigits || alnumRunContainsLetter(text, false)))
+  }
 
 pub def shouldInsertLeadingSpace(before: String, inserting: String, opts: AutoSpaceOptions): Bool =
-    if (!opts.asoEnabled || strLen(before) == 0 || strLen(inserting) == 0) false
-    else {
-        let (leftCp, _) = utf8LastScalar(before);
-        let (rightCp, _) = utf8FirstScalar(inserting);
-        let lc = classifyScalar(leftCp);
-        let rc = classifyScalar(rightCp);
-        if (lc == CWhitespace || rc == CWhitespace) false
-        else if ((rc == CAsciiLetter || rc == CAsciiDigit) && isInsideCJKURL(before)) false
-        else if ((lc == CCjk && rc == CAsciiLetter) || (lc == CAsciiLetter && rc == CCjk)) true
-        else if (lc == CCjk && rc == CAsciiDigit) opts.asoSpaceDigits || alnumRunContainsLetter(inserting, false)
-        else if (lc == CAsciiDigit && rc == CCjk) opts.asoSpaceDigits || alnumRunContainsLetter(before, true)
-        else if (rc == CCjk && lc == COther) {
-            endsWithSpacedLanguageToken(before) || (opts.asoSpaceDigits && endsWithNumberPercent(before))
-        } else false
-    }
+  if (!opts.asoEnabled || strLen(before) == 0 || strLen(inserting) == 0) false
+  else {
+    let (leftCp, _) = utf8LastScalar(before);
+    let (rightCp, _) = utf8FirstScalar(inserting);
+    let lc = classifyScalar(leftCp);
+    let rc = classifyScalar(rightCp);
+    if (lc == CWhitespace || rc == CWhitespace) false
+    else if ((rc == CAsciiLetter || rc == CAsciiDigit) && isInsideCJKURL(before)) false
+    else if ((lc == CCjk && rc == CAsciiLetter) || (lc == CAsciiLetter && rc == CCjk)) true
+    else if (lc == CCjk && rc == CAsciiDigit) opts.asoSpaceDigits || alnumRunContainsLetter(inserting, false)
+    else if (lc == CAsciiDigit && rc == CCjk) opts.asoSpaceDigits || alnumRunContainsLetter(before, true)
+    else if (rc == CCjk && lc == COther) {
+      endsWithSpacedLanguageToken(before) || (opts.asoSpaceDigits && endsWithNumberPercent(before))
+    } else false
+  }
 
 pub def formatAutoSpaceFull(
-    before: String,
-    inserting: String,
-    splitInternal: Bool,
-    suppressLeading: Bool,
-    opts: AutoSpaceOptions
+  before: String,
+  inserting: String,
+  splitInternal: Bool,
+  suppressLeading: Bool,
+  opts: AutoSpaceOptions
 ): (String, Option String) =
-    if (strLen(inserting) == 0 || !opts.asoEnabled) (inserting, None)
-    else if (!splitInternal) {
-        if (!suppressLeading && shouldInsertLeadingSpace(before, inserting, opts)) (" " + inserting, Some(before))
-        else (inserting, None)
-    } else {
-        let acc = cellNew(tailScalars(before, 64));
-        let out = bufWithCap(strLen(inserting) + 4);
-        let lastAnchor: Cell (Option String) = cellNew(None);
-        let scs = utf8ToScalars(inserting);
-        let idx = cellNew(0);
-        while (cellGet(idx) < vecLen(scs)) {
-            let i = cellGet(idx);
-            let s = scalarToString(vecGetOr(scs, i, 0));
-            let curAcc = cellGet(acc);
-            if (!(i == 0 && suppressLeading) && shouldInsertLeadingSpace(curAcc, s, opts)) {
-                cellSet(lastAnchor, Some(curAcc));
-                bufPushByte(out, 32);
-                cellSet(acc, curAcc + " " + s)
-            } else cellSet(acc, curAcc + s);
-            bufPushStr(out, s);
-            cellSet(idx, i + 1)
-        };
-        (bufToString(out), cellGet(lastAnchor))
-    }
+  if (strLen(inserting) == 0 || !opts.asoEnabled) (inserting, None)
+  else if (!splitInternal) {
+    if (!suppressLeading && shouldInsertLeadingSpace(before, inserting, opts)) (" " + inserting, Some(before))
+    else (inserting, None)
+  } else {
+    let acc = cellNew(tailScalars(before, 64));
+    let out = bufWithCap(strLen(inserting) + 4);
+    let lastAnchor: Cell (Option String) = cellNew(None);
+    let scs = utf8ToScalars(inserting);
+    let idx = cellNew(0);
+    while (cellGet(idx) < vecLen(scs)) {
+      let i = cellGet(idx);
+      let s = scalarToString(vecGetOr(scs, i, 0));
+      let curAcc = cellGet(acc);
+      if (!(i == 0 && suppressLeading) && shouldInsertLeadingSpace(curAcc, s, opts)) {
+        cellSet(lastAnchor, Some(curAcc));
+        bufPushByte(out, 32);
+        cellSet(acc, curAcc + " " + s)
+      } else cellSet(acc, curAcc + s);
+      bufPushStr(out, s);
+      cellSet(idx, i + 1)
+    };
+    (bufToString(out), cellGet(lastAnchor))
+  }
 
 pub def formatAutoSpace(before: String, inserting: String, opts: AutoSpaceOptions): String = {
-    let (formatted, _) = formatAutoSpaceFull(before, inserting, false, false, opts);
-    formatted
+  let (formatted, _) = formatAutoSpaceFull(before, inserting, false, false, opts);
+  formatted
 }
 
 pub def endsWithAsciiDigit(before: String): Bool =
-    if (strLen(before) == 0) false
-    else {
-        let (cp, _) = utf8LastScalar(before);
-        cp >= 0x30 && cp <= 0x39
-    }
+  if (strLen(before) == 0) false
+  else {
+    let (cp, _) = utf8LastScalar(before);
+    cp >= 0x30 && cp <= 0x39
+  }
 
 /// In Chinese mode, convert fullwidth period/colon (`。` / `：`) immediately following
 /// an ASCII digit (`0`–`9`) into ASCII `.` / `:` (e.g. `3.14`, `12:30`, `1.2.3`).
 pub def smartNumericPunctuation(before: String, sym: String): String =
-    if (!endsWithAsciiDigit(before)) sym
-    else if (sym == "。") "."
-    else if (sym == "：") ":"
-    else sym
+  if (!endsWithAsciiDigit(before)) sym
+  else if (sym == "。") "."
+  else if (sym == "：") ":"
+  else sym
 
 def isCjkOrFullwidthPunctScalar(cp: Int): Bool =
-    (cp >= 0x3001 && cp <= 0x303F)
-    || (cp >= 0xFF01 && cp <= 0xFF65)
-    || cp == 0x2014 || cp == 0x2018 || cp == 0x2019 || cp == 0x201C || cp == 0x201D || cp == 0x2026
+  (cp >= 0x3001 && cp <= 0x303F)
+  || (cp >= 0xFF01 && cp <= 0xFF65)
+  || cp == 0x2014 || cp == 0x2018 || cp == 0x2019 || cp == 0x201C || cp == 0x201D || cp == 0x2026
 
 def rightExistingBoundaryRest(left: String, effAfter: String, opts: AutoSpaceOptions): Option String =
-    if (!opts.asoEnabled || !strStartsWith(effAfter, " ") || strLen(effAfter) <= 1) None
-    else {
-        let rest = strSlice(effAfter, 1, strLen(effAfter));
-        if (shouldInsertLeadingSpace(left, rest, opts)) Some(rest) else None
-    }
+  if (!opts.asoEnabled || !strStartsWith(effAfter, " ") || strLen(effAfter) <= 1) None
+  else {
+    let rest = strSlice(effAfter, 1, strLen(effAfter));
+    if (shouldInsertLeadingSpace(left, rest, opts)) Some(rest) else None
+  }
 
 def leftExistingBoundaryBase(before: String, effAfter: String, opts: AutoSpaceOptions): Option String =
-    if (!opts.asoEnabled || !strEndsWith(before, " ") || strLen(before) <= 1 || strLen(effAfter) == 0) None
-    else {
-        let base = strSlice(before, 0, strLen(before) - 1);
-        if (shouldInsertLeadingSpace(base, effAfter, opts)) Some(base) else None
-    }
+  if (!opts.asoEnabled || !strEndsWith(before, " ") || strLen(before) <= 1 || strLen(effAfter) == 0) None
+  else {
+    let base = strSlice(before, 0, strLen(before) - 1);
+    if (shouldInsertLeadingSpace(base, effAfter, opts)) Some(base) else None
+  }
 
 def shouldCollapseLeftBoundarySpace(beforeBase: String, text: String, opts: AutoSpaceOptions): Bool =
-    if (strLen(beforeBase) == 0 || strLen(text) == 0) false
-    else if (shouldInsertLeadingSpace(beforeBase, text, opts)) false
-    else {
-        let (leftCp, _) = utf8LastScalar(beforeBase);
-        let (rightCp, _) = utf8FirstScalar(text);
-        let lc = classifyScalar(leftCp);
-        let rc = classifyScalar(rightCp);
-        (lc == CCjk && rc == CCjk) || isCjkOrFullwidthPunctScalar(rightCp)
-    }
+  if (strLen(beforeBase) == 0 || strLen(text) == 0) false
+  else if (shouldInsertLeadingSpace(beforeBase, text, opts)) false
+  else {
+    let (leftCp, _) = utf8LastScalar(beforeBase);
+    let (rightCp, _) = utf8FirstScalar(text);
+    let lc = classifyScalar(leftCp);
+    let rc = classifyScalar(rightCp);
+    (lc == CCjk && rc == CCjk) || isCjkOrFullwidthPunctScalar(rightCp)
+  }
 
 def shouldCollapseRightBoundarySpace(afterCommitBefore: String, afterRest: String, opts: AutoSpaceOptions): Bool =
-    if (strLen(afterCommitBefore) == 0 || strLen(afterRest) == 0) false
-    else if (shouldInsertLeadingSpace(afterCommitBefore, afterRest, opts)) false
-    else {
-        let (leftCp, _) = utf8LastScalar(afterCommitBefore);
-        let (rightCp, _) = utf8FirstScalar(afterRest);
-        let lc = classifyScalar(leftCp);
-        let rc = classifyScalar(rightCp);
-        (lc == CCjk && rc == CCjk)
-            || isCjkOrFullwidthPunctScalar(leftCp)
-            || (lc == CAsciiDigit && rc == CCjk)
-    }
+  if (strLen(afterCommitBefore) == 0 || strLen(afterRest) == 0) false
+  else if (shouldInsertLeadingSpace(afterCommitBefore, afterRest, opts)) false
+  else {
+    let (leftCp, _) = utf8LastScalar(afterCommitBefore);
+    let (rightCp, _) = utf8FirstScalar(afterRest);
+    let lc = classifyScalar(leftCp);
+    let rc = classifyScalar(rightCp);
+    (lc == CCjk && rc == CCjk)
+      || isCjkOrFullwidthPunctScalar(leftCp)
+      || (lc == CAsciiDigit && rc == CCjk)
+  }
 
 // ============================================================================
 // AutoSpaceContextTracker
 // ============================================================================
 
 pub data AutoSpaceHostCapabilities {
-    AutoSpaceHostCapabilities {
-        ashcAllowInsertTrailingSpace: Bool,
-        ashcAllowDeleteTrailingSpace: Bool,
-        ashcAllowDeleteLeadingSpace: Bool,
-    },
+  AutoSpaceHostCapabilities {
+    ashcAllowInsertTrailingSpace: Bool,
+    ashcAllowDeleteTrailingSpace: Bool,
+    ashcAllowDeleteLeadingSpace: Bool,
+  },
 } : Eq
 
 pub def autoSpaceHostCapabilitiesNone(): AutoSpaceHostCapabilities =
-    AutoSpaceHostCapabilities {
-        ashcAllowInsertTrailingSpace: false,
-        ashcAllowDeleteTrailingSpace: false,
-        ashcAllowDeleteLeadingSpace: false,
-    }
+  AutoSpaceHostCapabilities {
+    ashcAllowInsertTrailingSpace: false,
+    ashcAllowDeleteTrailingSpace: false,
+    ashcAllowDeleteLeadingSpace: false,
+  }
 
 pub def autoSpaceHostCapabilitiesFull(): AutoSpaceHostCapabilities =
-    AutoSpaceHostCapabilities {
-        ashcAllowInsertTrailingSpace: true,
-        ashcAllowDeleteTrailingSpace: true,
-        ashcAllowDeleteLeadingSpace: true,
-    }
+  AutoSpaceHostCapabilities {
+    ashcAllowInsertTrailingSpace: true,
+    ashcAllowDeleteTrailingSpace: true,
+    ashcAllowDeleteLeadingSpace: true,
+  }
 
 pub data AutoSpaceCommitPlan {
-    AutoSpaceCommitPlan {
-        ascpText: String,
-        ascpInsertTrailingSpace: Bool,
-        ascpDeleteExistingTrailingSpace: Bool,
-        ascpDeleteExistingLeadingSpace: Bool,
-    },
+  AutoSpaceCommitPlan {
+    ascpText: String,
+    ascpInsertTrailingSpace: Bool,
+    ascpDeleteExistingTrailingSpace: Bool,
+    ascpDeleteExistingLeadingSpace: Bool,
+  },
 } : Eq
 
 pub data AutoSpacePassthroughAction {
-    PassthroughPlain,
-    PassthroughSkipTrailingSpace,
-    PassthroughSpaceAlreadyAccepted,
-    PassthroughVerifyTrailingSpace(String, String),
-    PassthroughDeleteTrailingSpace,
-    PassthroughDeleteLeadingSpace,
+  PassthroughPlain,
+  PassthroughSkipTrailingSpace,
+  PassthroughSpaceAlreadyAccepted,
+  PassthroughVerifyTrailingSpace(String, String),
+  PassthroughDeleteTrailingSpace,
+  PassthroughDeleteLeadingSpace,
 } : Eq
 
 pub data AutoSpaceContextTracker {
-    shadowBefore: Cell String,
-    lastObservedHostBefore: Cell (Option String),
-    optimisticInserted: Cell String,
-    optimisticDeleteCount: Cell Int,
-    lastAutoSpaceAnchorTail: Cell (Option String),
-    pendingAutoSpaceActive: Cell Bool,
-    commitsSinceAutoSpace: Cell Int,
-    suppressedAnchorTail: Cell (Option String),
-    suppressedTrailingAfterTail: Cell (Option String),
-    trailingAutoSpaceActive: Cell Bool,
-    trailingAutoSpaceBeforeTail: Cell String,
-    trailingAutoSpaceAfterTail: Cell String,
-    optimisticDeletedAfterTail: Cell (Option String),
+  shadowBefore: Cell String,
+  lastObservedHostBefore: Cell (Option String),
+  optimisticInserted: Cell String,
+  optimisticDeleteCount: Cell Int,
+  lastAutoSpaceAnchorTail: Cell (Option String),
+  pendingAutoSpaceActive: Cell Bool,
+  commitsSinceAutoSpace: Cell Int,
+  suppressedAnchorTail: Cell (Option String),
+  suppressedTrailingAfterTail: Cell (Option String),
+  trailingAutoSpaceActive: Cell Bool,
+  trailingAutoSpaceBeforeTail: Cell String,
+  trailingAutoSpaceAfterTail: Cell String,
+  optimisticDeletedAfterTail: Cell (Option String),
 }
 
 pub def autoSpaceTrackerNew(): AutoSpaceContextTracker =
-    AutoSpaceContextTracker {
-        shadowBefore: cell "",
-        lastObservedHostBefore: cell None,
-        optimisticInserted: cell "",
-        optimisticDeleteCount: cell 0,
-        lastAutoSpaceAnchorTail: cell None,
-        pendingAutoSpaceActive: cell false,
-        commitsSinceAutoSpace: cell 0,
-        suppressedAnchorTail: cell None,
-        suppressedTrailingAfterTail: cell None,
-        trailingAutoSpaceActive: cell false,
-        trailingAutoSpaceBeforeTail: cell "",
-        trailingAutoSpaceAfterTail: cell "",
-        optimisticDeletedAfterTail: cell None,
-    }
+  AutoSpaceContextTracker {
+    shadowBefore: cell "",
+    lastObservedHostBefore: cell None,
+    optimisticInserted: cell "",
+    optimisticDeleteCount: cell 0,
+    lastAutoSpaceAnchorTail: cell None,
+    pendingAutoSpaceActive: cell false,
+    commitsSinceAutoSpace: cell 0,
+    suppressedAnchorTail: cell None,
+    suppressedTrailingAfterTail: cell None,
+    trailingAutoSpaceActive: cell false,
+    trailingAutoSpaceBeforeTail: cell "",
+    trailingAutoSpaceAfterTail: cell "",
+    optimisticDeletedAfterTail: cell None,
+  }
 
 def clearPendingAutoSpace(t: AutoSpaceContextTracker): Void = {
-    t.lastAutoSpaceAnchorTail <- None;
-    t.pendingAutoSpaceActive <- false;
-    t.commitsSinceAutoSpace <- 0
+  t.lastAutoSpaceAnchorTail <- None;
+  t.pendingAutoSpaceActive <- false;
+  t.commitsSinceAutoSpace <- 0
 }
 
 def clearTrailingAutoSpace(t: AutoSpaceContextTracker): Void = {
-    t.trailingAutoSpaceActive <- false;
-    t.trailingAutoSpaceBeforeTail <- "";
-    t.trailingAutoSpaceAfterTail <- ""
+  t.trailingAutoSpaceActive <- false;
+  t.trailingAutoSpaceBeforeTail <- "";
+  t.trailingAutoSpaceAfterTail <- ""
 }
 
 def clearAllSuppression(t: AutoSpaceContextTracker): Void = {
-    t.suppressedAnchorTail <- None;
-    t.suppressedTrailingAfterTail <- None
+  t.suppressedAnchorTail <- None;
+  t.suppressedTrailingAfterTail <- None
 }
 
 pub def autoSpaceTrackerInvalidate(t: AutoSpaceContextTracker): Void = {
-    t.shadowBefore <- "";
-    t.lastObservedHostBefore <- None;
-    t.optimisticInserted <- "";
-    t.optimisticDeleteCount <- 0;
-    clearPendingAutoSpace(t);
-    clearTrailingAutoSpace(t);
-    clearAllSuppression(t);
-    t.optimisticDeletedAfterTail <- None
+  t.shadowBefore <- "";
+  t.lastObservedHostBefore <- None;
+  t.optimisticInserted <- "";
+  t.optimisticDeleteCount <- 0;
+  clearPendingAutoSpace(t);
+  clearTrailingAutoSpace(t);
+  clearAllSuppression(t);
+  t.optimisticDeletedAfterTail <- None
 }
 
 pub def autoSpaceTrackerCurrentShadowBefore(t: AutoSpaceContextTracker): String =
-    @(t.shadowBefore)
+  @(t.shadowBefore)
 
 def applyOptimisticDelta(t: AutoSpaceContextTracker, base: String): String = {
-    let delCnt = @(t.optimisticDeleteCount);
-    let trimmed = if (delCnt > 0) dropLastScalars(base, delCnt) else base;
-    let ins = @(t.optimisticInserted);
-    if (strLen(ins) > 0) trimmed + ins else trimmed
+  let delCnt = @(t.optimisticDeleteCount);
+  let trimmed = if (delCnt > 0) dropLastScalars(base, delCnt) else base;
+  let ins = @(t.optimisticInserted);
+  if (strLen(ins) > 0) trimmed + ins else trimmed
 }
 
 def resetOptimisticToHost(t: AutoSpaceContextTracker, host: String): String = {
-    t.lastObservedHostBefore <- Some(host);
-    t.optimisticInserted <- "";
-    t.optimisticDeleteCount <- 0;
-    t.shadowBefore <- tailScalars(host, 64);
-    host
+  t.lastObservedHostBefore <- Some(host);
+  t.optimisticInserted <- "";
+  t.optimisticDeleteCount <- 0;
+  t.shadowBefore <- tailScalars(host, 64);
+  host
 }
 
 def reconcileOptimisticHost(
-    t: AutoSpaceContextTracker,
-    prevHost: String,
-    currentHost: String,
-    clearOnExternalMove: Bool
+  t: AutoSpaceContextTracker,
+  prevHost: String,
+  currentHost: String,
+  clearOnExternalMove: Bool
 ): String = {
-    let expected = applyOptimisticDelta(t, prevHost);
-    if (currentHost == expected) resetOptimisticToHost(t, currentHost)
-    else {
-        let optIns = @(t.optimisticInserted);
-        let optDel = @(t.optimisticDeleteCount);
-        if (optDel == 0 && strStartsWith(currentHost, prevHost)) {
-            let caughtUp = strSlice(currentHost, strLen(prevHost), strLen(currentHost));
-            if (strLen(caughtUp) > 0 && strStartsWith(optIns, caughtUp)) {
-                t.optimisticInserted <- strSlice(optIns, strLen(caughtUp), strLen(optIns));
-                t.lastObservedHostBefore <- Some(currentHost);
-                let merged = applyOptimisticDelta(t, currentHost);
-                t.shadowBefore <- tailScalars(merged, 64);
-                merged
-            } else resetOptimisticToHost(t, currentHost)
-        } else {
-            if (clearOnExternalMove && strLen(optIns) == 0 && optDel == 0 && currentHost != prevHost) {
-                clearPendingAutoSpace(t);
-                clearTrailingAutoSpace(t);
-                clearAllSuppression(t);
-                t.optimisticDeletedAfterTail <- None
-            };
-            resetOptimisticToHost(t, currentHost)
-        }
+  let expected = applyOptimisticDelta(t, prevHost);
+  if (currentHost == expected) resetOptimisticToHost(t, currentHost)
+  else {
+    let optIns = @(t.optimisticInserted);
+    let optDel = @(t.optimisticDeleteCount);
+    if (optDel == 0 && strStartsWith(currentHost, prevHost)) {
+      let caughtUp = strSlice(currentHost, strLen(prevHost), strLen(currentHost));
+      if (strLen(caughtUp) > 0 && strStartsWith(optIns, caughtUp)) {
+        t.optimisticInserted <- strSlice(optIns, strLen(caughtUp), strLen(optIns));
+        t.lastObservedHostBefore <- Some(currentHost);
+        let merged = applyOptimisticDelta(t, currentHost);
+        t.shadowBefore <- tailScalars(merged, 64);
+        merged
+      } else resetOptimisticToHost(t, currentHost)
+    } else {
+      if (clearOnExternalMove && strLen(optIns) == 0 && optDel == 0 && currentHost != prevHost) {
+        clearPendingAutoSpace(t);
+        clearTrailingAutoSpace(t);
+        clearAllSuppression(t);
+        t.optimisticDeletedAfterTail <- None
+      };
+      resetOptimisticToHost(t, currentHost)
     }
+  }
 }
 
 def decayPendingAutoSpace(t: AutoSpaceContextTracker, text: String): Void =
-    if (@(t.pendingAutoSpaceActive)) {
-        let (firstCp, _) = utf8FirstScalar(text);
-        if (isUnicodeWhitespaceScalar(firstCp)) clearPendingAutoSpace(t)
-        else {
-            let nextCnt = @(t.commitsSinceAutoSpace) + 1;
-            t.commitsSinceAutoSpace <- nextCnt;
-            if (nextCnt > 2) {
-                t.pendingAutoSpaceActive <- false;
-                t.lastAutoSpaceAnchorTail <- None
-            }
-        }
+  if (@(t.pendingAutoSpaceActive)) {
+    let (firstCp, _) = utf8FirstScalar(text);
+    if (isUnicodeWhitespaceScalar(firstCp)) clearPendingAutoSpace(t)
+    else {
+      let nextCnt = @(t.commitsSinceAutoSpace) + 1;
+      t.commitsSinceAutoSpace <- nextCnt;
+      if (nextCnt > 2) {
+        t.pendingAutoSpaceActive <- false;
+        t.lastAutoSpaceAnchorTail <- None
+      }
     }
+  }
 
 def ensureLastObservedHost(t: AutoSpaceContextTracker, hostBeforeOpt: Option String): Void =
-    match @(t.lastObservedHostBefore) {
-        Some(_) -> (),
-        None -> t.lastObservedHostBefore <- Some(match hostBeforeOpt { Some(h) -> h, None -> "" }),
-    }
+  match @(t.lastObservedHostBefore) {
+    Some(_) -> (),
+    None -> t.lastObservedHostBefore <- Some(match hostBeforeOpt { Some(h) -> h, None -> "" }),
+  }
 
 def recordEditedBefore(t: AutoSpaceContextTracker, before: String): Void = {
-    t.shadowBefore <- tailScalars(before, 64);
-    if (@t.trailingAutoSpaceActive) t.trailingAutoSpaceBeforeTail <- tailScalars(before, 16)
+  t.shadowBefore <- tailScalars(before, 64);
+  if (@t.trailingAutoSpaceActive) t.trailingAutoSpaceBeforeTail <- tailScalars(before, 16)
 }
 
 def recordAppend(
-    t: AutoSpaceContextTracker,
-    before: String,
-    appended: String,
-    hostBeforeOpt: Option String,
-    hostBeforeIsAuthoritative: Bool
+  t: AutoSpaceContextTracker,
+  before: String,
+  appended: String,
+  hostBeforeOpt: Option String,
+  hostBeforeIsAuthoritative: Bool
 ): Void = {
-    recordEditedBefore(t, before + appended);
-    if (!hostBeforeIsAuthoritative) {
-        ensureLastObservedHost(t, hostBeforeOpt);
-        t.optimisticInserted <- @(t.optimisticInserted) + appended
-    }
+  recordEditedBefore(t, before + appended);
+  if (!hostBeforeIsAuthoritative) {
+    ensureLastObservedHost(t, hostBeforeOpt);
+    t.optimisticInserted <- @(t.optimisticInserted) + appended
+  }
 }
 
 def recordDeleteOneAndAppend(
-    t: AutoSpaceContextTracker,
-    baseBefore: String,
-    appended: String,
-    hostBeforeOpt: Option String,
-    hostBeforeIsAuthoritative: Bool
+  t: AutoSpaceContextTracker,
+  baseBefore: String,
+  appended: String,
+  hostBeforeOpt: Option String,
+  hostBeforeIsAuthoritative: Bool
 ): Void = {
-    recordEditedBefore(t, baseBefore + appended);
-    if (!hostBeforeIsAuthoritative) {
-        ensureLastObservedHost(t, hostBeforeOpt);
-        let optIns = @(t.optimisticInserted);
-        let trimmedIns =
-            if (strLen(optIns) > 0) dropLastScalars(optIns, 1)
-            else {
-                t.optimisticDeleteCount <- @(t.optimisticDeleteCount) + 1;
-                ""
-            };
-        t.optimisticInserted <- trimmedIns + appended
-    }
+  recordEditedBefore(t, baseBefore + appended);
+  if (!hostBeforeIsAuthoritative) {
+    ensureLastObservedHost(t, hostBeforeOpt);
+    let optIns = @(t.optimisticInserted);
+    let trimmedIns =
+      if (strLen(optIns) > 0) dropLastScalars(optIns, 1)
+      else {
+        t.optimisticDeleteCount <- @(t.optimisticDeleteCount) + 1;
+        ""
+      };
+    t.optimisticInserted <- trimmedIns + appended
+  }
 }
 
 pub def autoSpaceTrackerEffectiveBefore(
-    t: AutoSpaceContextTracker,
-    hostBeforeOpt: Option String,
-    hostBeforeIsAuthoritative: Bool
+  t: AutoSpaceContextTracker,
+  hostBeforeOpt: Option String,
+  hostBeforeIsAuthoritative: Bool
 ): String =
-    if (hostBeforeIsAuthoritative) {
-        match hostBeforeOpt {
-            Some(host) -> { t.shadowBefore <- tailScalars(host, 64); host },
-            None -> @(t.shadowBefore),
-        }
-    } else {
-        let currentHost = match hostBeforeOpt { Some(h) -> h, None -> "" };
-        match @(t.lastObservedHostBefore) {
-            Some(prevHost) ->
-                if (currentHost == prevHost) applyOptimisticDelta(t, currentHost)
-                else reconcileOptimisticHost(t, prevHost, currentHost, false),
-            None -> resetOptimisticToHost(t, currentHost),
-        }
+  if (hostBeforeIsAuthoritative) {
+    match hostBeforeOpt {
+      Some(host) -> { t.shadowBefore <- tailScalars(host, 64); host },
+      None -> @(t.shadowBefore),
     }
+  } else {
+    let currentHost = match hostBeforeOpt { Some(h) -> h, None -> "" };
+    match @(t.lastObservedHostBefore) {
+      Some(prevHost) ->
+        if (currentHost == prevHost) applyOptimisticDelta(t, currentHost)
+        else reconcileOptimisticHost(t, prevHost, currentHost, false),
+      None -> resetOptimisticToHost(t, currentHost),
+    }
+  }
 
 data TrailingSpacePosition { NoTrailingSpace, SpaceOnRight, SpaceOnLeft } : Eq
 
 def resolveEffectiveAfter(
-    t: AutoSpaceContextTracker,
-    before: String,
-    hostAfterOpt: Option String,
-    hostBeforeIsAuthoritative: Bool
+  t: AutoSpaceContextTracker,
+  before: String,
+  hostAfterOpt: Option String,
+  hostBeforeIsAuthoritative: Bool
 ): (String, TrailingSpacePosition) = {
-    let rawAfter = match hostAfterOpt { Some(a) -> a, None -> "" };
-    if (@t.trailingAutoSpaceActive) {
-        // The original suffix is visible both in an old XPC snapshot and when
-        // the host has already advanced past the separator. Match both sides
-        // before treating any character as a space we own.
-        let left = @t.trailingAutoSpaceBeforeTail;
-        let right = @t.trailingAutoSpaceAfterTail;
-        let atAnchor = strEndsWith(before, left);
-        let originalSuffix = strStartsWith(rawAfter, right);
-        // The inserted space can displace the last character from a
-        // fixed-size context window (notably the 16 UTF-16 units on macOS).
-        let spaced = " " + right;
-        if (atAnchor && (strStartsWith(rawAfter, spaced)
-            || (strLen(rawAfter) > 1 && strStartsWith(spaced, rawAfter)))) (rawAfter, SpaceOnRight)
-        else if (originalSuffix && strEndsWith(before, left + " ")) {
-            clearTrailingAutoSpace(t);
-            (rawAfter, SpaceOnLeft)
-        } else if (!hostBeforeIsAuthoritative && atAnchor && originalSuffix
-            && (strLen(@t.optimisticInserted) > 0 || @t.optimisticDeleteCount > 0)) {
-            (" " + rawAfter, SpaceOnRight)
+  let rawAfter = match hostAfterOpt { Some(a) -> a, None -> "" };
+  if (@t.trailingAutoSpaceActive) {
+    // The original suffix is visible both in an old XPC snapshot and when
+    // the host has already advanced past the separator. Match both sides
+    // before treating any character as a space we own.
+    let left = @t.trailingAutoSpaceBeforeTail;
+    let right = @t.trailingAutoSpaceAfterTail;
+    let atAnchor = strEndsWith(before, left);
+    let originalSuffix = strStartsWith(rawAfter, right);
+    // The inserted space can displace the last character from a
+    // fixed-size context window (notably the 16 UTF-16 units on macOS).
+    let spaced = " " + right;
+    if (atAnchor && (strStartsWith(rawAfter, spaced)
+      || (strLen(rawAfter) > 1 && strStartsWith(spaced, rawAfter)))) (rawAfter, SpaceOnRight)
+    else if (originalSuffix && strEndsWith(before, left + " ")) {
+      clearTrailingAutoSpace(t);
+      (rawAfter, SpaceOnLeft)
+    } else if (!hostBeforeIsAuthoritative && atAnchor && originalSuffix
+      && (strLen(@t.optimisticInserted) > 0 || @t.optimisticDeleteCount > 0)) {
+      (" " + rawAfter, SpaceOnRight)
+    } else {
+      clearTrailingAutoSpace(t);
+      (rawAfter, NoTrailingSpace)
+    }
+  } else if (!hostBeforeIsAuthoritative) {
+    match @(t.optimisticDeletedAfterTail) {
+      Some(delTail) ->
+        if (strLen(delTail) > 0 && strStartsWith(rawAfter, " ")
+          && strStartsWith(strSlice(rawAfter, 1, strLen(rawAfter)), delTail)) {
+          (strSlice(rawAfter, 1, strLen(rawAfter)), NoTrailingSpace)
         } else {
-            clearTrailingAutoSpace(t);
-            (rawAfter, NoTrailingSpace)
-        }
-    } else if (!hostBeforeIsAuthoritative) {
-        match @(t.optimisticDeletedAfterTail) {
-            Some(delTail) ->
-                if (strLen(delTail) > 0 && strStartsWith(rawAfter, " ")
-                    && strStartsWith(strSlice(rawAfter, 1, strLen(rawAfter)), delTail)) {
-                    (strSlice(rawAfter, 1, strLen(rawAfter)), NoTrailingSpace)
-                } else {
-                    t.optimisticDeletedAfterTail <- None;
-                    (rawAfter, NoTrailingSpace)
-                },
-            None -> (rawAfter, NoTrailingSpace),
-        }
-    } else (rawAfter, NoTrailingSpace)
+          t.optimisticDeletedAfterTail <- None;
+          (rawAfter, NoTrailingSpace)
+        },
+      None -> (rawAfter, NoTrailingSpace),
+    }
+  } else (rawAfter, NoTrailingSpace)
 }
 
 def reconcileSuppressionWithAfter(
-    t: AutoSpaceContextTracker,
-    hostAfterOpt: Option String,
-    effAfter: String
+  t: AutoSpaceContextTracker,
+  hostAfterOpt: Option String,
+  effAfter: String
 ): Void = {
-    let hasAfterContext = match hostAfterOpt { Some(_) -> true, None -> strLen(effAfter) > 0 };
-    match @(t.suppressedTrailingAfterTail) {
-        Some(supAfter) if (hasAfterContext && (strLen(supAfter) == 0 || !strStartsWith(effAfter, supAfter))) ->
-            clearAllSuppression(t),
-        _ -> (),
-    }
+  let hasAfterContext = match hostAfterOpt { Some(_) -> true, None -> strLen(effAfter) > 0 };
+  match @(t.suppressedTrailingAfterTail) {
+    Some(supAfter) if (hasAfterContext && (strLen(supAfter) == 0 || !strStartsWith(effAfter, supAfter))) ->
+      clearAllSuppression(t),
+    _ -> (),
+  }
 }
 
 pub def autoSpaceTrackerPrepareCommitWithPlan(
-    t: AutoSpaceContextTracker,
-    text: String,
-    hostBeforeOpt: Option String,
-    hostAfterOpt: Option String,
-    hostBeforeIsAuthoritative: Bool,
-    overrideBeforeOpt: Option String,
-    splitInternal: Bool,
-    caps: AutoSpaceHostCapabilities,
-    opts: AutoSpaceOptions
+  t: AutoSpaceContextTracker,
+  text: String,
+  hostBeforeOpt: Option String,
+  hostAfterOpt: Option String,
+  hostBeforeIsAuthoritative: Bool,
+  overrideBeforeOpt: Option String,
+  splitInternal: Bool,
+  caps: AutoSpaceHostCapabilities,
+  opts: AutoSpaceOptions
 ): AutoSpaceCommitPlan =
-    if (strLen(text) == 0) AutoSpaceCommitPlan {
-        ascpText: text,
-        ascpInsertTrailingSpace: false,
-        ascpDeleteExistingTrailingSpace: false,
-        ascpDeleteExistingLeadingSpace: false,
-    } else {
-        let before = match overrideBeforeOpt {
-            Some(ov) -> ov,
-            None -> autoSpaceTrackerEffectiveBefore(t, hostBeforeOpt, hostBeforeIsAuthoritative),
-        };
-        let (effAfter, position) = resolveEffectiveAfter(t, before, hostAfterOpt, hostBeforeIsAuthoritative);
-        reconcileSuppressionWithAfter(t, hostAfterOpt, effAfter);
-        let suppressLeading = match @(t.suppressedAnchorTail) {
-            Some(sup) -> strLen(sup) > 0 && strEndsWith(before, sup),
-            None -> false,
-        };
-        let suppressTrailing = match @(t.suppressedTrailingAfterTail) {
-            Some(supAfter) -> strLen(supAfter) > 0 && strStartsWith(effAfter, supAfter),
-            None -> false,
-        };
+  if (strLen(text) == 0) AutoSpaceCommitPlan {
+    ascpText: text,
+    ascpInsertTrailingSpace: false,
+    ascpDeleteExistingTrailingSpace: false,
+    ascpDeleteExistingLeadingSpace: false,
+  } else {
+    let before = match overrideBeforeOpt {
+      Some(ov) -> ov,
+      None -> autoSpaceTrackerEffectiveBefore(t, hostBeforeOpt, hostBeforeIsAuthoritative),
+    };
+    let (effAfter, position) = resolveEffectiveAfter(t, before, hostAfterOpt, hostBeforeIsAuthoritative);
+    reconcileSuppressionWithAfter(t, hostAfterOpt, effAfter);
+    let suppressLeading = match @(t.suppressedAnchorTail) {
+      Some(sup) -> strLen(sup) > 0 && strEndsWith(before, sup),
+      None -> false,
+    };
+    let suppressTrailing = match @(t.suppressedTrailingAfterTail) {
+      Some(supAfter) -> strLen(supAfter) > 0 && strStartsWith(effAfter, supAfter),
+      None -> false,
+    };
 
-        let leftCollapseBaseOpt =
-            if (position != SpaceOnRight && caps.ashcAllowDeleteLeadingSpace) {
-                match leftExistingBoundaryBase(before, effAfter, opts) {
-                    // A host that ignored the caret adjustment put our own
-                    // separator on the left. Move it along as the word grows.
-                    Some(base) if (shouldCollapseLeftBoundarySpace(base, text, opts)
-                        || (position == SpaceOnLeft && isAutoSpaceRightTrigger(text, opts)
-                            && !shouldInsertLeadingSpace(base, text, opts))) -> Some(base),
-                    _ -> None,
-                }
-            } else None;
-
-        let (effectiveBefore, formatted, anchorOpt, deleteExistingLeading) =
-            match leftCollapseBaseOpt {
-                Some(base) -> {
-                    let (candFmt, candAnchor) = formatAutoSpaceFull(base, text, splitInternal, false, opts);
-                    let candAfterBefore = base + candFmt;
-                    let reanchorNeedsTrailing =
-                        opts.asoEnabled && strLen(effAfter) > 0 && !suppressTrailing
-                        && shouldInsertLeadingSpace(candAfterBefore, effAfter, opts);
-                    if (!reanchorNeedsTrailing || caps.ashcAllowInsertTrailingSpace) {
-                        (base, candFmt, candAnchor, true)
-                    } else {
-                        let (fallbackFmt, fallbackAnchor) = formatAutoSpaceFull(before, text, splitInternal, suppressLeading, opts);
-                        (before, fallbackFmt, fallbackAnchor, false)
-                    }
-                },
-                None -> {
-                    let (plainFmt, plainAnchor) = formatAutoSpaceFull(before, text, splitInternal, suppressLeading, opts);
-                    (before, plainFmt, plainAnchor, false)
-                },
-            };
-
-        t.suppressedAnchorTail <- None;
-        match anchorOpt {
-            Some(anchor) -> {
-                t.lastAutoSpaceAnchorTail <- Some(tailScalars(anchor, 16));
-                t.pendingAutoSpaceActive <- true;
-                t.commitsSinceAutoSpace <- 1
-            },
-            None -> decayPendingAutoSpace(t, text),
-        };
-        if (deleteExistingLeading) {
-            recordDeleteOneAndAppend(t, effectiveBefore, formatted, hostBeforeOpt, hostBeforeIsAuthoritative)
-        } else {
-            recordAppend(t, effectiveBefore, formatted, hostBeforeOpt, hostBeforeIsAuthoritative)
-        };
-
-        let afterCommitBefore = effectiveBefore + formatted;
-        if (position == SpaceOnRight) {
-            let afterWithoutSpace = strSlice(effAfter, 1, strLen(effAfter));
-            let stillNeedsTrailing =
-                opts.asoEnabled && strLen(afterWithoutSpace) > 0
-                && shouldInsertLeadingSpace(afterCommitBefore, afterWithoutSpace, opts);
-            if (stillNeedsTrailing || !caps.ashcAllowDeleteTrailingSpace) {
-                AutoSpaceCommitPlan {
-                    ascpText: formatted,
-                    ascpInsertTrailingSpace: false,
-                    ascpDeleteExistingTrailingSpace: false,
-                    ascpDeleteExistingLeadingSpace: false,
-                }
-            } else {
-                clearTrailingAutoSpace(t);
-                if (!hostBeforeIsAuthoritative && strLen(afterWithoutSpace) > 0) {
-                    t.optimisticDeletedAfterTail <- Some(headScalars(afterWithoutSpace, 16))
-                };
-                AutoSpaceCommitPlan {
-                    ascpText: formatted,
-                    ascpInsertTrailingSpace: false,
-                    ascpDeleteExistingTrailingSpace: true,
-                    ascpDeleteExistingLeadingSpace: false,
-                }
-            }
-        } else {
-            let deleteExistingTrailing =
-                if (!deleteExistingLeading && caps.ashcAllowDeleteTrailingSpace) {
-                    match rightExistingBoundaryRest(before, effAfter, opts) {
-                        Some(afterRest) ->
-                            if (shouldCollapseRightBoundarySpace(afterCommitBefore, afterRest, opts)) {
-                                if (!hostBeforeIsAuthoritative && strLen(afterRest) > 0) {
-                                    t.optimisticDeletedAfterTail <- Some(headScalars(afterRest, 16))
-                                };
-                                true
-                            } else false,
-                        None -> false,
-                    }
-                } else false;
-            let needTrailing =
-                !deleteExistingTrailing && caps.ashcAllowInsertTrailingSpace && opts.asoEnabled
-                && strLen(effAfter) > 0 && !suppressTrailing
-                && shouldInsertLeadingSpace(afterCommitBefore, effAfter, opts);
-            if (needTrailing) {
-                t.trailingAutoSpaceActive <- true;
-                t.trailingAutoSpaceBeforeTail <- tailScalars(afterCommitBefore, 16);
-                t.trailingAutoSpaceAfterTail <- headScalars(effAfter, 16);
-                t.optimisticDeletedAfterTail <- None
-            };
-            AutoSpaceCommitPlan {
-                ascpText: formatted,
-                ascpInsertTrailingSpace: needTrailing,
-                ascpDeleteExistingTrailingSpace: deleteExistingTrailing,
-                ascpDeleteExistingLeadingSpace: deleteExistingLeading,
-            }
+    let leftCollapseBaseOpt =
+      if (position != SpaceOnRight && caps.ashcAllowDeleteLeadingSpace) {
+        match leftExistingBoundaryBase(before, effAfter, opts) {
+          // A host that ignored the caret adjustment put our own
+          // separator on the left. Move it along as the word grows.
+          Some(base) if (shouldCollapseLeftBoundarySpace(base, text, opts)
+            || (position == SpaceOnLeft && isAutoSpaceRightTrigger(text, opts)
+              && !shouldInsertLeadingSpace(base, text, opts))) -> Some(base),
+          _ -> None,
         }
+      } else None;
+
+    let (effectiveBefore, formatted, anchorOpt, deleteExistingLeading) =
+      match leftCollapseBaseOpt {
+        Some(base) -> {
+          let (candFmt, candAnchor) = formatAutoSpaceFull(base, text, splitInternal, false, opts);
+          let candAfterBefore = base + candFmt;
+          let reanchorNeedsTrailing =
+            opts.asoEnabled && strLen(effAfter) > 0 && !suppressTrailing
+            && shouldInsertLeadingSpace(candAfterBefore, effAfter, opts);
+          if (!reanchorNeedsTrailing || caps.ashcAllowInsertTrailingSpace) {
+            (base, candFmt, candAnchor, true)
+          } else {
+            let (fallbackFmt, fallbackAnchor) = formatAutoSpaceFull(before, text, splitInternal, suppressLeading, opts);
+            (before, fallbackFmt, fallbackAnchor, false)
+          }
+        },
+        None -> {
+          let (plainFmt, plainAnchor) = formatAutoSpaceFull(before, text, splitInternal, suppressLeading, opts);
+          (before, plainFmt, plainAnchor, false)
+        },
+      };
+
+    t.suppressedAnchorTail <- None;
+    match anchorOpt {
+      Some(anchor) -> {
+        t.lastAutoSpaceAnchorTail <- Some(tailScalars(anchor, 16));
+        t.pendingAutoSpaceActive <- true;
+        t.commitsSinceAutoSpace <- 1
+      },
+      None -> decayPendingAutoSpace(t, text),
+    };
+    if (deleteExistingLeading) {
+      recordDeleteOneAndAppend(t, effectiveBefore, formatted, hostBeforeOpt, hostBeforeIsAuthoritative)
+    } else {
+      recordAppend(t, effectiveBefore, formatted, hostBeforeOpt, hostBeforeIsAuthoritative)
+    };
+
+    let afterCommitBefore = effectiveBefore + formatted;
+    if (position == SpaceOnRight) {
+      let afterWithoutSpace = strSlice(effAfter, 1, strLen(effAfter));
+      let stillNeedsTrailing =
+        opts.asoEnabled && strLen(afterWithoutSpace) > 0
+        && shouldInsertLeadingSpace(afterCommitBefore, afterWithoutSpace, opts);
+      if (stillNeedsTrailing || !caps.ashcAllowDeleteTrailingSpace) {
+        AutoSpaceCommitPlan {
+          ascpText: formatted,
+          ascpInsertTrailingSpace: false,
+          ascpDeleteExistingTrailingSpace: false,
+          ascpDeleteExistingLeadingSpace: false,
+        }
+      } else {
+        clearTrailingAutoSpace(t);
+        if (!hostBeforeIsAuthoritative && strLen(afterWithoutSpace) > 0) {
+          t.optimisticDeletedAfterTail <- Some(headScalars(afterWithoutSpace, 16))
+        };
+        AutoSpaceCommitPlan {
+          ascpText: formatted,
+          ascpInsertTrailingSpace: false,
+          ascpDeleteExistingTrailingSpace: true,
+          ascpDeleteExistingLeadingSpace: false,
+        }
+      }
+    } else {
+      let deleteExistingTrailing =
+        if (!deleteExistingLeading && caps.ashcAllowDeleteTrailingSpace) {
+          match rightExistingBoundaryRest(before, effAfter, opts) {
+            Some(afterRest) ->
+              if (shouldCollapseRightBoundarySpace(afterCommitBefore, afterRest, opts)) {
+                if (!hostBeforeIsAuthoritative && strLen(afterRest) > 0) {
+                  t.optimisticDeletedAfterTail <- Some(headScalars(afterRest, 16))
+                };
+                true
+              } else false,
+            None -> false,
+          }
+        } else false;
+      let needTrailing =
+        !deleteExistingTrailing && caps.ashcAllowInsertTrailingSpace && opts.asoEnabled
+        && strLen(effAfter) > 0 && !suppressTrailing
+        && shouldInsertLeadingSpace(afterCommitBefore, effAfter, opts);
+      if (needTrailing) {
+        t.trailingAutoSpaceActive <- true;
+        t.trailingAutoSpaceBeforeTail <- tailScalars(afterCommitBefore, 16);
+        t.trailingAutoSpaceAfterTail <- headScalars(effAfter, 16);
+        t.optimisticDeletedAfterTail <- None
+      };
+      AutoSpaceCommitPlan {
+        ascpText: formatted,
+        ascpInsertTrailingSpace: needTrailing,
+        ascpDeleteExistingTrailingSpace: deleteExistingTrailing,
+        ascpDeleteExistingLeadingSpace: deleteExistingLeading,
+      }
     }
+  }
 
 pub def autoSpaceTrackerPrepareCommitWithAfter(
-    t: AutoSpaceContextTracker,
-    text: String,
-    hostBeforeOpt: Option String,
-    hostAfterOpt: Option String,
-    hostBeforeIsAuthoritative: Bool,
-    overrideBeforeOpt: Option String,
-    splitInternal: Bool,
-    allowTrailingSpace: Bool,
-    opts: AutoSpaceOptions
+  t: AutoSpaceContextTracker,
+  text: String,
+  hostBeforeOpt: Option String,
+  hostAfterOpt: Option String,
+  hostBeforeIsAuthoritative: Bool,
+  overrideBeforeOpt: Option String,
+  splitInternal: Bool,
+  allowTrailingSpace: Bool,
+  opts: AutoSpaceOptions
 ): AutoSpaceCommitPlan =
-    autoSpaceTrackerPrepareCommitWithPlan(
-        t, text, hostBeforeOpt, hostAfterOpt, hostBeforeIsAuthoritative, overrideBeforeOpt, splitInternal,
-        AutoSpaceHostCapabilities {
-            ashcAllowInsertTrailingSpace: allowTrailingSpace,
-            ashcAllowDeleteTrailingSpace: allowTrailingSpace,
-            ashcAllowDeleteLeadingSpace: allowTrailingSpace,
-        },
-        opts
-    )
+  autoSpaceTrackerPrepareCommitWithPlan(
+    t, text, hostBeforeOpt, hostAfterOpt, hostBeforeIsAuthoritative, overrideBeforeOpt, splitInternal,
+    AutoSpaceHostCapabilities {
+      ashcAllowInsertTrailingSpace: allowTrailingSpace,
+      ashcAllowDeleteTrailingSpace: allowTrailingSpace,
+      ashcAllowDeleteLeadingSpace: allowTrailingSpace,
+    },
+    opts
+  )
 
 pub def autoSpaceTrackerPrepareCommit(
-    t: AutoSpaceContextTracker,
-    text: String,
-    hostBeforeOpt: Option String,
-    hostBeforeIsAuthoritative: Bool,
-    overrideBeforeOpt: Option String,
-    splitInternal: Bool,
-    opts: AutoSpaceOptions
+  t: AutoSpaceContextTracker,
+  text: String,
+  hostBeforeOpt: Option String,
+  hostBeforeIsAuthoritative: Bool,
+  overrideBeforeOpt: Option String,
+  splitInternal: Bool,
+  opts: AutoSpaceOptions
 ): String =
-    autoSpaceTrackerPrepareCommitWithAfter(
-        t, text, hostBeforeOpt, None, hostBeforeIsAuthoritative, overrideBeforeOpt, splitInternal, false, opts
-    ).ascpText
+  autoSpaceTrackerPrepareCommitWithAfter(
+    t, text, hostBeforeOpt, None, hostBeforeIsAuthoritative, overrideBeforeOpt, splitInternal, false, opts
+  ).ascpText
 
 pub def autoSpaceTrackerRecordPassthroughWithPlan(
-    t: AutoSpaceContextTracker,
-    text: String,
-    hostBeforeOpt: Option String,
-    hostAfterOpt: Option String,
-    hostBeforeIsAuthoritative: Bool,
-    overrideBeforeOpt: Option String,
-    caps: AutoSpaceHostCapabilities,
-    opts: AutoSpaceOptions
+  t: AutoSpaceContextTracker,
+  text: String,
+  hostBeforeOpt: Option String,
+  hostAfterOpt: Option String,
+  hostBeforeIsAuthoritative: Bool,
+  overrideBeforeOpt: Option String,
+  caps: AutoSpaceHostCapabilities,
+  opts: AutoSpaceOptions
 ): AutoSpacePassthroughAction =
-    if (strLen(text) == 0) PassthroughPlain
-    else {
-        let before = match overrideBeforeOpt {
-            Some(ov) -> ov,
-            None -> autoSpaceTrackerEffectiveBefore(t, hostBeforeOpt, hostBeforeIsAuthoritative),
-        };
-        let (effAfter, position) = resolveEffectiveAfter(t, before, hostAfterOpt, hostBeforeIsAuthoritative);
-        reconcileSuppressionWithAfter(t, hostAfterOpt, effAfter);
-        let (firstCp, _) = utf8FirstScalar(text);
-        if (isUnicodeWhitespaceScalar(firstCp)) clearAllSuppression(t)
-        else t.suppressedAnchorTail <- None;
-        decayPendingAutoSpace(t, text);
+  if (strLen(text) == 0) PassthroughPlain
+  else {
+    let before = match overrideBeforeOpt {
+      Some(ov) -> ov,
+      None -> autoSpaceTrackerEffectiveBefore(t, hostBeforeOpt, hostBeforeIsAuthoritative),
+    };
+    let (effAfter, position) = resolveEffectiveAfter(t, before, hostAfterOpt, hostBeforeIsAuthoritative);
+    reconcileSuppressionWithAfter(t, hostAfterOpt, effAfter);
+    let (firstCp, _) = utf8FirstScalar(text);
+    if (isUnicodeWhitespaceScalar(firstCp)) clearAllSuppression(t)
+    else t.suppressedAnchorTail <- None;
+    decayPendingAutoSpace(t, text);
 
-        if (position == SpaceOnLeft && text == " ") PassthroughSpaceAlreadyAccepted
-        else if (position == SpaceOnRight) {
-            let left = @t.trailingAutoSpaceBeforeTail;
-            let right = @t.trailingAutoSpaceAfterTail;
-            recordAppend(t, before, text, hostBeforeOpt, hostBeforeIsAuthoritative);
-            if (text == " ") {
-                clearTrailingAutoSpace(t);
-                // An optimistic space is enough for formatting. A physical
-                // cursor step needs confirmation from the document.
-                match hostAfterOpt {
-                    Some(after) if (strStartsWith(after, " ")) -> PassthroughSkipTrailingSpace,
-                    _ -> PassthroughVerifyTrailingSpace(left, right),
-                }
-            } else if ((firstCp == 10 || firstCp == 13 || firstCp == 9 || isCjkOrFullwidthPunctScalar(firstCp))
-                && caps.ashcAllowDeleteTrailingSpace) {
-                let afterWithoutSpace = strSlice(effAfter, 1, strLen(effAfter));
-                clearTrailingAutoSpace(t);
-                if (!hostBeforeIsAuthoritative && strLen(afterWithoutSpace) > 0) {
-                    t.optimisticDeletedAfterTail <- Some(headScalars(afterWithoutSpace, 16))
+    if (position == SpaceOnLeft && text == " ") PassthroughSpaceAlreadyAccepted
+    else if (position == SpaceOnRight) {
+      let left = @t.trailingAutoSpaceBeforeTail;
+      let right = @t.trailingAutoSpaceAfterTail;
+      recordAppend(t, before, text, hostBeforeOpt, hostBeforeIsAuthoritative);
+      if (text == " ") {
+        clearTrailingAutoSpace(t);
+        // An optimistic space is enough for formatting. A physical
+        // cursor step needs confirmation from the document.
+        match hostAfterOpt {
+          Some(after) if (strStartsWith(after, " ")) -> PassthroughSkipTrailingSpace,
+          _ -> PassthroughVerifyTrailingSpace(left, right),
+        }
+      } else if ((firstCp == 10 || firstCp == 13 || firstCp == 9 || isCjkOrFullwidthPunctScalar(firstCp))
+        && caps.ashcAllowDeleteTrailingSpace) {
+        let afterWithoutSpace = strSlice(effAfter, 1, strLen(effAfter));
+        clearTrailingAutoSpace(t);
+        if (!hostBeforeIsAuthoritative && strLen(afterWithoutSpace) > 0) {
+          t.optimisticDeletedAfterTail <- Some(headScalars(afterWithoutSpace, 16))
+        };
+        PassthroughDeleteTrailingSpace
+      } else PassthroughPlain
+    } else if (isCjkOrFullwidthPunctScalar(firstCp)) {
+      let leftBaseOpt =
+        if (caps.ashcAllowDeleteLeadingSpace) leftExistingBoundaryBase(before, effAfter, opts)
+        else None;
+      match leftBaseOpt {
+        Some(base) -> {
+          recordDeleteOneAndAppend(t, base, text, hostBeforeOpt, hostBeforeIsAuthoritative);
+          PassthroughDeleteLeadingSpace
+        },
+        None -> {
+          recordAppend(t, before, text, hostBeforeOpt, hostBeforeIsAuthoritative);
+          if (caps.ashcAllowDeleteTrailingSpace) {
+            match rightExistingBoundaryRest(before, effAfter, opts) {
+              Some(afterRest) -> {
+                if (!hostBeforeIsAuthoritative && strLen(afterRest) > 0) {
+                  t.optimisticDeletedAfterTail <- Some(headScalars(afterRest, 16))
                 };
                 PassthroughDeleteTrailingSpace
-            } else PassthroughPlain
-        } else if (isCjkOrFullwidthPunctScalar(firstCp)) {
-            let leftBaseOpt =
-                if (caps.ashcAllowDeleteLeadingSpace) leftExistingBoundaryBase(before, effAfter, opts)
-                else None;
-            match leftBaseOpt {
-                Some(base) -> {
-                    recordDeleteOneAndAppend(t, base, text, hostBeforeOpt, hostBeforeIsAuthoritative);
-                    PassthroughDeleteLeadingSpace
-                },
-                None -> {
-                    recordAppend(t, before, text, hostBeforeOpt, hostBeforeIsAuthoritative);
-                    if (caps.ashcAllowDeleteTrailingSpace) {
-                        match rightExistingBoundaryRest(before, effAfter, opts) {
-                            Some(afterRest) -> {
-                                if (!hostBeforeIsAuthoritative && strLen(afterRest) > 0) {
-                                    t.optimisticDeletedAfterTail <- Some(headScalars(afterRest, 16))
-                                };
-                                PassthroughDeleteTrailingSpace
-                            },
-                            None -> PassthroughPlain,
-                        }
-                    } else PassthroughPlain
-                },
+              },
+              None -> PassthroughPlain,
             }
-        } else {
-            recordAppend(t, before, text, hostBeforeOpt, hostBeforeIsAuthoritative);
-            PassthroughPlain
-        }
+          } else PassthroughPlain
+        },
+      }
+    } else {
+      recordAppend(t, before, text, hostBeforeOpt, hostBeforeIsAuthoritative);
+      PassthroughPlain
     }
+  }
 
 pub def autoSpaceTrackerRecordPassthroughWithAfter(
-    t: AutoSpaceContextTracker,
-    text: String,
-    hostBeforeOpt: Option String,
-    hostAfterOpt: Option String,
-    hostBeforeIsAuthoritative: Bool,
-    overrideBeforeOpt: Option String
+  t: AutoSpaceContextTracker,
+  text: String,
+  hostBeforeOpt: Option String,
+  hostAfterOpt: Option String,
+  hostBeforeIsAuthoritative: Bool,
+  overrideBeforeOpt: Option String
 ): AutoSpacePassthroughAction =
-    autoSpaceTrackerRecordPassthroughWithPlan(
-        t, text, hostBeforeOpt, hostAfterOpt, hostBeforeIsAuthoritative, overrideBeforeOpt,
-        AutoSpaceHostCapabilities {
-            ashcAllowInsertTrailingSpace: false,
-            ashcAllowDeleteTrailingSpace: true,
-            ashcAllowDeleteLeadingSpace: true,
-        },
-        defaultAutoSpaceOptions()
-    )
+  autoSpaceTrackerRecordPassthroughWithPlan(
+    t, text, hostBeforeOpt, hostAfterOpt, hostBeforeIsAuthoritative, overrideBeforeOpt,
+    AutoSpaceHostCapabilities {
+      ashcAllowInsertTrailingSpace: false,
+      ashcAllowDeleteTrailingSpace: true,
+      ashcAllowDeleteLeadingSpace: true,
+    },
+    defaultAutoSpaceOptions()
+  )
 
 pub def autoSpaceTrackerRecordPassthrough(
-    t: AutoSpaceContextTracker,
-    text: String,
-    hostBeforeOpt: Option String,
-    hostBeforeIsAuthoritative: Bool,
-    overrideBeforeOpt: Option String
+  t: AutoSpaceContextTracker,
+  text: String,
+  hostBeforeOpt: Option String,
+  hostBeforeIsAuthoritative: Bool,
+  overrideBeforeOpt: Option String
 ): Void = {
-    let _ = autoSpaceTrackerRecordPassthroughWithAfter(
-        t, text, hostBeforeOpt, None, hostBeforeIsAuthoritative, overrideBeforeOpt
-    );
-    ()
+  let _ = autoSpaceTrackerRecordPassthroughWithAfter(
+    t, text, hostBeforeOpt, None, hostBeforeIsAuthoritative, overrideBeforeOpt
+  );
+  ()
 }
 
 pub def autoSpaceTrackerWillDeleteBackwardWithAfter(
-    t: AutoSpaceContextTracker,
-    hostBeforeOpt: Option String,
-    hostAfterOpt: Option String,
-    hostBeforeIsAuthoritative: Bool,
-    opts: AutoSpaceOptions
+  t: AutoSpaceContextTracker,
+  hostBeforeOpt: Option String,
+  hostAfterOpt: Option String,
+  hostBeforeIsAuthoritative: Bool,
+  opts: AutoSpaceOptions
 ): Bool = {
-    let before = autoSpaceTrackerEffectiveBefore(t, hostBeforeOpt, hostBeforeIsAuthoritative);
-    let (effAfter, position) = resolveEffectiveAfter(t, before, hostAfterOpt, hostBeforeIsAuthoritative);
-    if (strLen(before) == 0) {
-        clearAllSuppression(t);
-        t.pendingAutoSpaceActive <- false;
-        clearTrailingAutoSpace(t);
-        false
+  let before = autoSpaceTrackerEffectiveBefore(t, hostBeforeOpt, hostBeforeIsAuthoritative);
+  let (effAfter, position) = resolveEffectiveAfter(t, before, hostAfterOpt, hostBeforeIsAuthoritative);
+  if (strLen(before) == 0) {
+    clearAllSuppression(t);
+    t.pendingAutoSpaceActive <- false;
+    clearTrailingAutoSpace(t);
+    false
+  } else {
+    let (lastCp, _) = utf8LastScalar(before);
+    let remaining = dropLastScalars(before, 1);
+    let deletedPendingAutoSpace =
+      lastCp == 32 && @(t.pendingAutoSpaceActive) && @(t.commitsSinceAutoSpace) <= 2
+      && match @(t.lastAutoSpaceAnchorTail) {
+        Some(anchor) -> strLen(anchor) > 0 && strEndsWith(remaining, anchor),
+        None -> false,
+      };
+    let deletedExistingBoundarySpace =
+      lastCp == 32 && opts.asoEnabled && strLen(remaining) > 0 && strLen(effAfter) > 0
+      && shouldInsertLeadingSpace(remaining, effAfter, opts);
+    if (deletedPendingAutoSpace || deletedExistingBoundarySpace) {
+      let anchorTail =
+        if (deletedPendingAutoSpace) @(t.lastAutoSpaceAnchorTail)
+        else Some(tailScalars(remaining, 16));
+      t.suppressedAnchorTail <- anchorTail;
+      if (deletedExistingBoundarySpace) {
+        t.suppressedTrailingAfterTail <- Some(headScalars(effAfter, 16))
+      };
+      clearPendingAutoSpace(t)
     } else {
-        let (lastCp, _) = utf8LastScalar(before);
-        let remaining = dropLastScalars(before, 1);
-        let deletedPendingAutoSpace =
-            lastCp == 32 && @(t.pendingAutoSpaceActive) && @(t.commitsSinceAutoSpace) <= 2
-            && match @(t.lastAutoSpaceAnchorTail) {
-                Some(anchor) -> strLen(anchor) > 0 && strEndsWith(remaining, anchor),
-                None -> false,
-            };
-        let deletedExistingBoundarySpace =
-            lastCp == 32 && opts.asoEnabled && strLen(remaining) > 0 && strLen(effAfter) > 0
-            && shouldInsertLeadingSpace(remaining, effAfter, opts);
-        if (deletedPendingAutoSpace || deletedExistingBoundarySpace) {
-            let anchorTail =
-                if (deletedPendingAutoSpace) @(t.lastAutoSpaceAnchorTail)
-                else Some(tailScalars(remaining, 16));
-            t.suppressedAnchorTail <- anchorTail;
-            if (deletedExistingBoundarySpace) {
-                t.suppressedTrailingAfterTail <- Some(headScalars(effAfter, 16))
-            };
-            clearPendingAutoSpace(t)
-        } else {
-            t.suppressedAnchorTail <- None;
-            match @(t.suppressedTrailingAfterTail) {
-                Some(supAfter) if (strLen(remaining) > 0 && strLen(supAfter) > 0 && strStartsWith(effAfter, supAfter)) -> (),
-                _ -> t.suppressedTrailingAfterTail <- None,
-            }
+      t.suppressedAnchorTail <- None;
+      match @(t.suppressedTrailingAfterTail) {
+        Some(supAfter) if (strLen(remaining) > 0 && strLen(supAfter) > 0 && strStartsWith(effAfter, supAfter)) -> (),
+        _ -> t.suppressedTrailingAfterTail <- None,
+      }
+    };
+    recordEditedBefore(t, remaining);
+    if (!hostBeforeIsAuthoritative) {
+      ensureLastObservedHost(t, hostBeforeOpt);
+      let optIns = @(t.optimisticInserted);
+      if (strLen(optIns) > 0) t.optimisticInserted <- dropLastScalars(optIns, 1)
+      else t.optimisticDeleteCount <- @(t.optimisticDeleteCount) + 1
+    };
+    if (position == SpaceOnRight) {
+      let afterWithoutSpace = strSlice(effAfter, 1, strLen(effAfter));
+      let stillNeedsTrailing =
+        opts.asoEnabled && strLen(remaining) > 0 && strLen(afterWithoutSpace) > 0
+        && shouldInsertLeadingSpace(remaining, afterWithoutSpace, opts);
+      if (stillNeedsTrailing) false
+      else {
+        clearTrailingAutoSpace(t);
+        if (!hostBeforeIsAuthoritative && strLen(afterWithoutSpace) > 0) {
+          t.optimisticDeletedAfterTail <- Some(headScalars(afterWithoutSpace, 16))
         };
-        recordEditedBefore(t, remaining);
-        if (!hostBeforeIsAuthoritative) {
-            ensureLastObservedHost(t, hostBeforeOpt);
-            let optIns = @(t.optimisticInserted);
-            if (strLen(optIns) > 0) t.optimisticInserted <- dropLastScalars(optIns, 1)
-            else t.optimisticDeleteCount <- @(t.optimisticDeleteCount) + 1
-        };
-        if (position == SpaceOnRight) {
-            let afterWithoutSpace = strSlice(effAfter, 1, strLen(effAfter));
-            let stillNeedsTrailing =
-                opts.asoEnabled && strLen(remaining) > 0 && strLen(afterWithoutSpace) > 0
-                && shouldInsertLeadingSpace(remaining, afterWithoutSpace, opts);
-            if (stillNeedsTrailing) false
-            else {
-                clearTrailingAutoSpace(t);
-                if (!hostBeforeIsAuthoritative && strLen(afterWithoutSpace) > 0) {
-                    t.optimisticDeletedAfterTail <- Some(headScalars(afterWithoutSpace, 16))
-                };
-                true
-            }
-        } else false
-    }
+        true
+      }
+    } else false
+  }
 }
 
 pub def autoSpaceTrackerWillDeleteBackward(
-    t: AutoSpaceContextTracker,
-    hostBeforeOpt: Option String,
-    hostBeforeIsAuthoritative: Bool
+  t: AutoSpaceContextTracker,
+  hostBeforeOpt: Option String,
+  hostBeforeIsAuthoritative: Bool
 ): Void = {
-    let _ = autoSpaceTrackerWillDeleteBackwardWithAfter(
-        t, hostBeforeOpt, None, hostBeforeIsAuthoritative, defaultAutoSpaceOptions()
-    );
-    ()
+  let _ = autoSpaceTrackerWillDeleteBackwardWithAfter(
+    t, hostBeforeOpt, None, hostBeforeIsAuthoritative, defaultAutoSpaceOptions()
+  );
+  ()
 }
 
 pub def autoSpaceTrackerReconcileExternal(t: AutoSpaceContextTracker, hostBeforeOpt: Option String): Void = {
-    let current = match hostBeforeOpt { Some(h) -> h, None -> "" };
-    match @(t.lastObservedHostBefore) {
-        None -> {
-            t.lastObservedHostBefore <- Some(current);
-            t.shadowBefore <- tailScalars(current, 64)
-        },
-        Some(prevHost) -> {
-            let hasPending = strLen(@(t.optimisticInserted)) > 0 || @(t.optimisticDeleteCount) > 0;
-            if (!(hasPending && current == prevHost)) {
-                let _ = reconcileOptimisticHost(t, prevHost, current, true);
-                ()
-            }
-        },
-    }
+  let current = match hostBeforeOpt { Some(h) -> h, None -> "" };
+  match @(t.lastObservedHostBefore) {
+    None -> {
+      t.lastObservedHostBefore <- Some(current);
+      t.shadowBefore <- tailScalars(current, 64)
+    },
+    Some(prevHost) -> {
+      let hasPending = strLen(@(t.optimisticInserted)) > 0 || @(t.optimisticDeleteCount) > 0;
+      if (!(hasPending && current == prevHost)) {
+        let _ = reconcileOptimisticHost(t, prevHost, current, true);
+        ()
+      }
+    },
+  }
 }

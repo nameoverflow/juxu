@@ -5,43 +5,43 @@ use std.option.{Option, Some, None}
 use std.vec.{vecLen, vecGetOr}
 use std.str.{strEndsWith, strStartsWith}
 use juxu_shared.{
-    NSRange, nsRange, strUtf16Len, utf8ScalarCount, tailScalars, dropLastScalars, optEq,
-    PunctuationPairingTracker, punctuationTrackerReset, punctuationTrackerConsumeBackspacePair,
-    AutoSpaceOptions, defaultAutoSpaceOptions,
-    AutoSpaceHostCapabilities, autoSpaceHostCapabilitiesNone,
-    AutoSpaceCommitPlan, AutoSpacePassthroughAction,
-    PassthroughPlain, PassthroughSkipTrailingSpace, PassthroughSpaceAlreadyAccepted,
-    PassthroughVerifyTrailingSpace, PassthroughDeleteTrailingSpace, PassthroughDeleteLeadingSpace,
-    AutoSpaceContextTracker,
-    autoSpaceTrackerNew, autoSpaceTrackerInvalidate, autoSpaceTrackerCurrentShadowBefore,
-    autoSpaceTrackerEffectiveBefore, autoSpaceTrackerPrepareCommitWithPlan,
-    autoSpaceTrackerRecordPassthroughWithPlan, autoSpaceTrackerWillDeleteBackwardWithAfter,
-    autoSpaceTrackerReconcileExternal,
+  NSRange, nsRange, strUtf16Len, utf8ScalarCount, tailScalars, dropLastScalars, optEq,
+  PunctuationPairingTracker, punctuationTrackerReset, punctuationTrackerConsumeBackspacePair,
+  AutoSpaceOptions, defaultAutoSpaceOptions,
+  AutoSpaceHostCapabilities, autoSpaceHostCapabilitiesNone,
+  AutoSpaceCommitPlan, AutoSpacePassthroughAction,
+  PassthroughPlain, PassthroughSkipTrailingSpace, PassthroughSpaceAlreadyAccepted,
+  PassthroughVerifyTrailingSpace, PassthroughDeleteTrailingSpace, PassthroughDeleteLeadingSpace,
+  AutoSpaceContextTracker,
+  autoSpaceTrackerNew, autoSpaceTrackerInvalidate, autoSpaceTrackerCurrentShadowBefore,
+  autoSpaceTrackerEffectiveBefore, autoSpaceTrackerPrepareCommitWithPlan,
+  autoSpaceTrackerRecordPassthroughWithPlan, autoSpaceTrackerWillDeleteBackwardWithAfter,
+  autoSpaceTrackerReconcileExternal,
 }
 use gestures_editing.{acceleratedDeleteCount}
 use ios_ui_kit.{
-    TextProxyHandle, textProxyContextBefore, textProxyContextAfter, textProxySelectedText, textProxyHasText,
-    textProxySetMarkedText, textProxyUnmarkText, textProxyInsertText,
-    textProxyDeleteBackward, textProxyAdjustPosition, textProxyDocumentId,
+  TextProxyHandle, textProxyContextBefore, textProxyContextAfter, textProxySelectedText, textProxyHasText,
+  textProxySetMarkedText, textProxyUnmarkText, textProxyInsertText,
+  textProxyDeleteBackward, textProxyAdjustPosition, textProxyDocumentId,
 }
 
 pub data IOSMarkedTextSink {
-    sinkGetBefore: () -> Option String, sinkGetAfter: () -> Option String, sinkGetSelected: () -> Option String,
-    sinkGetHasText: () -> Bool,
-    sinkSetMarkedText: (String, NSRange) -> Void, sinkUnmarkText: () -> Void,
-    sinkInsertText: (String) -> Void, sinkDeleteBackward: () -> Void, sinkAdjustTextPosition: (Int) -> Void,
+  sinkGetBefore: () -> Option String, sinkGetAfter: () -> Option String, sinkGetSelected: () -> Option String,
+  sinkGetHasText: () -> Bool,
+  sinkSetMarkedText: (String, NSRange) -> Void, sinkUnmarkText: () -> Void,
+  sinkInsertText: (String) -> Void, sinkDeleteBackward: () -> Void, sinkAdjustTextPosition: (Int) -> Void,
 }
 
 pub def makeProxyDocumentSink(proxy: TextProxyHandle): IOSMarkedTextSink = IOSMarkedTextSink {
-    sinkGetBefore: () -> textProxyContextBefore(proxy),
-    sinkGetAfter: () -> textProxyContextAfter(proxy),
-    sinkGetSelected: () -> textProxySelectedText(proxy),
-    sinkGetHasText: () -> textProxyHasText(proxy),
-    sinkSetMarkedText: (t, r) -> textProxySetMarkedText(proxy, t, r),
-    sinkUnmarkText: () -> textProxyUnmarkText(proxy),
-    sinkInsertText: (t) -> textProxyInsertText(proxy, t),
-    sinkDeleteBackward: () -> textProxyDeleteBackward(proxy),
-    sinkAdjustTextPosition: (o) -> textProxyAdjustPosition(proxy, o),
+  sinkGetBefore: () -> textProxyContextBefore(proxy),
+  sinkGetAfter: () -> textProxyContextAfter(proxy),
+  sinkGetSelected: () -> textProxySelectedText(proxy),
+  sinkGetHasText: () -> textProxyHasText(proxy),
+  sinkSetMarkedText: (t, r) -> textProxySetMarkedText(proxy, t, r),
+  sinkUnmarkText: () -> textProxyUnmarkText(proxy),
+  sinkInsertText: (t) -> textProxyInsertText(proxy, t),
+  sinkDeleteBackward: () -> textProxyDeleteBackward(proxy),
+  sinkAdjustTextPosition: (o) -> textProxyAdjustPosition(proxy, o),
 }
 
 pub def proxyDocumentIdentifier(proxy: TextProxyHandle): Option String = textProxyDocumentId(proxy)
@@ -52,26 +52,26 @@ def gSharedOrphanedExpectedBeforeTail: Cell String = cellNew("")
 def gSharedOrphanedMarkedCode: Cell String = cell ""
 
 pub def resetSharedOrphanedState(): Void = {
-    cellSet(gSharedHasOrphanedMarked, false);
-    cellSet(gSharedNeedsAppearanceSweep, false);
-    cellSet(gSharedOrphanedExpectedBeforeTail, "");
-    gSharedOrphanedMarkedCode <- ""
+  cellSet(gSharedHasOrphanedMarked, false);
+  cellSet(gSharedNeedsAppearanceSweep, false);
+  cellSet(gSharedOrphanedExpectedBeforeTail, "");
+  gSharedOrphanedMarkedCode <- ""
 }
 
 pub data TurnCommitKind {
-    TckMergePostClear,
-    TckStartPostClear,
-    TckCoalesceMarked,
-    TckReplaceMarked,
-    TckDirectOutputs,
+  TckMergePostClear,
+  TckStartPostClear,
+  TckCoalesceMarked,
+  TckReplaceMarked,
+  TckDirectOutputs,
 } : Eq
 
 pub data TurnCommitPlan {
-    tcpKind: TurnCommitKind,
-    tcpEmitsMarkedNow: Bool,
-    tcpEmitsOutputsNow: Bool,
-    tcpDefersDeleteForwardSpace: Bool,
-    tcpNeedsFlush: Bool,
+  tcpKind: TurnCommitKind,
+  tcpEmitsMarkedNow: Bool,
+  tcpEmitsOutputsNow: Bool,
+  tcpDefersDeleteForwardSpace: Bool,
+  tcpNeedsFlush: Bool,
 } : Eq
 
 /// Single-source-of-truth routing policy for iOS `_UIInputViewControllerOutput`.
@@ -82,746 +82,746 @@ pub data TurnCommitPlan {
 /// with `_keyboardOutputs` mutations; any post-unmark cursor/delete/insert action is deferred to
 /// `markedSessionFlushTurnBoundary` on the next main RunLoop tick.
 pub verified def planTurnCommitRoute(
-    hasPostClearPending: Bool,
-    hasTurnUnmarked: Bool,
-    turnUnmarkedEmpty: Bool,
-    replacingMarked: Bool,
-    hasHostMarked: Bool,
-    deleteLeading: Bool,
-    deleteTrailing: Bool,
-    wasTurnTrailing: Bool
+  hasPostClearPending: Bool,
+  hasTurnUnmarked: Bool,
+  turnUnmarkedEmpty: Bool,
+  replacingMarked: Bool,
+  hasHostMarked: Bool,
+  deleteLeading: Bool,
+  deleteTrailing: Bool,
+  wasTurnTrailing: Bool
 ): TurnCommitPlan
-    ensures res -> !(res.tcpEmitsMarkedNow && res.tcpEmitsOutputsNow)
-    ensures res -> res.tcpDefersDeleteForwardSpace ==> (res.tcpNeedsFlush && !res.tcpEmitsOutputsNow)
-    ensures res -> match res.tcpKind {
-        TckStartPostClear -> res.tcpNeedsFlush && !res.tcpEmitsOutputsNow,
-        TckMergePostClear -> res.tcpNeedsFlush && !res.tcpEmitsMarkedNow && !res.tcpEmitsOutputsNow,
-        TckCoalesceMarked -> res.tcpNeedsFlush && res.tcpEmitsMarkedNow && !res.tcpEmitsOutputsNow,
-        TckReplaceMarked -> res.tcpNeedsFlush && res.tcpEmitsMarkedNow && !res.tcpEmitsOutputsNow,
-        TckDirectOutputs -> !res.tcpNeedsFlush && !res.tcpEmitsMarkedNow && res.tcpEmitsOutputsNow,
-    }
+  ensures res -> !(res.tcpEmitsMarkedNow && res.tcpEmitsOutputsNow)
+  ensures res -> res.tcpDefersDeleteForwardSpace ==> (res.tcpNeedsFlush && !res.tcpEmitsOutputsNow)
+  ensures res -> match res.tcpKind {
+    TckStartPostClear -> res.tcpNeedsFlush && !res.tcpEmitsOutputsNow,
+    TckMergePostClear -> res.tcpNeedsFlush && !res.tcpEmitsMarkedNow && !res.tcpEmitsOutputsNow,
+    TckCoalesceMarked -> res.tcpNeedsFlush && res.tcpEmitsMarkedNow && !res.tcpEmitsOutputsNow,
+    TckReplaceMarked -> res.tcpNeedsFlush && res.tcpEmitsMarkedNow && !res.tcpEmitsOutputsNow,
+    TckDirectOutputs -> !res.tcpNeedsFlush && !res.tcpEmitsMarkedNow && res.tcpEmitsOutputsNow,
+  }
 =
-    if (hasPostClearPending) {
-        TurnCommitPlan {
-            tcpKind: TckMergePostClear,
-            tcpEmitsMarkedNow: false,
-            tcpEmitsOutputsNow: false,
-            tcpDefersDeleteForwardSpace: false,
-            tcpNeedsFlush: true,
-        }
-    } else if (hasTurnUnmarked) {
-        if (deleteLeading && turnUnmarkedEmpty) {
-            TurnCommitPlan {
-                tcpKind: TckStartPostClear,
-                tcpEmitsMarkedNow: false,
-                tcpEmitsOutputsNow: false,
-                tcpDefersDeleteForwardSpace: false,
-                tcpNeedsFlush: true,
-            }
-        } else {
-            let deferFwd = deleteTrailing && !wasTurnTrailing;
-            TurnCommitPlan {
-                tcpKind: TckCoalesceMarked,
-                tcpEmitsMarkedNow: true,
-                tcpEmitsOutputsNow: false,
-                tcpDefersDeleteForwardSpace: deferFwd,
-                tcpNeedsFlush: true,
-            }
-        }
-    } else if (replacingMarked && hasHostMarked) {
-        if (deleteLeading) {
-            TurnCommitPlan {
-                tcpKind: TckStartPostClear,
-                tcpEmitsMarkedNow: true,
-                tcpEmitsOutputsNow: false,
-                tcpDefersDeleteForwardSpace: false,
-                tcpNeedsFlush: true,
-            }
-        } else {
-            TurnCommitPlan {
-                tcpKind: TckReplaceMarked,
-                tcpEmitsMarkedNow: true,
-                tcpEmitsOutputsNow: false,
-                tcpDefersDeleteForwardSpace: deleteTrailing,
-                tcpNeedsFlush: true,
-            }
-        }
-    } else {
-        TurnCommitPlan {
-            tcpKind: TckDirectOutputs,
-            tcpEmitsMarkedNow: false,
-            tcpEmitsOutputsNow: true,
-            tcpDefersDeleteForwardSpace: false,
-            tcpNeedsFlush: false,
-        }
+  if (hasPostClearPending) {
+    TurnCommitPlan {
+      tcpKind: TckMergePostClear,
+      tcpEmitsMarkedNow: false,
+      tcpEmitsOutputsNow: false,
+      tcpDefersDeleteForwardSpace: false,
+      tcpNeedsFlush: true,
     }
+  } else if (hasTurnUnmarked) {
+    if (deleteLeading && turnUnmarkedEmpty) {
+      TurnCommitPlan {
+        tcpKind: TckStartPostClear,
+        tcpEmitsMarkedNow: false,
+        tcpEmitsOutputsNow: false,
+        tcpDefersDeleteForwardSpace: false,
+        tcpNeedsFlush: true,
+      }
+    } else {
+      let deferFwd = deleteTrailing && !wasTurnTrailing;
+      TurnCommitPlan {
+        tcpKind: TckCoalesceMarked,
+        tcpEmitsMarkedNow: true,
+        tcpEmitsOutputsNow: false,
+        tcpDefersDeleteForwardSpace: deferFwd,
+        tcpNeedsFlush: true,
+      }
+    }
+  } else if (replacingMarked && hasHostMarked) {
+    if (deleteLeading) {
+      TurnCommitPlan {
+        tcpKind: TckStartPostClear,
+        tcpEmitsMarkedNow: true,
+        tcpEmitsOutputsNow: false,
+        tcpDefersDeleteForwardSpace: false,
+        tcpNeedsFlush: true,
+      }
+    } else {
+      TurnCommitPlan {
+        tcpKind: TckReplaceMarked,
+        tcpEmitsMarkedNow: true,
+        tcpEmitsOutputsNow: false,
+        tcpDefersDeleteForwardSpace: deleteTrailing,
+        tcpNeedsFlush: true,
+      }
+    }
+  } else {
+    TurnCommitPlan {
+      tcpKind: TckDirectOutputs,
+      tcpEmitsMarkedNow: false,
+      tcpEmitsOutputsNow: true,
+      tcpDefersDeleteForwardSpace: false,
+      tcpNeedsFlush: false,
+    }
+  }
 
 data DeferredTurnOutputs {
-    dtoDeleteLeading: Bool,
-    dtoDeleteTrailing: Bool,
-    dtoInsertText: String,
-    dtoInsertTrailingSpace: Bool,
-    dtoInsertCloser: String,
+  dtoDeleteLeading: Bool,
+  dtoDeleteTrailing: Bool,
+  dtoInsertText: String,
+  dtoInsertTrailingSpace: Bool,
+  dtoInsertCloser: String,
 } : Eq
 
 pub data IOSInlineMarkedTextSession {
-    msHostMarkedCode: Cell String, msTurnUnmarkedCommit: Cell (Option String),
-    msTurnHasTrailingSpace: Cell Bool,
-    msDeferredTurnOutputs: Cell (Option DeferredTurnOutputs),
-    msDeferredSpace: Cell (Option (String, String)),
-    msDeferredInlinePreedit: Cell (Option String), msAutoSpaceTracker: AutoSpaceContextTracker,
-    msCompositionBaseContext: Cell (Option String),
-    msCompositionBaseAfter: Cell (Option String),
-    msCompositionHostObservedText: Cell Bool,
-    msCompositionHostIncludesMarked: Cell Bool,
+  msHostMarkedCode: Cell String, msTurnUnmarkedCommit: Cell (Option String),
+  msTurnHasTrailingSpace: Cell Bool,
+  msDeferredTurnOutputs: Cell (Option DeferredTurnOutputs),
+  msDeferredSpace: Cell (Option (String, String)),
+  msDeferredInlinePreedit: Cell (Option String), msAutoSpaceTracker: AutoSpaceContextTracker,
+  msCompositionBaseContext: Cell (Option String),
+  msCompositionBaseAfter: Cell (Option String),
+  msCompositionHostObservedText: Cell Bool,
+  msCompositionHostIncludesMarked: Cell Bool,
 }
 
 pub def markedSessionNew(): IOSInlineMarkedTextSession = IOSInlineMarkedTextSession {
-    msHostMarkedCode: cellNew(""), msTurnUnmarkedCommit: cellNew(None),
-    msTurnHasTrailingSpace: cellNew(false),
-    msDeferredTurnOutputs: cell None,
-    msDeferredSpace: cell None,
-    msDeferredInlinePreedit: cellNew(None), msAutoSpaceTracker: autoSpaceTrackerNew(), msCompositionBaseContext: cellNew(None),
-    msCompositionBaseAfter: cell None,
-    msCompositionHostObservedText: cell false,
-    msCompositionHostIncludesMarked: cell false,
+  msHostMarkedCode: cellNew(""), msTurnUnmarkedCommit: cellNew(None),
+  msTurnHasTrailingSpace: cellNew(false),
+  msDeferredTurnOutputs: cell None,
+  msDeferredSpace: cell None,
+  msDeferredInlinePreedit: cellNew(None), msAutoSpaceTracker: autoSpaceTrackerNew(), msCompositionBaseContext: cellNew(None),
+  msCompositionBaseAfter: cell None,
+  msCompositionHostObservedText: cell false,
+  msCompositionHostIncludesMarked: cell false,
 }
 
 pub def markedSessionMarkedCode(s: IOSInlineMarkedTextSession): String =
-    match cellGet(s.msDeferredInlinePreedit) { Some(d) -> d, None -> cellGet(s.msHostMarkedCode) }
+  match cellGet(s.msDeferredInlinePreedit) { Some(d) -> d, None -> cellGet(s.msHostMarkedCode) }
 pub def markedSessionHasOrphanedMarked(_s: IOSInlineMarkedTextSession): Bool = cellGet(gSharedHasOrphanedMarked)
 pub def markedSessionNeedsAppearanceSweep(_s: IOSInlineMarkedTextSession): Bool = cellGet(gSharedNeedsAppearanceSweep)
 pub def markedSessionCompositionBaseContext(s: IOSInlineMarkedTextSession): Option String = cellGet(s.msCompositionBaseContext)
 pub def markedSessionDeferredInlinePreedit(s: IOSInlineMarkedTextSession): Option String = cellGet(s.msDeferredInlinePreedit)
 
 pub def markedSessionReset(s: IOSInlineMarkedTextSession): Void = {
-    s.msDeferredSpace <- None;
-    s.msDeferredTurnOutputs <- None;
-    cellSet(s.msHostMarkedCode, ""); cellSet(s.msTurnUnmarkedCommit, None); cellSet(s.msTurnHasTrailingSpace, false);
-    cellSet(s.msDeferredInlinePreedit, None);
-    autoSpaceTrackerInvalidate(s.msAutoSpaceTracker); cellSet(s.msCompositionBaseContext, None);
-    s.msCompositionBaseAfter <- None;
-    s.msCompositionHostObservedText <- false;
-    s.msCompositionHostIncludesMarked <- false
+  s.msDeferredSpace <- None;
+  s.msDeferredTurnOutputs <- None;
+  cellSet(s.msHostMarkedCode, ""); cellSet(s.msTurnUnmarkedCommit, None); cellSet(s.msTurnHasTrailingSpace, false);
+  cellSet(s.msDeferredInlinePreedit, None);
+  autoSpaceTrackerInvalidate(s.msAutoSpaceTracker); cellSet(s.msCompositionBaseContext, None);
+  s.msCompositionBaseAfter <- None;
+  s.msCompositionHostObservedText <- false;
+  s.msCompositionHostIncludesMarked <- false
 }
 
 pub def markedSessionResetForAppearance(s: IOSInlineMarkedTextSession): Void = {
-    s.msDeferredSpace <- None;
-    s.msDeferredTurnOutputs <- None;
-    cellSet(s.msHostMarkedCode, "");
-    if (optEq(cellGet(s.msTurnUnmarkedCommit), None)) cellSet(s.msDeferredInlinePreedit, None);
-    autoSpaceTrackerInvalidate(s.msAutoSpaceTracker); cellSet(s.msCompositionBaseContext, None);
-    s.msCompositionBaseAfter <- None;
-    s.msCompositionHostObservedText <- false;
-    s.msCompositionHostIncludesMarked <- false
+  s.msDeferredSpace <- None;
+  s.msDeferredTurnOutputs <- None;
+  cellSet(s.msHostMarkedCode, "");
+  if (optEq(cellGet(s.msTurnUnmarkedCommit), None)) cellSet(s.msDeferredInlinePreedit, None);
+  autoSpaceTrackerInvalidate(s.msAutoSpaceTracker); cellSet(s.msCompositionBaseContext, None);
+  s.msCompositionBaseAfter <- None;
+  s.msCompositionHostObservedText <- false;
+  s.msCompositionHostIncludesMarked <- false
 }
 
 pub def markedSessionRebaseEmptyComposition(s: IOSInlineMarkedTextSession): Void = {
-    s.msCompositionBaseContext <- Some("");
-    s.msCompositionBaseAfter <- Some("");
-    s.msCompositionHostObservedText <- true;
-    autoSpaceTrackerInvalidate(s.msAutoSpaceTracker)
+  s.msCompositionBaseContext <- Some("");
+  s.msCompositionBaseAfter <- Some("");
+  s.msCompositionHostObservedText <- true;
+  autoSpaceTrackerInvalidate(s.msAutoSpaceTracker)
 }
 
 def recordOrphanIfMarked(s: IOSInlineMarkedTextSession): Bool = {
-    let code = markedSessionMarkedCode(s);
-    let had = strLen(code) > 0;
-    if (had) {
-        cellSet(gSharedHasOrphanedMarked, true);
-        let base = match cellGet(s.msCompositionBaseContext) { Some(b) -> b, None -> autoSpaceTrackerCurrentShadowBefore(s.msAutoSpaceTracker) };
-        cellSet(gSharedOrphanedExpectedBeforeTail, tailScalars(base, 32));
-        gSharedOrphanedMarkedCode <- code
-    };
-    had
+  let code = markedSessionMarkedCode(s);
+  let had = strLen(code) > 0;
+  if (had) {
+    cellSet(gSharedHasOrphanedMarked, true);
+    let base = match cellGet(s.msCompositionBaseContext) { Some(b) -> b, None -> autoSpaceTrackerCurrentShadowBefore(s.msAutoSpaceTracker) };
+    cellSet(gSharedOrphanedExpectedBeforeTail, tailScalars(base, 32));
+    gSharedOrphanedMarkedCode <- code
+  };
+  had
 }
 
 pub def markedSessionRecordFocusLoss(s: IOSInlineMarkedTextSession): Bool = {
-    let had = recordOrphanIfMarked(s); markedSessionReset(s); had
+  let had = recordOrphanIfMarked(s); markedSessionReset(s); had
 }
 
 pub def markedSessionRecordKeyboardDisappear(s: IOSInlineMarkedTextSession): Void = {
-    let _ = recordOrphanIfMarked(s);
-    if (cellGet(gSharedHasOrphanedMarked)) cellSet(gSharedNeedsAppearanceSweep, true);
-    markedSessionReset(s)
+  let _ = recordOrphanIfMarked(s);
+  if (cellGet(gSharedHasOrphanedMarked)) cellSet(gSharedNeedsAppearanceSweep, true);
+  markedSessionReset(s)
 }
 
 def hasPostClearPending(s: IOSInlineMarkedTextSession): Bool =
-    match @(s.msDeferredTurnOutputs) {
-        Some(dto) -> dto.dtoDeleteLeading || strLen(dto.dtoInsertText) > 0,
-        None -> false,
-    }
+  match @(s.msDeferredTurnOutputs) {
+    Some(dto) -> dto.dtoDeleteLeading || strLen(dto.dtoInsertText) > 0,
+    None -> false,
+  }
 
 def hasPendingTurnCommit(s: IOSInlineMarkedTextSession): Bool =
-    !optEq(cellGet(s.msTurnUnmarkedCommit), None) || !optEq(@(s.msDeferredTurnOutputs), None)
+  !optEq(cellGet(s.msTurnUnmarkedCommit), None) || !optEq(@(s.msDeferredTurnOutputs), None)
 
 def isIdleTurn(s: IOSInlineMarkedTextSession): Bool =
-    strLen(cellGet(s.msHostMarkedCode)) == 0 && optEq(cellGet(s.msDeferredInlinePreedit), None) && !hasPendingTurnCommit(s)
+  strLen(cellGet(s.msHostMarkedCode)) == 0 && optEq(cellGet(s.msDeferredInlinePreedit), None) && !hasPendingTurnCommit(s)
 
 def setAndUnmarkWithCaret(sink: IOSMarkedTextSink, text: String, caretUtf16: Int64): Void = {
-    sink.sinkSetMarkedText(text, nsRange(caretUtf16, intToI64(0)));
-    sink.sinkUnmarkText()
+  sink.sinkSetMarkedText(text, nsRange(caretUtf16, intToI64(0)));
+  sink.sinkUnmarkText()
 }
 
 def setAndUnmark(sink: IOSMarkedTextSink, text: String): Void =
-    setAndUnmarkWithCaret(sink, text, strUtf16Len(text))
+  setAndUnmarkWithCaret(sink, text, strUtf16Len(text))
 
 def deleteForwardSpace(sink: IOSMarkedTextSink): Void = {
-    sink.sinkAdjustTextPosition(1);
-    sink.sinkDeleteBackward()
+  sink.sinkAdjustTextPosition(1);
+  sink.sinkDeleteBackward()
 }
 
 pub def markedSessionSweepOrphanedMarkedText(s: IOSInlineMarkedTextSession, sink: IOSMarkedTextSink): (Bool, String) =
-    if (!cellGet(gSharedHasOrphanedMarked) || !isIdleTurn(s)) (false, "")
-    else {
-        let selectedTxt = match sink.sinkGetSelected() { Some(t) -> t, None -> "" };
-        let beforeTxt = match sink.sinkGetBefore() { Some(b) -> b, None -> "" };
-        let afterTxt = match sink.sinkGetAfter() { Some(a) -> a, None -> "" };
-        let tail = cellGet(gSharedOrphanedExpectedBeforeTail);
-        let orphanCode = @gSharedOrphanedMarkedCode;
-        let matchesTail = (txt: String) ->
-            if (strLen(tail) == 0) strLen(txt) == 0
-            else strLen(txt) > 0 && (strEndsWith(txt, tail) || strEndsWith(tail, txt));
-        let beforeMatchesOrphan =
-            if (strLen(beforeTxt) == 0) true
-            else if (matchesTail(beforeTxt)) true
-            else if (strLen(orphanCode) > 0 && strEndsWith(beforeTxt, orphanCode)) {
-                let stripped = strSlice(beforeTxt, 0, strLen(beforeTxt) - strLen(orphanCode));
-                matchesTail(stripped)
-            } else false;
-        if (!sink.sinkGetHasText() && strLen(selectedTxt) == 0 && strLen(beforeTxt) == 0 && strLen(afterTxt) == 0) {
-            gSharedNeedsAppearanceSweep <- false;
-            (false, "")
-        } else if (strLen(selectedTxt) == 0 && strLen(beforeTxt) > 0 && !beforeMatchesOrphan) {
-            // Non-empty `before` belongs to a different document than the orphaned composition
-            // (e.g., orphan left in Safari empty URL bar while appearing in Spotlight with prior query):
-            // never emit a destructive `setMarkedText("") + unmarkText()` against an unrelated field.
-            gSharedNeedsAppearanceSweep <- false;
-            (false, "")
-        } else {
-            resetSharedOrphanedState();
-            if (strLen(selectedTxt) == 0) { cellSet(s.msTurnUnmarkedCommit, Some("")); setAndUnmark(sink, ""); (true, tail) }
-            else { sink.sinkUnmarkText(); (false, "") }
-        }
+  if (!cellGet(gSharedHasOrphanedMarked) || !isIdleTurn(s)) (false, "")
+  else {
+    let selectedTxt = match sink.sinkGetSelected() { Some(t) -> t, None -> "" };
+    let beforeTxt = match sink.sinkGetBefore() { Some(b) -> b, None -> "" };
+    let afterTxt = match sink.sinkGetAfter() { Some(a) -> a, None -> "" };
+    let tail = cellGet(gSharedOrphanedExpectedBeforeTail);
+    let orphanCode = @gSharedOrphanedMarkedCode;
+    let matchesTail = (txt: String) ->
+      if (strLen(tail) == 0) strLen(txt) == 0
+      else strLen(txt) > 0 && (strEndsWith(txt, tail) || strEndsWith(tail, txt));
+    let beforeMatchesOrphan =
+      if (strLen(beforeTxt) == 0) true
+      else if (matchesTail(beforeTxt)) true
+      else if (strLen(orphanCode) > 0 && strEndsWith(beforeTxt, orphanCode)) {
+        let stripped = strSlice(beforeTxt, 0, strLen(beforeTxt) - strLen(orphanCode));
+        matchesTail(stripped)
+      } else false;
+    if (!sink.sinkGetHasText() && strLen(selectedTxt) == 0 && strLen(beforeTxt) == 0 && strLen(afterTxt) == 0) {
+      gSharedNeedsAppearanceSweep <- false;
+      (false, "")
+    } else if (strLen(selectedTxt) == 0 && strLen(beforeTxt) > 0 && !beforeMatchesOrphan) {
+      // Non-empty `before` belongs to a different document than the orphaned composition
+      // (e.g., orphan left in Safari empty URL bar while appearing in Spotlight with prior query):
+      // never emit a destructive `setMarkedText("") + unmarkText()` against an unrelated field.
+      gSharedNeedsAppearanceSweep <- false;
+      (false, "")
+    } else {
+      resetSharedOrphanedState();
+      if (strLen(selectedTxt) == 0) { cellSet(s.msTurnUnmarkedCommit, Some("")); setAndUnmark(sink, ""); (true, tail) }
+      else { sink.sinkUnmarkText(); (false, "") }
     }
+  }
 
 def findFirstSubstringEndByte(haystack: String, needle: String): Option Int = {
-    let hLen = strLen(haystack);
-    let nLen = strLen(needle);
-    if (nLen == 0 || hLen < nLen) None
-    else {
-        let i = cellNew(0);
-        let found: Cell (Option Int) = cellNew(None);
-        while (cellGet(i) <= hLen - nLen && match cellGet(found) { None -> true, Some(_) -> false }) {
-            let idx = cellGet(i);
-            if (strSlice(haystack, idx, idx + nLen) == needle) cellSet(found, Some(idx + nLen));
-            cellSet(i, idx + 1)
-        };
-        cellGet(found)
-    }
+  let hLen = strLen(haystack);
+  let nLen = strLen(needle);
+  if (nLen == 0 || hLen < nLen) None
+  else {
+    let i = cellNew(0);
+    let found: Cell (Option Int) = cellNew(None);
+    while (cellGet(i) <= hLen - nLen && match cellGet(found) { None -> true, Some(_) -> false }) {
+      let idx = cellGet(i);
+      if (strSlice(haystack, idx, idx + nLen) == needle) cellSet(found, Some(idx + nLen));
+      cellSet(i, idx + 1)
+    };
+    cellGet(found)
+  }
 }
 
 pub def markedSessionRestoreCaretAfterOrphanedSweepIfNeeded(s: IOSInlineMarkedTextSession, expectedBeforeTail: String, sink: IOSMarkedTextSink): Void =
-    if (strLen(expectedBeforeTail) > 0 && strLen(cellGet(s.msHostMarkedCode)) == 0 && optEq(cellGet(s.msDeferredInlinePreedit), None)) {
-        if (strLen(match sink.sinkGetBefore() { Some(b) -> b, None -> "" }) == 0) {
-            let after = match sink.sinkGetAfter() { Some(a) -> a, None -> "" };
-            match findFirstSubstringEndByte(after, expectedBeforeTail) {
-                Some(endByte) -> {
-                    let prefix = strSlice(after, 0, endByte);
-                    let offset = utf8ScalarCount(prefix);
-                    if (offset > 0) { sink.sinkAdjustTextPosition(offset); autoSpaceTrackerReconcileExternal(s.msAutoSpaceTracker, Some(prefix)) }
-                },
-                None -> (),
-            }
-        }
+  if (strLen(expectedBeforeTail) > 0 && strLen(cellGet(s.msHostMarkedCode)) == 0 && optEq(cellGet(s.msDeferredInlinePreedit), None)) {
+    if (strLen(match sink.sinkGetBefore() { Some(b) -> b, None -> "" }) == 0) {
+      let after = match sink.sinkGetAfter() { Some(a) -> a, None -> "" };
+      match findFirstSubstringEndByte(after, expectedBeforeTail) {
+        Some(endByte) -> {
+          let prefix = strSlice(after, 0, endByte);
+          let offset = utf8ScalarCount(prefix);
+          if (offset > 0) { sink.sinkAdjustTextPosition(offset); autoSpaceTrackerReconcileExternal(s.msAutoSpaceTracker, Some(prefix)) }
+        },
+        None -> (),
+      }
     }
+  }
 
 pub def markedSessionReconcileExternalContext(s: IOSInlineMarkedTextSession, hostBeforeOpt: Option String): Void =
-    if (isIdleTurn(s)) autoSpaceTrackerReconcileExternal(s.msAutoSpaceTracker, hostBeforeOpt)
+  if (isIdleTurn(s)) autoSpaceTrackerReconcileExternal(s.msAutoSpaceTracker, hostBeforeOpt)
 
 pub def markedSessionFlushTurnBoundary(s: IOSInlineMarkedTextSession, sink: IOSMarkedTextSink): Void = {
-    let deferred = @s.msDeferredSpace;
-    s.msDeferredSpace <- None;
-    match deferred {
-        Some((left, right)) if (isIdleTurn(s) && !hasActiveNonEmptySelection(s, sink)) ->
-            match (sink.sinkGetBefore(), sink.sinkGetAfter()) {
-                (Some(before), Some(after)) if (strEndsWith(before, left) && strStartsWith(after, " " + right)) ->
-                    sink.sinkAdjustTextPosition(1),
-                _ -> (),
-            },
+  let deferred = @s.msDeferredSpace;
+  s.msDeferredSpace <- None;
+  match deferred {
+    Some((left, right)) if (isIdleTurn(s) && !hasActiveNonEmptySelection(s, sink)) ->
+      match (sink.sinkGetBefore(), sink.sinkGetAfter()) {
+        (Some(before), Some(after)) if (strEndsWith(before, left) && strStartsWith(after, " " + right)) ->
+          sink.sinkAdjustTextPosition(1),
         _ -> (),
-    };
-    cellSet(s.msTurnUnmarkedCommit, None);
-    cellSet(s.msTurnHasTrailingSpace, false);
-    match @(s.msDeferredTurnOutputs) {
-        Some(dto) -> {
-            s.msDeferredTurnOutputs <- None;
-            if (dto.dtoDeleteLeading) sink.sinkDeleteBackward();
-            if (dto.dtoDeleteTrailing) deleteForwardSpace(sink);
-            if (strLen(dto.dtoInsertText) > 0) {
-                if (dto.dtoInsertTrailingSpace) {
-                    sink.sinkInsertText(dto.dtoInsertText + " ");
-                    sink.sinkAdjustTextPosition(-1)
-                } else sink.sinkInsertText(dto.dtoInsertText)
-            };
-            if (strLen(dto.dtoInsertCloser) > 0) {
-                sink.sinkInsertText(dto.dtoInsertCloser);
-                sink.sinkAdjustTextPosition(-1)
-            }
-        },
-        None -> (),
-    };
-    match cellGet(s.msDeferredInlinePreedit) {
-        Some(pending) -> {
-            cellSet(s.msDeferredInlinePreedit, None);
-            if (strLen(pending) > 0) {
-                if (strLen(@(s.msHostMarkedCode)) == 0 && hasActiveNonEmptySelection(s, sink)) {
-                    autoSpaceTrackerInvalidate(s.msAutoSpaceTracker);
-                    sink.sinkInsertText("")
-                };
-                sink.sinkSetMarkedText(pending, nsRange(strUtf16Len(pending), intToI64(0)));
-                cellSet(s.msHostMarkedCode, pending)
-            }
-        },
-        None -> (),
-    }
+      },
+    _ -> (),
+  };
+  cellSet(s.msTurnUnmarkedCommit, None);
+  cellSet(s.msTurnHasTrailingSpace, false);
+  match @(s.msDeferredTurnOutputs) {
+    Some(dto) -> {
+      s.msDeferredTurnOutputs <- None;
+      if (dto.dtoDeleteLeading) sink.sinkDeleteBackward();
+      if (dto.dtoDeleteTrailing) deleteForwardSpace(sink);
+      if (strLen(dto.dtoInsertText) > 0) {
+        if (dto.dtoInsertTrailingSpace) {
+          sink.sinkInsertText(dto.dtoInsertText + " ");
+          sink.sinkAdjustTextPosition(-1)
+        } else sink.sinkInsertText(dto.dtoInsertText)
+      };
+      if (strLen(dto.dtoInsertCloser) > 0) {
+        sink.sinkInsertText(dto.dtoInsertCloser);
+        sink.sinkAdjustTextPosition(-1)
+      }
+    },
+    None -> (),
+  };
+  match cellGet(s.msDeferredInlinePreedit) {
+    Some(pending) -> {
+      cellSet(s.msDeferredInlinePreedit, None);
+      if (strLen(pending) > 0) {
+        if (strLen(@(s.msHostMarkedCode)) == 0 && hasActiveNonEmptySelection(s, sink)) {
+          autoSpaceTrackerInvalidate(s.msAutoSpaceTracker);
+          sink.sinkInsertText("")
+        };
+        sink.sinkSetMarkedText(pending, nsRange(strUtf16Len(pending), intToI64(0)));
+        cellSet(s.msHostMarkedCode, pending)
+      }
+    },
+    None -> (),
+  }
 }
 
 pub def markedSessionCancelMarkedCode(s: IOSInlineMarkedTextSession, sink: IOSMarkedTextSink): Void = {
-    cellSet(s.msDeferredInlinePreedit, None);
-    if (!hasPendingTurnCommit(s) && strLen(cellGet(s.msHostMarkedCode)) > 0) { setAndUnmark(sink, ""); cellSet(s.msHostMarkedCode, "") };
-    cellSet(s.msCompositionBaseContext, None);
-    s.msCompositionBaseAfter <- None;
-    s.msCompositionHostObservedText <- false;
-    s.msCompositionHostIncludesMarked <- false
+  cellSet(s.msDeferredInlinePreedit, None);
+  if (!hasPendingTurnCommit(s) && strLen(cellGet(s.msHostMarkedCode)) > 0) { setAndUnmark(sink, ""); cellSet(s.msHostMarkedCode, "") };
+  cellSet(s.msCompositionBaseContext, None);
+  s.msCompositionBaseAfter <- None;
+  s.msCompositionHostObservedText <- false;
+  s.msCompositionHostIncludesMarked <- false
 }
 
 def hasActiveNonEmptySelection(s: IOSInlineMarkedTextSession, sink: IOSMarkedTextSink): Bool =
-    strLen(markedSessionMarkedCode(s)) == 0
-    && match sink.sinkGetSelected() { Some(sel) -> strLen(sel) > 0, None -> false }
+  strLen(markedSessionMarkedCode(s)) == 0
+  && match sink.sinkGetSelected() { Some(sel) -> strLen(sel) > 0, None -> false }
 
 def isSomeStr(opt: Option String): Bool =
-    match opt { Some(_) -> true, None -> false }
+  match opt { Some(_) -> true, None -> false }
 
 def prepareFormattedCommit(
-    s: IOSInlineMarkedTextSession,
-    text: String,
-    splitInternal: Bool,
-    allowTrailingSpace: Bool,
-    overrideBeforeOpt: Option String,
-    opts: AutoSpaceOptions,
-    sink: IOSMarkedTextSink
+  s: IOSInlineMarkedTextSession,
+  text: String,
+  splitInternal: Bool,
+  allowTrailingSpace: Bool,
+  overrideBeforeOpt: Option String,
+  opts: AutoSpaceOptions,
+  sink: IOSMarkedTextSink
 ): AutoSpaceCommitPlan = {
-    let hostBeforeOpt = sink.sinkGetBefore();
-    let hostAfterOpt = sink.sinkGetAfter();
-    let hasSel = hasActiveNonEmptySelection(s, sink);
-    if (hasSel) autoSpaceTrackerInvalidate(s.msAutoSpaceTracker);
-    let hasBefore = isSomeStr(overrideBeforeOpt) || isSomeStr(hostBeforeOpt);
-    let hasAfter = isSomeStr(hostAfterOpt);
-    let caps =
-        if (hasSel) autoSpaceHostCapabilitiesNone()
-        else AutoSpaceHostCapabilities {
-            ashcAllowInsertTrailingSpace: allowTrailingSpace,
-            ashcAllowDeleteTrailingSpace: hasAfter || @(s.msAutoSpaceTracker.trailingAutoSpaceActive),
-            ashcAllowDeleteLeadingSpace: hasBefore && hasAfter,
-        };
-    autoSpaceTrackerPrepareCommitWithPlan(
-        s.msAutoSpaceTracker, text, hostBeforeOpt, hostAfterOpt, false,
-        overrideBeforeOpt, splitInternal, caps, opts
-    )
+  let hostBeforeOpt = sink.sinkGetBefore();
+  let hostAfterOpt = sink.sinkGetAfter();
+  let hasSel = hasActiveNonEmptySelection(s, sink);
+  if (hasSel) autoSpaceTrackerInvalidate(s.msAutoSpaceTracker);
+  let hasBefore = isSomeStr(overrideBeforeOpt) || isSomeStr(hostBeforeOpt);
+  let hasAfter = isSomeStr(hostAfterOpt);
+  let caps =
+    if (hasSel) autoSpaceHostCapabilitiesNone()
+    else AutoSpaceHostCapabilities {
+      ashcAllowInsertTrailingSpace: allowTrailingSpace,
+      ashcAllowDeleteTrailingSpace: hasAfter || @(s.msAutoSpaceTracker.trailingAutoSpaceActive),
+      ashcAllowDeleteLeadingSpace: hasBefore && hasAfter,
+    };
+  autoSpaceTrackerPrepareCommitWithPlan(
+    s.msAutoSpaceTracker, text, hostBeforeOpt, hostAfterOpt, false,
+    overrideBeforeOpt, splitInternal, caps, opts
+  )
 }
 
 def armDeferredDeleteForwardSpace(s: IOSInlineMarkedTextSession): Void =
-    s.msDeferredTurnOutputs <- match @(s.msDeferredTurnOutputs) {
-        Some(dto) -> Some(DeferredTurnOutputs { ..dto, dtoDeleteTrailing: true }),
-        None -> Some(DeferredTurnOutputs {
-            dtoDeleteLeading: false,
-            dtoDeleteTrailing: true,
-            dtoInsertText: "",
-            dtoInsertTrailingSpace: false,
-            dtoInsertCloser: "",
-        }),
-    }
+  s.msDeferredTurnOutputs <- match @(s.msDeferredTurnOutputs) {
+    Some(dto) -> Some(DeferredTurnOutputs { ..dto, dtoDeleteTrailing: true }),
+    None -> Some(DeferredTurnOutputs {
+      dtoDeleteLeading: false,
+      dtoDeleteTrailing: true,
+      dtoInsertText: "",
+      dtoInsertTrailingSpace: false,
+      dtoInsertCloser: "",
+    }),
+  }
 
 def clearDeferredDeleteForwardSpace(s: IOSInlineMarkedTextSession): Bool =
-    match @(s.msDeferredTurnOutputs) {
-        Some(dto) if (dto.dtoDeleteTrailing) -> {
-            if (!dto.dtoDeleteLeading && strLen(dto.dtoInsertText) == 0 && strLen(dto.dtoInsertCloser) == 0) {
-                s.msDeferredTurnOutputs <- None
-            } else {
-                s.msDeferredTurnOutputs <- Some(DeferredTurnOutputs { ..dto, dtoDeleteTrailing: false })
-            };
-            true
-        },
-        _ -> false,
-    }
+  match @(s.msDeferredTurnOutputs) {
+    Some(dto) if (dto.dtoDeleteTrailing) -> {
+      if (!dto.dtoDeleteLeading && strLen(dto.dtoInsertText) == 0 && strLen(dto.dtoInsertCloser) == 0) {
+        s.msDeferredTurnOutputs <- None
+      } else {
+        s.msDeferredTurnOutputs <- Some(DeferredTurnOutputs { ..dto, dtoDeleteTrailing: false })
+      };
+      true
+    },
+    _ -> false,
+  }
 
 def emitCommitPlan(
-    s: IOSInlineMarkedTextSession,
-    plan: AutoSpaceCommitPlan,
-    replacingMarked: Bool,
-    sink: IOSMarkedTextSink
+  s: IOSInlineMarkedTextSession,
+  plan: AutoSpaceCommitPlan,
+  replacingMarked: Bool,
+  sink: IOSMarkedTextSink
 ): Bool = {
-    let prevOpt = @(s.msTurnUnmarkedCommit);
-    let (hasTurnUnmarked, turnUnmarkedEmpty) = match prevOpt {
-        Some(prev) -> (true, strLen(prev) == 0),
-        None -> (false, false),
-    };
-    let wasTurnTrailing = @(s.msTurnHasTrailingSpace);
-    let route = planTurnCommitRoute(
-        hasPostClearPending(s),
-        hasTurnUnmarked,
-        turnUnmarkedEmpty,
-        replacingMarked,
-        strLen(@(s.msHostMarkedCode)) > 0,
-        plan.ascpDeleteExistingLeadingSpace,
-        plan.ascpDeleteExistingTrailingSpace,
-        wasTurnTrailing
-    );
-    match route.tcpKind {
-        TckMergePostClear -> {
-            if (replacingMarked) {
-                s.msDeferredInlinePreedit <- None;
-                s.msHostMarkedCode <- ""
-            };
-            match @(s.msDeferredTurnOutputs) {
-                Some(dto) -> {
-                    let basePrev =
-                        if (plan.ascpDeleteExistingLeadingSpace && strEndsWith(dto.dtoInsertText, " "))
-                            strSlice(dto.dtoInsertText, 0, strLen(dto.dtoInsertText) - 1)
-                        else dto.dtoInsertText;
-                    let nextInsertTrailing =
-                        if (plan.ascpInsertTrailingSpace) true
-                        else if (plan.ascpDeleteExistingTrailingSpace) false
-                        else dto.dtoInsertTrailingSpace;
-                    let nextDeleteTrailing =
-                        dto.dtoDeleteTrailing || (plan.ascpDeleteExistingTrailingSpace && !dto.dtoInsertTrailingSpace);
-                    s.msDeferredTurnOutputs <- Some(DeferredTurnOutputs {
-                        ..dto,
-                        dtoDeleteTrailing: nextDeleteTrailing,
-                        dtoInsertText: basePrev + plan.ascpText,
-                        dtoInsertTrailingSpace: nextInsertTrailing,
-                    })
-                },
-                None -> (),
-            };
-            route.tcpNeedsFlush
+  let prevOpt = @(s.msTurnUnmarkedCommit);
+  let (hasTurnUnmarked, turnUnmarkedEmpty) = match prevOpt {
+    Some(prev) -> (true, strLen(prev) == 0),
+    None -> (false, false),
+  };
+  let wasTurnTrailing = @(s.msTurnHasTrailingSpace);
+  let route = planTurnCommitRoute(
+    hasPostClearPending(s),
+    hasTurnUnmarked,
+    turnUnmarkedEmpty,
+    replacingMarked,
+    strLen(@(s.msHostMarkedCode)) > 0,
+    plan.ascpDeleteExistingLeadingSpace,
+    plan.ascpDeleteExistingTrailingSpace,
+    wasTurnTrailing
+  );
+  match route.tcpKind {
+    TckMergePostClear -> {
+      if (replacingMarked) {
+        s.msDeferredInlinePreedit <- None;
+        s.msHostMarkedCode <- ""
+      };
+      match @(s.msDeferredTurnOutputs) {
+        Some(dto) -> {
+          let basePrev =
+            if (plan.ascpDeleteExistingLeadingSpace && strEndsWith(dto.dtoInsertText, " "))
+              strSlice(dto.dtoInsertText, 0, strLen(dto.dtoInsertText) - 1)
+            else dto.dtoInsertText;
+          let nextInsertTrailing =
+            if (plan.ascpInsertTrailingSpace) true
+            else if (plan.ascpDeleteExistingTrailingSpace) false
+            else dto.dtoInsertTrailingSpace;
+          let nextDeleteTrailing =
+            dto.dtoDeleteTrailing || (plan.ascpDeleteExistingTrailingSpace && !dto.dtoInsertTrailingSpace);
+          s.msDeferredTurnOutputs <- Some(DeferredTurnOutputs {
+            ..dto,
+            dtoDeleteTrailing: nextDeleteTrailing,
+            dtoInsertText: basePrev + plan.ascpText,
+            dtoInsertTrailingSpace: nextInsertTrailing,
+          })
         },
-        TckStartPostClear -> {
-            s.msDeferredInlinePreedit <- None;
-            s.msHostMarkedCode <- "";
-            s.msTurnUnmarkedCommit <- None;
-            s.msTurnHasTrailingSpace <- false;
-            s.msDeferredTurnOutputs <- Some(DeferredTurnOutputs {
-                dtoDeleteLeading: true,
-                dtoDeleteTrailing: plan.ascpDeleteExistingTrailingSpace,
-                dtoInsertText: plan.ascpText,
-                dtoInsertTrailingSpace: plan.ascpInsertTrailingSpace,
-                dtoInsertCloser: "",
-            });
-            if (route.tcpEmitsMarkedNow) setAndUnmark(sink, "");
-            route.tcpNeedsFlush
-        },
-        TckCoalesceMarked -> {
-            let prev = match prevOpt { Some(p) -> p, None -> "" };
-            let basePrev =
-                if (plan.ascpDeleteExistingLeadingSpace && strEndsWith(prev, " ")) strSlice(prev, 0, strLen(prev) - 1)
-                else prev;
-            let combined = basePrev + plan.ascpText;
-            s.msTurnUnmarkedCommit <- Some(combined);
-            if (replacingMarked) {
-                s.msDeferredInlinePreedit <- None;
-                s.msHostMarkedCode <- ""
-            };
-            let nextHasTrailing =
-                if (plan.ascpInsertTrailingSpace) true
-                else if (plan.ascpDeleteExistingTrailingSpace) false
-                else wasTurnTrailing;
-            if (route.tcpDefersDeleteForwardSpace) armDeferredDeleteForwardSpace(s);
-            if (nextHasTrailing && clearDeferredDeleteForwardSpace(s)) {
-                s.msTurnHasTrailingSpace <- false;
-                setAndUnmark(sink, combined)
-            } else {
-                s.msTurnHasTrailingSpace <- nextHasTrailing;
-                if (nextHasTrailing) setAndUnmarkWithCaret(sink, combined + " ", strUtf16Len(combined))
-                else setAndUnmark(sink, combined)
-            };
-            route.tcpNeedsFlush
-        },
-        TckReplaceMarked -> {
-            s.msTurnUnmarkedCommit <- Some(plan.ascpText);
-            s.msDeferredInlinePreedit <- None;
-            s.msHostMarkedCode <- "";
-            s.msTurnHasTrailingSpace <- plan.ascpInsertTrailingSpace;
-            if (plan.ascpInsertTrailingSpace) setAndUnmarkWithCaret(sink, plan.ascpText + " ", strUtf16Len(plan.ascpText))
-            else setAndUnmark(sink, plan.ascpText);
-            if (route.tcpDefersDeleteForwardSpace) armDeferredDeleteForwardSpace(s);
-            route.tcpNeedsFlush
-        },
-        TckDirectOutputs -> {
-            if (plan.ascpDeleteExistingLeadingSpace) sink.sinkDeleteBackward();
-            if (plan.ascpDeleteExistingTrailingSpace) deleteForwardSpace(sink);
-            if (plan.ascpInsertTrailingSpace) {
-                sink.sinkInsertText(plan.ascpText + " ");
-                sink.sinkAdjustTextPosition(-1)
-            } else sink.sinkInsertText(plan.ascpText);
-            route.tcpNeedsFlush
-        },
-    }
+        None -> (),
+      };
+      route.tcpNeedsFlush
+    },
+    TckStartPostClear -> {
+      s.msDeferredInlinePreedit <- None;
+      s.msHostMarkedCode <- "";
+      s.msTurnUnmarkedCommit <- None;
+      s.msTurnHasTrailingSpace <- false;
+      s.msDeferredTurnOutputs <- Some(DeferredTurnOutputs {
+        dtoDeleteLeading: true,
+        dtoDeleteTrailing: plan.ascpDeleteExistingTrailingSpace,
+        dtoInsertText: plan.ascpText,
+        dtoInsertTrailingSpace: plan.ascpInsertTrailingSpace,
+        dtoInsertCloser: "",
+      });
+      if (route.tcpEmitsMarkedNow) setAndUnmark(sink, "");
+      route.tcpNeedsFlush
+    },
+    TckCoalesceMarked -> {
+      let prev = match prevOpt { Some(p) -> p, None -> "" };
+      let basePrev =
+        if (plan.ascpDeleteExistingLeadingSpace && strEndsWith(prev, " ")) strSlice(prev, 0, strLen(prev) - 1)
+        else prev;
+      let combined = basePrev + plan.ascpText;
+      s.msTurnUnmarkedCommit <- Some(combined);
+      if (replacingMarked) {
+        s.msDeferredInlinePreedit <- None;
+        s.msHostMarkedCode <- ""
+      };
+      let nextHasTrailing =
+        if (plan.ascpInsertTrailingSpace) true
+        else if (plan.ascpDeleteExistingTrailingSpace) false
+        else wasTurnTrailing;
+      if (route.tcpDefersDeleteForwardSpace) armDeferredDeleteForwardSpace(s);
+      if (nextHasTrailing && clearDeferredDeleteForwardSpace(s)) {
+        s.msTurnHasTrailingSpace <- false;
+        setAndUnmark(sink, combined)
+      } else {
+        s.msTurnHasTrailingSpace <- nextHasTrailing;
+        if (nextHasTrailing) setAndUnmarkWithCaret(sink, combined + " ", strUtf16Len(combined))
+        else setAndUnmark(sink, combined)
+      };
+      route.tcpNeedsFlush
+    },
+    TckReplaceMarked -> {
+      s.msTurnUnmarkedCommit <- Some(plan.ascpText);
+      s.msDeferredInlinePreedit <- None;
+      s.msHostMarkedCode <- "";
+      s.msTurnHasTrailingSpace <- plan.ascpInsertTrailingSpace;
+      if (plan.ascpInsertTrailingSpace) setAndUnmarkWithCaret(sink, plan.ascpText + " ", strUtf16Len(plan.ascpText))
+      else setAndUnmark(sink, plan.ascpText);
+      if (route.tcpDefersDeleteForwardSpace) armDeferredDeleteForwardSpace(s);
+      route.tcpNeedsFlush
+    },
+    TckDirectOutputs -> {
+      if (plan.ascpDeleteExistingLeadingSpace) sink.sinkDeleteBackward();
+      if (plan.ascpDeleteExistingTrailingSpace) deleteForwardSpace(sink);
+      if (plan.ascpInsertTrailingSpace) {
+        sink.sinkInsertText(plan.ascpText + " ");
+        sink.sinkAdjustTextPosition(-1)
+      } else sink.sinkInsertText(plan.ascpText);
+      route.tcpNeedsFlush
+    },
+  }
 }
 
 def sameTurnShadowOpt(s: IOSInlineMarkedTextSession): Option String =
-    if (hasPendingTurnCommit(s)) Some(autoSpaceTrackerCurrentShadowBefore(s.msAutoSpaceTracker))
-    else None
+  if (hasPendingTurnCommit(s)) Some(autoSpaceTrackerCurrentShadowBefore(s.msAutoSpaceTracker))
+  else None
 
 pub def markedSessionInsertTextWithAutoSpace(s: IOSInlineMarkedTextSession, text: String, splitInternal: Bool, overrideBeforeOpt: Option String, opts: AutoSpaceOptions, sink: IOSMarkedTextSink): Bool =
-    if (strLen(text) == 0) false
-    else {
-        gSharedNeedsAppearanceSweep <- false;
-        let hasSel = hasActiveNonEmptySelection(s, sink);
-        let ov = match overrideBeforeOpt { Some(x) -> Some(x), None -> if (hasSel) None else sameTurnShadowOpt(s) };
-        let plan = prepareFormattedCommit(s, text, splitInternal, true, ov, opts, sink);
-        emitCommitPlan(s, plan, false, sink)
-    }
+  if (strLen(text) == 0) false
+  else {
+    gSharedNeedsAppearanceSweep <- false;
+    let hasSel = hasActiveNonEmptySelection(s, sink);
+    let ov = match overrideBeforeOpt { Some(x) -> Some(x), None -> if (hasSel) None else sameTurnShadowOpt(s) };
+    let plan = prepareFormattedCommit(s, text, splitInternal, true, ov, opts, sink);
+    emitCommitPlan(s, plan, false, sink)
+  }
 
 // Coalesce into the unflushed marked commit. Any forward-space deletion is
 // deferred to the next turn so `_keyboardOutputs` never runs before `setMarkedText`.
 def finishTurnWithSeparator(s: IOSInlineMarkedTextSession, combined: String, deleteExisting: Bool, sink: IOSMarkedTextSink): Bool = {
-    s.msTurnUnmarkedCommit <- Some(combined);
-    s.msTurnHasTrailingSpace <- false;
-    setAndUnmark(sink, combined);
-    if (deleteExisting) armDeferredDeleteForwardSpace(s);
-    true
+  s.msTurnUnmarkedCommit <- Some(combined);
+  s.msTurnHasTrailingSpace <- false;
+  setAndUnmark(sink, combined);
+  if (deleteExisting) armDeferredDeleteForwardSpace(s);
+  true
 }
 
 pub def markedSessionInsertPairedCloser(s: IOSInlineMarkedTextSession, closer: String, sink: IOSMarkedTextSink): Bool =
-    if (strLen(closer) == 0) false
-    else if (hasPendingTurnCommit(s)) {
-        s.msDeferredTurnOutputs <- match @(s.msDeferredTurnOutputs) {
-            Some(dto) -> Some(DeferredTurnOutputs { ..dto, dtoInsertCloser: dto.dtoInsertCloser + closer }),
-            None -> Some(DeferredTurnOutputs {
-                dtoDeleteLeading: false,
-                dtoDeleteTrailing: false,
-                dtoInsertText: "",
-                dtoInsertTrailingSpace: false,
-                dtoInsertCloser: closer,
-            }),
-        };
-        true
-    } else {
-        sink.sinkInsertText(closer);
-        sink.sinkAdjustTextPosition(-1);
-        false
-    }
+  if (strLen(closer) == 0) false
+  else if (hasPendingTurnCommit(s)) {
+    s.msDeferredTurnOutputs <- match @(s.msDeferredTurnOutputs) {
+      Some(dto) -> Some(DeferredTurnOutputs { ..dto, dtoInsertCloser: dto.dtoInsertCloser + closer }),
+      None -> Some(DeferredTurnOutputs {
+        dtoDeleteLeading: false,
+        dtoDeleteTrailing: false,
+        dtoInsertText: "",
+        dtoInsertTrailingSpace: false,
+        dtoInsertCloser: closer,
+      }),
+    };
+    true
+  } else {
+    sink.sinkInsertText(closer);
+    sink.sinkAdjustTextPosition(-1);
+    false
+  }
 
 pub def markedSessionInsertPassthroughWithOpts(
-    s: IOSInlineMarkedTextSession,
-    text: String,
-    opts: AutoSpaceOptions,
-    allowCleanup: Bool,
-    sink: IOSMarkedTextSink
+  s: IOSInlineMarkedTextSession,
+  text: String,
+  opts: AutoSpaceOptions,
+  allowCleanup: Bool,
+  sink: IOSMarkedTextSink
 ): Bool =
-    if (strLen(text) == 0) false
-    else {
-        gSharedNeedsAppearanceSweep <- false;
-        let hostBeforeOpt = sink.sinkGetBefore();
-        let hostAfterOpt = sink.sinkGetAfter();
-        let hasSel = hasActiveNonEmptySelection(s, sink);
-        if (hasSel) autoSpaceTrackerInvalidate(s.msAutoSpaceTracker);
-        let ov = if (hasSel) None else sameTurnShadowOpt(s);
-        let hasBefore = isSomeStr(ov) || isSomeStr(hostBeforeOpt);
-        let hasAfter = isSomeStr(hostAfterOpt);
-        let caps =
-            if (!allowCleanup || hasSel) autoSpaceHostCapabilitiesNone()
-            else AutoSpaceHostCapabilities {
-                ashcAllowInsertTrailingSpace: false,
-                ashcAllowDeleteTrailingSpace: hasAfter || @(s.msAutoSpaceTracker.trailingAutoSpaceActive),
-                ashcAllowDeleteLeadingSpace: hasBefore && hasAfter,
-            };
-        let act = autoSpaceTrackerRecordPassthroughWithPlan(
-            s.msAutoSpaceTracker, text, hostBeforeOpt, hostAfterOpt, false, ov, caps, opts
-        );
-        if (hasPostClearPending(s)) {
-            match @(s.msDeferredTurnOutputs) {
-                Some(dto) -> match act {
-                    PassthroughSpaceAlreadyAccepted -> true,
-                    PassthroughVerifyTrailingSpace(_, _) -> {
-                        s.msDeferredTurnOutputs <- Some(DeferredTurnOutputs {
-                            ..dto,
-                            dtoInsertText: dto.dtoInsertText + text,
-                            dtoInsertTrailingSpace: false,
-                        });
-                        true
-                    },
-                    PassthroughSkipTrailingSpace -> {
-                        s.msDeferredTurnOutputs <- Some(DeferredTurnOutputs {
-                            ..dto,
-                            dtoDeleteTrailing: dto.dtoDeleteTrailing || !dto.dtoInsertTrailingSpace,
-                            dtoInsertText: dto.dtoInsertText + text,
-                            dtoInsertTrailingSpace: false,
-                        });
-                        true
-                    },
-                    PassthroughDeleteTrailingSpace -> {
-                        s.msDeferredTurnOutputs <- Some(DeferredTurnOutputs {
-                            ..dto,
-                            dtoDeleteTrailing: dto.dtoDeleteTrailing || !dto.dtoInsertTrailingSpace,
-                            dtoInsertText: dto.dtoInsertText + text,
-                            dtoInsertTrailingSpace: false,
-                        });
-                        true
-                    },
-                    PassthroughDeleteLeadingSpace -> {
-                        let basePrev =
-                            if (strEndsWith(dto.dtoInsertText, " "))
-                                strSlice(dto.dtoInsertText, 0, strLen(dto.dtoInsertText) - 1)
-                            else dto.dtoInsertText;
-                        s.msDeferredTurnOutputs <- Some(DeferredTurnOutputs {
-                            ..dto,
-                            dtoInsertText: basePrev + text,
-                            dtoInsertTrailingSpace: false,
-                        });
-                        true
-                    },
-                    PassthroughPlain -> {
-                        s.msDeferredTurnOutputs <- Some(DeferredTurnOutputs {
-                            ..dto,
-                            dtoInsertText: dto.dtoInsertText + text,
-                        });
-                        true
-                    },
-                },
-                None -> false,
-            }
-        } else match act {
-            PassthroughSpaceAlreadyAccepted -> false,
-            PassthroughVerifyTrailingSpace(left, right) -> match @s.msTurnUnmarkedCommit {
-                Some(prev) -> finishTurnWithSeparator(s, prev + text, false, sink),
-                None -> {
-                    s.msDeferredSpace <- Some((left, right));
-                    true
-                },
-            },
-            PassthroughSkipTrailingSpace -> match @s.msTurnUnmarkedCommit {
-                Some(prev) -> finishTurnWithSeparator(s, prev + text, !@s.msTurnHasTrailingSpace, sink),
-                None -> { sink.sinkAdjustTextPosition(1); false },
-            },
-            PassthroughDeleteTrailingSpace -> match @s.msTurnUnmarkedCommit {
-                Some(prev) -> finishTurnWithSeparator(s, prev + text, !@s.msTurnHasTrailingSpace, sink),
-                None -> { deleteForwardSpace(sink); sink.sinkInsertText(text); false },
-            },
-            PassthroughDeleteLeadingSpace -> match @(s.msTurnUnmarkedCommit) {
-                Some(prev) if (strLen(prev) == 0) -> {
-                    s.msTurnUnmarkedCommit <- None;
-                    s.msTurnHasTrailingSpace <- false;
-                    s.msDeferredTurnOutputs <- Some(DeferredTurnOutputs {
-                        dtoDeleteLeading: true,
-                        dtoDeleteTrailing: false,
-                        dtoInsertText: text,
-                        dtoInsertTrailingSpace: false,
-                        dtoInsertCloser: "",
-                    });
-                    true
-                },
-                Some(prev) -> {
-                    let basePrev = if (strEndsWith(prev, " ")) strSlice(prev, 0, strLen(prev) - 1) else prev;
-                    let combined = basePrev + text;
-                    s.msTurnUnmarkedCommit <- Some(combined);
-                    setAndUnmark(sink, combined);
-                    true
-                },
-                None -> { sink.sinkDeleteBackward(); sink.sinkInsertText(text); false },
-            },
-            PassthroughPlain -> match @(s.msTurnUnmarkedCommit) {
-                Some(prev) -> {
-                    let combined = prev + text;
-                    s.msTurnUnmarkedCommit <- Some(combined);
-                    if (@(s.msTurnHasTrailingSpace)) setAndUnmarkWithCaret(sink, combined + " ", strUtf16Len(combined))
-                    else setAndUnmark(sink, combined);
-                    true
-                },
-                None -> { sink.sinkInsertText(text); false },
-            },
-        }
+  if (strLen(text) == 0) false
+  else {
+    gSharedNeedsAppearanceSweep <- false;
+    let hostBeforeOpt = sink.sinkGetBefore();
+    let hostAfterOpt = sink.sinkGetAfter();
+    let hasSel = hasActiveNonEmptySelection(s, sink);
+    if (hasSel) autoSpaceTrackerInvalidate(s.msAutoSpaceTracker);
+    let ov = if (hasSel) None else sameTurnShadowOpt(s);
+    let hasBefore = isSomeStr(ov) || isSomeStr(hostBeforeOpt);
+    let hasAfter = isSomeStr(hostAfterOpt);
+    let caps =
+      if (!allowCleanup || hasSel) autoSpaceHostCapabilitiesNone()
+      else AutoSpaceHostCapabilities {
+        ashcAllowInsertTrailingSpace: false,
+        ashcAllowDeleteTrailingSpace: hasAfter || @(s.msAutoSpaceTracker.trailingAutoSpaceActive),
+        ashcAllowDeleteLeadingSpace: hasBefore && hasAfter,
+      };
+    let act = autoSpaceTrackerRecordPassthroughWithPlan(
+      s.msAutoSpaceTracker, text, hostBeforeOpt, hostAfterOpt, false, ov, caps, opts
+    );
+    if (hasPostClearPending(s)) {
+      match @(s.msDeferredTurnOutputs) {
+        Some(dto) -> match act {
+          PassthroughSpaceAlreadyAccepted -> true,
+          PassthroughVerifyTrailingSpace(_, _) -> {
+            s.msDeferredTurnOutputs <- Some(DeferredTurnOutputs {
+              ..dto,
+              dtoInsertText: dto.dtoInsertText + text,
+              dtoInsertTrailingSpace: false,
+            });
+            true
+          },
+          PassthroughSkipTrailingSpace -> {
+            s.msDeferredTurnOutputs <- Some(DeferredTurnOutputs {
+              ..dto,
+              dtoDeleteTrailing: dto.dtoDeleteTrailing || !dto.dtoInsertTrailingSpace,
+              dtoInsertText: dto.dtoInsertText + text,
+              dtoInsertTrailingSpace: false,
+            });
+            true
+          },
+          PassthroughDeleteTrailingSpace -> {
+            s.msDeferredTurnOutputs <- Some(DeferredTurnOutputs {
+              ..dto,
+              dtoDeleteTrailing: dto.dtoDeleteTrailing || !dto.dtoInsertTrailingSpace,
+              dtoInsertText: dto.dtoInsertText + text,
+              dtoInsertTrailingSpace: false,
+            });
+            true
+          },
+          PassthroughDeleteLeadingSpace -> {
+            let basePrev =
+              if (strEndsWith(dto.dtoInsertText, " "))
+                strSlice(dto.dtoInsertText, 0, strLen(dto.dtoInsertText) - 1)
+              else dto.dtoInsertText;
+            s.msDeferredTurnOutputs <- Some(DeferredTurnOutputs {
+              ..dto,
+              dtoInsertText: basePrev + text,
+              dtoInsertTrailingSpace: false,
+            });
+            true
+          },
+          PassthroughPlain -> {
+            s.msDeferredTurnOutputs <- Some(DeferredTurnOutputs {
+              ..dto,
+              dtoInsertText: dto.dtoInsertText + text,
+            });
+            true
+          },
+        },
+        None -> false,
+      }
+    } else match act {
+      PassthroughSpaceAlreadyAccepted -> false,
+      PassthroughVerifyTrailingSpace(left, right) -> match @s.msTurnUnmarkedCommit {
+        Some(prev) -> finishTurnWithSeparator(s, prev + text, false, sink),
+        None -> {
+          s.msDeferredSpace <- Some((left, right));
+          true
+        },
+      },
+      PassthroughSkipTrailingSpace -> match @s.msTurnUnmarkedCommit {
+        Some(prev) -> finishTurnWithSeparator(s, prev + text, !@s.msTurnHasTrailingSpace, sink),
+        None -> { sink.sinkAdjustTextPosition(1); false },
+      },
+      PassthroughDeleteTrailingSpace -> match @s.msTurnUnmarkedCommit {
+        Some(prev) -> finishTurnWithSeparator(s, prev + text, !@s.msTurnHasTrailingSpace, sink),
+        None -> { deleteForwardSpace(sink); sink.sinkInsertText(text); false },
+      },
+      PassthroughDeleteLeadingSpace -> match @(s.msTurnUnmarkedCommit) {
+        Some(prev) if (strLen(prev) == 0) -> {
+          s.msTurnUnmarkedCommit <- None;
+          s.msTurnHasTrailingSpace <- false;
+          s.msDeferredTurnOutputs <- Some(DeferredTurnOutputs {
+            dtoDeleteLeading: true,
+            dtoDeleteTrailing: false,
+            dtoInsertText: text,
+            dtoInsertTrailingSpace: false,
+            dtoInsertCloser: "",
+          });
+          true
+        },
+        Some(prev) -> {
+          let basePrev = if (strEndsWith(prev, " ")) strSlice(prev, 0, strLen(prev) - 1) else prev;
+          let combined = basePrev + text;
+          s.msTurnUnmarkedCommit <- Some(combined);
+          setAndUnmark(sink, combined);
+          true
+        },
+        None -> { sink.sinkDeleteBackward(); sink.sinkInsertText(text); false },
+      },
+      PassthroughPlain -> match @(s.msTurnUnmarkedCommit) {
+        Some(prev) -> {
+          let combined = prev + text;
+          s.msTurnUnmarkedCommit <- Some(combined);
+          if (@(s.msTurnHasTrailingSpace)) setAndUnmarkWithCaret(sink, combined + " ", strUtf16Len(combined))
+          else setAndUnmark(sink, combined);
+          true
+        },
+        None -> { sink.sinkInsertText(text); false },
+      },
     }
+  }
 
 pub def markedSessionInsertPassthrough(s: IOSInlineMarkedTextSession, text: String, sink: IOSMarkedTextSink): Bool =
-    markedSessionInsertPassthroughWithOpts(s, text, defaultAutoSpaceOptions(), true, sink)
+  markedSessionInsertPassthroughWithOpts(s, text, defaultAutoSpaceOptions(), true, sink)
 
 pub def markedSessionCommitPendingFirst(s: IOSInlineMarkedTextSession, rawText: String, opts: AutoSpaceOptions, sink: IOSMarkedTextSink): Bool =
-    if (strLen(rawText) == 0) { markedSessionCancelMarkedCode(s, sink); false }
-    else {
-        let base = if (strLen(markedSessionMarkedCode(s)) > 0) cellGet(s.msCompositionBaseContext) else None;
-        let plan = prepareFormattedCommit(s, rawText, true, true, base, opts, sink);
-        let used = emitCommitPlan(s, plan, true, sink);
-        cellSet(s.msCompositionBaseContext, None);
-        s.msCompositionBaseAfter <- None;
-        s.msCompositionHostObservedText <- false;
-        s.msCompositionHostIncludesMarked <- false;
-        used
-    }
+  if (strLen(rawText) == 0) { markedSessionCancelMarkedCode(s, sink); false }
+  else {
+    let base = if (strLen(markedSessionMarkedCode(s)) > 0) cellGet(s.msCompositionBaseContext) else None;
+    let plan = prepareFormattedCommit(s, rawText, true, true, base, opts, sink);
+    let used = emitCommitPlan(s, plan, true, sink);
+    cellSet(s.msCompositionBaseContext, None);
+    s.msCompositionBaseAfter <- None;
+    s.msCompositionHostObservedText <- false;
+    s.msCompositionHostIncludesMarked <- false;
+    used
+  }
 
 pub def markedSessionApplyEngineState(s: IOSInlineMarkedTextSession, commitText: String, inlinePreedit: String, opts: AutoSpaceOptions, sink: IOSMarkedTextSink): (Bool, Bool) = {
-    if (strLen(commitText) > 0 || strLen(inlinePreedit) > 0) gSharedNeedsAppearanceSweep <- false;
-    let didCommit = cellNew(false);
-    let needsAsyncFlush = cellNew(false);
-    let committedShadow: Cell (Option String) = cellNew(None);
-    if (strLen(commitText) > 0) {
-        let base = if (strLen(markedSessionMarkedCode(s)) > 0) cellGet(s.msCompositionBaseContext) else None;
-        let allowTrailing = strLen(inlinePreedit) == 0;
-        let plan = prepareFormattedCommit(s, commitText, true, allowTrailing, base, opts, sink);
-        if (emitCommitPlan(s, plan, true, sink)) cellSet(needsAsyncFlush, true);
-        cellSet(committedShadow, Some(autoSpaceTrackerCurrentShadowBefore(s.msAutoSpaceTracker)));
-        cellSet(didCommit, true)
+  if (strLen(commitText) > 0 || strLen(inlinePreedit) > 0) gSharedNeedsAppearanceSweep <- false;
+  let didCommit = cellNew(false);
+  let needsAsyncFlush = cellNew(false);
+  let committedShadow: Cell (Option String) = cellNew(None);
+  if (strLen(commitText) > 0) {
+    let base = if (strLen(markedSessionMarkedCode(s)) > 0) cellGet(s.msCompositionBaseContext) else None;
+    let allowTrailing = strLen(inlinePreedit) == 0;
+    let plan = prepareFormattedCommit(s, commitText, true, allowTrailing, base, opts, sink);
+    if (emitCommitPlan(s, plan, true, sink)) cellSet(needsAsyncFlush, true);
+    cellSet(committedShadow, Some(autoSpaceTrackerCurrentShadowBefore(s.msAutoSpaceTracker)));
+    cellSet(didCommit, true)
+  };
+  if (strLen(inlinePreedit) == 0) markedSessionCancelMarkedCode(s, sink)
+  else if (hasPendingTurnCommit(s)) {
+    let nextBase = match cellGet(committedShadow) {
+      Some(cs) -> cs,
+      None -> match cellGet(s.msCompositionBaseContext) { Some(cb) -> cb, None -> autoSpaceTrackerCurrentShadowBefore(s.msAutoSpaceTracker) },
     };
-    if (strLen(inlinePreedit) == 0) markedSessionCancelMarkedCode(s, sink)
-    else if (hasPendingTurnCommit(s)) {
-        let nextBase = match cellGet(committedShadow) {
-            Some(cs) -> cs,
-            None -> match cellGet(s.msCompositionBaseContext) { Some(cb) -> cb, None -> autoSpaceTrackerCurrentShadowBefore(s.msAutoSpaceTracker) },
-        };
-        let afterStr = match sink.sinkGetAfter() { Some(a) -> a, None -> "" };
-        cellSet(s.msCompositionBaseContext, Some(nextBase));
-        s.msCompositionBaseAfter <- Some(afterStr);
-        s.msCompositionHostObservedText <- false;
-        s.msCompositionHostIncludesMarked <- false;
-        cellSet(s.msDeferredInlinePreedit, Some(inlinePreedit));
-        cellSet(needsAsyncFlush, true)
-    } else if (inlinePreedit != cellGet(s.msHostMarkedCode)) {
-        if (strLen(cellGet(s.msHostMarkedCode)) == 0) {
-            let hostBeforeOpt = sink.sinkGetBefore();
-            let hostAfterOpt = sink.sinkGetAfter();
-            let beforeStr = match hostBeforeOpt { Some(b) -> b, None -> "" };
-            let afterStr = match hostAfterOpt { Some(a) -> a, None -> "" };
-            let hasSelected = match sink.sinkGetSelected() { Some(sel) -> strLen(sel) > 0, None -> false };
-            if (!cellGet(didCommit) && hasSelected) autoSpaceTrackerInvalidate(s.msAutoSpaceTracker);
-            let nextBase = match cellGet(committedShadow) { Some(cs) -> cs, None -> autoSpaceTrackerEffectiveBefore(s.msAutoSpaceTracker, hostBeforeOpt, false) };
-            cellSet(s.msCompositionBaseContext, Some(nextBase));
-            s.msCompositionBaseAfter <- Some(afterStr);
-            s.msCompositionHostObservedText <- false;
-            s.msCompositionHostIncludesMarked <- false;
-            // Prime fresh inline composition through `insertText("")` whenever the host has an active
-            // selection or pre-existing text (e.g. Chrome `OmniboxTextFieldIOS` `clearsOnInsertion` +
-            // additional text, Chrome `OmniboxTextViewIOS` visual pre-edit with `selectedText == nil`,
-            // or standard `UITextField`/`UITextView`/`WKWebView` selections). Unlike `deleteBackward()`,
-            // `insertText("")` invokes `shouldChangeCharactersInRange:` without hitting `deleteBackward`
-            // overrides or Smart Delete, replaces any selected range cleanly, and is a no-op at a caret.
-            if (!cellGet(didCommit) && (hasSelected || sink.sinkGetHasText() || strLen(beforeStr) > 0 || strLen(afterStr) > 0)) {
-                sink.sinkInsertText("")
-            }
-        } else if (sink.sinkGetHasText()) {
-            s.msCompositionHostObservedText <- true
-        };
-        sink.sinkSetMarkedText(inlinePreedit, nsRange(strUtf16Len(inlinePreedit), intToI64(0)));
-        cellSet(s.msHostMarkedCode, inlinePreedit)
+    let afterStr = match sink.sinkGetAfter() { Some(a) -> a, None -> "" };
+    cellSet(s.msCompositionBaseContext, Some(nextBase));
+    s.msCompositionBaseAfter <- Some(afterStr);
+    s.msCompositionHostObservedText <- false;
+    s.msCompositionHostIncludesMarked <- false;
+    cellSet(s.msDeferredInlinePreedit, Some(inlinePreedit));
+    cellSet(needsAsyncFlush, true)
+  } else if (inlinePreedit != cellGet(s.msHostMarkedCode)) {
+    if (strLen(cellGet(s.msHostMarkedCode)) == 0) {
+      let hostBeforeOpt = sink.sinkGetBefore();
+      let hostAfterOpt = sink.sinkGetAfter();
+      let beforeStr = match hostBeforeOpt { Some(b) -> b, None -> "" };
+      let afterStr = match hostAfterOpt { Some(a) -> a, None -> "" };
+      let hasSelected = match sink.sinkGetSelected() { Some(sel) -> strLen(sel) > 0, None -> false };
+      if (!cellGet(didCommit) && hasSelected) autoSpaceTrackerInvalidate(s.msAutoSpaceTracker);
+      let nextBase = match cellGet(committedShadow) { Some(cs) -> cs, None -> autoSpaceTrackerEffectiveBefore(s.msAutoSpaceTracker, hostBeforeOpt, false) };
+      cellSet(s.msCompositionBaseContext, Some(nextBase));
+      s.msCompositionBaseAfter <- Some(afterStr);
+      s.msCompositionHostObservedText <- false;
+      s.msCompositionHostIncludesMarked <- false;
+      // Prime fresh inline composition through `insertText("")` whenever the host has an active
+      // selection or pre-existing text (e.g. Chrome `OmniboxTextFieldIOS` `clearsOnInsertion` +
+      // additional text, Chrome `OmniboxTextViewIOS` visual pre-edit with `selectedText == nil`,
+      // or standard `UITextField`/`UITextView`/`WKWebView` selections). Unlike `deleteBackward()`,
+      // `insertText("")` invokes `shouldChangeCharactersInRange:` without hitting `deleteBackward`
+      // overrides or Smart Delete, replaces any selected range cleanly, and is a no-op at a caret.
+      if (!cellGet(didCommit) && (hasSelected || sink.sinkGetHasText() || strLen(beforeStr) > 0 || strLen(afterStr) > 0)) {
+        sink.sinkInsertText("")
+      }
+    } else if (sink.sinkGetHasText()) {
+      s.msCompositionHostObservedText <- true
     };
-    (cellGet(didCommit), cellGet(needsAsyncFlush))
+    sink.sinkSetMarkedText(inlinePreedit, nsRange(strUtf16Len(inlinePreedit), intToI64(0)));
+    cellSet(s.msHostMarkedCode, inlinePreedit)
+  };
+  (cellGet(didCommit), cellGet(needsAsyncFlush))
 }
 
 pub data IdleBackspaceOutcome {
-    iboDeletedText: String,
-    iboNextContext: String,
-    iboNotifyPostCommit: Bool,
-    iboResetQuote: Bool,
+  iboDeletedText: String,
+  iboNextContext: String,
+  iboNotifyPostCommit: Bool,
+  iboResetQuote: Bool,
 } : Eq
 
 /// Perform a non-composing Backspace against the host `UITextDocumentProxy`.
@@ -829,82 +829,82 @@ pub data IdleBackspaceOutcome {
 /// touching punctuation-pairing, trailing-autospace forward deletion, or accelerated chunk loops,
 /// and preserves `before` as the post-delete context.
 pub def markedSessionPerformIdleBackspace(
-    s: IOSInlineMarkedTextSession,
-    pairing: PunctuationPairingTracker,
-    pairingActive: Bool,
-    acceleratedChunk: Bool,
-    opts: AutoSpaceOptions,
-    sink: IOSMarkedTextSink
+  s: IOSInlineMarkedTextSession,
+  pairing: PunctuationPairingTracker,
+  pairingActive: Bool,
+  acceleratedChunk: Bool,
+  opts: AutoSpaceOptions,
+  sink: IOSMarkedTextSink
 ): IdleBackspaceOutcome = {
-    gSharedNeedsAppearanceSweep <- false;
-    let selected = match sink.sinkGetSelected() { Some(sel) -> sel, None -> "" };
-    if (strLen(selected) > 0) {
-        let before = match sink.sinkGetBefore() { Some(b) -> b, None -> "" };
-        punctuationTrackerReset(pairing);
-        autoSpaceTrackerInvalidate(s.msAutoSpaceTracker);
-        sink.sinkDeleteBackward();
-        IdleBackspaceOutcome {
-            iboDeletedText: selected,
-            iboNextContext: tailScalars(before, 32),
-            iboNotifyPostCommit: false,
-            iboResetQuote: true,
-        }
-    } else {
-        let pairDeleted = cell false;
-        let pairDeletedText = cell "";
-        let pairNextCtx = cell "";
-        if (pairingActive && vecLen(pairing.openClosers) > 0) {
-            let hostBefore = match sink.sinkGetBefore() { Some(b) -> b, None -> "" };
-            let hostAfter = match sink.sinkGetAfter() { Some(a) -> a, None -> "" };
-            let closer = vecGetOr(pairing.openClosers, vecLen(pairing.openClosers) - 1, "");
-            if (punctuationTrackerConsumeBackspacePair(pairing, hostBefore, hostAfter)) {
-                pairDeletedText <- tailScalars(hostBefore, 1) + closer;
-                sink.sinkAdjustTextPosition(1);
-                sink.sinkDeleteBackward();
-                sink.sinkDeleteBackward();
-                autoSpaceTrackerInvalidate(s.msAutoSpaceTracker);
-                pairNextCtx <- tailScalars(dropLastScalars(hostBefore, 1), 16);
-                pairDeleted <- true
-            }
-        };
-        if (@pairDeleted) {
-            IdleBackspaceOutcome {
-                iboDeletedText: @pairDeletedText,
-                iboNextContext: @pairNextCtx,
-                iboNotifyPostCommit: false,
-                iboResetQuote: false,
-            }
-        } else {
-            let before = match sink.sinkGetBefore() { Some(b) -> b, None -> "" };
-            if (!acceleratedChunk || strLen(before) == 0) {
-                let deleteTrailing = autoSpaceTrackerWillDeleteBackwardWithAfter(
-                    s.msAutoSpaceTracker, Some(before), sink.sinkGetAfter(), false, opts
-                );
-                sink.sinkDeleteBackward();
-                if (deleteTrailing) {
-                    sink.sinkAdjustTextPosition(1);
-                    sink.sinkDeleteBackward()
-                };
-                IdleBackspaceOutcome {
-                    iboDeletedText: tailScalars(before, 1),
-                    iboNextContext: tailScalars(if (strLen(before) == 0) "" else dropLastScalars(before, 1), 32),
-                    iboNotifyPostCommit: strLen(before) > 0,
-                    iboResetQuote: false,
-                }
-            } else {
-                autoSpaceTrackerInvalidate(s.msAutoSpaceTracker);
-                let nDel = acceleratedDeleteCount(before);
-                let i = cell 0;
-                while (@i < nDel) { sink.sinkDeleteBackward(); i <- @i + 1 };
-                IdleBackspaceOutcome {
-                    iboDeletedText: tailScalars(before, nDel),
-                    iboNextContext: tailScalars(dropLastScalars(before, nDel), 32),
-                    iboNotifyPostCommit: false,
-                    iboResetQuote: false,
-                }
-            }
-        }
+  gSharedNeedsAppearanceSweep <- false;
+  let selected = match sink.sinkGetSelected() { Some(sel) -> sel, None -> "" };
+  if (strLen(selected) > 0) {
+    let before = match sink.sinkGetBefore() { Some(b) -> b, None -> "" };
+    punctuationTrackerReset(pairing);
+    autoSpaceTrackerInvalidate(s.msAutoSpaceTracker);
+    sink.sinkDeleteBackward();
+    IdleBackspaceOutcome {
+      iboDeletedText: selected,
+      iboNextContext: tailScalars(before, 32),
+      iboNotifyPostCommit: false,
+      iboResetQuote: true,
     }
+  } else {
+    let pairDeleted = cell false;
+    let pairDeletedText = cell "";
+    let pairNextCtx = cell "";
+    if (pairingActive && vecLen(pairing.openClosers) > 0) {
+      let hostBefore = match sink.sinkGetBefore() { Some(b) -> b, None -> "" };
+      let hostAfter = match sink.sinkGetAfter() { Some(a) -> a, None -> "" };
+      let closer = vecGetOr(pairing.openClosers, vecLen(pairing.openClosers) - 1, "");
+      if (punctuationTrackerConsumeBackspacePair(pairing, hostBefore, hostAfter)) {
+        pairDeletedText <- tailScalars(hostBefore, 1) + closer;
+        sink.sinkAdjustTextPosition(1);
+        sink.sinkDeleteBackward();
+        sink.sinkDeleteBackward();
+        autoSpaceTrackerInvalidate(s.msAutoSpaceTracker);
+        pairNextCtx <- tailScalars(dropLastScalars(hostBefore, 1), 16);
+        pairDeleted <- true
+      }
+    };
+    if (@pairDeleted) {
+      IdleBackspaceOutcome {
+        iboDeletedText: @pairDeletedText,
+        iboNextContext: @pairNextCtx,
+        iboNotifyPostCommit: false,
+        iboResetQuote: false,
+      }
+    } else {
+      let before = match sink.sinkGetBefore() { Some(b) -> b, None -> "" };
+      if (!acceleratedChunk || strLen(before) == 0) {
+        let deleteTrailing = autoSpaceTrackerWillDeleteBackwardWithAfter(
+          s.msAutoSpaceTracker, Some(before), sink.sinkGetAfter(), false, opts
+        );
+        sink.sinkDeleteBackward();
+        if (deleteTrailing) {
+          sink.sinkAdjustTextPosition(1);
+          sink.sinkDeleteBackward()
+        };
+        IdleBackspaceOutcome {
+          iboDeletedText: tailScalars(before, 1),
+          iboNextContext: tailScalars(if (strLen(before) == 0) "" else dropLastScalars(before, 1), 32),
+          iboNotifyPostCommit: strLen(before) > 0,
+          iboResetQuote: false,
+        }
+      } else {
+        autoSpaceTrackerInvalidate(s.msAutoSpaceTracker);
+        let nDel = acceleratedDeleteCount(before);
+        let i = cell 0;
+        while (@i < nDel) { sink.sinkDeleteBackward(); i <- @i + 1 };
+        IdleBackspaceOutcome {
+          iboDeletedText: tailScalars(before, nDel),
+          iboNextContext: tailScalars(dropLastScalars(before, nDel), 32),
+          iboNotifyPostCommit: false,
+          iboResetQuote: false,
+        }
+      }
+    }
+  }
 }
 
 // ============================================================================
@@ -916,74 +916,74 @@ pub def markedSessionPerformIdleBackspace(
 /// remains alive for ~600–800ms before dealloc, late callbacks on the superseded VC can NEVER
 /// mutate the process-global `bridgeShared()` engine or `gShared*` orphan state.
 pub data IOSActiveVCOwner {
-    avoCurrentGen: Cell Int64,
+  avoCurrentGen: Cell Int64,
 }
 
 pub def activeVCOwnerNew(): IOSActiveVCOwner = IOSActiveVCOwner { avoCurrentGen: cell 0 }
 
 pub def activeVCOwnerClaim(owner: IOSActiveVCOwner): Int64 = {
-    let next = @(owner.avoCurrentGen) + 1;
-    owner.avoCurrentGen <- next;
-    next
+  let next = @(owner.avoCurrentGen) + 1;
+  owner.avoCurrentGen <- next;
+  next
 }
 
 pub def activeVCOwnerIsCurrent(owner: IOSActiveVCOwner, token: Int64): Bool =
-    token > 0 && @(owner.avoCurrentGen) == token
+  token > 0 && @(owner.avoCurrentGen) == token
 
 pub data ProxyObservation {
-    poDocId: Option String,
-    poBefore: String,
-    poAfter: String,
-    poSelected: String,
-    poHasText: Bool,
+  poDocId: Option String,
+  poBefore: String,
+  poAfter: String,
+  poSelected: String,
+  poHasText: Bool,
 }
 
 pub data ExternalCallbackAction {
-    ExtKeepComposition,
-    ExtKeepAndRebaseEmpty,
-    ExtAbandonRecordOrphan,
-    ExtAbandonNoOrphan,
-    ExtAbandonClearHost,
+  ExtKeepComposition,
+  ExtKeepAndRebaseEmpty,
+  ExtAbandonRecordOrphan,
+  ExtAbandonNoOrphan,
+  ExtAbandonClearHost,
 } : Eq
 
 pub data IOSCompositionGuard {
-    cgComposingDocId: Cell (Option String),
-    cgLastKnownDocId: Cell (Option String),
-    cgLastKeyboardEditUptime: Cell Float,
+  cgComposingDocId: Cell (Option String),
+  cgLastKnownDocId: Cell (Option String),
+  cgLastKeyboardEditUptime: Cell Float,
 }
 
 pub def compositionGuardNew(): IOSCompositionGuard = IOSCompositionGuard {
-    cgComposingDocId: cell None,
-    cgLastKnownDocId: cell None,
-    cgLastKeyboardEditUptime: cell 0.0,
+  cgComposingDocId: cell None,
+  cgLastKnownDocId: cell None,
+  cgLastKeyboardEditUptime: cell 0.0,
 }
 
 pub def compositionGuardNoteEdit(g: IOSCompositionGuard, nowUptime: Float): Void =
-    g.cgLastKeyboardEditUptime <- nowUptime
+  g.cgLastKeyboardEditUptime <- nowUptime
 
 pub def compositionGuardElapsedSinceEdit(g: IOSCompositionGuard, nowUptime: Float): Float =
-    nowUptime - @(g.cgLastKeyboardEditUptime)
+  nowUptime - @(g.cgLastKeyboardEditUptime)
 
 pub def compositionGuardClearComposingDoc(g: IOSCompositionGuard): Void =
-    g.cgComposingDocId <- None
+  g.cgComposingDocId <- None
 
 pub def compositionGuardSyncComposingDoc(g: IOSCompositionGuard, hasPreedit: Bool, docIdOpt: Option String): Void =
-    if (!hasPreedit) g.cgComposingDocId <- None
-    else match docIdOpt { Some(docId) -> g.cgComposingDocId <- Some(docId), None -> () }
+  if (!hasPreedit) g.cgComposingDocId <- None
+  else match docIdOpt { Some(docId) -> g.cgComposingDocId <- Some(docId), None -> () }
 
 pub def compositionGuardUpdateLastDoc(g: IOSCompositionGuard, docIdOpt: Option String): Bool = {
-    let changed = !optEq(docIdOpt, @(g.cgLastKnownDocId));
-    if (changed) g.cgLastKnownDocId <- docIdOpt;
-    changed
+  let changed = !optEq(docIdOpt, @(g.cgLastKnownDocId));
+  if (changed) g.cgLastKnownDocId <- docIdOpt;
+  changed
 }
 
 def contextMatchesBase(base: String, cur: String): Bool =
-    if (strLen(base) == 0) strLen(cur) == 0
-    else strLen(cur) > 0 && (strEndsWith(base, cur) || strEndsWith(cur, base))
+  if (strLen(base) == 0) strLen(cur) == 0
+  else strLen(cur) > 0 && (strEndsWith(base, cur) || strEndsWith(cur, base))
 
 def afterMatchesAnchor(baseAfter: String, curAfter: String): Bool =
-    if (strLen(baseAfter) == 0) strLen(curAfter) == 0
-    else strLen(curAfter) > 0 && (strStartsWith(baseAfter, curAfter) || strStartsWith(curAfter, baseAfter))
+  if (strLen(baseAfter) == 0) strLen(curAfter) == 0
+  else strLen(curAfter) > 0 && (strStartsWith(baseAfter, curAfter) || strStartsWith(curAfter, baseAfter))
 
 /// Reconcile an active inline composition against an asynchronous `selectionDidChange:` or
 /// `textDidChange:` callback from the host (`UISearchBar` / Spotlight / Chrome Omnibox / etc.).
@@ -999,97 +999,97 @@ def afterMatchesAnchor(baseAfter: String, curAfter: String): Bool =
 /// - Still abandon immediately on real external clears (`hasText` drops `true -> false`), real external
 ///   selections, real external cursor jumps (`before`/`after` diverge), or focus moves to another document.
 pub def compositionGuardReconcileExternal(
-    g: IOSCompositionGuard,
-    s: IOSInlineMarkedTextSession,
-    obs: ProxyObservation,
-    nowUptime: Float
+  g: IOSCompositionGuard,
+  s: IOSInlineMarkedTextSession,
+  obs: ProxyObservation,
+  nowUptime: Float
 ): ExternalCallbackAction = {
-    let elapsed = nowUptime - @(g.cgLastKeyboardEditUptime);
-    let marked = markedSessionMarkedCode(s);
-    let compDocOpt = @(g.cgComposingDocId);
-    let baseBeforeOpt = @(s.msCompositionBaseContext);
-    let baseAfterOpt = @(s.msCompositionBaseAfter);
+  let elapsed = nowUptime - @(g.cgLastKeyboardEditUptime);
+  let marked = markedSessionMarkedCode(s);
+  let compDocOpt = @(g.cgComposingDocId);
+  let baseBeforeOpt = @(s.msCompositionBaseContext);
+  let baseAfterOpt = @(s.msCompositionBaseAfter);
 
-    let hadObserved = @(s.msCompositionHostObservedText);
+  let hadObserved = @(s.msCompositionHostObservedText);
 
-    // 1. Document identity transition check
-    let docVerdict: Option ExternalCallbackAction = match (compDocOpt, obs.poDocId) {
-        (Some(compDoc), Some(docId)) if (docId != compDoc) -> {
-            let beforeMatchesEmptyOrMarked =
-                strLen(obs.poBefore) == 0 || (strLen(marked) > 0 && obs.poBefore == marked);
-            if (elapsed <= 0.35 && obs.poHasText
-                && beforeMatchesEmptyOrMarked && strLen(obs.poAfter) == 0 && strLen(obs.poSelected) == 0) {
-                g.cgComposingDocId <- Some(docId);
-                s.msCompositionHostObservedText <- true;
-                if (strLen(marked) > 0 && obs.poBefore == marked) s.msCompositionHostIncludesMarked <- true;
-                match baseBeforeOpt {
-                    Some(base) if (strLen(base) > 0) -> Some(ExtKeepAndRebaseEmpty),
-                    _ -> Some(ExtKeepComposition),
-                }
-            } else Some(ExtAbandonRecordOrphan)
-        },
-        (Some(_), None) ->
-            if (obs.poHasText) None
-            else if (!hadObserved && elapsed <= 0.35) Some(ExtKeepComposition)
-            else Some(ExtAbandonRecordOrphan),
-        (None, Some(docId)) -> {
-            g.cgComposingDocId <- Some(docId);
-            None
-        },
-        _ -> None,
-    };
+  // 1. Document identity transition check
+  let docVerdict: Option ExternalCallbackAction = match (compDocOpt, obs.poDocId) {
+    (Some(compDoc), Some(docId)) if (docId != compDoc) -> {
+      let beforeMatchesEmptyOrMarked =
+        strLen(obs.poBefore) == 0 || (strLen(marked) > 0 && obs.poBefore == marked);
+      if (elapsed <= 0.35 && obs.poHasText
+        && beforeMatchesEmptyOrMarked && strLen(obs.poAfter) == 0 && strLen(obs.poSelected) == 0) {
+        g.cgComposingDocId <- Some(docId);
+        s.msCompositionHostObservedText <- true;
+        if (strLen(marked) > 0 && obs.poBefore == marked) s.msCompositionHostIncludesMarked <- true;
+        match baseBeforeOpt {
+          Some(base) if (strLen(base) > 0) -> Some(ExtKeepAndRebaseEmpty),
+          _ -> Some(ExtKeepComposition),
+        }
+      } else Some(ExtAbandonRecordOrphan)
+    },
+    (Some(_), None) ->
+      if (obs.poHasText) None
+      else if (!hadObserved && elapsed <= 0.35) Some(ExtKeepComposition)
+      else Some(ExtAbandonRecordOrphan),
+    (None, Some(docId)) -> {
+      g.cgComposingDocId <- Some(docId);
+      None
+    },
+    _ -> None,
+  };
 
-    match docVerdict {
-        Some(act) -> act,
-        None ->
-            // 2. External non-empty text selection
-            if (strLen(obs.poSelected) > 0) {
-                if (hadObserved || elapsed > 0.25) ExtAbandonNoOrphan
-                else ExtKeepComposition
-            }
-            // 3. Host completely empty (no before, no after, hasText == false)
-            else if (!obs.poHasText && strLen(obs.poBefore) == 0 && strLen(obs.poAfter) == 0) {
-                if (hadObserved) ExtAbandonNoOrphan
-                else if (elapsed <= 0.50) ExtKeepComposition
-                else ExtAbandonNoOrphan
-            } else {
-                if (obs.poHasText || strLen(obs.poBefore) > 0 || strLen(obs.poAfter) > 0) {
-                    s.msCompositionHostObservedText <- true
-                };
-                // 4. Field contains ONLY our marked text (`before == ""` or `before == marked`, `after == ""`, `hasText == true`)
-                let onlyMarkedInBefore = strLen(marked) > 0 && obs.poBefore == marked;
-                if (obs.poHasText && strLen(obs.poAfter) == 0 && (strLen(obs.poBefore) == 0 || onlyMarkedInBefore)) {
-                    if (onlyMarkedInBefore) s.msCompositionHostIncludesMarked <- true;
-                    match baseBeforeOpt {
-                        Some(base) if (strLen(base) > 0) -> ExtKeepAndRebaseEmpty,
-                        _ -> ExtKeepComposition,
-                    }
-                } else {
-                    // 5. Verify `before` and `after` against our composition anchor
-                    let baseBefore = match baseBeforeOpt { Some(b) -> b, None -> "" };
-                    let exactBefore = contextMatchesBase(baseBefore, obs.poBefore);
-                    let includesMarked =
-                        !exactBefore && strLen(marked) > 0 && strEndsWith(obs.poBefore, marked)
-                        && contextMatchesBase(baseBefore, strSlice(obs.poBefore, 0, strLen(obs.poBefore) - strLen(marked)));
-                    let afterOk = match baseAfterOpt {
-                        Some(ba) -> afterMatchesAnchor(ba, obs.poAfter),
-                        None -> true,
-                    };
-                    if (includesMarked) {
-                        if (!hadObserved || elapsed <= 0.25 || @(s.msCompositionHostIncludesMarked)) {
-                            s.msCompositionHostIncludesMarked <- true;
-                            if (afterOk) ExtKeepComposition
-                            else if (elapsed > 0.15) ExtAbandonClearHost
-                            else ExtKeepComposition
-                        } else ExtAbandonNoOrphan
-                    } else if (exactBefore && afterOk) {
-                        ExtKeepComposition
-                    } else if (elapsed > 0.15) {
-                        ExtAbandonClearHost
-                    } else {
-                        ExtKeepComposition
-                    }
-                }
-            },
-    }
+  match docVerdict {
+    Some(act) -> act,
+    None ->
+      // 2. External non-empty text selection
+      if (strLen(obs.poSelected) > 0) {
+        if (hadObserved || elapsed > 0.25) ExtAbandonNoOrphan
+        else ExtKeepComposition
+      }
+      // 3. Host completely empty (no before, no after, hasText == false)
+      else if (!obs.poHasText && strLen(obs.poBefore) == 0 && strLen(obs.poAfter) == 0) {
+        if (hadObserved) ExtAbandonNoOrphan
+        else if (elapsed <= 0.50) ExtKeepComposition
+        else ExtAbandonNoOrphan
+      } else {
+        if (obs.poHasText || strLen(obs.poBefore) > 0 || strLen(obs.poAfter) > 0) {
+          s.msCompositionHostObservedText <- true
+        };
+        // 4. Field contains ONLY our marked text (`before == ""` or `before == marked`, `after == ""`, `hasText == true`)
+        let onlyMarkedInBefore = strLen(marked) > 0 && obs.poBefore == marked;
+        if (obs.poHasText && strLen(obs.poAfter) == 0 && (strLen(obs.poBefore) == 0 || onlyMarkedInBefore)) {
+          if (onlyMarkedInBefore) s.msCompositionHostIncludesMarked <- true;
+          match baseBeforeOpt {
+            Some(base) if (strLen(base) > 0) -> ExtKeepAndRebaseEmpty,
+            _ -> ExtKeepComposition,
+          }
+        } else {
+          // 5. Verify `before` and `after` against our composition anchor
+          let baseBefore = match baseBeforeOpt { Some(b) -> b, None -> "" };
+          let exactBefore = contextMatchesBase(baseBefore, obs.poBefore);
+          let includesMarked =
+            !exactBefore && strLen(marked) > 0 && strEndsWith(obs.poBefore, marked)
+            && contextMatchesBase(baseBefore, strSlice(obs.poBefore, 0, strLen(obs.poBefore) - strLen(marked)));
+          let afterOk = match baseAfterOpt {
+            Some(ba) -> afterMatchesAnchor(ba, obs.poAfter),
+            None -> true,
+          };
+          if (includesMarked) {
+            if (!hadObserved || elapsed <= 0.25 || @(s.msCompositionHostIncludesMarked)) {
+              s.msCompositionHostIncludesMarked <- true;
+              if (afterOk) ExtKeepComposition
+              else if (elapsed > 0.15) ExtAbandonClearHost
+              else ExtKeepComposition
+            } else ExtAbandonNoOrphan
+          } else if (exactBefore && afterOk) {
+            ExtKeepComposition
+          } else if (elapsed > 0.15) {
+            ExtAbandonClearHost
+          } else {
+            ExtKeepComposition
+          }
+        }
+      },
+  }
 }

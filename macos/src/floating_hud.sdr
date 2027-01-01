@@ -5,19 +5,19 @@
 
 use std.option.{Option, Some, None}
 use juxu_shared.{
-    CGPoint, CGSize, CGRect, cgPoint, cgSize, cgRect, dispatchMainAfterMs,
+  CGPoint, CGSize, CGRect, cgPoint, cgSize, cgRect, dispatchMainAfterMs,
 }
 use macos_ffi.{
-    NSWindowHandle, NSViewHandle, HostedMacViewCallbacks,
-    nwhNull, nwhIsNull, nvhNull,
-    floatingWindowBaseLevel, roundFloat, maxFloat,
-    fontWeightMedium, nfhNamedOrSystem, nchLabel,
-    nvhBounds, nvhSetAutoresizingMask, nvhAddSubview, nvhSetNeedsDisplay, nvhDisplayIfNeeded,
-    nwhSetContentView,
-    floatingPanelCreateH, visibleScreenFrameForCaretH, floatingPanelUpdateLevelH,
-    floatingPanelPresentWithoutAnimationH, floatingPanelHideWithoutAnimationH,
-    hudBackdropCreateH, nvhCreateHostedView,
-    measureTextSize, drawTextAtPoint, mouseScreenLocation,
+  NSWindowHandle, NSViewHandle, HostedMacViewCallbacks,
+  nwhNull, nwhIsNull, nvhNull,
+  floatingWindowBaseLevel, roundFloat, maxFloat,
+  fontWeightMedium, nfhNamedOrSystem, nchLabel,
+  nvhBounds, nvhSetAutoresizingMask, nvhAddSubview, nvhSetNeedsDisplay, nvhDisplayIfNeeded,
+  nwhSetContentView,
+  floatingPanelCreateH, visibleScreenFrameForCaretH, floatingPanelUpdateLevelH,
+  floatingPanelPresentWithoutAnimationH, floatingPanelHideWithoutAnimationH,
+  hudBackdropCreateH, nvhCreateHostedView,
+  measureTextSize, drawTextAtPoint, mouseScreenLocation,
 }
 
 // ============================================================================
@@ -25,75 +25,75 @@ use macos_ffi.{
 // ============================================================================
 
 pub def floatingPanelBaseWindowLevel(): Int64 =
-    floatingWindowBaseLevel()
+  floatingWindowBaseLevel()
 
 pub def floatingPanelCreate(
-    contentRect: CGRect,
-    hasShadow: Bool,
-    ignoresMouseEvents: Bool
+  contentRect: CGRect,
+  hasShadow: Bool,
+  ignoresMouseEvents: Bool
 ): NSWindowHandle =
-    floatingPanelCreateH(contentRect, hasShadow, ignoresMouseEvents)
+  floatingPanelCreateH(contentRect, hasShadow, ignoresMouseEvents)
 
 pub def visibleScreenFrameForCaret(caretRect: CGRect): CGRect =
-    visibleScreenFrameForCaretH(caretRect)
+  visibleScreenFrameForCaretH(caretRect)
 
 pub def floatingPanelResolvedOrigin(
-    size: CGSize,
-    caretRect: CGRect,
-    visibleFrameOpt: Option CGRect,
-    verticalGap: Float,
-    minBottomMargin: Float,
-    horizontalMargin: Float
+  size: CGSize,
+  caretRect: CGRect,
+  visibleFrameOpt: Option CGRect,
+  verticalGap: Float,
+  minBottomMargin: Float,
+  horizontalMargin: Float
 ): CGPoint = {
-    let visible = match visibleFrameOpt {
-        Some(v) -> v,
-        None -> visibleScreenFrameForCaret(caretRect),
-    };
-    let originX0 = roundFloat(caretRect.origin.x);
-    let originY0 = roundFloat(caretRect.origin.y - size.height - verticalGap);
+  let visible = match visibleFrameOpt {
+    Some(v) -> v,
+    None -> visibleScreenFrameForCaret(caretRect),
+  };
+  let originX0 = roundFloat(caretRect.origin.x);
+  let originY0 = roundFloat(caretRect.origin.y - size.height - verticalGap);
 
-    let originY =
-        if (originY0 < visible.origin.y + minBottomMargin) {
-            roundFloat(caretRect.origin.y + caretRect.size.height + verticalGap)
-        } else originY0;
+  let originY =
+    if (originY0 < visible.origin.y + minBottomMargin) {
+      roundFloat(caretRect.origin.y + caretRect.size.height + verticalGap)
+    } else originY0;
 
-    let visMaxX = visible.origin.x + visible.size.width;
-    let originX1 =
-        if (originX0 + size.width > visMaxX - horizontalMargin) {
-            maxFloat(
-                visible.origin.x + horizontalMargin,
-                roundFloat(visMaxX - size.width - horizontalMargin)
-            )
-        } else originX0;
+  let visMaxX = visible.origin.x + visible.size.width;
+  let originX1 =
+    if (originX0 + size.width > visMaxX - horizontalMargin) {
+      maxFloat(
+        visible.origin.x + horizontalMargin,
+        roundFloat(visMaxX - size.width - horizontalMargin)
+      )
+    } else originX0;
 
-    let originX =
-        if (originX1 < visible.origin.x + horizontalMargin) {
-            roundFloat(visible.origin.x + horizontalMargin)
-        } else originX1;
+  let originX =
+    if (originX1 < visible.origin.x + horizontalMargin) {
+      roundFloat(visible.origin.x + horizontalMargin)
+    } else originX1;
 
-    cgPoint(originX, originY)
+  cgPoint(originX, originY)
 }
 
 pub def floatingPanelUpdateLevel(panel: NSWindowHandle, clientWindowLevelOpt: Option Int64): Void =
-    floatingPanelUpdateLevelH(panel, clientWindowLevelOpt)
+  floatingPanelUpdateLevelH(panel, clientWindowLevelOpt)
 
 pub def floatingPanelPresentWithoutAnimation(
-    panel: NSWindowHandle,
-    targetFrame: CGRect,
-    prepareContent: () -> Void
+  panel: NSWindowHandle,
+  targetFrame: CGRect,
+  prepareContent: () -> Void
 ): Void =
-    floatingPanelPresentWithoutAnimationH(panel, targetFrame, prepareContent)
+  floatingPanelPresentWithoutAnimationH(panel, targetFrame, prepareContent)
 
 pub def floatingPanelHideWithoutAnimation(panel: NSWindowHandle): Void =
-    floatingPanelHideWithoutAnimationH(panel)
+  floatingPanelHideWithoutAnimationH(panel)
 
 pub def hudBackdropCreate(
-    frameRect: CGRect,
-    cornerRadius: Float,
-    blendingMode: Int64,
-    showsHairlineBorder: Bool
+  frameRect: CGRect,
+  cornerRadius: Float,
+  blendingMode: Int64,
+  showsHairlineBorder: Bool
 ): (NSViewHandle, NSViewHandle) =
-    hudBackdropCreateH(frameRect, cornerRadius, blendingMode, showsHairlineBorder)
+  hudBackdropCreateH(frameRect, cornerRadius, blendingMode, showsHairlineBorder)
 
 // ============================================================================
 // ModeIndicatorPanelController (`CandidatePanel.swift` lines 634-719)
@@ -109,96 +109,96 @@ def gModeLabel: Cell String = cellNew("中")
 def gModeHideGen: Cell Int64 = cellNew(intToI64(0))
 
 def drawModeIndicator(view: NSViewHandle, _dirty: CGRect): Void = {
-    let bounds = nvhBounds(view);
-    let font = nfhNamedOrSystem("PingFangSC-Medium", 14.0, fontWeightMedium());
-    let text = cellGet(gModeLabel);
-    let textSz = measureTextSize(text, font);
-    let origin = cgPoint(
-        roundFloat((bounds.size.width - textSz.width) * 0.5),
-        roundFloat((bounds.size.height - textSz.height) * 0.5)
-    );
-    drawTextAtPoint(text, origin, font, nchLabel())
+  let bounds = nvhBounds(view);
+  let font = nfhNamedOrSystem("PingFangSC-Medium", 14.0, fontWeightMedium());
+  let text = cellGet(gModeLabel);
+  let textSz = measureTextSize(text, font);
+  let origin = cgPoint(
+    roundFloat((bounds.size.width - textSz.width) * 0.5),
+    roundFloat((bounds.size.height - textSz.height) * 0.5)
+  );
+  drawTextAtPoint(text, origin, font, nchLabel())
 }
 
 def ensureModeIndicatorPanel(): (NSWindowHandle, NSViewHandle) = {
-    let existing = cellGet(gModePanel);
-    if (!nwhIsNull(existing)) (existing, cellGet(gModeView))
-    else {
-        let sz = modeIndicatorPanelSize();
-        let initRect = cgRect(0.0, 0.0, sz.width, sz.height);
-        let (effect, container) = hudBackdropCreate(initRect, modeIndicatorCornerRadius(), intToI64(0), true);
-        let content = nvhCreateHostedView(
-            cgRect(0.0, 0.0, sz.width, sz.height),
-            HostedMacViewCallbacks {
-                hvOnDraw: drawModeIndicator,
-                hvOnLayout: (_v: NSViewHandle) -> (),
-                hvOnIntrinsicSize: (_v: NSViewHandle) -> modeIndicatorPanelSize(),
-                hvOnAppearanceChanged: (_v: NSViewHandle) -> (),
-                hvOnMouseMoved: (_v: NSViewHandle, _p: CGPoint) -> (),
-                hvOnMouseExited: (_v: NSViewHandle) -> (),
-                hvOnMouseDown: (_v: NSViewHandle, _p: CGPoint) -> (),
-                hvTrackMouse: false,
-            }
-        );
-        nvhSetAutoresizingMask(content, 18);
-        nvhAddSubview(container, content);
+  let existing = cellGet(gModePanel);
+  if (!nwhIsNull(existing)) (existing, cellGet(gModeView))
+  else {
+    let sz = modeIndicatorPanelSize();
+    let initRect = cgRect(0.0, 0.0, sz.width, sz.height);
+    let (effect, container) = hudBackdropCreate(initRect, modeIndicatorCornerRadius(), intToI64(0), true);
+    let content = nvhCreateHostedView(
+      cgRect(0.0, 0.0, sz.width, sz.height),
+      HostedMacViewCallbacks {
+        hvOnDraw: drawModeIndicator,
+        hvOnLayout: (_v: NSViewHandle) -> (),
+        hvOnIntrinsicSize: (_v: NSViewHandle) -> modeIndicatorPanelSize(),
+        hvOnAppearanceChanged: (_v: NSViewHandle) -> (),
+        hvOnMouseMoved: (_v: NSViewHandle, _p: CGPoint) -> (),
+        hvOnMouseExited: (_v: NSViewHandle) -> (),
+        hvOnMouseDown: (_v: NSViewHandle, _p: CGPoint) -> (),
+        hvTrackMouse: false,
+      }
+    );
+    nvhSetAutoresizingMask(content, 18);
+    nvhAddSubview(container, content);
 
-        let p = floatingPanelCreate(initRect, true, true);
-        nwhSetContentView(p, effect);
-        cellSet(gModePanel, p);
-        cellSet(gModeView, content);
-        (p, content)
-    }
+    let p = floatingPanelCreate(initRect, true, true);
+    nwhSetContentView(p, effect);
+    cellSet(gModePanel, p);
+    cellSet(gModeView, content);
+    (p, content)
+  }
 }
 
 pub def modeIndicatorShow(
-    asciiMode: Bool,
-    caretRect: CGRect,
-    clientWindowLevelOpt: Option Int64
+  asciiMode: Bool,
+  caretRect: CGRect,
+  clientWindowLevelOpt: Option Int64
 ): Void = {
-    let text = if (asciiMode) "英" else "中";
-    modeIndicatorShowLabel(text, caretRect, clientWindowLevelOpt)
+  let text = if (asciiMode) "英" else "中";
+  modeIndicatorShowLabel(text, caretRect, clientWindowLevelOpt)
 }
 
 pub def modeIndicatorShowLabel(
-    label: String,
-    caretRect: CGRect,
-    clientWindowLevelOpt: Option Int64
+  label: String,
+  caretRect: CGRect,
+  clientWindowLevelOpt: Option Int64
 ): Void = {
-    let gen = cellGet(gModeHideGen) + intToI64(1);
-    cellSet(gModeHideGen, gen);
+  let gen = cellGet(gModeHideGen) + intToI64(1);
+  cellSet(gModeHideGen, gen);
 
-    let (panel, content) = ensureModeIndicatorPanel();
-    let sz = modeIndicatorPanelSize();
-    let origin = floatingPanelResolvedOrigin(sz, caretRect, None, 6.0, 6.0, 8.0);
-    floatingPanelUpdateLevel(panel, clientWindowLevelOpt);
+  let (panel, content) = ensureModeIndicatorPanel();
+  let sz = modeIndicatorPanelSize();
+  let origin = floatingPanelResolvedOrigin(sz, caretRect, None, 6.0, 6.0, 8.0);
+  floatingPanelUpdateLevel(panel, clientWindowLevelOpt);
 
-    if (cellGet(gModeLabel) != label) {
-        cellSet(gModeLabel, label);
-        nvhSetNeedsDisplay(content, true)
-    } else ();
+  if (cellGet(gModeLabel) != label) {
+    cellSet(gModeLabel, label);
+    nvhSetNeedsDisplay(content, true)
+  } else ();
 
-    let targetFrame = cgRect(origin.x, origin.y, sz.width, sz.height);
-    floatingPanelPresentWithoutAnimation(panel, targetFrame, () -> {
-        nvhDisplayIfNeeded(content)
-    });
+  let targetFrame = cgRect(origin.x, origin.y, sz.width, sz.height);
+  floatingPanelPresentWithoutAnimation(panel, targetFrame, () -> {
+    nvhDisplayIfNeeded(content)
+  });
 
-    dispatchMainAfterMs(modeIndicatorAutoHideMs(), () -> {
-        if (cellGet(gModeHideGen) == gen) {
-            modeIndicatorHide()
-        } else ()
-    })
+  dispatchMainAfterMs(modeIndicatorAutoHideMs(), () -> {
+    if (cellGet(gModeHideGen) == gen) {
+      modeIndicatorHide()
+    } else ()
+  })
 }
 
 pub def modeIndicatorHide(): Void = {
-    cellSet(gModeHideGen, cellGet(gModeHideGen) + intToI64(1));
-    floatingPanelHideWithoutAnimation(cellGet(gModePanel))
+  cellSet(gModeHideGen, cellGet(gModeHideGen) + intToI64(1));
+  floatingPanelHideWithoutAnimation(cellGet(gModePanel))
 }
 
 pub def hudShow(text: String): Void = {
-    let m = mouseScreenLocation();
-    modeIndicatorShowLabel(text, cgRect(m.x, m.y, 1.0, 20.0), None)
+  let m = mouseScreenLocation();
+  modeIndicatorShowLabel(text, cgRect(m.x, m.y, 1.0, 20.0), None)
 }
 
 pub def hudHide(): Void =
-    modeIndicatorHide()
+  modeIndicatorHide()
